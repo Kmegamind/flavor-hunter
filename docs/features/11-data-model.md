@@ -82,7 +82,6 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 ## Out of scope (v1)
 
 - Adding new mains from WorldCuisines or Wikidata (open decision 4; candidates are listed, not loaded).
-- Publishing the catalog in the public repo (open decision 8).
 - Online A/B tests, calibrated probabilities shown to users (research E11 gate), Tableau dashboards (later wave).
 - Free-text explanation parsing and texture-geometry arms (research H4, H7).
 
