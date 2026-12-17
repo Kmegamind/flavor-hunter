@@ -69,6 +69,7 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 | repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
 | repo root | `uv run --project analysis pytest analysis/dim_audit` | Analysis tests |
+| repo root | `node docs/design/check_tokens.mjs` | Design token check (also runs in `npm test`) |
 
 ## Repo layout
 ```
@@ -99,6 +100,7 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 - Steps 1–6 of the rebuild run in order; stop after each step for the owner's confirmation.
 - From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`) → one PR.
   Never commit to `main` directly once the remote exists. Agents never merge.
+- UI PRs follow the visual PR gate in `docs/DESIGN.md` §10 (screenshots light + dark, token check output).
 - Write the failing test first; run the checks and read the output before claiming anything is done.
 - Log every decision in `docs/decisions.md` (date, decision, why).
 - **Update `docs/build-log.md` after every major action**: a data source added, a pipeline layer finished,

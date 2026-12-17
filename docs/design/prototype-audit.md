@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for owner approval. `docs/DESIGN.md` is written only after this list is approved. |
+| Status | Approved by the owner (2026-12-17). `docs/DESIGN.md` is written only after this list is approved. |
 | Date | 2026-12-17 |
 | Inputs | Prototype `_backup_2026-12-17/pkg/prototype/flavor-hunter-prototype.html` (served and driven in Chromium, never read as text), old spec `_backup_2026-12-17/design.md` v2.1, [`../PRD.md`](../PRD.md), [`../decisions.md`](../decisions.md) |
 | Evidence | Reference screenshots in [`reference/light/`](reference/light/) and [`reference/dark/`](reference/dark/) (390 × 844 pt, 2× pixels). Computed tokens and component styles in [`prototype-tokens.json`](prototype-tokens.json). |
