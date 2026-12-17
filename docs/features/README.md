@@ -4,7 +4,7 @@ One file per feature. They expand [`../PRD.md`](../PRD.md) §5 and must stay con
 NFRs (§7), data requirements (§8) and metrics (§9), and with every decision in [`../decisions.md`](../decisions.md).
 Looks and motion are decided in `DESIGN.md`, not here; these files say **what** must happen.
 
-Status: **draft for owner review** (2026-12-17). Owner questions are collected at the end of this file.
+Status: **approved** (2026-12-17). The owner accepted every proposed default in the question table at the end of this file; the defaults are now decisions.
 
 ## Index
 
