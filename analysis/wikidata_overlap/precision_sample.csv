@@ -1,0 +1,151 @@
+sample_id,tier,score,country_agree,dish_id,canonical_name,our_country,meal_role,qid,wd_label,wd_countries,wd_course_group,verdict
+1,exact,100.0,same_country,SEU-IT-103/ref,Arancini,Italy,snack,Q3621271,Arancini,Italy,sweet,same
+2,exact,100.0,different,NEU-UK-014/ref,Irish stew,Ireland,main,Q755730,Irish stew,Republic of Ireland,main_like,same
+3,exact,100.0,same_country,NEU-CEE-080/ref,Kürtőskalács,Hungary,snack,Q1688949,kürtőskalács,Hungary; Székely Land,sweet,same
+4,exact,100.0,same_country,NEU-UK-001/ref,Fish and chips,United Kingdom,main,Q203925,fish and chips,Australia; Canada; England; India; New Zealand; Norway; South Africa; United Kingdom; United States,main_like,same
+5,exact,100.0,same_country,AM-US-045/ref,Brunswick stew,United States,main,Q994169,Brunswick stew,United States,main_like,same
+6,exact,100.0,different,AM-US-021/ref,Meatloaf,United States,main,Q3807565,meatloaf,Czech Republic; Germany,main_like,same
+7,exact,100.0,same_country,EA-KR-012/ref,Bulgogi,South Korea,main,Q683682,bulgogi,Korea,main_like,same
+8,exact,100.0,same_country,SEA-MSI-043/ref,Ayam penyet,Indonesia,main,Q16934675,ayam penyet,Indonesia,main_like,same
+9,exact,100.0,same_country,EA-CN-004/ref,Twice-cooked pork,China,main,Q3238049,twice cooked pork,China,main_like,same
+10,exact,100.0,same_country,SEA-MSI-019/ref,Black pepper crab,Singapore,main,Q4922421,black pepper crab,Singapore,main_like,same
+11,exact,100.0,same_country,EA-JP-034/ref,Chawanmushi,Japan,side,Q1068574,chawanmushi,Japan,maybe_main,same
+12,exact,100.0,same_country,ME-TR-013/ref,Balık ekmek,Türkiye,main,Q17355815,balık ekmek,Turkey,maybe_main,same
+13,exact,100.0,same_country,NEU-CEE-077/ref,Pączki,Poland,seasonal,Q2186681,pączki,Poland,sweet,same
+14,exact,100.0,wd_no_country,NEU-DE-019/ref,Tiroler Gröstl,Austria,main,Q668269,Tiroler Gröstl,,maybe_main,same
+15,exact,100.0,same_country,SEU-IB-042/ref,Francesinha,Portugal,main,Q732,Francesinha,Portugal,maybe_main,same
+16,exact,100.0,same_country,AM-AND-035/ref,Parihuela,Peru,main,Q64555345,Parihuela,Peru,main_like,same
+17,exact,100.0,wd_no_country,AM-US-080/ref,Apple pie,United States,dessert,Q1068034,apple pie,,sweet,same
+18,exact,100.0,same_country,NEU-NO-014/ref,Raggmunk,Sweden,main,Q56345566,raggmunk,Sweden,maybe_main,same
+19,exact,100.0,same_country,ME-TR-052/ref,Gözleme,Türkiye,snack,Q1031787,gözleme,Turkey,bread_pastry,same
+20,exact,100.0,different,EA-CN-140/ref,Shanghai fried noodles,China,main,Q7224024,Shanghai fried noodles,People's Republic of China,unclassified,same
+21,exact,100.0,same_country,AM-MX-006/ref,Birria,Mexico,main,Q4916959,birria,Mexico,main_like,same
+22,exact,100.0,same_country,AM-US-089/ref,Pumpkin pie,United States,seasonal,Q2118270,pumpkin pie,United States,sweet,same
+23,exact,100.0,same_country,AM-CAR-013/ref,Mofongo,Puerto Rico,main,Q908963,Mofongo,Puerto Rico,unclassified,same
+24,exact,100.0,same_country,AF-EA-028/ref,Romazava,Madagascar,main,Q3441149,Romazava,Madagascar,main_like,same
+25,exact,100.0,different,NEU-CEE-021/ref,Shchi,Russia,main,Q34292,shchi,Russian Empire,main_like,same
+26,exact,100.0,same_country,SA-IN-148/ref,Kheer,India,dessert,Q59134,kheer,India,sweet,same
+27,exact,100.0,different,OD-DI-012/ref,Mongolian beef,United States,main,Q6899667,Mongolian beef,Taiwan,main_like,same
+28,exact,100.0,same_country,AM-CAR-025/ref,Bake and shark,Trinidad and Tobago,main,Q15785303,Bake and Shark,Trinidad and Tobago,main_like,same
+29,exact,100.0,same_country,ME-TR-034/ref,Tokat kebabı,Türkiye,main,Q6049723,Tokat kebabı,Turkey,main_like,same
+30,exact,100.0,same_country,SEA-PH-004/ref,Lechon,Philippines,main,Q119778178,lechon,Philippines,main_like,same
+31,exact,100.0,same_country,AF-EA-017/ref,Luwombo,Uganda,main,Q123171413,Luwombo,Uganda,main_like,same
+32,exact,100.0,same_country,ME-GULF-007/ref,Masgouf,Iraq,main,Q3297247,Masgouf,Iraq,main_like,same
+33,exact,100.0,same_country,SEA-MCL-025/ref,Khao poon,Laos,main,Q4926371,Khao poon,Laos,main_like,same
+34,exact,100.0,same_country,ME-TR-027/ref,Cağ kebabı,Türkiye,main,Q5055611,Cağ kebabı,Turkey,main_like,same
+35,exact,100.0,different,AM-CAR-003/ref,Curry goat,Jamaica,main,Q5195230,curry goat,India,main_like,same
+36,exact,100.0,same_country,ME-CA-039/ref,Lavash,Armenia,side,Q909438,lavash,Armenia; Middle East,bread_pastry,same
+37,exact,100.0,wd_no_country,AF-NA-020/ref,Berkoukes,Algeria,main,Q2897203,berkoukes,,unclassified,same
+38,exact,100.0,different,OD-DI-033/ref,Egg roll,United States,small plate,Q4103048,egg roll,Vietnam,maybe_main,same
+39,exact,100.0,same_country,SEU-IB-023/ref,Migas,Spain,main,Q957776,Migas,Spain,unclassified,same
+40,exact,100.0,same_country,EA-KR-021/ref,Naengmyeon,South Korea,main,Q715084,naengmyeon,Korea; North Korea,main_like,same
+41,exact,100.0,different,OD-DI-013/ref,Lemon chicken,United Kingdom,main,Q1074136,lemon chicken,People's Republic of China,main_like,same
+42,exact,100.0,same_region,ME-LEV-057/ref,Jachnun,Israel,snack,Q1960279,Jachnun,Yemen,bread_pastry,same
+43,exact,100.0,same_country,ME-IR-009/ref,Ash reshteh,Iran,main,Q4804429,Ash Reshteh,Iran,main_like,same
+44,exact,100.0,same_country,SA-OSA-004/ref,Chapli kebab,Pakistan,main,Q28169436,chapli kebab,Pakistan,main_like,same
+45,exact,100.0,different,NEU-CEE-050/ref,Kačamak,Montenegro,main,Q15635457,Kačamak,Turkey,maybe_main,same
+46,exact,100.0,same_country,NEU-CEE-069/ref,Banitsa,Bulgaria,snack,Q2009256,banitsa,Bulgaria,maybe_main,same
+47,exact,100.0,wd_no_country,AM-CAM-019/ref,Subanik,Guatemala,main,Q30588426,Subanik,,main_like,same
+48,exact,100.0,same_country,EA-KR-069/ref,Nakji bokkeum,South Korea,main,Q6960656,Nakji bokkeum,Korea,main_like,same
+49,exact,100.0,unknown,ME-CA-007/ref,Shashlik,,main,Q15181,shashlik,Central Asia,main_like,same
+50,exact,100.0,same_country,EA-KR-004/ref,Doenjang jjigae,South Korea,main,Q703015,doenjang-jjigae,Korea,main_like,same
+51,alias,100.0,same_country,AF-WA-045/ref,Oha soup,Nigeria,main,Q107357988,Ofe Oha,Nigeria,main_like,same
+52,alias,100.0,same_country,ME-TR-054/ref,Midye dolma,Türkiye,snack,Q12810864,Stuffed mussels,Turkey,main_like,same
+53,alias,100.0,same_country,AM-AND-049/ref,Hallacas,Venezuela,seasonal,Q3085085,hallaca,Venezuela,unclassified,same
+54,alias,100.0,same_country,ME-TR-045/ref,Zeytinyağlı enginar,Türkiye,main,Q12809407,stuffed artichoke,Turkey,unclassified,variant
+55,alias,100.0,same_country,SA-IN-059/ref,Kathi roll,India,main,Q6377352,kati roll,India,unclassified,same
+56,alias,100.0,same_country,SEA-PH-022/ref,Pinapaitan,Philippines,main,Q12969195,papaitan,Philippines,main_like,same
+57,alias,100.0,wd_no_country,EA-JP-071/ref,Inari sushi,Japan,snack,Q874397,inarizushi,,main_like,same
+58,alias,100.0,same_country,SEA-TH-029/ref,Rad na,Thailand,main,Q2911553,rat na,Thailand,main_like,same
+59,alias,100.0,same_country,AF-WA-010/ref,Afang soup,Nigeria,main,Q30599785,Afang,Nigeria,main_like,same
+60,alias,100.0,same_country,SEU-IT-006/ref,Puttanesca,Italy,main,Q60823349,sugo alla puttanesca,Italy,drink_sauce,variant
+61,alias,100.0,same_country,NEU-CEE-014/ref,Halászlé,Hungary,main,Q268114,fisherman's soup,Hungary,main_like,same
+62,alias,100.0,same_country,AF-EA-009/ref,Genfo,Ethiopia,main,Q1320701,Ga'at,Eritrea; Ethiopia,maybe_main,same
+63,alias,100.0,wd_no_country,EA-JP-068/ref,Japanese cheesecake,Japan,dessert,Q19376103,soufflé-style cheesecake,,sweet,same
+64,alias,100.0,different,ME-TR-038/ref,Kokoreç,Türkiye,main,Q933433,Kokoretsi,Byzantine Empire,main_like,same
+65,alias,100.0,different,ME-GULF-022/ref,Luqaimat,United Arab Emirates,dessert,Q586307,lokma,Egypt; Greece; Iraq; Syria; Turkey,unclassified,variant
+66,alias,100.0,wd_no_country,AF-WA-059/ref,Dodo,Nigeria,side,Q5503628,fried plantain,,unclassified,same
+67,alias,100.0,same_country,AM-US-071/ref,Mac and cheese,United States,side,Q378341,macaroni and cheese,Canada; United Kingdom; United States,main_like,same
+68,alias,100.0,wd_no_country,AM-BSC-053/ref,Pastel (Brazilian),Brazil,snack,Q747457,empanada,,maybe_main,variant
+69,alias,100.0,same_country,EA-JP-093/ref,Hiyajiru,Japan,main,Q11395307,hiyashiru,Japan,main_like,same
+70,alias,100.0,same_country,AF-WA-052/ref,Nkwobi,Nigeria,small plate,Q107356970,Spicy cow foot,Nigeria,main_like,same
+71,alias,100.0,different,AM-BSC-056/ref,Pudim de leite,Brazil,dessert,Q56315793,pudim,Portugal,sweet,variant
+72,alias,100.0,same_country,SEA-MSI-040/ref,Gulai kambing,Indonesia,main,Q96755419,goat gulai,Indonesia,main_like,same
+73,alias,100.0,wd_no_country,NEU-UK-002/ref,Full English breakfast,United Kingdom,main,Q73989,English breakfast,,main_like,same
+74,alias,100.0,same_region,NEU-DE-007/ref,Rinderrouladen,Germany,main,Q9293083,Rinderroulade,Bohemia; Switzerland,main_like,same
+75,alias,100.0,same_country,EA-JP-007/ref,Nigiri sushi,Japan,main,Q10860102,nigirizushi,Japan,main_like,same
+76,alias,100.0,same_country,SEU-FR-023/ref,Salade niçoise,France,main,Q209486,Niçard salad,France,main_like,same
+77,alias,100.0,same_country,EA-JP-008/ref,Maki sushi,Japan,main,Q5739461,makizushi,Japan,main_like,same
+78,alias,100.0,different,SEA-TH-044/ref,Yen ta fo,Thailand,main,Q713892,yong tau foo,People's Republic of China,main_like,variant
+79,alias,100.0,different,AF-NA-038/ref,Molokhia,Egypt,main,Q2905196,Mulukhiyah,Ancient Egypt,unclassified,same
+80,alias,100.0,same_country,SA-IN-100/ref,Mor kuzhambu,India,main,Q24885167,Buttermilk curry,India,main_like,same
+81,alias,100.0,different,AF-EA-032/ref,Sambusa,Somalia,snack,Q491517,samosa,Middle East,maybe_main,variant
+82,alias,100.0,wd_no_country,SEU-IB-025/ref,Pescaíto frito,Spain,main,Q3080606,Pescado frito,,main_like,same
+83,alias,100.0,wd_no_country,AM-US-094/ref,Doughnuts,United States,snack,Q192783,doughnut,,sweet,same
+84,alias,100.0,same_country,OD-DI-019/ref,Spaghetti and meatballs,United States,main,Q7572829,spaghetti with meatballs,United States,main_like,same
+85,alias,100.0,same_country,AM-AND-043/ref,Papa a la huancaína,Peru,side,Q432308,Papa a la Hancaina,Peru,maybe_main,same
+86,alias,100.0,same_country,SEA-MCL-006/ref,Nangyi thoke,Myanmar,main,Q6962244,nan gyi thohk,Myanmar,side_snack,same
+87,alias,100.0,same_country,EA-JP-090/ref,Tenshinhan,Japan,main,Q1132679,Tenshindon,Japan,main_like,same
+88,alias,100.0,same_country,EA-CN-059/ref,Three-cup chicken,Taiwan,main,Q708972,sanbeiji,China; People's Republic of China,main_like,same
+89,alias,100.0,same_country,SEA-TH-042/ref,Khao yam,Thailand,main,Q5250962,Nasi Kerabu,Malaysia; Thailand,main_like,same
+90,alias,100.0,same_country,AM-MX-019/ref,Sopa de lima,Mexico,main,Q28155493,Lime soup,Mexico,main_like,same
+91,alias,100.0,same_country,ME-LEV-017/ref,Kousa mahshi,Lebanon,main,Q6434737,stuffed squash,Cyprus; Egypt; Israel; Italy; Jordan; Lebanon; Palestine; Turkey,main_like,same
+92,alias,100.0,same_country,ME-TR-030/ref,İzmir köfte,Türkiye,main,Q1584788,Smyrna meatballs,Turkey,main_like,same
+93,alias,100.0,same_country,EA-KR-046/ref,Gopchang gui,South Korea,main,Q911117,gopchang,Korea; South Korea,unclassified,variant
+94,alias,100.0,different,EA-CN-116/ref,Tea-smoked duck,China,main,Q1006977,zhangcha duck,People's Republic of China,unclassified,same
+95,alias,100.0,same_country,EA-KR-031/ref,Patbingsu,South Korea,dessert,Q493784,bingsu,Korea,sweet,variant
+96,alias,100.0,different,ME-LEV-007/ref,Mujaddara,Lebanon,main,Q2663815,mujadara,Cyprus; Levant; Palestine,main_like,same
+97,alias,100.0,same_country,ME-TR-002/ref,Adana kebap,Türkiye,main,Q352253,Adana kebabı,Turkey,main_like,same
+98,alias,100.0,same_region,SEA-TH-013/ref,Gai yang,Thailand,main,Q492642,kai yang,Laos,main_like,same
+99,alias,100.0,same_country,SA-IN-077/ref,Matar paneer,India,main,Q6789614,Mattar paneer,India,unclassified,same
+100,alias,100.0,same_country,SEA-MSI-035/ref,Mie goreng (Javanese),Indonesia,main,Q1188729,mie goreng,Indonesia,main_like,same
+101,fuzzy_high,92.3,same_country,AF-NA-045/ref,Besarah,Egypt,main,Q5729169,Bissara,Ancient Egypt; Egypt,main_like,same
+102,fuzzy_high,92.3,same_country,SEU-IB-067/ref,Churros,Spain,snack,Q727605,churro,Portugal; Spain,sweet,same
+103,fuzzy_high,96.3,same_country,OD-OC-023/ref,Anzac biscuits,Australia,dessert,Q2560689,Anzac biscuit,Australia; New Zealand,sweet,same
+104,fuzzy_high,96.0,same_country,SA-OSA-043/ref,Shatkora beef,Bangladesh,main,Q91294657,satkara beef,Bangladesh,main_like,same
+105,fuzzy_high,93.3,same_country,AM-MX-080/ref,Molletes,Mexico,snack,Q110953641,mollete,Mexico,unclassified,same
+106,fuzzy_high,92.3,same_country,SEA-MCL-015/ref,Nom banh chok,Cambodia,main,Q19695011,num banhchok,Cambodia,main_like,same
+107,fuzzy_high,96.3,same_country,SEA-TH-034/ref,Pad prik khing,Thailand,main,Q7181083,phat phrik khing,Thailand,main_like,same
+108,fuzzy_high,94.1,same_country,SA-OSA-035/ref,Garudhiya,Maldives,main,Q5524478,Garudiya,Maldives,main_like,same
+109,fuzzy_high,92.3,same_country,AM-CAM-001/ref,Pupusas,El Salvador,main,Q612128,pupusa,El Salvador,bread_pastry,same
+110,fuzzy_high,92.3,same_country,NEU-CEE-006/ref,Svíčková na smetaně,Czechia,main,Q3489093,Svíčková,Czech Republic,main_like,same
+111,fuzzy_high,93.3,same_country,AM-AND-044/ref,Salteñas,Bolivia,snack,Q980388,salteña,Bolivia,maybe_main,same
+112,fuzzy_high,95.7,same_country,SEA-TH-052/ref,Khanom krok,Thailand,dessert,Q17061549,Khanom khrok,Thailand,sweet,same
+113,fuzzy_high,92.3,same_country,AM-MX-058/ref,Flautas,Mexico,main,Q2393807,taquito,Mexico,unclassified,variant
+114,fuzzy_high,95.2,same_country,SEA-MSI-018/ref,Chili crab,Singapore,main,Q841908,chilli crab,Singapore,main_like,same
+115,fuzzy_high,91.7,same_country,SEU-IT-096/ref,Sfogliatella,Italy,dessert,Q662189,sfogliatelle,Italy,bread_pastry,same
+116,fuzzy_high,92.3,same_country,SEA-TH-040/ref,Gaeng tai pla,Thailand,main,Q251162,kaeng tai pla,Thailand,main_like,same
+117,fuzzy_high,93.3,same_country,SEA-VN-044/ref,Bún chay,Vietnam,main,Q50634,Bun cha,Vietnam,unclassified,wrong
+118,fuzzy_high,94.7,same_country,ME-IR-035/ref,Sholeh zard,Iran,dessert,Q20987994,sholezard,Iran,sweet,same
+119,fuzzy_high,92.3,same_country,AF-NA-024/ref,Doubara,Algeria,main,Q3033269,Dobara (Algerian dish),Algeria,unclassified,same
+120,fuzzy_high,93.3,same_country,AM-BSC-041/ref,Cuscuz paulista,Brazil,main,Q48877725,cuzcuz Paulista,Brazil,unclassified,same
+121,fuzzy_high,92.9,same_country,SA-IN-011/ref,Baingan bharta,India,main,Q154872,baingan bartha,India,unclassified,same
+122,fuzzy_high,93.3,same_country,AM-AND-031/ref,Cachapas,Venezuela,main,Q1025010,Cachapa,Venezuela,bread_pastry,same
+123,fuzzy_high,97.0,same_country,SEU-IB-052/ref,Açorda alentejana,Portugal,main,Q7309432,Açorda,Portugal,main_like,variant
+124,fuzzy_high,93.3,same_country,ME-TR-024/ref,Tantuni,Türkiye,main,Q382655,Tantouni,Turkey,main_like,same
+125,fuzzy_high,96.0,same_country,SEU-IB-017/ref,Caldo gallego,Spain,main,Q1026488,Caldo galego,Spain,main_like,same
+126,fuzzy_high,91.4,same_country,SEU-IT-099/ref,Cassata siciliana,Italy,dessert,Q1048282,Cassata siciliana PAT,Italy,sweet,same
+127,fuzzy_high,92.3,same_country,EA-CN-044/ref,Lanzhou beef noodles,China,main,Q6127173,Lanzhou beef noodle soup,People's Republic of China; Taiwan,main_like,same
+128,fuzzy_high,92.3,same_country,SEA-VN-042/ref,Bún mọc,Vietnam,main,Q5005251,Bún ốc,Vietnam,main_like,wrong
+129,fuzzy_high,94.1,same_country,SEU-IT-101/ref,Cantucci,Italy,dessert,Q769635,Biscotti,Italy,sweet,same
+130,fuzzy_high,93.3,same_country,EA-CN-073/ref,Tea eggs,China,snack,Q697089,tea egg,China; People's Republic of China; Taiwan,maybe_main,same
+131,fuzzy_high,95.2,same_country,NEU-DE-006/ref,Maultaschen,Germany,main,Q20055,Maultasche,Germany,main_like,same
+132,fuzzy_high,90.9,same_country,OD-DI-029/ref,Tacos árabes,Mexico,main,Q111365597,Taco árabe,Mexico,maybe_main,same
+133,fuzzy_high,92.3,same_country,NEU-DE-041/ref,Brezel,Germany,snack,Q160525,pretzel,Germany; Southern Germany,bread_pastry,same
+134,fuzzy_high,100.0,same_country,SA-IN-041/ref,Chettinad chicken,India,main,Q17065342,Chicken Chettinad,India,main_like,same
+135,fuzzy_high,93.3,same_country,SA-IN-015/ref,Gushtaba,India,main,Q16573500,Gushtab,India,main_like,same
+136,fuzzy_high,94.7,same_country,SEU-FR-070/ref,Madeleines,France,dessert,Q604408,madeleine,France; Spain,sweet,same
+137,fuzzy_high,97.0,same_country,NEU-CEE-057/ref,Pozharsky cutlets,Russia,main,Q4368675,Pozharsky cutlet,Russia,main_like,same
+138,fuzzy_high,93.2,same_country,EA-CN-137/ref,Salted fish and chicken fried rice,China,main,Q38247865,fried rice with salted fish and chicken,Hong Kong,main_like,same
+139,fuzzy_high,93.8,same_country,SEU-IB-047/ref,Sardinhas assadas,Portugal,main,Q10368446,grilled sardines,Portugal,main_like,same
+140,fuzzy_high,100.0,same_country,SEU-IT-022/ref,Pizza diavola,Italy,main,Q132190451,diavola pizza,Italy,unclassified,same
+141,fuzzy_high,100.0,same_country,NEU-DE-026/ref,Stamppot boerenkool,Netherlands,main,Q115819779,Boerenkool stamppot,Netherlands,unclassified,same
+142,fuzzy_high,100.0,same_country,AF-WA-023/ref,Yassa poulet,Senegal,main,Q114290659,chicken yassa,Senegal,main_like,same
+143,fuzzy_high,97.7,same_country,AM-US-084/ref,Chocolate chip cookies,United States,dessert,Q14169302,chocolate chip cookie,United States,sweet,same
+144,fuzzy_high,93.3,same_country,AM-AND-052/ref,Tequeños,Venezuela,snack,Q2834371,Tequeño,Venezuela,bread_pastry,same
+145,fuzzy_high,92.3,same_country,AF-NA-055/ref,Mhajeb,Algeria,snack,Q17634577,mahjouba,Algeria,bread_pastry,same
+146,fuzzy_high,93.3,same_country,AM-MX-077/ref,Tostadas,Mexico,small plate,Q3280441,tostada,Mexico,unclassified,same
+147,fuzzy_high,90.9,same_country,AM-AND-045/ref,Arepas,Colombia,snack,Q642702,arepa,Colombia; Venezuela,unclassified,same
+148,fuzzy_high,91.7,same_country,SEA-MCL-016/ref,Samlor machu,Cambodia,main,Q7409623,Samlar machu,Cambodia,main_like,same
+149,fuzzy_high,92.3,same_country,SEA-VN-024/ref,Bún cá,Vietnam,main,Q50634,Bun cha,Vietnam,unclassified,wrong
+150,fuzzy_high,95.7,same_country,SEU-FR-069/ref,Profiteroles,France,dessert,Q1152821,profiterole,France,sweet,same

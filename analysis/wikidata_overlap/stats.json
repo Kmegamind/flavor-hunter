@@ -1,0 +1,715 @@
+{
+ "n_ours": 2237,
+ "n_wd_raw": 15860,
+ "n_wd_noise": 1629,
+ "n_wd_clean": 14231,
+ "missing_category_queries": [],
+ "wd_noise_reasons": [
+  [
+   "Papa Louie special recipe (video game)",
+   529
+  ],
+  [
+   "food brand",
+   446
+  ],
+  [
+   "trademark",
+   282
+  ],
+  [
+   "chocolate bar",
+   121
+  ],
+  [
+   "product",
+   108
+  ],
+  [
+   "type of pasta (shape)",
+   107
+  ],
+  [
+   "brand",
+   81
+  ],
+  [
+   "candy bar",
+   81
+  ],
+  [
+   "Jolly Rancher flavour",
+   74
+  ],
+  [
+   "fictional food",
+   71
+  ],
+  [
+   "archaeological find",
+   55
+  ],
+  [
+   "cuisine",
+   53
+  ],
+  [
+   "food ingredient",
+   46
+  ],
+  [
+   "food product",
+   39
+  ]
+ ],
+ "wd_course_group": {
+  "main_like": 4494,
+  "sweet": 3515,
+  "unclassified": 2685,
+  "bread_pastry": 1555,
+  "maybe_main": 1358,
+  "side_snack": 402,
+  "drink_sauce": 222
+ },
+ "wd_course_x_country": {
+  "bread_pastry": {
+   "false": 511,
+   "true": 1044
+  },
+  "drink_sauce": {
+   "false": 88,
+   "true": 134
+  },
+  "main_like": {
+   "false": 2018,
+   "true": 2476
+  },
+  "maybe_main": {
+   "false": 717,
+   "true": 641
+  },
+  "side_snack": {
+   "false": 120,
+   "true": 282
+  },
+  "sweet": {
+   "false": 1483,
+   "true": 2032
+  },
+  "unclassified": {
+   "false": 1123,
+   "true": 1562
+  }
+ },
+ "wd_course_x_wellknown": {
+  "bread_pastry": {
+   "false": 558,
+   "true": 997
+  },
+  "drink_sauce": {
+   "false": 63,
+   "true": 159
+  },
+  "main_like": {
+   "false": 1846,
+   "true": 2648
+  },
+  "maybe_main": {
+   "false": 622,
+   "true": 736
+  },
+  "side_snack": {
+   "false": 131,
+   "true": 271
+  },
+  "sweet": {
+   "false": 1208,
+   "true": 2307
+  },
+  "unclassified": {
+   "false": 1206,
+   "true": 1479
+  }
+ },
+ "wd_course_x_matched": {
+  "bread_pastry": {
+   "false": 1479,
+   "true": 76
+  },
+  "drink_sauce": {
+   "false": 209,
+   "true": 13
+  },
+  "main_like": {
+   "false": 3792,
+   "true": 702
+  },
+  "maybe_main": {
+   "false": 1232,
+   "true": 126
+  },
+  "side_snack": {
+   "false": 361,
+   "true": 41
+  },
+  "sweet": {
+   "false": 3380,
+   "true": 135
+  },
+  "unclassified": {
+   "false": 2448,
+   "true": 237
+  }
+ },
+ "wd_mains_total": 5852,
+ "wd_mains_with_country": 3117,
+ "wd_mains_with_country_wellknown": 2387,
+ "wd_mains_unmatched_with_country_wellknown": 1712,
+ "wd_new_mains_top_countries": {
+  "United States": 149,
+  "Japan": 145,
+  "Italy": 137,
+  "China": 122,
+  "Indonesia": 121,
+  "France": 80,
+  "India": 64,
+  "Korea": 64,
+  "Spain": 53,
+  "United Kingdom": 53,
+  "Philippines": 50,
+  "Germany": 40,
+  "Mexico": 39,
+  "Turkey": 35,
+  "Austria": 25,
+  "Poland": 20,
+  "Portugal": 20,
+  "Malaysia": 18,
+  "Thailand": 17,
+  "Nigeria": 17,
+  "Peru": 16,
+  "Vietnam": 16,
+  "Sweden": 15,
+  "Canada": 14,
+  "Brazil": 14,
+  "Hungary": 12,
+  "Iran": 12,
+  "Belarus": 12,
+  "Chile": 11,
+  "Russia": 10,
+  "Denmark": 9,
+  "Switzerland": 8,
+  "Singapore": 8,
+  "Finland": 7,
+  "Ireland": 7,
+  "Belgium": 7,
+  "Norway": 7,
+  "Greece": 7,
+  "Croatia": 7,
+  "Netherlands": 7
+ },
+ "wd_main_like_new": 1306,
+ "ours_best_tier": {
+  "exact": 1038,
+  "fuzzy_review": 283,
+  "related_contains": 167,
+  "alias": 161,
+  "fuzzy_high": 75
+ },
+ "ours_matched_strong": 1274,
+ "agree_by_tier_ours": {
+  "alias": {
+   "different": 16,
+   "same_country": 115,
+   "same_region": 9,
+   "unknown": 0,
+   "wd_no_country": 21
+  },
+  "exact": {
+   "different": 47,
+   "same_country": 805,
+   "same_region": 32,
+   "unknown": 4,
+   "wd_no_country": 150
+  },
+  "fuzzy_high": {
+   "different": 0,
+   "same_country": 75,
+   "same_region": 0,
+   "unknown": 0,
+   "wd_no_country": 0
+  },
+  "fuzzy_review": {
+   "different": 69,
+   "same_country": 95,
+   "same_region": 18,
+   "unknown": 2,
+   "wd_no_country": 99
+  },
+  "related_contains": {
+   "different": 0,
+   "same_country": 112,
+   "same_region": 0,
+   "unknown": 0,
+   "wd_no_country": 55
+  }
+ },
+ "ours_mealrole_x_tier": {
+  "dessert": {
+   "alias": 16,
+   "exact": 82,
+   "fuzzy_high": 10,
+   "fuzzy_review": 13,
+   "related_contains": 4,
+   "unmatched": 15
+  },
+  "main": {
+   "alias": 112,
+   "exact": 745,
+   "fuzzy_high": 50,
+   "fuzzy_review": 219,
+   "related_contains": 144,
+   "unmatched": 410
+  },
+  "seasonal": {
+   "alias": 5,
+   "exact": 33,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 2,
+   "unmatched": 9
+  },
+  "side": {
+   "alias": 9,
+   "exact": 50,
+   "fuzzy_high": 3,
+   "fuzzy_review": 12,
+   "related_contains": 6,
+   "unmatched": 22
+  },
+  "small plate": {
+   "alias": 11,
+   "exact": 44,
+   "fuzzy_high": 1,
+   "fuzzy_review": 14,
+   "related_contains": 4,
+   "unmatched": 24
+  },
+  "snack": {
+   "alias": 8,
+   "exact": 84,
+   "fuzzy_high": 11,
+   "fuzzy_review": 23,
+   "related_contains": 7,
+   "unmatched": 33
+  }
+ },
+ "ours_region_x_tier": {
+  "Andean": {
+   "alias": 5,
+   "exact": 19,
+   "fuzzy_high": 4,
+   "fuzzy_review": 6,
+   "related_contains": 5,
+   "unmatched": 14
+  },
+  "Brazil & Southern Cone": {
+   "alias": 5,
+   "exact": 38,
+   "fuzzy_high": 2,
+   "fuzzy_review": 6,
+   "related_contains": 9,
+   "unmatched": 7
+  },
+  "Canada": {
+   "alias": 0,
+   "exact": 9,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 2
+  },
+  "Caribbean": {
+   "alias": 1,
+   "exact": 25,
+   "fuzzy_high": 0,
+   "fuzzy_review": 9,
+   "related_contains": 2,
+   "unmatched": 10
+  },
+  "Central America": {
+   "alias": 0,
+   "exact": 14,
+   "fuzzy_high": 1,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 9
+  },
+  "Central Asia & Caucasus": {
+   "alias": 6,
+   "exact": 18,
+   "fuzzy_high": 2,
+   "fuzzy_review": 4,
+   "related_contains": 0,
+   "unmatched": 10
+  },
+  "Central/Eastern Europe & Balkans": {
+   "alias": 6,
+   "exact": 49,
+   "fuzzy_high": 3,
+   "fuzzy_review": 6,
+   "related_contains": 3,
+   "unmatched": 13
+  },
+  "China": {
+   "alias": 15,
+   "exact": 60,
+   "fuzzy_high": 7,
+   "fuzzy_review": 21,
+   "related_contains": 14,
+   "unmatched": 51
+  },
+  "Diaspora & fusion": {
+   "alias": 2,
+   "exact": 19,
+   "fuzzy_high": 1,
+   "fuzzy_review": 4,
+   "related_contains": 5,
+   "unmatched": 6
+  },
+  "East Africa": {
+   "alias": 3,
+   "exact": 17,
+   "fuzzy_high": 0,
+   "fuzzy_review": 1,
+   "related_contains": 4,
+   "unmatched": 16
+  },
+  "France": {
+   "alias": 3,
+   "exact": 41,
+   "fuzzy_high": 5,
+   "fuzzy_review": 4,
+   "related_contains": 6,
+   "unmatched": 22
+  },
+  "German-speaking": {
+   "alias": 2,
+   "exact": 33,
+   "fuzzy_high": 3,
+   "fuzzy_review": 4,
+   "related_contains": 3,
+   "unmatched": 9
+  },
+  "Greece & Cyprus": {
+   "alias": 1,
+   "exact": 24,
+   "fuzzy_high": 1,
+   "fuzzy_review": 4,
+   "related_contains": 3,
+   "unmatched": 8
+  },
+  "Gulf, Iraq, Yemen": {
+   "alias": 3,
+   "exact": 11,
+   "fuzzy_high": 0,
+   "fuzzy_review": 4,
+   "related_contains": 0,
+   "unmatched": 12
+  },
+  "Iberia": {
+   "alias": 3,
+   "exact": 35,
+   "fuzzy_high": 4,
+   "fuzzy_review": 9,
+   "related_contains": 5,
+   "unmatched": 18
+  },
+  "India": {
+   "alias": 7,
+   "exact": 51,
+   "fuzzy_high": 4,
+   "fuzzy_review": 30,
+   "related_contains": 15,
+   "unmatched": 49
+  },
+  "Iran": {
+   "alias": 2,
+   "exact": 14,
+   "fuzzy_high": 1,
+   "fuzzy_review": 5,
+   "related_contains": 3,
+   "unmatched": 15
+  },
+  "Italy": {
+   "alias": 4,
+   "exact": 54,
+   "fuzzy_high": 4,
+   "fuzzy_review": 19,
+   "related_contains": 16,
+   "unmatched": 24
+  },
+  "Japan": {
+   "alias": 11,
+   "exact": 67,
+   "fuzzy_high": 1,
+   "fuzzy_review": 10,
+   "related_contains": 1,
+   "unmatched": 7
+  },
+  "Korea": {
+   "alias": 4,
+   "exact": 61,
+   "fuzzy_high": 0,
+   "fuzzy_review": 3,
+   "related_contains": 6,
+   "unmatched": 9
+  },
+  "Levant": {
+   "alias": 5,
+   "exact": 23,
+   "fuzzy_high": 0,
+   "fuzzy_review": 9,
+   "related_contains": 4,
+   "unmatched": 16
+  },
+  "Malaysia, Singapore, Indonesia": {
+   "alias": 5,
+   "exact": 44,
+   "fuzzy_high": 1,
+   "fuzzy_review": 5,
+   "related_contains": 8,
+   "unmatched": 10
+  },
+  "Mexico": {
+   "alias": 4,
+   "exact": 35,
+   "fuzzy_high": 7,
+   "fuzzy_review": 16,
+   "related_contains": 9,
+   "unmatched": 21
+  },
+  "Myanmar, Cambodia, Laos": {
+   "alias": 3,
+   "exact": 10,
+   "fuzzy_high": 2,
+   "fuzzy_review": 7,
+   "related_contains": 2,
+   "unmatched": 7
+  },
+  "Nordic": {
+   "alias": 1,
+   "exact": 15,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 0,
+   "unmatched": 14
+  },
+  "North Africa": {
+   "alias": 1,
+   "exact": 29,
+   "fuzzy_high": 5,
+   "fuzzy_review": 12,
+   "related_contains": 1,
+   "unmatched": 17
+  },
+  "Oceania & Pacific": {
+   "alias": 0,
+   "exact": 4,
+   "fuzzy_high": 2,
+   "fuzzy_review": 10,
+   "related_contains": 2,
+   "unmatched": 9
+  },
+  "Other South Asia": {
+   "alias": 0,
+   "exact": 16,
+   "fuzzy_high": 2,
+   "fuzzy_review": 14,
+   "related_contains": 6,
+   "unmatched": 26
+  },
+  "Philippines": {
+   "alias": 2,
+   "exact": 23,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 7,
+   "unmatched": 7
+  },
+  "Southern & Central Africa": {
+   "alias": 3,
+   "exact": 14,
+   "fuzzy_high": 1,
+   "fuzzy_review": 1,
+   "related_contains": 0,
+   "unmatched": 14
+  },
+  "Thailand": {
+   "alias": 17,
+   "exact": 12,
+   "fuzzy_high": 5,
+   "fuzzy_review": 8,
+   "related_contains": 3,
+   "unmatched": 15
+  },
+  "Turkey": {
+   "alias": 14,
+   "exact": 29,
+   "fuzzy_high": 1,
+   "fuzzy_review": 6,
+   "related_contains": 3,
+   "unmatched": 7
+  },
+  "UK & Ireland": {
+   "alias": 4,
+   "exact": 25,
+   "fuzzy_high": 0,
+   "fuzzy_review": 4,
+   "related_contains": 4,
+   "unmatched": 4
+  },
+  "United States": {
+   "alias": 10,
+   "exact": 50,
+   "fuzzy_high": 1,
+   "fuzzy_review": 13,
+   "related_contains": 7,
+   "unmatched": 13
+  },
+  "Vietnam": {
+   "alias": 0,
+   "exact": 22,
+   "fuzzy_high": 3,
+   "fuzzy_review": 17,
+   "related_contains": 3,
+   "unmatched": 10
+  },
+  "West Africa": {
+   "alias": 9,
+   "exact": 28,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 6,
+   "unmatched": 12
+  }
+ },
+ "mealrole_vs_wdgroup": {
+  "dessert": {
+   "bread_pastry": 10,
+   "drink_sauce": 0,
+   "main_like": 0,
+   "maybe_main": 1,
+   "side_snack": 0,
+   "sweet": 91,
+   "unclassified": 6
+  },
+  "main": {
+   "bread_pastry": 15,
+   "drink_sauce": 5,
+   "main_like": 613,
+   "maybe_main": 78,
+   "side_snack": 17,
+   "sweet": 6,
+   "unclassified": 173
+  },
+  "seasonal": {
+   "bread_pastry": 4,
+   "drink_sauce": 1,
+   "main_like": 13,
+   "maybe_main": 1,
+   "side_snack": 1,
+   "sweet": 15,
+   "unclassified": 3
+  },
+  "side": {
+   "bread_pastry": 9,
+   "drink_sauce": 5,
+   "main_like": 15,
+   "maybe_main": 13,
+   "side_snack": 13,
+   "sweet": 2,
+   "unclassified": 5
+  },
+  "small plate": {
+   "bread_pastry": 2,
+   "drink_sauce": 2,
+   "main_like": 26,
+   "maybe_main": 10,
+   "side_snack": 2,
+   "sweet": 2,
+   "unclassified": 12
+  },
+  "snack": {
+   "bread_pastry": 28,
+   "drink_sauce": 1,
+   "main_like": 15,
+   "maybe_main": 20,
+   "side_snack": 8,
+   "sweet": 11,
+   "unclassified": 20
+  }
+ },
+ "strong_country_agree": {
+  "same_country": 995,
+  "wd_no_country": 171,
+  "different": 63,
+  "same_region": 41,
+  "unknown": 4
+ },
+ "wd_items_matched_by_multiple_ours": {
+  "Bissara": [
+   "Bissara",
+   "Besarah"
+  ],
+  "Bun cha": [
+   "Bún chả",
+   "Bún chay",
+   "Bún cá"
+  ],
+  "Kokoretsi": [
+   "Kokoretsi",
+   "Kokoreç"
+  ],
+  "Nasi Kerabu": [
+   "Nasi kerabu",
+   "Khao yam"
+  ],
+  "joshpara": [
+   "Dushbara",
+   "Shish barak"
+  ],
+  "kuzu kapama": [
+   "Kuzu kapama",
+   "Kapama"
+  ],
+  "lentil soup": [
+   "Lentil soup",
+   "Mercimek çorbası"
+  ],
+  "manti": [
+   "Mantı",
+   "Manti (Central Asian)",
+   "Mantu (Afghan)",
+   "Mantou"
+  ],
+  "pico de gallo": [
+   "Pico de gallo",
+   "Encebollado"
+  ],
+  "samosa": [
+   "Samosa",
+   "Sambusa"
+  ]
+ },
+ "wd_dup_label_keys": 162,
+ "union": {
+  "wc": 623,
+  "wd": 1274,
+  "both": 515,
+  "either": 1382,
+  "mains_wc": 382,
+  "mains_wd": 907,
+  "mains_either": 974,
+  "mains_total": 1680
+ }
+}

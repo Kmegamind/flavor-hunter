@@ -1,0 +1,5 @@
+sample,n,same,variant,wrong,precision_same,precision_same_or_variant
+alias,50,41,9,0,"82% (69, 90)","100% (93, 100)"
+exact,50,50,0,0,"100% (93, 100)","100% (93, 100)"
+fuzzy_high,50,45,2,3,"90% (79, 96)","94% (84, 98)"
+new_main_candidates,60,47,0,13,"78% (66, 87)",

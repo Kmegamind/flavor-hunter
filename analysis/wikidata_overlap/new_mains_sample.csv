@@ -1,0 +1,61 @@
+sample_id,qid,label,countries,course_group,categories,sitelinks,verdict
+1,Q19571164,Caldo Xóchitl,Mexico,main_like,chicken_dish; meat_dish,5,usable_new_main
+2,Q64989889,coconut burger,Philippines,maybe_main,sandwich,4,usable_new_main
+3,Q985580,Dapanji,People's Republic of China; Taiwan,main_like,chicken_dish; meat_dish,12,usable_new_main
+4,Q872503,cucumber sandwich,United Kingdom,maybe_main,sandwich,14,not_a_main
+5,Q12496810,Manuk Napinadar,Indonesia,main_like,chicken_dish; meat_dish,4,usable_new_main
+6,Q8245687,Beirut sandwich,Brazil,maybe_main,sandwich,7,usable_new_main
+7,Q65089898,grandma pizza,United States,main_like,baked_good; pizza; snack,8,usable_new_main
+8,Q105626150,"Kadyos, baboy, kag langka",Philippines,main_like,soup,1,usable_new_main
+9,Q16999502,Mami soup,Philippines,main_like,soup,6,usable_new_main
+10,Q7695520,Tekwan,Indonesia,main_like,fish_dish; meat_dish; seafood_dish; soup,9,usable_new_main
+11,Q11428594,shio ramen,Japan,main_like,noodle_dish; pasta_dish; soup,4,variant_of_ours
+12,Q12621434,padak,South Korea,main_like,chicken_dish; meat_dish,7,usable_new_main
+13,Q23417616,Puntas (Mexican dish),Mexico,main_like,beef_dish; meat_dish,5,usable_new_main
+14,Q882576,Brathering,Germany,main_like,fish_dish; meat_dish; seafood_dish,10,usable_new_main
+15,Q3632937,Bagnun,Italy,main_like,soup,9,usable_new_main
+16,Q3382152,phở xào,Vietnam,main_like,meat_dish,3,usable_new_main
+17,Q7167670,perdeli pilav,Turkey,main_like,chicken_dish; meat_dish; rice_dish,5,usable_new_main
+18,Q113859684,Zucchini slice,Australia; New Zealand,maybe_main,egg_dish,1,usable_new_main
+19,Q4892695,Bermuda fish chowder,Bermuda,main_like,fish_dish; meat_dish; seafood_dish; soup,10,usable_new_main
+20,Q2446322,knish,Belarus; Ukraine,maybe_main,baked_good; bread; potato_dish; vegetable_dish,19,not_a_main
+21,Q3924066,Prosciutto Veneto Berico-Euganeo PDO,Italy,main_like,meat_dish; pork_dish,3,not_a_main
+22,Q2291748,Mostbröckli,Switzerland,main_like,meat_dish,4,not_a_main
+23,Q6585018,Mafrum,Libya; Tunisia,maybe_main,vegetable_dish,6,usable_new_main
+24,Q4152552,Guriev porridge,Russia,maybe_main,porridge,10,not_a_main
+25,Q7850109,Tsukune,Japan,main_like,chicken_dish; fish_dish; meat_dish; seafood_dish,13,usable_new_main
+26,Q8075336,Zuppa alla modenese,Italy,main_like,soup,4,usable_new_main
+27,Q5099374,chimichurri burger,Dominican Republic,maybe_main,sandwich,6,usable_new_main
+28,Q12690611,Akok,Malaysia,maybe_main,egg_dish,5,not_a_main
+29,Q2635144,sorrel soup,Belarus; Eastern Europe; Poland; Ukraine,main_like,soup,30,usable_new_main
+30,Q3897489,Pasta mollicata,Italy,maybe_main,pasta,10,usable_new_main
+31,Q6874747,Miruhulee boava,Maldives,main_like,meat_dish; seafood_dish,2,usable_new_main
+32,Q7852794,Tuna casserole,United States,main_like,baked_good; fish_dish; meat_dish; seafood_dish,4,usable_new_main
+33,Q2840947,albanian stew,Albania,main_like,meat_dish; stew,6,usable_new_main
+34,Q1136304,Istrian stew,Croatia,main_like,meat_dish; stew,11,usable_new_main
+35,Q65064131,nilasing na hipon,Philippines,main_like,meat_dish; seafood_dish,1,usable_new_main
+36,Q25043234,miyar kuka,Nigeria,main_like,soup,5,usable_new_main
+37,Q11130296,Shuizhuyu,People's Republic of China,main_like,fish_dish; meat_dish; seafood_dish,3,already_ours
+38,Q824543,Bernese sausage,Austria,main_like,meat_dish,4,usable_new_main
+39,Q5019110,Caldo de costilla,Colombia,main_like,soup,4,usable_new_main
+40,Q895678,Kottenbutter,Germany,maybe_main,sandwich,6,not_a_main
+41,Q6778637,stuffed tomatoes,France; Italy; Turkey,maybe_main,vegetable_dish,16,usable_new_main
+42,Q20987738,ash-e doogh,Iran,main_like,soup,9,usable_new_main
+43,Q581701,Cocido lebaniego,Spain,main_like,soup,6,usable_new_main
+44,Q55629186,Pasta all'Ortolana,Italy,maybe_main,pasta,4,usable_new_main
+45,Q12845878,soyutma,Caucasus,main_like,soup,2,usable_new_main
+46,Q15918345,palt,Sweden,maybe_main,potato_dish; vegetable_dish,15,usable_new_main
+47,Q1781865,Konowata,Japan,main_like,meat_dish; seafood_dish,6,not_a_main
+48,Q29019793,Clam pie,New England,main_like,baked_good; meat_dish; seafood_dish,3,usable_new_main
+49,Q9078656,Soldaditos de Pavía,Spain,main_like,fish_dish; meat_dish; seafood_dish,6,not_a_main
+50,Q11286685,Italian,Japan,main_like,noodle_dish; pasta_dish,3,usable_new_main
+51,Q16823983,50/50 burger,United States,maybe_main,sandwich,3,usable_new_main
+52,Q1887892,Maluns,Austria; Switzerland,maybe_main,potato_dish; vegetable_dish,6,usable_new_main
+53,Q11751674,kwaśnica,Poland,main_like,soup,4,usable_new_main
+54,Q11567618,yaki karē,Japan,main_like,curry,3,usable_new_main
+55,Q3668485,Alinazik kebab,Turkey,main_like,lamb_dish; meat_dish,9,usable_new_main
+56,Q17064971,cong you ji,People's Republic of China,main_like,chicken_dish; meat_dish,3,usable_new_main
+57,Q339836,dim sum,People's Republic of China,maybe_main,pasta,38,not_a_main
+58,Q5045780,Carpetbag steak,United Kingdom,main_like,beef_dish; meat_dish,5,usable_new_main
+59,Q5509432,Funšterc,Slovenia,maybe_main,egg_dish,4,usable_new_main
+60,Q115714993,herring salad,Germany; Netherlands; Poland; Scandinavia,main_like,fish_dish; meat_dish; salad; seafood_dish,7,not_a_main

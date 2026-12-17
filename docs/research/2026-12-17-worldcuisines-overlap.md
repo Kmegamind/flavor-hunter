@@ -49,11 +49,11 @@ Date: 2026-12-17 · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 
 
 | Tier | Same dish | Variant | Component only | Wrong | Precision (same dish) | Precision (same or variant) |
 |---|---:|---:|---:|---:|---:|---:|
-| exact | 50 | 0 | 0 | 0 | **100%** | 100% |
-| alias | 39 | 10 | 0 | 1 | **78%** | 98% |
-| fuzzy_high | 45 | 3 | 0 | 2 | **90%** | 96% |
-| fuzzy_review | 4 | 6 | 0 | 40 | 8% | 20% |
-| related_contains | 4 | 29 | 17 | 0 | 8% | 66% |
+| exact | 50 | 0 | 0 | 0 | **100%** (95% CI 93–100) | 100% (93–100) |
+| alias | 39 | 10 | 0 | 1 | **78%** (65–87) | 98% (90–100) |
+| fuzzy_high | 45 | 3 | 0 | 2 | **90%** (79–96) | 96% (87–99) |
+| fuzzy_review | 4 | 6 | 0 | 40 | 8% (3–19) | 20% (11–33) |
+| related_contains | 4 | 29 | 17 | 0 | 8% (3–19) | 66% (52–78) |
 
 Obvious false or loose matches found in the samples:
 
@@ -247,4 +247,4 @@ analysis/.venv/bin/python -I analysis/worldcuisines_overlap/match.py
 analysis/.venv/bin/python -I analysis/worldcuisines_overlap/record_precision.py
 ```
 
-Caveats: our catalog is an LLM draft, so "our country" is itself unvalidated; the WC course guess is a keyword mapping made for this report; precision figures come from 50-pair samples (roughly ±6–12 percentage points).
+Caveats: our catalog is an LLM draft, so "our country" is itself unvalidated; the WC course guess is a keyword mapping made for this report; precision figures come from 50-pair samples (the brackets in §2 are Wilson 95% confidence intervals).

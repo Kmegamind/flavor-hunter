@@ -50,3 +50,12 @@ analysis/worldcuisines_overlap/matches.csv
 analysis/worldcuisines_overlap/related_contains.csv
 analysis/worldcuisines_overlap/unmatched_ours.csv
 analysis/worldcuisines_overlap/unmatched_wc.csv
+# Same rule for the Wikidata check (CC0, but large and regenerable with match_wd.py).
+# Kept: precision_sample.csv, precision_summary.csv, new_mains_sample.csv (hand-checked), stats.json.
+analysis/wikidata_overlap/candidate_pairs_all.csv
+analysis/wikidata_overlap/matches.csv
+analysis/wikidata_overlap/related_contains.csv
+analysis/wikidata_overlap/unmatched_ours.csv
+analysis/wikidata_overlap/unmatched_wd.csv
+analysis/wikidata_overlap/wd_items_all.csv
+analysis/wikidata_overlap/wd_items_clean.csv
