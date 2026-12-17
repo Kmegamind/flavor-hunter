@@ -1,0 +1,153 @@
+"""Orchestration: fetch (or reuse) raw sources, build staging tables, write the data-quality report."""
+
+import logging
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from flavor_pipeline import countries
+from flavor_pipeline.config import Config
+from flavor_pipeline.fetch import count_rows
+from flavor_pipeline.fetch import wikidata as wd_fetch
+from flavor_pipeline.fetch import worldcuisines as wc_fetch
+from flavor_pipeline.fetch.http import Transport, urllib_transport
+from flavor_pipeline.io import sha256_file, utc_now, write_csv, write_json
+from flavor_pipeline.quality import QualityReport, Step
+from flavor_pipeline.staging import catalog as st_catalog
+from flavor_pipeline.staging import wikidata as st_wd
+from flavor_pipeline.staging import worldcuisines as st_wc
+
+log = logging.getLogger(__name__)
+
+# Staging file names (phase 2 loads these into the raw/staging schemas).
+OUT = {
+    "catalog": "catalog_dishes.csv",
+    "catalog_rejects": "catalog_rejects.csv",
+    "wc": "worldcuisines_dishes.csv",
+    "wc_aliases": "worldcuisines_aliases.csv",
+    "wd": "wikidata_items.csv",
+    "wd_aliases": "wikidata_aliases.csv",
+    "wd_dropped": "wikidata_dropped.csv",
+    "countries": "countries.csv",
+    "country_labels": "country_label_map.csv",
+}
+
+
+def _manifest_summary(m: dict[str, Any]) -> dict[str, Any]:
+    origins = Counter(f["origin"] for f in m["files"])
+    return {"files": len(m["files"]), **{f"files_{k}": v for k, v in origins.items()},
+            "rows": sum(f["rows"] or 0 for f in m["files"]), "manifest": "manifest.json",
+            "missing_offline": m.get("groups_missing_offline", [])}
+
+
+def fetch_sources(cfg: Config, *, refresh: bool = False, offline: bool = False,
+                  sources: tuple[str, ...] = ("worldcuisines", "wikidata"),
+                  transport: Transport | None = None) -> dict[str, dict[str, Any]]:
+    """Fetch or reuse raw files. Offline: never touch the network, list what is missing instead."""
+    t = transport or urllib_transport
+    out: dict[str, dict[str, Any]] = {}
+    if "worldcuisines" in sources:
+        out["worldcuisines"] = wc_fetch.fetch(cfg.worldcuisines_dir, refresh=refresh, offline=offline,
+                                              transport=t)
+    if "wikidata" in sources:
+        out["wikidata"] = wd_fetch.fetch(cfg.wikidata_dir, refresh=refresh, offline=offline, transport=t)
+    return out
+
+
+def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[str, Any]],
+                         wd_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(country dimension, raw label -> code map with row counts) for review and for phase 2."""
+    use: dict[str, Counter[str]] = {"catalog": Counter(), "worldcuisines": Counter(), "wikidata": Counter()}
+    for r in catalog_rows:
+        if r["country_code"]:
+            use["catalog"][r["country_code"]] += 1
+    for name, rows in (("worldcuisines", wc_rows), ("wikidata", wd_rows)):
+        for r in rows:
+            use[name].update(r["country_codes"])
+    codes = sorted(set().union(*use.values()))
+    dim = [{"iso2": c, "display_name": countries.display_name(c), "n_catalog": use["catalog"][c],
+            "n_worldcuisines": use["worldcuisines"][c], "n_wikidata": use["wikidata"][c]} for c in codes]
+    labels: Counter[tuple[str, str]] = Counter()
+    for name, rows in (("worldcuisines", wc_rows), ("wikidata", wd_rows)):
+        for r in rows:
+            for lab in r["countries_raw"]:
+                labels[(name, lab)] += 1
+    lab_rows = []
+    for (src, lab), n in sorted(labels.items(), key=lambda kv: (kv[0][0], -kv[1], kv[0][1])):
+        kind, iso, hints = countries.classify(lab)
+        lab_rows.append({"source": src, "raw_label": lab, "kind": kind, "iso2": iso,
+                         "region_hints": sorted(hints), "rows": n})
+    return dim, lab_rows
+
+
+def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch: bool = False,
+        transport: Transport | None = None) -> QualityReport:
+    started = datetime.now(UTC)
+    report = QualityReport(run_id=started.strftime("%Y%m%dT%H%M%SZ"), started_at=started.isoformat(
+        timespec="seconds"))
+
+    # ---- raw layer
+    if not skip_fetch:
+        for name, m in fetch_sources(cfg, refresh=refresh, offline=offline, transport=transport).items():
+            report.inputs[name] = {"folder": str(cfg.external_dir / name), **_manifest_summary(m)}
+    for p in (cfg.catalog_csv, cfg.catalog_countries_json):
+        if not p.exists():
+            raise FileNotFoundError(
+                f"catalog input not found: {p}\nSet FH_CATALOG_CSV / FH_CATALOG_COUNTRIES_JSON or edit "
+                "pipeline/config.toml (see pipeline/README.md).")
+    report.inputs["catalog_csv"] = {"path": str(cfg.catalog_csv), "origin": cfg.origins["catalog_csv"],
+                                    "rows": count_rows(cfg.catalog_csv), "sha256": sha256_file(cfg.catalog_csv)}
+    report.inputs["catalog_countries_json"] = {
+        "path": str(cfg.catalog_countries_json), "origin": cfg.origins["catalog_countries_json"],
+        "sha256": sha256_file(cfg.catalog_countries_json)}
+
+    # ---- staging
+    raw_catalog = st_catalog.load_csv(cfg.catalog_csv)
+    co_by_id = st_catalog.load_country_codes(cfg.catalog_countries_json)
+    report.add(Step("catalog", "read_csv", len(raw_catalog), len(raw_catalog),
+                    notes={"prototype_country_codes": len(co_by_id)}))
+    cat_rows, cat_rejects, items = st_catalog.stage(raw_catalog, co_by_id)
+    report.add(*items)
+
+    wc_json = cfg.worldcuisines_dir / wc_fetch.JSON_FILE
+    if not wc_json.exists():
+        raise FileNotFoundError(f"{wc_json} missing: run without --offline first")
+    wc_rows, wc_alias, items = st_wc.stage(st_wc.load_json(wc_json))
+    report.add(*items)
+
+    if not (cfg.wikidata_dir / "labels.json").exists():
+        raise FileNotFoundError(f"{cfg.wikidata_dir / 'labels.json'} missing: run without --offline first")
+    wd_rows, wd_alias, wd_dropped, items = st_wd.stage(st_wd.folder_loader(cfg.wikidata_dir))
+    report.add(*items)
+
+    dim, lab_map = build_country_tables(cat_rows, wc_rows, wd_rows)
+
+    s = cfg.staging_dir
+    outputs = {
+        OUT["catalog"]: (cat_rows, st_catalog.COLUMNS),
+        OUT["catalog_rejects"]: (cat_rejects, st_catalog.REJECT_COLUMNS),
+        OUT["wc"]: (wc_rows, st_wc.COLUMNS),
+        OUT["wc_aliases"]: (wc_alias, st_wc.ALIAS_COLUMNS),
+        OUT["wd"]: (wd_rows, st_wd.COLUMNS),
+        OUT["wd_aliases"]: (wd_alias, st_wd.ALIAS_COLUMNS),
+        OUT["wd_dropped"]: (wd_dropped, st_wd.DROPPED_COLUMNS),
+        OUT["countries"]: (dim, ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]),
+        OUT["country_labels"]: (lab_map, ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]),
+    }
+    for fname, (rows, cols) in outputs.items():
+        report.outputs[fname] = write_csv(s / fname, rows, cols)
+
+    report.finished_at = utc_now()
+    write_report(report, s)
+    return report
+
+
+def write_report(report: QualityReport, staging_dir: Path) -> None:
+    d = report.to_dict()
+    md = report.to_markdown()
+    write_json(staging_dir / "dq_report.json", d)
+    (staging_dir / "dq_report.md").write_text(md, encoding="utf-8")
+    hist = staging_dir / "reports"
+    write_json(hist / f"dq_{report.run_id}.json", d)
+    (hist / f"dq_{report.run_id}.md").write_text(md, encoding="utf-8")

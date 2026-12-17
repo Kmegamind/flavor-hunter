@@ -1,0 +1,163 @@
+[
+ {
+  "row_idx": 0,
+  "name": "Rawon",
+  "alias": "[{'ꦫꦮꦺꦴꦤ꧀': 'Javanese'}]",
+  "coarse_categories": [
+   "soup"
+  ],
+  "fine_categories": [
+   "beef soup"
+  ],
+  "cuisines": [
+   "Indonesian"
+  ],
+  "associated_cuisines": [
+   "Indonesian"
+  ],
+  "area": [
+   "East Java"
+  ],
+  "countries": [
+   "Indonesia"
+  ],
+  "region1": "South Eastern Asia",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": "A beef soup."
+ },
+ {
+  "row_idx": 1,
+  "name": "Mochi",
+  "alias": "[{'name': 'John Doe'}, {'no_alias': True}]",
+  "coarse_categories": [
+   "dessert",
+   "rice"
+  ],
+  "fine_categories": [],
+  "cuisines": [
+   "Japanese"
+  ],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [
+   "Japan"
+  ],
+  "region1": "Eastern Asia",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": "x"
+ },
+ {
+  "row_idx": 2,
+  "name": "Egg tart",
+  "alias": "[{\"no_alias\": true}]",
+  "coarse_categories": [
+   "pastry"
+  ],
+  "fine_categories": [],
+  "cuisines": [
+   "Cantonese"
+  ],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [
+   "Hong Kong",
+   "Macau",
+   "Taiwan"
+  ],
+  "region1": "Eastern Asia",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": "x"
+ },
+ {
+  "row_idx": 3,
+  "name": "Fish and chips",
+  "alias": "[{'fish supper': 'not_stated'}, {'chippy tea': 'English'}]",
+  "coarse_categories": [
+   "fish"
+  ],
+  "fine_categories": [],
+  "cuisines": [
+   "British"
+  ],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [
+   "England",
+   "Scotland"
+  ],
+  "region1": "Northern Europe",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": "x"
+ },
+ {
+  "row_idx": 4,
+  "name": "Bread",
+  "alias": "[{'kilawing tokwa't baboy': 'not_stated'}]",
+  "coarse_categories": [
+   "bread"
+  ],
+  "fine_categories": [],
+  "cuisines": [],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [
+   "Global"
+  ],
+  "region1": "Global",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": "x"
+ },
+ {
+  "row_idx": 5,
+  "name": "",
+  "alias": "nan",
+  "coarse_categories": [],
+  "fine_categories": [],
+  "cuisines": [],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [],
+  "region1": "nan",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": ""
+ },
+ {
+  "row_idx": 6,
+  "name": "Ra-won",
+  "alias": "[]",
+  "coarse_categories": [
+   "soup"
+  ],
+  "fine_categories": [],
+  "cuisines": [],
+  "associated_cuisines": [],
+  "area": [],
+  "countries": [
+   "Atlantis"
+  ],
+  "region1": "nan",
+  "region2": "nan",
+  "region3": "nan",
+  "region4": "nan",
+  "region5": "nan",
+  "text_description": ""
+ }
+]
