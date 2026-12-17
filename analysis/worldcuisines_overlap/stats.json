@@ -1,0 +1,1237 @@
+{
+ "n_ours": 2237,
+ "n_wc": 2414,
+ "n_candidate_pairs": 1132,
+ "ours_best_tier": {
+  "exact": 497,
+  "fuzzy_review": 139,
+  "related_contains": 118,
+  "alias": 71,
+  "fuzzy_high": 55
+ },
+ "ours_unmatched": 1475,
+ "wc_best_tier": {
+  "exact": 497,
+  "fuzzy_review": 194,
+  "related_contains": 99,
+  "alias": 67,
+  "fuzzy_high": 53
+ },
+ "wc_unmatched": 1603,
+ "agree_by_tier_ours": {
+  "alias": {
+   "different": 7,
+   "global": 0,
+   "same_country": 57,
+   "same_region": 7,
+   "unknown": 0
+  },
+  "exact": {
+   "different": 13,
+   "global": 2,
+   "same_country": 475,
+   "same_region": 3,
+   "unknown": 4
+  },
+  "fuzzy_high": {
+   "different": 0,
+   "global": 2,
+   "same_country": 53,
+   "same_region": 0,
+   "unknown": 0
+  },
+  "fuzzy_review": {
+   "different": 70,
+   "global": 7,
+   "same_country": 51,
+   "same_region": 10,
+   "unknown": 1
+  },
+  "related_contains": {
+   "different": 0,
+   "global": 7,
+   "same_country": 111,
+   "same_region": 0,
+   "unknown": 0
+  }
+ },
+ "ours_region_x_tier": {
+  "Andean": {
+   "alias": 1,
+   "exact": 5,
+   "fuzzy_high": 4,
+   "fuzzy_review": 4,
+   "related_contains": 3,
+   "unmatched": 36
+  },
+  "Brazil & Southern Cone": {
+   "alias": 1,
+   "exact": 11,
+   "fuzzy_high": 2,
+   "fuzzy_review": 6,
+   "related_contains": 2,
+   "unmatched": 45
+  },
+  "Canada": {
+   "alias": 0,
+   "exact": 3,
+   "fuzzy_high": 1,
+   "fuzzy_review": 0,
+   "related_contains": 1,
+   "unmatched": 9
+  },
+  "Caribbean": {
+   "alias": 1,
+   "exact": 11,
+   "fuzzy_high": 3,
+   "fuzzy_review": 7,
+   "related_contains": 0,
+   "unmatched": 25
+  },
+  "Central America": {
+   "alias": 0,
+   "exact": 3,
+   "fuzzy_high": 2,
+   "fuzzy_review": 3,
+   "related_contains": 2,
+   "unmatched": 17
+  },
+  "Central Asia & Caucasus": {
+   "alias": 2,
+   "exact": 13,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 22
+  },
+  "Central/Eastern Europe & Balkans": {
+   "alias": 4,
+   "exact": 28,
+   "fuzzy_high": 3,
+   "fuzzy_review": 6,
+   "related_contains": 2,
+   "unmatched": 37
+  },
+  "China": {
+   "alias": 4,
+   "exact": 30,
+   "fuzzy_high": 5,
+   "fuzzy_review": 7,
+   "related_contains": 9,
+   "unmatched": 113
+  },
+  "Diaspora & fusion": {
+   "alias": 0,
+   "exact": 6,
+   "fuzzy_high": 0,
+   "fuzzy_review": 3,
+   "related_contains": 0,
+   "unmatched": 28
+  },
+  "East Africa": {
+   "alias": 2,
+   "exact": 11,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 5,
+   "unmatched": 19
+  },
+  "France": {
+   "alias": 3,
+   "exact": 13,
+   "fuzzy_high": 2,
+   "fuzzy_review": 2,
+   "related_contains": 4,
+   "unmatched": 57
+  },
+  "German-speaking": {
+   "alias": 2,
+   "exact": 12,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 1,
+   "unmatched": 35
+  },
+  "Greece & Cyprus": {
+   "alias": 0,
+   "exact": 5,
+   "fuzzy_high": 0,
+   "fuzzy_review": 1,
+   "related_contains": 1,
+   "unmatched": 34
+  },
+  "Gulf, Iraq, Yemen": {
+   "alias": 2,
+   "exact": 4,
+   "fuzzy_high": 0,
+   "fuzzy_review": 0,
+   "related_contains": 0,
+   "unmatched": 24
+  },
+  "Iberia": {
+   "alias": 4,
+   "exact": 18,
+   "fuzzy_high": 1,
+   "fuzzy_review": 4,
+   "related_contains": 4,
+   "unmatched": 43
+  },
+  "India": {
+   "alias": 4,
+   "exact": 23,
+   "fuzzy_high": 2,
+   "fuzzy_review": 16,
+   "related_contains": 19,
+   "unmatched": 92
+  },
+  "Iran": {
+   "alias": 2,
+   "exact": 7,
+   "fuzzy_high": 3,
+   "fuzzy_review": 3,
+   "related_contains": 2,
+   "unmatched": 23
+  },
+  "Italy": {
+   "alias": 4,
+   "exact": 14,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 12,
+   "unmatched": 89
+  },
+  "Japan": {
+   "alias": 1,
+   "exact": 53,
+   "fuzzy_high": 4,
+   "fuzzy_review": 3,
+   "related_contains": 3,
+   "unmatched": 33
+  },
+  "Korea": {
+   "alias": 1,
+   "exact": 24,
+   "fuzzy_high": 1,
+   "fuzzy_review": 2,
+   "related_contains": 4,
+   "unmatched": 51
+  },
+  "Levant": {
+   "alias": 0,
+   "exact": 13,
+   "fuzzy_high": 0,
+   "fuzzy_review": 4,
+   "related_contains": 8,
+   "unmatched": 32
+  },
+  "Malaysia, Singapore, Indonesia": {
+   "alias": 7,
+   "exact": 24,
+   "fuzzy_high": 0,
+   "fuzzy_review": 7,
+   "related_contains": 2,
+   "unmatched": 33
+  },
+  "Mexico": {
+   "alias": 4,
+   "exact": 28,
+   "fuzzy_high": 8,
+   "fuzzy_review": 6,
+   "related_contains": 6,
+   "unmatched": 40
+  },
+  "Myanmar, Cambodia, Laos": {
+   "alias": 2,
+   "exact": 6,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 0,
+   "unmatched": 19
+  },
+  "Nordic": {
+   "alias": 2,
+   "exact": 3,
+   "fuzzy_high": 0,
+   "fuzzy_review": 2,
+   "related_contains": 0,
+   "unmatched": 27
+  },
+  "North Africa": {
+   "alias": 3,
+   "exact": 17,
+   "fuzzy_high": 2,
+   "fuzzy_review": 4,
+   "related_contains": 4,
+   "unmatched": 35
+  },
+  "Oceania & Pacific": {
+   "alias": 0,
+   "exact": 3,
+   "fuzzy_high": 2,
+   "fuzzy_review": 2,
+   "related_contains": 0,
+   "unmatched": 20
+  },
+  "Other South Asia": {
+   "alias": 1,
+   "exact": 9,
+   "fuzzy_high": 1,
+   "fuzzy_review": 3,
+   "related_contains": 2,
+   "unmatched": 48
+  },
+  "Philippines": {
+   "alias": 1,
+   "exact": 13,
+   "fuzzy_high": 0,
+   "fuzzy_review": 5,
+   "related_contains": 3,
+   "unmatched": 19
+  },
+  "Southern & Central Africa": {
+   "alias": 1,
+   "exact": 15,
+   "fuzzy_high": 1,
+   "fuzzy_review": 1,
+   "related_contains": 2,
+   "unmatched": 13
+  },
+  "Thailand": {
+   "alias": 3,
+   "exact": 6,
+   "fuzzy_high": 0,
+   "fuzzy_review": 6,
+   "related_contains": 0,
+   "unmatched": 45
+  },
+  "Turkey": {
+   "alias": 4,
+   "exact": 11,
+   "fuzzy_high": 0,
+   "fuzzy_review": 3,
+   "related_contains": 2,
+   "unmatched": 40
+  },
+  "UK & Ireland": {
+   "alias": 1,
+   "exact": 14,
+   "fuzzy_high": 1,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 22
+  },
+  "United States": {
+   "alias": 1,
+   "exact": 19,
+   "fuzzy_high": 3,
+   "fuzzy_review": 2,
+   "related_contains": 3,
+   "unmatched": 66
+  },
+  "Vietnam": {
+   "alias": 1,
+   "exact": 8,
+   "fuzzy_high": 1,
+   "fuzzy_review": 7,
+   "related_contains": 5,
+   "unmatched": 33
+  },
+  "West Africa": {
+   "alias": 2,
+   "exact": 14,
+   "fuzzy_high": 0,
+   "fuzzy_review": 5,
+   "related_contains": 5,
+   "unmatched": 33
+  }
+ },
+ "ours_mealrole_x_tier": {
+  "dessert": {
+   "alias": 9,
+   "exact": 46,
+   "fuzzy_high": 5,
+   "fuzzy_review": 7,
+   "related_contains": 4,
+   "unmatched": 69
+  },
+  "main": {
+   "alias": 42,
+   "exact": 316,
+   "fuzzy_high": 24,
+   "fuzzy_review": 103,
+   "related_contains": 100,
+   "unmatched": 1095
+  },
+  "seasonal": {
+   "alias": 2,
+   "exact": 20,
+   "fuzzy_high": 2,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 24
+  },
+  "side": {
+   "alias": 6,
+   "exact": 31,
+   "fuzzy_high": 3,
+   "fuzzy_review": 9,
+   "related_contains": 3,
+   "unmatched": 50
+  },
+  "small plate": {
+   "alias": 4,
+   "exact": 25,
+   "fuzzy_high": 4,
+   "fuzzy_review": 4,
+   "related_contains": 5,
+   "unmatched": 56
+  },
+  "snack": {
+   "alias": 8,
+   "exact": 59,
+   "fuzzy_high": 17,
+   "fuzzy_review": 14,
+   "related_contains": 5,
+   "unmatched": 63
+  }
+ },
+ "wc_region1_x_tier": {
+  "Australia and New Zealand": {
+   "alias": 2,
+   "exact": 2,
+   "fuzzy_high": 3,
+   "fuzzy_review": 1,
+   "related_contains": 0,
+   "unmatched": 22
+  },
+  "Caribbean": {
+   "alias": 3,
+   "exact": 18,
+   "fuzzy_high": 3,
+   "fuzzy_review": 7,
+   "related_contains": 0,
+   "unmatched": 28
+  },
+  "Central America": {
+   "alias": 4,
+   "exact": 33,
+   "fuzzy_high": 12,
+   "fuzzy_review": 7,
+   "related_contains": 10,
+   "unmatched": 54
+  },
+  "Central Asia": {
+   "alias": 0,
+   "exact": 2,
+   "fuzzy_high": 0,
+   "fuzzy_review": 1,
+   "related_contains": 0,
+   "unmatched": 3
+  },
+  "Eastern Africa": {
+   "alias": 0,
+   "exact": 11,
+   "fuzzy_high": 0,
+   "fuzzy_review": 0,
+   "related_contains": 1,
+   "unmatched": 12
+  },
+  "Eastern Asia": {
+   "alias": 5,
+   "exact": 103,
+   "fuzzy_high": 9,
+   "fuzzy_review": 35,
+   "related_contains": 15,
+   "unmatched": 208
+  },
+  "Eastern Europe": {
+   "alias": 0,
+   "exact": 21,
+   "fuzzy_high": 2,
+   "fuzzy_review": 4,
+   "related_contains": 0,
+   "unmatched": 59
+  },
+  "Global": {
+   "alias": 2,
+   "exact": 5,
+   "fuzzy_high": 2,
+   "fuzzy_review": 9,
+   "related_contains": 3,
+   "unmatched": 75
+  },
+  "Middle Africa": {
+   "alias": 1,
+   "exact": 4,
+   "fuzzy_high": 0,
+   "fuzzy_review": 4,
+   "related_contains": 2,
+   "unmatched": 6
+  },
+  "Northern Africa": {
+   "alias": 3,
+   "exact": 17,
+   "fuzzy_high": 1,
+   "fuzzy_review": 1,
+   "related_contains": 4,
+   "unmatched": 21
+  },
+  "Northern America": {
+   "alias": 1,
+   "exact": 17,
+   "fuzzy_high": 4,
+   "fuzzy_review": 14,
+   "related_contains": 1,
+   "unmatched": 132
+  },
+  "Northern Europe": {
+   "alias": 1,
+   "exact": 19,
+   "fuzzy_high": 0,
+   "fuzzy_review": 11,
+   "related_contains": 4,
+   "unmatched": 164
+  },
+  "South America": {
+   "alias": 1,
+   "exact": 15,
+   "fuzzy_high": 3,
+   "fuzzy_review": 1,
+   "related_contains": 3,
+   "unmatched": 37
+  },
+  "South Eastern Asia": {
+   "alias": 10,
+   "exact": 62,
+   "fuzzy_high": 4,
+   "fuzzy_review": 45,
+   "related_contains": 9,
+   "unmatched": 201
+  },
+  "Southern Africa": {
+   "alias": 0,
+   "exact": 11,
+   "fuzzy_high": 1,
+   "fuzzy_review": 2,
+   "related_contains": 1,
+   "unmatched": 10
+  },
+  "Southern Asia": {
+   "alias": 6,
+   "exact": 42,
+   "fuzzy_high": 6,
+   "fuzzy_review": 13,
+   "related_contains": 20,
+   "unmatched": 85
+  },
+  "Southern Europe": {
+   "alias": 11,
+   "exact": 39,
+   "fuzzy_high": 0,
+   "fuzzy_review": 17,
+   "related_contains": 13,
+   "unmatched": 136
+  },
+  "Western Africa": {
+   "alias": 0,
+   "exact": 16,
+   "fuzzy_high": 0,
+   "fuzzy_review": 6,
+   "related_contains": 4,
+   "unmatched": 23
+  },
+  "Western Asia": {
+   "alias": 6,
+   "exact": 35,
+   "fuzzy_high": 0,
+   "fuzzy_review": 4,
+   "related_contains": 6,
+   "unmatched": 82
+  },
+  "Western Europe": {
+   "alias": 11,
+   "exact": 25,
+   "fuzzy_high": 3,
+   "fuzzy_review": 12,
+   "related_contains": 3,
+   "unmatched": 146
+  }
+ },
+ "wc_course_x_tier": {
+  "main_like": {
+   "alias": 37,
+   "exact": 324,
+   "fuzzy_high": 22,
+   "fuzzy_review": 101,
+   "related_contains": 66,
+   "unmatched": 537
+  },
+  "other": {
+   "alias": 23,
+   "exact": 130,
+   "fuzzy_high": 26,
+   "fuzzy_review": 62,
+   "related_contains": 29,
+   "unmatched": 681
+  },
+  "sweet": {
+   "alias": 7,
+   "exact": 43,
+   "fuzzy_high": 5,
+   "fuzzy_review": 31,
+   "related_contains": 4,
+   "unmatched": 286
+  }
+ },
+ "wc_unmatched_top_countries": {
+  "United States": 123,
+  "Japan": 88,
+  "China": 87,
+  "Indonesia": 76,
+  "Philippines": 73,
+  "Global": 64,
+  "France": 61,
+  "United Kingdom": 53,
+  "Mexico": 50,
+  "Italy": 49,
+  "Spain": 44,
+  "England": 42,
+  "India": 42,
+  "Germany": 37,
+  "Russia": 27,
+  "Turkey": 26,
+  "Korea": 24,
+  "Portugal": 23,
+  "Brazil": 23,
+  "Iran": 20,
+  "Austria": 17,
+  "Netherlands": 15,
+  "Australia": 14,
+  "Romania": 14,
+  "Switzerland": 14,
+  "Israel": 14,
+  "Poland": 13,
+  "Myanmar": 13,
+  "Croatia": 12,
+  "Canada": 12
+ },
+ "wc_unmatched_main_like_top_countries": {
+  "Indonesia": 47,
+  "Japan": 43,
+  "United States": 37,
+  "China": 34,
+  "Philippines": 31,
+  "Spain": 25,
+  "Italy": 19,
+  "India": 19,
+  "France": 17,
+  "Global": 16,
+  "United Kingdom": 16,
+  "Mexico": 14,
+  "Myanmar": 12,
+  "Korea": 12,
+  "Portugal": 9,
+  "Iran": 9,
+  "Nigeria": 8,
+  "Germany": 8,
+  "Turkey": 7,
+  "Romania": 7
+ },
+ "wc_unmatched_coarse": [
+  [
+   "bread",
+   241
+  ],
+  [
+   "pastry",
+   219
+  ],
+  [
+   "dessert",
+   160
+  ],
+  [
+   "snack",
+   155
+  ],
+  [
+   "rice",
+   127
+  ],
+  [
+   "meat",
+   107
+  ],
+  [
+   "stew",
+   77
+  ],
+  [
+   "soup",
+   52
+  ],
+  [
+   "cake",
+   45
+  ],
+  [
+   "egg",
+   42
+  ],
+  [
+   "sweets",
+   32
+  ],
+  [
+   "noodle",
+   32
+  ],
+  [
+   "vegetable",
+   30
+  ],
+  [
+   "pancake",
+   23
+  ],
+  [
+   "fritter",
+   22
+  ],
+  [
+   "cookies",
+   21
+  ],
+  [
+   "beans",
+   20
+  ],
+  [
+   "side dish",
+   19
+  ],
+  [
+   "biscuit",
+   19
+  ],
+  [
+   "fish",
+   16
+  ]
+ ],
+ "wc_rows_matched_by_multiple_ours_strong": {
+  "Akara": [
+   "Akara",
+   "Acarajé"
+  ],
+  "Alloco": [
+   "Alloco",
+   "Dodo"
+  ],
+  "Bissara": [
+   "Bissara",
+   "Besarah"
+  ],
+  "Börek": [
+   "Börek",
+   "Burek"
+  ],
+  "Khao tom": [
+   "Khao tom",
+   "Num ansom"
+  ],
+  "Kheer": [
+   "Kheer",
+   "Payasam"
+  ],
+  "Mandazi": [
+   "Mandazi",
+   "Puff-puff"
+  ],
+  "Manti": [
+   "Mantı",
+   "Manti (Central Asian)"
+  ],
+  "Menudo": [
+   "Menudo",
+   "Mondongo"
+  ],
+  "Nasi kerabu": [
+   "Nasi kerabu",
+   "Khao yam"
+  ],
+  "Pad thai": [
+   "Pad thai",
+   "Kuy teav"
+  ],
+  "Shepherd's pie": [
+   "Shepherd's pie",
+   "Hachis parmentier"
+  ],
+  "Tharid": [
+   "Tashreeb",
+   "Thareed"
+  ]
+ },
+ "wc_internal_dup_keys": [],
+ "ours_internal_dup_keys": [],
+ "near_dup_pairs": [
+  {
+   "a": "Sticky rice",
+   "b": "Lao sticky rice",
+   "action": "merge (identical dish)",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Purin",
+   "b": "Bánh flan",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Purin",
+    "exact"
+   ],
+   "wc_b": [
+    "Bánh lá",
+    "fuzzy_review"
+   ]
+  },
+  {
+   "a": "Pastrami on rye",
+   "b": "Montreal smoked meat sandwich",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Vigorón",
+   "b": "Yuca con chicharrón",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": [
+    "Chicharrón",
+    "related_contains"
+   ]
+  },
+  {
+   "a": "Trdelník",
+   "b": "Kürtőskalács",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Trdelník",
+    "exact"
+   ],
+   "wc_b": [
+    "Kürtőskalács",
+    "exact"
+   ]
+  },
+  {
+   "a": "Nkwobi",
+   "b": "Isi ewu",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": [
+    "Isi ewu",
+    "exact"
+   ]
+  },
+  {
+   "a": "Leche flan",
+   "b": "Flan",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Flan",
+    "related_contains"
+   ],
+   "wc_b": [
+    "Flan",
+    "exact"
+   ]
+  },
+  {
+   "a": "Shio saba",
+   "b": "Godeungeo gui",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Lentejas con chorizo",
+   "b": "Guiso de lentejas",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Chorizo",
+    "related_contains"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Backhendl",
+   "b": "Wiener schnitzel",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": [
+    "Wiener schnitzel",
+    "exact"
+   ]
+  },
+  {
+   "a": "Pan de muerto",
+   "b": "Rosca de reyes",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Pan de muerto",
+    "exact"
+   ],
+   "wc_b": [
+    "Rosca de reyes",
+    "exact"
+   ]
+  },
+  {
+   "a": "Pico de gallo",
+   "b": "Kachumbari",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Pico de gallo",
+    "exact"
+   ],
+   "wc_b": [
+    "Kachumbari",
+    "exact"
+   ]
+  },
+  {
+   "a": "Baked kibbeh",
+   "b": "Iraqi kubba",
+   "action": "cross-group (filtered apart by course group)",
+   "wc_a": [
+    "Kibbeh",
+    "related_contains"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Lentil soup",
+   "b": "Mercimek çorbası",
+   "action": "cross-group (filtered apart by course group)",
+   "wc_a": [
+    "Lentil soup",
+    "exact"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Bún thịt nướng",
+   "b": "Bún bò Nam Bộ",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Ojingeo bokkeum",
+   "b": "Nakji bokkeum",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Tiropita",
+   "b": "Banitsa",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Tiropita",
+    "exact"
+   ],
+   "wc_b": [
+    "Banitsa",
+    "exact"
+   ]
+  },
+  {
+   "a": "Irish stew",
+   "b": "Cawl",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Irish stew",
+    "exact"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Dongtae jjigae",
+   "b": "Maeuntang",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Fasolia with rice",
+   "b": "Yakhnet bazella",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Chorba frik",
+   "b": "Libyan sharba",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Trofie al pesto",
+   "b": "Testaroli al pesto",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Cassava leaf stew",
+   "b": "Potato leaf stew",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "İçli köfte",
+   "b": "Mutabbaq",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Flan",
+   "b": "Pudim de leite",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Flan",
+    "exact"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Berkoukes",
+   "b": "Baasto",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Testi kebabı",
+   "b": "Tas kebabı",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Cordero al chilindrón",
+   "b": "Testi kebabı",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Nigiri sushi",
+   "b": "Chirashi-zushi",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Nigirizushi",
+    "fuzzy_high"
+   ],
+   "wc_b": [
+    "Chirashizushi",
+    "exact"
+   ]
+  },
+  {
+   "a": "Hachis parmentier",
+   "b": "Shepherd's pie",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Shepherd's pie",
+    "alias"
+   ],
+   "wc_b": [
+    "Shepherd's pie",
+    "exact"
+   ]
+  },
+  {
+   "a": "Halim bademjan",
+   "b": "Kashk-e bademjan",
+   "action": "cross-group (filtered apart by course group)",
+   "wc_a": null,
+   "wc_b": [
+    "Kashk bademjan",
+    "alias"
+   ]
+  },
+  {
+   "a": "Boeuf bourguignon",
+   "b": "Coq au vin",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Beef bourguignon",
+    "alias"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Fried kibbeh",
+   "b": "İçli köfte",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Kibbeh",
+    "related_contains"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Malawah",
+   "b": "Msemen",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": [
+    "Msemmen",
+    "fuzzy_high"
+   ]
+  },
+  {
+   "a": "Pot roast",
+   "b": "Navarin d'agneau",
+   "action": "cross-cultural sibling link",
+   "wc_a": null,
+   "wc_b": [
+    "Navarin",
+    "related_contains"
+   ]
+  },
+  {
+   "a": "Sai ua",
+   "b": "Sai oua",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Sai ua",
+    "exact"
+   ],
+   "wc_b": [
+    "Sai ua",
+    "fuzzy_high"
+   ]
+  },
+  {
+   "a": "Bobó de camarão",
+   "b": "Camarão na moranga",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Pichelsteiner",
+   "b": "Irish stew",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Pichelsteiner",
+    "exact"
+   ],
+   "wc_b": [
+    "Irish stew",
+    "exact"
+   ]
+  },
+  {
+   "a": "Pineapple bun",
+   "b": "Melon pan",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Pineapple bun",
+    "exact"
+   ],
+   "wc_b": [
+    "Melonpan",
+    "exact"
+   ]
+  },
+  {
+   "a": "Purin",
+   "b": "Flan",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Purin",
+    "exact"
+   ],
+   "wc_b": [
+    "Flan",
+    "exact"
+   ]
+  },
+  {
+   "a": "Fried kibbeh",
+   "b": "Iraqi kubba",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Kibbeh",
+    "related_contains"
+   ],
+   "wc_b": null
+  },
+  {
+   "a": "Bánh flan",
+   "b": "Flan",
+   "action": "cross-cultural sibling link",
+   "wc_a": [
+    "Bánh lá",
+    "fuzzy_review"
+   ],
+   "wc_b": [
+    "Flan",
+    "exact"
+   ]
+  },
+  {
+   "a": "Dal tadka",
+   "b": "Panchmel dal",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": null
+  },
+  {
+   "a": "Kolhapuri chicken",
+   "b": "Andhra chicken curry",
+   "action": "same-region variant link",
+   "wc_a": null,
+   "wc_b": [
+    "Chicken curry",
+    "fuzzy_review"
+   ]
+  },
+  {
+   "a": "Baked kibbeh",
+   "b": "Fried kibbeh",
+   "action": "cross-group (filtered apart by course group)",
+   "wc_a": [
+    "Kibbeh",
+    "related_contains"
+   ],
+   "wc_b": [
+    "Kibbeh",
+    "related_contains"
+   ]
+  },
+  {
+   "a": "Éclair",
+   "b": "Profiteroles",
+   "action": "same-region variant link",
+   "wc_a": [
+    "Éclair",
+    "exact"
+   ],
+   "wc_b": [
+    "Profiterole",
+    "fuzzy_high"
+   ]
+  }
+ ]
+}

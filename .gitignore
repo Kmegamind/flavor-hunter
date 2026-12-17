@@ -1,0 +1,52 @@
+# --- Secrets: never commit real values (see .env.example for names) ---
+.env
+.env.*
+!.env.example
+secrets/
+
+# --- Local tool settings ---
+.claude/settings.local.json
+.DS_Store
+
+# --- Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- Node / Next.js / Vercel ---
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+
+# --- dbt ---
+pipeline/**/target/
+pipeline/**/dbt_packages/
+pipeline/**/logs/
+
+# --- Supabase CLI local state ---
+supabase/.temp/
+supabase/.branches/
+
+# --- External raw data: fetched by scripts at run time, never committed ---
+# Licence of WorldCuisines food-kb is unstated (assume CC BY-SA); see docs/decisions.md.
+# Keep only the provenance notes (SOURCE.md) for each source.
+data/external/**
+!data/external/**/
+!data/external/**/SOURCE.md
+
+# --- Regenerable analysis outputs that copy external names/aliases ---
+# Re-create with analysis/worldcuisines_overlap/match.py. The hand-checked sample
+# (precision_sample.csv), its summary and stats.json ARE committed: they cannot be regenerated.
+analysis/worldcuisines_overlap/candidate_pairs_all.csv
+analysis/worldcuisines_overlap/matches.csv
+analysis/worldcuisines_overlap/related_contains.csv
+analysis/worldcuisines_overlap/unmatched_ours.csv
+analysis/worldcuisines_overlap/unmatched_wc.csv

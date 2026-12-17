@@ -1,0 +1,6 @@
+tier,component,same,variant,wrong,n,precision_strict_same,precision_lenient_same_or_variant
+alias,0,39,10,1,50,0.78,0.98
+exact,0,50,0,0,50,1.0,1.0
+fuzzy_high,0,45,3,2,50,0.9,0.96
+fuzzy_review,0,4,6,40,50,0.08,0.2
+related_contains,17,4,29,0,50,0.08,0.66

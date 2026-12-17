@@ -1,0 +1,251 @@
+sample_id,tier,score,country_agree,dish_id,canonical_name,variant_label,our_country,meal_role,wc_name,wc_countries,wc_fine,verdict
+1,exact,100.0,same_country,SEU-IB-048/ref,Polvo à lagareiro,,Portugal,main,Polvo à lagareiro,Portugal,octopus,same
+2,exact,100.0,same_country,SA-OSA-023/ref,Dal bhat,,Nepal,main,Dal bhat,India; Bangladesh; Nepal; Bhutan; Sri Lanka; Trinidad and Tobago; Guyana; Suriname; Jamaica; Mauritius; Fiji,mixed rice,same
+3,exact,100.0,same_country,AM-BSC-018/ref,Feijão tropeiro,,Brazil,main,Feijão tropeiro,Brazil,beans; sausage,same
+4,exact,100.0,same_country,AF-SC-018/ref,Seswaa,,Botswana,main,Seswaa,Botswana,beef; goat,same
+5,exact,100.0,same_country,SEU-GR-006/ref,Fasolada,,Greece,main,Fasolada,Greece; Cyprus,beans soup,same
+6,exact,100.0,same_country,ME-CA-002/ref,Kabuli pulao,,Afghanistan,main,Kabuli pulao,Afghanistan,mixed rice,same
+7,exact,100.0,same_country,AF-SC-029/ref,Vetkoek,,South Africa,snack,Vetkoek,South Africa,bread,same
+8,exact,100.0,same_country,SA-IN-022/ref,Biryani,Hyderabadi kacchi,India,main,Biryani,Iran; Iraq; Myanmar; Thailand; Malaysia; India; Pakistan; Bangladesh,mixed rice,same
+9,exact,100.0,same_country,AM-CAR-001/ref,Jerk chicken,Jamaican street (jerk pan),Jamaica,main,Jerk chicken,Jamaica,smoked meat,same
+10,exact,100.0,same_country,SEA-PH-040/ref,Taho,,Philippines,snack,Taho,Philippines,soft tofu,same
+11,exact,100.0,same_country,NEU-CEE-062/ref,Lángos,,Hungary,snack,Lángos,Hungary,flatbread; fried bread,same
+12,exact,100.0,same_country,SEA-MSI-015/ref,Asam pedas,,Malaysia,main,Asam pedas,Indonesia; Malaysia; Singapore,fish stew,same
+13,exact,100.0,same_country,AF-SC-022/ref,Eru,,Cameroon,main,Eru,Cameroon,vegetable soup,same
+14,exact,100.0,same_country,NEU-UK-014/ref,Irish stew,,Ireland,main,Irish stew,Ireland,vegetable stew; lamb stew,same
+15,exact,100.0,same_country,NEU-DE-029/ref,Hachee,,Netherlands,main,Hachée,Netherlands,meat stew; vegetable stew,same
+16,exact,100.0,same_country,NEU-UK-035/ref,Sausage roll,,United Kingdom,snack,Sausage roll,England,savoury pie,same
+17,exact,100.0,same_country,ME-TR-051/ref,Börek,,Türkiye,snack,Börek,Albania; Turkey; Armenia; Bosnia and Herzegovina; Croatia; Bulgaria; Serbia; North Macedonia; Romania,savoury pie,same
+18,exact,100.0,same_country,EA-CN-052/ref,Luosifen,,China,main,Luosifen,China; Hong Kong; United States,noodle soup; rice noodle,same
+19,exact,100.0,same_country,SEU-IB-072/ref,Bifana,,Portugal,snack,Bifana,Portugal,sandwich,same
+20,exact,100.0,same_country,AF-SC-026/ref,Malva pudding,,South Africa,dessert,Malva pudding,South Africa,pudding,same
+21,exact,100.0,different,AF-NA-065/ref,Makroudh,,Tunisia,dessert,Makroudh,Saudi Arabia,cookies,same
+22,exact,100.0,same_country,AM-BSC-003/ref,Churrasco,,Brazil,main,Churrasco,Bolivia; Brazil; Uruguay; Argentina; Nicaragua; Dominican Republic; Ecuador; Guatemala; Portugal; Chile; Puerto Rico,grilled beef,same
+23,exact,100.0,same_country,AF-WA-053/ref,Isi ewu,,Nigeria,small plate,Isi ewu,Nigeria,goat soup,same
+24,exact,100.0,same_country,NEU-CEE-076/ref,Vinegret,,Russia,side,Vinegret,Russia,salad,same
+25,exact,100.0,same_country,EA-JP-035/ref,Tamagoyaki,Kanto (sweet),Japan,side,Tamagoyaki,Japan,omelette,same
+26,exact,100.0,same_country,AF-SC-009/ref,Umngqusho,,South Africa,main,Umngqusho,South Africa,dried corn; beans,same
+27,exact,100.0,same_country,EA-JP-074/ref,Hayashi rice,,Japan,main,Hayashi rice,Japan,curry rice,same
+28,exact,100.0,same_country,EA-JP-013/ref,Tendon,,Japan,main,Tendon,Japan,rice-bowl,same
+29,exact,100.0,same_country,EA-CN-127/ref,Pineapple cake,,Taiwan,dessert,Pineapple cake,Taiwan,cake,same
+30,exact,100.0,same_country,SEA-PH-035/ref,Turon,,Philippines,snack,Turon,Philippines,snack,same
+31,exact,100.0,same_country,SEA-PH-028/ref,Tortang talong,,Philippines,main,Tortang talong,Philippines,eggplant omelette,same
+32,exact,100.0,same_country,AM-US-081/ref,Pecan pie,,United States,dessert,Pecan pie,United States,dessert pie,same
+33,exact,100.0,same_country,AM-MX-059/ref,Rajas con crema,,Mexico,main,Rajas con crema,Mexico,pepper,same
+34,exact,100.0,same_country,AF-WA-047/ref,Kelewele,,Ghana,snack,Kelewele,Ghana,snack,same
+35,exact,100.0,same_country,AM-US-035/ref,Loco moco,,United States,main,Loco moco,United States,mixed rice,same
+36,exact,100.0,same_country,AM-BSC-051/ref,Pão de queijo,,Brazil,snack,Pão de queijo,Brazil,cheese roll,same
+37,exact,100.0,same_country,AF-EA-002/ref,Kitfo,raw with mitmita,Ethiopia,main,Kitfo,Ethiopia,beef,same
+38,exact,100.0,same_country,SA-IN-130/ref,Samosa,,India,snack,Samosa,Global,dumpling,same
+39,exact,100.0,same_country,SA-OSA-003/ref,Sajji,,Pakistan,main,Sajji,Pakistan; Iran,baked meat,same
+40,exact,100.0,same_country,SEA-PH-033/ref,Bibingka,,Philippines,seasonal,Bibingka,Philippines,rice cake,same
+41,exact,100.0,unknown,ME-CA-007/ref,Shashlik,,,main,Shashlik,Russia,grilled meat; grilled skewer,same
+42,exact,100.0,same_country,EA-JP-065/ref,Takikomi gohan,,Japan,main,Takikomi gohan,Japan,mixed rice,same
+43,exact,100.0,same_country,SA-OSA-061/ref,Watalappam,,Sri Lanka,dessert,Watalappam,Sri Lanka,pudding,same
+44,exact,100.0,same_country,AF-NA-004/ref,Pastilla,chicken or pigeon,Morocco,main,Pastilla,Morocco; Algeria; Tunisia,savoury pie,same
+45,exact,100.0,same_country,AF-WA-046/ref,Suya,,Nigeria,snack,Suya,Nigeria,meat skewer; smoked skewer,same
+46,exact,100.0,different,AM-CAR-011/ref,Arroz con pollo,Cuban,Cuba,main,Arroz con pollo,Spain,mixed rice,same
+47,exact,100.0,same_country,AM-MX-038/ref,Pambazo,,Mexico,main,Pambazo,Mexico,bread,same
+48,exact,100.0,same_country,ME-TR-007/ref,Karnıyarık,,Türkiye,main,Karnıyarık,Turkey,eggplant; stuffed vegetable,same
+49,exact,100.0,same_country,ME-CA-036/ref,Ghapama,,Armenia,seasonal,Ghapama,Armenia,stuffed fruit,same
+50,exact,100.0,same_country,AM-BSC-055/ref,Brigadeiro,,Brazil,dessert,Brigadeiro,Brazil,chocolate sweet,same
+51,alias,100.0,same_country,SEU-IB-012/ref,Marmitako,,Spain,main,Tuna pot,Spain; France,fish stew,same
+52,alias,100.0,same_country,EA-CN-020/ref,Shengjian bao,,China,main,Shengjian mantou,China,bun; pork bun,same
+53,alias,100.0,same_country,AM-BSC-054/ref,Acarajé,,Brazil,snack,Akara,Nigeria; Benin; Togo; Brazil,bean fritter,same
+54,alias,100.0,same_country,SA-OSA-025/ref,Thukpa,,Nepal,main,Thenthuk,Bhutan; China; India; Nepal; Pakistan,noodle soup,variant
+55,alias,100.0,same_country,ME-TR-054/ref,Midye dolma,,Türkiye,snack,Stuffed mussels,Turkey; Armenia,mussels; snack,same
+56,alias,100.0,same_country,AF-NA-045/ref,Besarah,,Egypt,main,Bissara,Egypt; Morocco,fava beans; dip,same
+57,alias,100.0,same_country,AF-SC-016/ref,Moamba de galinha,Angolan,Angola,main,Moambe chicken,Congo; Angola,chicken stew,same
+58,alias,100.0,same_region,SEA-TH-042/ref,Khao yam,,Thailand,main,Nasi kerabu,Malaysia,mixed rice,same
+59,alias,100.0,same_region,SEA-MSI-061/ref,Satay,Kajang,Malaysia,small plate,Sate,Indonesia,grilled skewer; grilled meat,same
+60,alias,100.0,same_country,SEU-FR-017/ref,Hachis parmentier,,France,main,Shepherd's pie,England; France,savoury pie,variant
+61,alias,100.0,same_country,SEU-IB-056/ref,Tortilla española,,Spain,small plate,Spanish omelette,Spain,omelette,same
+62,alias,100.0,same_country,SEU-FR-001/ref,Boeuf bourguignon,,France,main,Beef bourguignon,France,beef stew,same
+63,alias,100.0,same_country,SEA-MSI-040/ref,Gulai kambing,,Indonesia,main,Goat curry,India; Myanmar; Indonesia; Malaysia; Vietnam; Trinidad and Tobago; Jamaica; Guyana; Suriname,meat curry,variant
+64,alias,100.0,same_country,AM-US-071/ref,Mac and cheese,,United States,side,Kraft Dinner,United States; Canada; Australia; New Zealand,macaroni,wrong
+65,alias,100.0,same_country,ME-IR-005/ref,Gheymeh,,Iran,main,Gheimeh,Iran,mutton stew,same
+66,alias,100.0,same_country,AF-NA-029/ref,Shakshuka,Tunisian,Tunisia,main,Shakshouka,Algeria; Libya; Morocco; Tunisia,poached egg,same
+67,alias,100.0,same_country,SEA-TH-011/ref,Pad kee mao,,Thailand,main,Drunken noodles,Thailand,stir-fried noodle; rice noodle,same
+68,alias,100.0,same_country,AF-EA-039/ref,Canjeero,,Somalia,side,Lahoh,Somalia; Djibouti; Kenya; Ethiopia; Yemen; Saudi Arabia,flatbread,same
+69,alias,100.0,same_country,SEU-IB-017/ref,Caldo gallego,,Spain,main,Caldo galego,Spain,vegetable soup,same
+70,alias,100.0,same_region,SEA-MSI-065/ref,Kuih lapis,,Malaysia,dessert,Kue lapis,Indonesia,rice flour pudding,same
+71,alias,100.0,same_country,ME-TR-026/ref,Patlıcan kebabı,,Türkiye,main,Patlıcanlı kebap,Turkey,grilled skewer,same
+72,alias,100.0,same_region,ME-GULF-008/ref,Tashreeb,,Iraq,main,Tharid,Saudi Arabia,bread soup,same
+73,alias,100.0,same_country,SA-IN-156/ref,Payasam,,India,dessert,Kheer,India; Pakistan; Bangladesh; Nepal; Bhutan; Sri Lanka; Maldives,rice pudding,same
+74,alias,100.0,same_country,EA-KR-059/ref,Agujjim,,South Korea,main,Agwi-jjim,Korea,fish,same
+75,alias,100.0,same_country,SEA-MSI-067/ref,Martabak manis,,Indonesia,dessert,Terang Bulan,China; Indonesia; Malaysia; Thailand; Brunei Darussalam; Singapore,pancake,same
+76,alias,100.0,same_country,AM-CAR-047/ref,Black cake,,Jamaica,seasonal,Rum cake,Antigua and Barbuda; Bahamas; Barbados; Cuba; Dominica; Dominican Republic; Grenada; Haiti; Jamaica; Saint Kitts and Nevis; Saint Lucia; Saint Vincent and the Grenadines; Trinidad and Tobago,cake,variant
+77,alias,100.0,same_country,SEA-MSI-035/ref,Mie goreng (Javanese),,Indonesia,main,Mie Goreng,Indonesia,stir-fried noodle; egg noodle,same
+78,alias,100.0,same_country,SEA-TH-030/ref,Khao kluk kapi,,Thailand,main,Khao khluk kapi,Thailand,fried rice,same
+79,alias,100.0,same_country,AF-NA-036/ref,Koshari,,Egypt,main,Koshary,Egypt,mixed rice,same
+80,alias,100.0,same_country,ME-IR-032/ref,Kashk-e bademjan,,Iran,small plate,Kashk bademjan,Iran,eggplant salad,same
+81,alias,100.0,same_country,EA-CN-012/ref,Chongqing xiaomian,,China,main,Chongqing noodles,China; United States; United Kingdom; Australia,wheat noodle,same
+82,alias,100.0,same_country,SEU-FR-008/ref,Quiche lorraine,,France,main,Quiche,France,tart,variant
+83,alias,100.0,different,AF-EA-041/ref,Halwa (Somali),,Somalia,dessert,Halva,Azerbaijan; Greece; India; Iran; Israel; Myanmar; Turkey; Poland,confectionery,variant
+84,alias,100.0,different,ME-CA-003/ref,Manti (Central Asian),,Uzbekistan,main,Manti,Turkey; Armenia,meat dumpling,variant
+85,alias,100.0,same_country,SA-IN-082/ref,Lemon rice,,India,main,Chitranna,India,mixed rice,same
+86,alias,100.0,same_country,EA-CN-079/ref,Scallion pancake,,China,snack,Cong you bing,China,flatbread,same
+87,alias,100.0,same_region,SEA-MCL-031/ref,Num ansom,,Cambodia,seasonal,Khao tom,Thailand; Laos,mixed rice,same
+88,alias,100.0,same_country,NEU-NO-033/ref,Kanelbulle,,Sweden,snack,Cinnamon roll,Sweden; Austria; Estonia; Germany,bread roll,same
+89,alias,100.0,same_country,AF-WA-049/ref,Puff-puff,,Nigeria,snack,Mandazi,Tanzania; Kenya; Mozambique; Comoros; Ghana; Nigeria,fried bread,variant
+90,alias,100.0,same_country,AF-WA-059/ref,Dodo,,Nigeria,side,Alloco,Côte d'Ivoire,fried banana,same
+91,alias,100.0,different,AM-AND-026/ref,Mondongo,,Colombia,main,Menudo,Mexico; Spain; United States,beef soup,variant
+92,alias,100.0,same_country,EA-JP-038/ref,Ochazuke,,Japan,main,Chazuke,Japan,mixed rice,same
+93,alias,100.0,same_country,EA-CN-035/ref,Cheung fun,shrimp,China,small plate,Rice noodle roll,China,rice noodle,same
+94,alias,100.0,same_country,AM-MX-073/ref,Arroz a la mexicana,,Mexico,side,Spanish rice,Mexico; United States,mixed rice,same
+95,alias,100.0,same_country,NEU-NO-021/ref,Karjalanpaisti,,Finland,main,Karelian hot pot,Finland; Russia,meat stew,same
+96,alias,100.0,same_country,SEU-IT-028/ref,Saltimbocca alla romana,,Italy,main,Saltimbocca,Italy,veal,same
+97,alias,100.0,same_country,AM-MX-074/ref,Frijoles refritos,,Mexico,side,Refried beans,Mexico,mashed beans; fried beans,same
+98,alias,100.0,same_country,SEU-IB-016/ref,Callos a la madrileña,,Spain,main,Callos,Spain,beef tripe; chickpeas,same
+99,alias,100.0,same_country,SEU-IT-030/ref,Melanzane alla parmigiana,,Italy,main,Parmigiana,Italy,vegetable cutlet,same
+100,alias,100.0,same_country,SEA-MSI-020/ref,Bak chor mee,,Singapore,main,Mee pok,China; Singapore; Malaysia; Thailand,egg noodle,variant
+101,fuzzy_high,93.3,same_country,EA-CN-025/ref,Siu mai,Cantonese pork-shrimp,China,small plate,Shumai,China; Japan; Australia,pork dumpling; meat dumpling,same
+102,fuzzy_high,93.3,same_country,AM-MX-082/ref,Panuchos,,Mexico,snack,Panucho,Mexico,flatbread,same
+103,fuzzy_high,92.3,same_country,SEA-VN-042/ref,Bún mọc,,Vietnam,main,Bún ốc,Vietnam,noodle soup,wrong
+104,fuzzy_high,94.7,same_country,SA-OSA-053/ref,Chatamari,,Nepal,snack,Chataamari,Nepal,crepe,same
+105,fuzzy_high,94.1,same_country,AM-BSC-058/ref,Empanadas,salteña,Argentina,snack,Empanada,Spain; Argentina; Nicaragua; Chile; Colombia; Cuba; Ecuador; Mexico; Venezuela; Uruguay; Philippines; Tunisia,turnover,same
+106,fuzzy_high,93.3,same_country,AM-AND-049/ref,Hallacas,,Venezuela,seasonal,Hallaca,Venezuela,dumpling,same
+107,fuzzy_high,92.3,same_country,AM-CAR-021/ref,Diri ak djon djon,,Haiti,main,Diri djondjon,Haiti,mixed rice,same
+108,fuzzy_high,92.3,same_country,EA-CN-044/ref,Lanzhou beef noodles,,China,main,Lanzhou beef noodle soup,China,pulled noodle; noodle soup,same
+109,fuzzy_high,95.2,same_country,AM-MX-076/ref,Quesadillas,,Mexico,snack,Quesadilla,Mexico,flatbread,same
+110,fuzzy_high,97.7,same_country,AM-US-084/ref,Chocolate chip cookies,,United States,dessert,Chocolate chip cookie,United States,cookies,same
+111,fuzzy_high,92.3,same_country,AM-US-037/ref,Fajitas,beef,United States,main,Fajita,United States; Mexico,grilled; meat,same
+112,fuzzy_high,95.2,same_country,AM-BSC-062/ref,Sopaipillas,,Chile,snack,Sopaipilla,Argentina; Chile; Peru; United States; Uruguay,fried dough,same
+113,fuzzy_high,92.3,same_country,AF-NA-051/ref,Msemen,,Morocco,snack,Msemmen,Algeria; Libya; Mauritania; Morocco; Tunisia,flatbread,same
+114,fuzzy_high,94.7,same_country,OD-OC-022/ref,Lamingtons,,Australia,dessert,Lamington,Australia,sponge cake,same
+115,fuzzy_high,90.9,same_country,AM-AND-045/ref,Arepas,,Colombia,snack,Arepa,Venezuela; Colombia; Bolivia; Ecuador; Mexico; Puerto Rico,flatbread,same
+116,fuzzy_high,92.3,same_country,EA-CN-022/ref,Wontons,"Shanghai, in clear broth",China,main,Wonton,China,dumpling,same
+117,fuzzy_high,92.3,same_country,AM-MX-089/ref,Conchas,,Mexico,snack,Concha,Mexico,bread roll,same
+118,fuzzy_high,93.3,same_country,ME-IR-023/ref,Baghala ghatogh,,Iran,main,Baghali ghatogh,Iran,beans stew,same
+119,fuzzy_high,92.3,same_country,EA-JP-051/ref,Agedashi tofu,,Japan,side,Agedashi dōfu,Japan,fried tofu,same
+120,fuzzy_high,92.3,same_country,EA-JP-070/ref,Yudofu,kombu broth,Japan,main,Yudoufu,Japan,tofu,same
+121,fuzzy_high,90.9,same_country,AM-US-002/ref,Cheeseburger,,United States,main,Steamed cheeseburger,United States,sandwich,variant
+122,fuzzy_high,95.2,same_country,NEU-DE-006/ref,Maultaschen,,Germany,main,Maultasche,Germany,stuffed pasta,same
+123,fuzzy_high,97.0,same_country,NEU-CEE-057/ref,Pozharsky cutlets,,Russia,main,Pozharsky cutlet,Russia,cutlet,same
+124,fuzzy_high,92.3,same_country,NEU-UK-028/ref,Kippers,,United Kingdom,main,Kipper,United Kingdom; Ireland; Canada; Mexico; United States,smoked fish,same
+125,fuzzy_high,94.7,same_country,ME-IR-035/ref,Sholeh zard,,Iran,dessert,Sholezard,Iran,pudding,same
+126,fuzzy_high,93.3,same_country,AF-SC-007/ref,Sosaties,,South Africa,main,Sosatie,South Africa,meat skewer,same
+127,fuzzy_high,91.7,same_country,NEU-CEE-018/ref,Chicken Kyiv,,Ukraine,main,Chicken Kiev,Russia; Ukraine,chicken cutlet,same
+128,fuzzy_high,92.3,same_country,AM-MX-058/ref,Flautas,,Mexico,main,Taquito,Mexico,wrap; flatbread,same
+129,fuzzy_high,93.3,same_country,AF-NA-058/ref,Mechouia,,Tunisia,side,Méchoui,Algeria; Libya; Morocco; Tunisia,lamb; sheep; barbecue,wrong
+130,fuzzy_high,95.7,same_country,EA-KR-019/ref,Jjajangmyeon,,South Korea,main,Jajangmyeon,Korea; China,stir-fried noodle; egg noodle,same
+131,fuzzy_high,95.2,same_country,AM-CAM-023/ref,Carimañolas,,Panama,snack,Carimañola,Colombia; Panama,meat fritter; cheese fritter,same
+132,fuzzy_high,93.3,global,AF-EA-032/ref,Sambusa,,Somalia,snack,Samosa,Global,dumpling,variant
+133,fuzzy_high,90.9,same_country,SEU-FR-081/ref,Frites,,Belgium,side,French Fries,France; Belgium,deep-fried potato,same
+134,fuzzy_high,95.7,same_country,AM-AND-021/ref,Llapingachos,,Ecuador,main,Llapingacho,Ecuador,mashed potato,same
+135,fuzzy_high,95.2,same_country,AM-CAR-041/ref,Alcapurrias,,Puerto Rico,snack,Alcapurria,Puerto Rico,fritter,same
+136,fuzzy_high,100.0,same_country,AM-CAR-003/ref,Curry goat,,Jamaica,main,Goat curry,India; Myanmar; Indonesia; Malaysia; Vietnam; Trinidad and Tobago; Jamaica; Guyana; Suriname,meat curry,variant
+137,fuzzy_high,95.7,same_country,EA-CN-027/ref,Char siu bao,steamed,China,small plate,Cha siu bao,China,bun; pork bun,same
+138,fuzzy_high,96.0,global,NEU-CEE-004/ref,Cabbage rolls,Polish gołąbki (fresh cabbage),Poland,main,Cabbage roll,Global,vegetable roll,same
+139,fuzzy_high,92.3,same_country,SEA-MCL-026/ref,Sai oua,,Laos,small plate,Sai ua,Laos,pork sausages,same
+140,fuzzy_high,90.9,same_country,EA-JP-071/ref,Inari sushi,,Japan,snack,Inarizushi,Japan,fried tofu,same
+141,fuzzy_high,92.3,same_country,AM-CAM-001/ref,Pupusas,cheese and bean,El Salvador,main,Pupusa,El Salvador; Honduras,flatbread,same
+142,fuzzy_high,93.3,same_country,AM-MX-079/ref,Gorditas,,Mexico,snack,Gordita,Mexico,wrap; flatbread,same
+143,fuzzy_high,92.3,same_country,AM-MX-013/ref,Tamales,pork in red chile,Mexico,main,Tamale,Mexico; Guatemala,corn dough,same
+144,fuzzy_high,90.3,same_country,AM-CAN-013/ref,Montreal bagel,,Canada,snack,Montreal-style bagel,Canada,bagel,same
+145,fuzzy_high,95.7,same_country,SEU-FR-069/ref,Profiteroles,,France,dessert,Profiterole,France,choux pastry,same
+146,fuzzy_high,90.9,same_country,SA-IN-149/ref,Gajar halwa,,India,seasonal,Gajar ka halwa,India; Bangladesh; Pakistan; Nepal,carrot; pudding,same
+147,fuzzy_high,94.7,same_country,SA-IN-059/ref,Kathi roll,chicken,India,main,Kati roll,India,roll,same
+148,fuzzy_high,93.3,same_country,AM-MX-083/ref,Tlacoyos,,Mexico,snack,Tlacoyo,Mexico,pancake,same
+149,fuzzy_high,92.3,same_country,SEU-IB-067/ref,Churros,with chocolate,Spain,snack,Churro,Spain; Portugal; United States; Philippines,fried dough,same
+150,fuzzy_high,93.3,same_country,EA-CN-073/ref,Tea eggs,,China,snack,Tea egg,China,boiled egg,same
+151,fuzzy_review,80.0,different,NEU-CEE-043/ref,Ričet,,Slovenia,main,Persimmon pudding,United States,pudding,wrong
+152,fuzzy_review,80.0,different,AF-WA-050/ref,Chin chin,,Nigeria,snack,chuối chiên,Vietnam,banana fritter,wrong
+153,fuzzy_review,80.0,different,ME-TR-004/ref,Lahmacun,,Türkiye,main,Laghman,China; Kazakhstan; Kyrgyzstan; Russia; Afghanistan; Turkmenistan; Uzbekistan; Tajikistan,pulled noodle,wrong
+154,fuzzy_review,83.3,different,ME-LEV-049/ref,Fatayer,spinach,Lebanon,snack,Sfenj,Algeria; Libya; Mauritania; Morocco; Tunisia,doughnut,wrong
+155,fuzzy_review,83.9,same_country,AM-CAR-022/ref,Curry chicken roti,,Trinidad and Tobago,main,Chicken curry,India; Antigua and Barbuda; Bahamas; Barbados; Cuba; Dominica; Dominican Republic; Grenada; Haiti; Jamaica; Saint Kitts and Nevis; Saint Lucia; Saint Vincent and the Grenadines; Trinidad and Tobago; Thailand; Cambodia; Philippines; Myanmar; Malaysia,chicken curry; meat curry,variant
+156,fuzzy_review,80.0,different,SEA-TH-020/ref,Pla pao,,Thailand,main,Ugali,Kenya; Tanzania; Uganda; Tanzania; Zimbabwe; Zambia; Lesotho; Eswatini; Angola; Mozambique; Namibia; Democratic Republic of the Congo; Malawi; Botswana; South Africa,maize flour,wrong
+157,fuzzy_review,83.3,same_country,EA-CN-074/ref,Century egg tofu,,China,side,Century egg,China,preserved egg,variant
+158,fuzzy_review,80.0,different,ME-LEV-041/ref,Ouzi (Levantine),,Syria,main,Douzhi,China,mung beans milk,wrong
+159,fuzzy_review,87.2,same_country,AM-US-082/ref,New York cheesecake,,United States,dessert,New York-style cheesecake,United States,cake,same
+160,fuzzy_review,82.4,same_country,SEA-TH-015/ref,Khao pad,,Thailand,main,Khao Phat,Thailand,fried rice,same
+161,fuzzy_review,80.0,same_country,AF-NA-047/ref,Kajaik,,Sudan,main,Ka'ak,Algeria; Bahrain; Comoros; Djibouti; Egypt; Iraq; Jordan; Kuwait; Lebanon; Libya; Mauritania; Morocco; Oman; Palestine; Qatar; Saudi Arabia; Somalia; Sudan; Syria; Tunisia; United Arab Emirates; Yemen,pastry; bread,wrong
+162,fuzzy_review,82.4,different,NEU-CEE-055/ref,Kapustnica,,Slovakia,main,Kishka,Poland; Belarus; Ukraine; Lithuania; Russia; Latvia; Estonia,sausage; stuffed meat,wrong
+163,fuzzy_review,88.9,different,SA-IN-081/ref,Poha,,India,main,Proja,Albania; Bosnia and Herzegovina; Bulgaria; Croatia; Montenegro; North Macedonia; Romania; Serbia; Slovenia,bread,wrong
+164,fuzzy_review,83.3,different,AM-AND-027/ref,Cazuela de mariscos,,Colombia,main,Caldo de siete mares,Mexico,seafood soup,wrong
+165,fuzzy_review,80.0,different,OD-DI-003/ref,Balti,,United Kingdom,main,Balut,Philippines; Vietnam; Cambodia,egg,wrong
+166,fuzzy_review,80.0,different,SEA-MSI-013/ref,Ikan bakar,,Malaysia,main,Bakarkhani,Bangladesh; India; Pakistan,flatbread,wrong
+167,fuzzy_review,81.1,same_country,NEU-UK-021/ref,Steak and ale pie,,United Kingdom,main,Steak and kidney pie,United Kingdom,savoury pie,wrong
+168,fuzzy_review,90.9,different,ME-CA-011/ref,Mantu (Afghan),,Afghanistan,main,Mantau,China,steamed bread; steamed bun,wrong
+169,fuzzy_review,83.9,global,SA-IN-048/ref,Chicken ghee roast,,India,main,Roast chicken,Global,roasted chicken,wrong
+170,fuzzy_review,80.0,different,AM-CAR-013/ref,Mofongo,,Puerto Rico,main,Menudo,Mexico; Spain; United States,beef soup,wrong
+171,fuzzy_review,80.0,different,EA-CN-159/ref,Chiayi chicken rice,,Taiwan,main,Dirty rice,United States,mixed rice,wrong
+172,fuzzy_review,83.3,different,SA-IN-112/ref,Madra,,India,main,Mujaddara,Iraq,mixed rice,wrong
+173,fuzzy_review,80.0,different,ME-LEV-016/ref,Bamieh,,Iraq,main,Bakmi,Indonesia; Thailand; Singapore; Laos; Suriname; Belgium; Netherlands,wheat noodle,wrong
+174,fuzzy_review,80.0,different,SEA-PH-024/ref,Lomi,,Philippines,main,Lo mein,China,egg noodle,variant
+175,fuzzy_review,85.7,same_region,SEA-VN-045/ref,Gà tần,,Vietnam,main,Binignit,Philippines,dessert soup,wrong
+176,fuzzy_review,80.0,global,AM-CAR-023/ref,Pelau,,Trinidad and Tobago,main,Pilaf,Afghanistan; Uzbekistan; Turkey; Iran; India; Armenia; Azerbaijan; Russia; Kazakhstan; Kyrgyzstan; Pakistan; Tajikistan; Turkmenistan; Iraq; Syria; Georgia; Greece; Bulgaria; Romania; Albania; Bosnia and Herzegovina; North Macedonia; Serbia; Montenegro; Ethiopia; Eritrea; Tanzania; Kenya; Somalia; Saudi Arabia; Jordan; Palestine; Lebanon; Yemen; Egypt,mixed rice,variant
+177,fuzzy_review,80.0,same_country,SA-IN-124/ref,Raita,,India,side,Paratha,India; Sri Lanka; Bangladesh; Fiji; Guyana; Malaysia; Maldives; Thailand; Myanmar; Nepal; Pakistan; Bahrain; Cyprus; Egypt; Iran; Iraq; Israel; Jordan; Kuwait; Lebanon; Oman; Palestine; Qatar; Saudi Arabia; Syria; United Arab Emirates; Yemen; Singapore; Suriname; Trinidad and Tobago,flatbread,wrong
+178,fuzzy_review,87.5,same_country,SEA-VN-052/ref,Bánh flan,,Vietnam,dessert,Bánh lá,Vietnam,dumpling,wrong
+179,fuzzy_review,80.0,same_country,ME-IR-012/ref,Khoresh bademjan,,Iran,main,Kashk bademjan,Iran,eggplant salad,wrong
+180,fuzzy_review,80.0,different,ME-TR-060/ref,Kısır,,Türkiye,side,Kisra,Chad; Sudan; South Sudan; Algeria; Uganda,bread,wrong
+181,fuzzy_review,85.7,same_country,ME-IR-026/ref,Beryani (Isfahan),,Iran,main,Biryani,Iran; Iraq; Myanmar; Thailand; Malaysia; India; Pakistan; Bangladesh,mixed rice,wrong
+182,fuzzy_review,85.7,different,AM-AND-022/ref,Hornado,,Ecuador,main,Hornazo,Spain,savoury pie,wrong
+183,fuzzy_review,88.9,different,AM-AND-013/ref,Juane,,Peru,main,Bánh bột lọc,Vietnam,chewy dumpling,wrong
+184,fuzzy_review,80.0,different,AF-EA-029/ref,Ravitoto,,Madagascar,main,Ravioli,Italy,stuffed pasta,wrong
+185,fuzzy_review,80.0,different,NEU-CEE-051/ref,Machanka,,Belarus,main,Zongzi,China,rice cake,wrong
+186,fuzzy_review,80.0,same_region,SEA-TH-004/ref,Green curry,chicken,Thailand,main,Curry mee,Malaysia; Singapore,noodle soup,wrong
+187,fuzzy_review,80.0,same_country,SA-IN-105/ref,Kerala chicken curry,,India,main,Chicken curry,India; Antigua and Barbuda; Bahamas; Barbados; Cuba; Dominica; Dominican Republic; Grenada; Haiti; Jamaica; Saint Kitts and Nevis; Saint Lucia; Saint Vincent and the Grenadines; Trinidad and Tobago; Thailand; Cambodia; Philippines; Myanmar; Malaysia,chicken curry; meat curry,variant
+188,fuzzy_review,82.4,global,EA-CN-115/ref,Custard bun,salted egg yolk custard,China,small plate,Custard,Global,pudding,wrong
+189,fuzzy_review,80.0,different,SA-IN-126/ref,Rasam,,India,side,Asham,Antigua and Barbuda; Bahamas; Barbados; Cuba; Dominica; Dominican Republic; Grenada; Haiti; Jamaica; Saint Kitts and Nevis; Saint Lucia; Saint Vincent and the Grenadines; Trinidad and Tobago,dessert,wrong
+190,fuzzy_review,80.0,same_region,NEU-DE-021/ref,Raclette,,Switzerland,main,Galette,France,flat cake,wrong
+191,fuzzy_review,81.8,same_region,SEA-MSI-044/ref,Bebek goreng,,Indonesia,main,Mee goreng,Brunei Darussalam; Singapore; Malaysia,stir-fried noodle,wrong
+192,fuzzy_review,90.9,different,SEU-IT-121/ref,Frico,,Italy,snack,Fricot,Canada,meat stew,wrong
+193,fuzzy_review,80.0,same_country,SA-IN-049/ref,Andhra chicken curry,,India,main,Chicken curry,India; Antigua and Barbuda; Bahamas; Barbados; Cuba; Dominica; Dominican Republic; Grenada; Haiti; Jamaica; Saint Kitts and Nevis; Saint Lucia; Saint Vincent and the Grenadines; Trinidad and Tobago; Thailand; Cambodia; Philippines; Myanmar; Malaysia,chicken curry; meat curry,variant
+194,fuzzy_review,86.7,same_country,AM-CAR-038/ref,Jamaican beef patty,,Jamaica,snack,Jamaican patty,Jamaica,flaky pastry,same
+195,fuzzy_review,85.7,different,NEU-NO-006/ref,Fårikål,,Norway,main,Freekeh,Syria; Lebanon; Palestine; Jordan; Egypt; Sudan; Cyprus; Libya; Tunisia; Algeria,durum wheat,wrong
+196,fuzzy_review,93.3,different,AM-MX-080/ref,Molletes,,Mexico,snack,Mollete,Spain,flatbread,wrong
+197,fuzzy_review,83.3,same_country,SEA-VN-024/ref,Bún cá,,Vietnam,main,Bún ốc,Vietnam,noodle soup,wrong
+198,fuzzy_review,87.5,same_country,AM-BSC-061/ref,Alfajores,,Argentina,dessert,Alfajor,Spain; Argentina; Bolivia; Paraguay; Philippines; Brazil; France; Uruguay; Peru; Ecuador; Colombia; Venezuela; El Salvador; Chile,biscuit,same
+199,fuzzy_review,85.7,different,AF-NA-006/ref,Tangia,,Morocco,main,Jiaozi,China,mixed dumpling,wrong
+200,fuzzy_review,80.0,different,SA-IN-001/ref,Butter chicken,,India,main,Pe htaw bhut htamin,Myanmar,mixed rice,wrong
+201,related_contains,0.0,same_country,ME-LEV-006/ref,Baked kibbeh,baked tray,Lebanon,main,Kibbeh,Syria; Egypt; Iraq; Jordan; Lebanon; Israel; Palestine; Turkey,lamb; beef,variant
+202,related_contains,0.0,same_country,SEU-GR-003/ref,Gyros pita,pork gyros,Greece,main,Gyros,Greece,grilled meat,variant
+203,related_contains,0.0,same_country,ME-IR-015/ref,Kuku sabzi,,Iran,main,Kuku,Iran; Azerbaijan,omelette,variant
+204,related_contains,0.0,same_country,SA-IN-061/ref,Pakhala bhata,,India,main,Pakhala,India,mixed rice,variant
+205,related_contains,0.0,same_country,SA-IN-103/ref,Mughlai paratha,,India,main,Paratha,India; Sri Lanka; Bangladesh; Fiji; Guyana; Malaysia; Maldives; Thailand; Myanmar; Nepal; Pakistan; Bahrain; Cyprus; Egypt; Iran; Iraq; Israel; Jordan; Kuwait; Lebanon; Oman; Palestine; Qatar; Saudi Arabia; Syria; United Arab Emirates; Yemen; Singapore; Suriname; Trinidad and Tobago,flatbread,variant
+206,related_contains,0.0,same_country,AM-US-064/ref,Boston baked beans,,United States,main,Baked beans,United States,baked beans,variant
+207,related_contains,0.0,same_country,EA-CN-013/ref,Hot and sour sweet potato noodles,,China,main,Hot and sour noodles,China,noodle soup,variant
+208,related_contains,0.0,same_country,AM-MX-045/ref,Albóndigas en chipotle,,Mexico,main,Chipotle,Mexico,chili pepper; pepper,component
+209,related_contains,0.0,same_country,SA-IN-013/ref,Chicken korma,,India,main,Korma,India,meat stew; yogurt,variant
+210,related_contains,0.0,same_country,ME-LEV-001/ref,Chicken shawarma wrap,Lebanese,Lebanon,main,Shawarma,Lebanon; Syria; Jordan; Palestine; Israel; Cyprus,chicken wrap,variant
+211,related_contains,0.0,same_country,NEU-CEE-028/ref,Grey peas with bacon,,Latvia,main,Grey peas,Latvia,grey peas,variant
+212,related_contains,0.0,same_country,SEU-IB-032/ref,Lentejas con chorizo,,Spain,main,Chorizo,Portugal; Spain; Timor Leste; Philippines; India; Mexico; United States,pork sausage,component
+213,related_contains,0.0,same_country,EA-CN-090/ref,Steamed spare ribs with black bean,,China,small plate,Spare ribs,China; United States,meat,component
+214,related_contains,0.0,same_country,AF-SC-024/ref,Achu soup,,Cameroon,main,Achu,Cameroon,root vegetables,component
+215,related_contains,0.0,same_country,AM-AND-030/ref,Arepa reina pepiada,,Venezuela,main,Arepa,Venezuela; Colombia; Bolivia; Ecuador; Mexico; Puerto Rico,flatbread,variant
+216,related_contains,0.0,same_country,SA-OSA-015/ref,Kottu roti,chicken,Sri Lanka,main,Roti,India; Sri Lanka; Trinidad and Tobago; Guyana; Suriname; Jamaica; Indonesia; Malaysia; Cambodia,flatbread,component
+217,related_contains,0.0,same_country,AF-NA-023/ref,Tajine zitoune,,Algeria,main,Tajine,Algeria; Libya; Morocco; Tunisia; Egypt,assorted stew,variant
+218,related_contains,0.0,global,AF-EA-038/ref,Kenyan chapati,,Kenya,side,Chapati,Global,flatbread,variant
+219,related_contains,0.0,same_country,AM-CAM-027/ref,Rellenitos,,Guatemala,dessert,Rellenitos de plátano,Guatemala,dessert,same
+220,related_contains,0.0,global,EA-JP-068/ref,Japanese cheesecake,,Japan,dessert,Cheesecake,Global,cake,variant
+221,related_contains,0.0,same_country,SA-IN-021/ref,Kadhi pakora,Punjabi,India,main,Kadhi,India,yogurt,variant
+222,related_contains,0.0,same_country,SEU-FR-020/ref,Navarin d'agneau,,France,main,Navarin,France,lamb stew; mutton stew,variant
+223,related_contains,0.0,same_country,SA-IN-044/ref,Idli sambar,,India,main,Sambar,India,spiced curry stew,component
+224,related_contains,0.0,same_country,AF-WA-020/ref,Kenkey with fish and shito,Ga kenkey,Ghana,main,Kenkey,Ghana,dumpling,component
+225,related_contains,0.0,same_country,AM-US-077/ref,Bagel with lox,,United States,snack,Bagel,Poland; United States; Canada; Israel,bread roll,component
+226,related_contains,0.0,same_country,ME-LEV-014/ref,Kibbeh labanieh,,Lebanon,main,Kibbeh,Syria; Egypt; Iraq; Jordan; Lebanon; Israel; Palestine; Turkey,lamb; beef,variant
+227,related_contains,0.0,same_country,SA-IN-133/ref,Aloo tikki chaat,,India,snack,Aloo tikki,India; Bangladesh; Pakistan,boiled potato,variant
+228,related_contains,0.0,same_country,SEA-VN-036/ref,Cháo lòng,,Vietnam,main,Chao,Vietnam,porridge,variant
+229,related_contains,0.0,same_country,SEU-IB-073/ref,Bolinhos de bacalhau,,Portugal,snack,Bacalhau,Portugal,dried fish,component
+230,related_contains,0.0,same_country,AM-MX-066/ref,Chicharrón en salsa verde,,Mexico,main,Chicharrón,Spain; Mexico; Philippines; United States; Belize; Bolivia; Brazil; Canada; Chile; Colombia; Trinidad and Tobago; El Salvador; Guatemala; Peru; Puerto Rico; Uruguay; Venezuela,pork crackling,component
+231,related_contains,0.0,same_country,AM-MX-007/ref,Pozole rojo,rojo (pork),Mexico,main,Pozole,Mexico,bean soup; meat soup,variant
+232,related_contains,0.0,same_country,SA-IN-005/ref,Sarson ka saag with makki roti,,India,main,Saag,India,curry,component
+233,related_contains,0.0,same_country,AF-EA-005/ref,Misir wat,,Ethiopia,main,Wat,Ethiopia; Eritrea,meat stew,variant
+234,related_contains,0.0,same_country,SA-IN-004/ref,Rajma chawal,,India,main,Rajma,India; Nepal; Pakistan,kidney beans; rice,variant
+235,related_contains,0.0,same_country,SEA-MSI-021/ref,Singapore fried Hokkien prawn mee,,Singapore,main,Singapore hokkien mee,Singapore; China,egg noodle; rice noodle; stir-fried noodle,same
+236,related_contains,0.0,same_country,ME-LEV-011/ref,Freekeh with chicken,,Lebanon,main,Freekeh,Syria; Lebanon; Palestine; Jordan; Egypt; Sudan; Cyprus; Libya; Tunisia; Algeria,durum wheat,component
+237,related_contains,0.0,same_country,SA-IN-039/ref,Puttu and kadala curry,,India,main,Puttu,India; Bangladesh; Sri Lanka,rice cake,component
+238,related_contains,0.0,same_country,AM-MX-068/ref,Siete mares,,Mexico,main,Caldo de siete mares,Mexico,seafood soup,same
+239,related_contains,0.0,same_country,AF-EA-001/ref,Doro wat,,Ethiopia,main,Wat,Ethiopia; Eritrea,meat stew,variant
+240,related_contains,0.0,same_country,SA-IN-123/ref,Malabar parotta,,India,side,Parotta,India; Sri Lanka; Malaysia; United Arab Emirates,flatbread,variant
+241,related_contains,0.0,same_country,SA-IN-037/ref,Appam with stew,chicken stew,India,main,Appam,India; Sri Lanka,thin pancake,component
+242,related_contains,0.0,same_country,SEU-IT-011/ref,Tortellini in brodo,,Italy,main,Tortellini,Italy,stuffed pasta,variant
+243,related_contains,0.0,same_country,EA-KR-035/ref,Sundae,,South Korea,snack,Sundae sausage,Korea,blood sausage,same
+244,related_contains,0.0,same_country,SEU-IT-055/ref,Agnolotti del plin,,Italy,main,Agnolotti,Italy,stuffed pasta,variant
+245,related_contains,0.0,same_country,SEU-IT-017/ref,Risotto alla milanese,,Italy,main,Risotto,Italy,creamy rice,variant
+246,related_contains,0.0,same_country,EA-KR-083/ref,Mandu-guk,,South Korea,main,Mandu,Korea,mixed dumpling,variant
+247,related_contains,0.0,same_country,EA-KR-082/ref,Kimchi jjim,,South Korea,main,Jjim,Korea,boiled meat,component
+248,related_contains,0.0,same_country,AF-NA-046/ref,Kisra with mullah,,Sudan,main,Kisra,Chad; Sudan; South Sudan; Algeria; Uganda,bread,component
+249,related_contains,0.0,same_country,SEA-MSI-011/ref,Mee goreng mamak,,Malaysia,main,Mee goreng,Brunei Darussalam; Singapore; Malaysia,stir-fried noodle,variant
+250,related_contains,0.0,same_country,AF-SC-003/ref,Braai with boerewors and pap,,South Africa,main,Boerewors,South Africa,sausage,component
