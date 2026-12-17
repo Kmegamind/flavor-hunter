@@ -52,8 +52,8 @@ skipped (in CI, `FH_REQUIRE_DB_TESTS=1` makes them fail instead).
 
 | Input | Where it comes from | Setting (env var / `pipeline/config.toml`) |
 |---|---|---|
-| Our catalog (master data), 2,237 dishes | outside the repo (publishing it is an open owner decision) | `FH_CATALOG_CSV` / `[catalog].csv` |
-| Per-dish ISO country code (`co`) | prototype data file, outside the repo | `FH_CATALOG_COUNTRIES_JSON` / `[catalog].countries_json` |
+| Our catalog (master data), 2,237 dishes | `data/seed/catalog/dishes.csv`, published in the repo (CC BY 4.0) | `FH_CATALOG_CSV` / `[catalog].csv` |
+| Per-dish ISO country code (`co`) | `data/seed/catalog/catalog-meta.json` (prototype data, in the repo) | `FH_CATALOG_COUNTRIES_JSON` / `[catalog].countries_json` |
 | WorldCuisines food-kb (text columns) | Hugging Face datasets-server API | fetched into `FH_EXTERNAL_DIR/worldcuisines/` |
 | Wikidata dishes (48 SPARQL queries) | query.wikidata.org | fetched into `FH_EXTERNAL_DIR/wikidata/` |
 
@@ -61,9 +61,9 @@ skipped (in CI, `FH_REQUIRE_DB_TESTS=1` makes them fail instead).
 git-ignored `.env` file.
 
 Precedence: CLI flag > environment variable > `pipeline/config.toml`. Relative paths in the config file are
-resolved from the repo root. The default catalog path assumes the backup folder sits next to the repo
-(`../_backup_2026-12-17/`); from a git worktree or another machine, set the two `FH_CATALOG_*` variables.
-The catalog is never copied: the report records its path and sha256 instead.
+resolved from the repo root. By default the catalog is the published copy in `data/seed/catalog/`
+(see its [README](../data/seed/catalog/README.md)), so a fresh clone needs no private files; set the two
+`FH_CATALOG_*` variables to run against another catalog. The report records the catalog's path and sha256.
 
 Each fetch writes `manifest.json` next to the raw files: source URL, licence, User-Agent, and per file the
 row count, size, sha256, fetch time and origin (`fetched`, `reused`, or `adopted` = found on disk without a
@@ -130,8 +130,14 @@ pending file older than the last applied one.
 
 The `pipeline` job in `.github/workflows/ci.yml` runs ruff, pytest (database tests included), `migrate` (twice;
 the second run must apply nothing), `load` and `dbt build` against a throwaway `pgvector/pgvector:0.8.7-pg15`
-container. CI has no catalog or fetched data, so it loads the committed fixture staging CSVs
-(`FH_STAGING_DIR=pipeline/tests/fixtures/staging`, see the README there).
+container, twice:
+
+1. on the committed fixture staging CSVs (`FH_STAGING_DIR=pipeline/tests/fixtures/staging`, see the README there);
+2. on the real seed catalog: `stage --external-dir pipeline/tests/fixtures` (no network; WorldCuisines and Wikidata
+   still come from the raw fixtures, because CI does not fetch them), then `load`, a row-count check (all 2,237
+   dishes loaded, 0 rejects) and `dbt build`.
+
+`pytest` also stages the seed catalog (`tests/test_seed_catalog.py`: 2,237 dishes, 1,680 mains, 0 rejects).
 
 ## Look at the data in psql (beginner's guide)
 

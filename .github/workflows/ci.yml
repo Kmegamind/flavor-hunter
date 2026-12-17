@@ -56,7 +56,7 @@ jobs:
           retention-days: 7
 
   pipeline:
-    name: pipeline (ruff, pytest, migrate, load, dbt build)
+    name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -76,7 +76,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
-      # CI has neither our catalog nor the fetched external data: load the committed fixture staging CSVs.
+      # Default staging = committed fixture CSVs; the seed-catalog steps below pass their own --staging-dir.
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
       # Database tests must run here, not skip.
       FH_REQUIRE_DB_TESTS: "1"
@@ -112,6 +112,31 @@ jobs:
         run: uv run --project pipeline flavor-pipeline load
 
       - name: dbt build (staging models + tests)
+        run: uv run --project pipeline flavor-pipeline dbt build
+
+      # Second pass on real data: the published seed catalog (data/seed/catalog/, the config default) with the
+      # external sources still taken from raw fixtures, because CI does not fetch WorldCuisines or Wikidata.
+      - name: Stage the seed catalog (no network; external sources from fixtures)
+        run: >-
+          uv run --project pipeline flavor-pipeline stage
+          --external-dir pipeline/tests/fixtures --staging-dir "$RUNNER_TEMP/seed-staging"
+
+      - name: Load seed staging CSVs and check the catalog row count
+        run: |
+          uv run --project pipeline flavor-pipeline load --staging-dir "$RUNNER_TEMP/seed-staging"
+          uv run --project pipeline python - <<'PY'
+          import csv, os, psycopg
+          with open("data/seed/catalog/dishes.csv", newline="", encoding="utf-8") as f:
+              seed_rows = sum(1 for _ in csv.DictReader(f))
+          c = psycopg.connect(os.environ["DATABASE_URL"])
+          dishes, mains = c.execute("select count(*), count(*) filter (where meal_role = 'main') "
+                                    "from raw.catalog_dishes").fetchone()
+          rejects = c.execute("select count(*) from raw.catalog_rejects").fetchone()[0]
+          print(f"seed rows {seed_rows}, loaded dishes {dishes} (mains {mains}), rejects {rejects}")
+          assert dishes == seed_rows and rejects == 0, "seed catalog did not load cleanly"
+          PY
+
+      - name: dbt build on the seed catalog (staging models + tests)
         run: uv run --project pipeline flavor-pipeline dbt build
 
   docs:
