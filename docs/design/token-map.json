@@ -1,0 +1,525 @@
+{
+  "$comment": "Machine-readable copy of the token tables in docs/DESIGN.md section 4. \"prototype\" names the computed prototype property (docs/design/prototype-tokens.json) that a kept brand value must equal in both themes. \"contrast\" lists text or icon colours over backgrounds checked for WCAG 2.2 AA (4.5 for text, 3 for icons and large shapes); \"on\" layers are listed top first and alpha layers are composited. Checked by docs/design/check_tokens.mjs.",
+  "tokens": {
+    "--color-bg": {
+      "light": "#F2F2F7",
+      "dark": "#000000"
+    },
+    "--color-surface": {
+      "light": "#FFFFFF",
+      "dark": "#1C1C1E"
+    },
+    "--color-surface-inset": {
+      "light": "#F2F2F7",
+      "dark": "#2C2C2E"
+    },
+    "--color-label": {
+      "light": "#000000",
+      "dark": "#FFFFFF"
+    },
+    "--color-label-secondary": {
+      "light": "#6E6E73",
+      "dark": "#98989D"
+    },
+    "--color-separator": {
+      "light": "rgba(60, 60, 67, 0.29)",
+      "dark": "rgba(84, 84, 88, 0.6)"
+    },
+    "--color-fill": {
+      "light": "rgba(118, 118, 128, 0.12)",
+      "dark": "rgba(118, 118, 128, 0.24)"
+    },
+    "--color-segment-selected": {
+      "light": "#FFFFFF",
+      "dark": "#636366"
+    },
+    "--color-bar": {
+      "light": "rgba(249, 249, 249, 0.94)",
+      "dark": "rgba(29, 29, 29, 0.94)"
+    },
+    "--color-scrim": {
+      "light": "rgba(0, 0, 0, 0.4)",
+      "dark": "rgba(0, 0, 0, 0.6)"
+    },
+    "--color-toast-bg": {
+      "light": "#1C1C1E",
+      "dark": "#3A3A3C"
+    },
+    "--color-toast-label": {
+      "light": "#FFFFFF",
+      "dark": "#FFFFFF"
+    },
+    "--color-toast-action": {
+      "light": "#B9A2E6",
+      "dark": "#B9A2E6"
+    },
+    "--color-tint": {
+      "light": "#5B3A8C",
+      "dark": "#B9A2E6",
+      "prototype": "--brand"
+    },
+    "--color-on-tint": {
+      "light": "#FFFFFF",
+      "dark": "#1C1714",
+      "prototype": "--on-brand"
+    },
+    "--color-tint-soft": {
+      "light": "rgba(91, 58, 140, 0.12)",
+      "dark": "rgba(185, 162, 230, 0.16)",
+      "prototype": "--brand-12"
+    },
+    "--color-mango": {
+      "light": "#FFB627",
+      "dark": "#FFC24F",
+      "prototype": "--accent"
+    },
+    "--color-on-mango": {
+      "light": "#2A1E1A",
+      "dark": "#2A1E1A"
+    },
+    "--color-chili": {
+      "light": "#E4572E",
+      "dark": "#FF7A52",
+      "prototype": "--heat"
+    },
+    "--color-chili-text": {
+      "light": "#B03A15",
+      "dark": "#FF8F6B",
+      "prototype": "--heat-text"
+    },
+    "--color-matcha": {
+      "light": "#8DB580",
+      "dark": "#A6CF98",
+      "prototype": "--fresh"
+    },
+    "--color-matcha-text": {
+      "light": "#3F6B34",
+      "dark": "#A6CF98",
+      "prototype": "--fresh-ink"
+    },
+    "--color-on-matcha": {
+      "value": "#1E2E19"
+    },
+    "--color-pea": {
+      "light": "#3E7CB1",
+      "dark": "#7FB2DE",
+      "prototype": "--discover"
+    },
+    "--color-on-pea": {
+      "light": "#FFFFFF",
+      "dark": "#1C1714",
+      "prototype": "--on-discover"
+    },
+    "--color-pea-text": {
+      "light": "#2F6A9E",
+      "dark": "#7FB2DE"
+    },
+    "--color-pea-soft": {
+      "light": "rgba(62, 124, 177, 0.12)",
+      "dark": "rgba(127, 178, 222, 0.16)"
+    },
+    "--color-ok-bg": {
+      "light": "#DDF3E4",
+      "dark": "#1F3B2A",
+      "prototype": "--ok-bg"
+    },
+    "--color-ok-text": {
+      "light": "#1E5A36",
+      "dark": "#BFE8CB",
+      "prototype": "--ok-ink"
+    },
+    "--color-warn-bg": {
+      "light": "#FFE6D9",
+      "dark": "#4A2A1E",
+      "prototype": "--warn-bg"
+    },
+    "--color-warn-text": {
+      "light": "#8A2D0B",
+      "dark": "#FFC9B0",
+      "prototype": "--warn-ink"
+    },
+    "--color-destructive": {
+      "value": "var(--color-chili-text)"
+    },
+    "--font-sans": {
+      "value": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+    },
+    "--text-large-title": {
+      "value": "2.125rem"
+    },
+    "--text-large-title--line-height": {
+      "value": "2.5625rem"
+    },
+    "--text-large-title--font-weight": {
+      "value": "700"
+    },
+    "--text-title-1": {
+      "value": "1.75rem"
+    },
+    "--text-title-1--line-height": {
+      "value": "2.125rem"
+    },
+    "--text-title-1--font-weight": {
+      "value": "700"
+    },
+    "--text-title-2": {
+      "value": "1.375rem"
+    },
+    "--text-title-2--line-height": {
+      "value": "1.75rem"
+    },
+    "--text-title-2--font-weight": {
+      "value": "700"
+    },
+    "--text-title-3": {
+      "value": "1.25rem"
+    },
+    "--text-title-3--line-height": {
+      "value": "1.5625rem"
+    },
+    "--text-title-3--font-weight": {
+      "value": "600"
+    },
+    "--text-headline": {
+      "value": "1.0625rem"
+    },
+    "--text-headline--line-height": {
+      "value": "1.375rem"
+    },
+    "--text-headline--font-weight": {
+      "value": "600"
+    },
+    "--text-body": {
+      "value": "1.0625rem"
+    },
+    "--text-body--line-height": {
+      "value": "1.375rem"
+    },
+    "--text-callout": {
+      "value": "1rem"
+    },
+    "--text-callout--line-height": {
+      "value": "1.3125rem"
+    },
+    "--text-subheadline": {
+      "value": "0.9375rem"
+    },
+    "--text-subheadline--line-height": {
+      "value": "1.25rem"
+    },
+    "--text-footnote": {
+      "value": "0.8125rem"
+    },
+    "--text-footnote--line-height": {
+      "value": "1.125rem"
+    },
+    "--text-caption-1": {
+      "value": "0.75rem"
+    },
+    "--text-caption-1--line-height": {
+      "value": "1rem"
+    },
+    "--text-caption-2": {
+      "value": "0.6875rem"
+    },
+    "--text-caption-2--line-height": {
+      "value": "0.8125rem"
+    },
+    "--spacing": {
+      "value": "4px"
+    },
+    "--spacing-margin": {
+      "value": "16px"
+    },
+    "--spacing-hairline": {
+      "value": "0.5px"
+    },
+    "--spacing-touch": {
+      "value": "44px"
+    },
+    "--spacing-icon": {
+      "value": "24px"
+    },
+    "--spacing-navbar": {
+      "value": "44px"
+    },
+    "--spacing-tabbar": {
+      "value": "49px"
+    },
+    "--spacing-button": {
+      "value": "50px"
+    },
+    "--spacing-control": {
+      "value": "32px"
+    },
+    "--spacing-tile-sm": {
+      "value": "40px"
+    },
+    "--spacing-tile-md": {
+      "value": "64px"
+    },
+    "--spacing-tile-lg": {
+      "value": "120px"
+    },
+    "--spacing-stamp": {
+      "value": "72px"
+    },
+    "--spacing-action": {
+      "value": "60px"
+    },
+    "--spacing-action-sm": {
+      "value": "52px"
+    },
+    "--spacing-track": {
+      "value": "6px"
+    },
+    "--spacing-band": {
+      "value": "12px"
+    },
+    "--spacing-marker": {
+      "value": "16px"
+    },
+    "--spacing-menu": {
+      "value": "250px"
+    },
+    "--spacing-alert": {
+      "value": "270px"
+    },
+    "--spacing-readable": {
+      "value": "480px"
+    },
+    "--radius-control": {
+      "value": "10px"
+    },
+    "--radius-card": {
+      "value": "16px"
+    },
+    "--radius-capsule": {
+      "value": "9999px"
+    },
+    "--shadow-float": {
+      "light": "0 8px 24px rgba(0, 0, 0, 0.12)",
+      "dark": "0 8px 24px rgba(0, 0, 0, 0.5)"
+    },
+    "--blur-bar": {
+      "value": "20px"
+    },
+    "--ease-standard": {
+      "value": "cubic-bezier(0.25, 0.1, 0.25, 1)"
+    },
+    "--ease-sheet": {
+      "value": "cubic-bezier(0.32, 0.72, 0, 1)"
+    },
+    "--duration-fast": {
+      "value": "150ms"
+    },
+    "--duration-base": {
+      "value": "200ms"
+    },
+    "--duration-swipe": {
+      "value": "250ms"
+    },
+    "--duration-spring": {
+      "value": "300ms"
+    },
+    "--duration-sheet": {
+      "value": "350ms"
+    },
+    "--duration-band": {
+      "value": "600ms"
+    },
+    "--duration-toast": {
+      "value": "5000ms"
+    },
+    "--tile-saturation": {
+      "light": "92%",
+      "dark": "24%",
+      "prototype": "--ts"
+    },
+    "--tile-lightness": {
+      "light": "95%",
+      "dark": "17%",
+      "prototype": "--tl"
+    }
+  },
+  "contrast": [
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-label-secondary",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-label-secondary",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-tint",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-tint",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-tint",
+      "on": [
+        "--color-tint-soft",
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-on-tint",
+      "on": [
+        "--color-tint"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-on-mango",
+      "on": [
+        "--color-mango"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-pea-text",
+      "on": [
+        "--color-pea-soft",
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-pea-text",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-chili-text",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-destructive",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-matcha-text",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-ok-text",
+      "on": [
+        "--color-ok-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-warn-text",
+      "on": [
+        "--color-warn-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-toast-label",
+      "on": [
+        "--color-toast-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-toast-action",
+      "on": [
+        "--color-toast-bg"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-segment-selected"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-chili",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-on-pea",
+      "on": [
+        "--color-pea"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-on-matcha",
+      "on": [
+        "--color-matcha"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-on-tint",
+      "on": [
+        "--color-chili"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-surface",
+      "on": [
+        "--color-destructive"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-tint",
+      "on": [
+        "--color-fill",
+        "--color-surface"
+      ],
+      "min": 3
+    }
+  ]
+}
