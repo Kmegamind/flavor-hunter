@@ -1,0 +1,78 @@
+{
+  "n_dishes": 2237,
+  "n_mains": 1680,
+  "n_regions": 36,
+  "meal_role_counts": {
+    "main": 1680,
+    "snack": 166,
+    "dessert": 140,
+    "side": 102,
+    "small plate": 98,
+    "seasonal": 51
+  },
+  "bootstrap_reps": 1000,
+  "n_factors_parallel_all": 6,
+  "n_factors_parallel_mains": 6,
+  "sanity": {
+    "n_dishes": 2237,
+    "values_outside_0_1": 0,
+    "missing_values": 0,
+    "values_off_0.05_grid": 4,
+    "all_zero_dishes": 0,
+    "grammar_drive_names_not_in_17_dims": 0,
+    "chili_ingredient_in_grammar": 618,
+    "chili_ingredient_but_heat_0": 1,
+    "chili_ingredient_but_heat_le_0.1": 14,
+    "chili_heat_ge_0.5_no_chili_ingredient_no_driver": 5,
+    "sichuan_pepper_listed_as_driving_chili_heat": 1,
+    "serving_temp_name_matches": {
+      "frozen": 10,
+      "cold": 27,
+      "hot": 125
+    },
+    "frozen_name_but_serving_temp_gt_0.25": 1,
+    "cold_name_but_serving_temp_ge_0.75": 0,
+    "hot_dish_name_but_serving_temp_le_0.5": 0,
+    "serving_temp_value_counts": {
+      "0.00": 6,
+      "0.05": 12,
+      "0.10": 8,
+      "0.15": 19,
+      "0.20": 39,
+      "0.25": 25,
+      "0.30": 64,
+      "0.35": 10,
+      "0.40": 46,
+      "0.50": 62,
+      "0.55": 1,
+      "0.60": 39,
+      "0.65": 3,
+      "0.70": 75,
+      "0.75": 125,
+      "0.80": 446,
+      "0.85": 899,
+      "0.90": 252,
+      "0.95": 103,
+      "1.00": 3
+    },
+    "serving_temp_share_on_anchor_grid_0.25": 0.09879302637460885,
+    "desserts": 140,
+    "dessert_sweet_lt_0.3": 1
+  },
+  "recalibration_rule_share": {
+    "n_rows": 2237,
+    "hardness_eta_sq_by_rule_class": 0.9773012064721245,
+    "hardness_n_rule_classes": 13,
+    "salty_eta_sq_by_rule_class": 0.8127108471221768,
+    "salty_n_rule_classes": 11
+  },
+  "llm100_regions": 32,
+  "human40_regions": 26,
+  "human40_meal_roles": {
+    "main": 28,
+    "dessert": 5,
+    "side": 4,
+    "seasonal": 2,
+    "snack": 1
+  }
+}
