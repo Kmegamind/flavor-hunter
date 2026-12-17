@@ -300,6 +300,7 @@ Published a 2,237-dish dataset under CC BY 4.0 with a full data dictionary and m
 end to end, so any clone rebuilds the same database.
 
 **Evidence:** `data/seed/catalog/README.md`, `pipeline/tests/test_seed_catalog.py`, `.github/workflows/ci.yml`.
+
 ## 08 · 2026-12-17 · How do we turn a custom prototype into an enforceable iOS-native design spec?
 Area: product, design, platform
 
