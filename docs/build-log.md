@@ -300,3 +300,38 @@ Published a 2,237-dish dataset under CC BY 4.0 with a full data dictionary and m
 end to end, so any clone rebuilds the same database.
 
 **Evidence:** `data/seed/catalog/README.md`, `pipeline/tests/test_seed_catalog.py`, `.github/workflows/ci.yml`.
+## 08 · 2026-12-17 · How do we turn a custom prototype into an enforceable iOS-native design spec?
+Area: product, design, platform
+
+**Q: What was the situation?**
+The prototype had a custom "sticker" look. The rebuild needs an iOS-native look with every feature kept, and many
+agents will build screens in parallel.
+
+**Q: What problems did it raise?**
+Measured on the prototype: 2 web fonts, 20 font sizes, 16 corner radii, 5 hard shadows, 38 colour variables and
+23 custom animations, plus two 3–5 s overlays before the payoff moments. Nothing checked tokens, so parallel agents
+would drift apart.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A prose style guide vs a machine-checked spec. We wrote DESIGN.md v3 from the approved 146-row audit, defined every
+token once in Tailwind v4 `@theme`, and added a checker that compares the CSS, the token map and DESIGN.md, verifies
+16 brand values against the prototype, tests WCAG AA contrast in both themes and rejects hard-coded values.
+Picks Refreshed is a sheet with one band animation (option A).
+
+**Q: What changed? (before → after)**
+| | Before (prototype) | After (DESIGN.md v3) |
+|---|---|---|
+| Web fonts | 2 | 0 (system stack) |
+| Font sizes | 20 | 11 text styles |
+| Corner radii | 16 | 3 |
+| Shadows | 5 | 1 |
+| Colour variables | 38 | 32 tokens (16 measured from the prototype) |
+| Custom animations | 23 | 7 |
+| Interstitial overlays | 2 | 0 |
+| Token checks | none | 97 tokens, 50 contrast pairs, 0 problems; all 4 planted errors caught |
+
+**Q: How would I describe it in one line?**
+Turned a 52-state prototype into an iOS-native design system with a CI-enforced token check (97 tokens, WCAG AA
+contrast in both themes), cutting font sizes from 20 to 11 and radii from 16 to 3.
+
+**Evidence:** `docs/DESIGN.md`, `docs/design/token-map.json`, `docs/design/check_tokens.mjs`, `apps/web/src/app/tokens.css`.

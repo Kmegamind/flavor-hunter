@@ -16,3 +16,4 @@ Problems noticed but out of scope for the change that found them. Each becomes a
 | 2026-12-17 | Sharing `supabase_migrations.schema_migrations` with the Supabase CLI is untested against a real Supabase project. | `pipeline/src/flavor_pipeline/migrate.py` | Test when the Supabase project exists (Sprint 1). |
 | 2026-12-17 | The repo has a data licence (`data/seed/LICENSE`, CC BY 4.0) but no licence for the code. | repo root | Owner to choose a code licence (e.g. MIT). |
 | 2026-12-17 | 7 catalog dishes have no country: `SEA-MCL-027/ref` has no record in `catalog-meta.json` and 6 more have no `co` value. | `data/seed/catalog/` | Human review (S5). |
+| 2026-12-17 | Safe-area padding sits on `body` in `globals.css`; it belongs in the app shell (DESIGN.md §5.1). | `apps/web/src/app/globals.css` | Move it when the tab bar shell is built. |
