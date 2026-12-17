@@ -2,17 +2,6 @@
 
 Date: 2026-12-17 · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 dishes, 1,680 mains) · External: Wikidata items under *dish* (Q746549) · Companion report: `2026-12-17-worldcuisines-overlap.md` (same method)
 
-## 中文摘要（给产品负责人）
-
-- **Wikidata 比 WorldCuisines 有用得多。** 我们 2,237 道菜里有 **1,274 道（57%）** 能在 Wikidata 找到对应条目；WorldCuisines 只有 623 道（28%）。**主菜：907 / 1,680 = 54%**（WorldCuisines 只有 23%）。两个来源合起来能覆盖 **1,382 道（62%）**，其中主菜 **974 道（58%）**。
-- **匹配很可靠：** 名字完全一致的抽 50 对全对（100%，95% 置信区间 93–100%）；别名匹配 82% 是同一道菜、100% 至少是同一道菜的变体；高置信模糊匹配 90%。
-- **主菜确实是"几千道"的量级。** 清理掉品牌、糖果、电子游戏里的"菜"等杂项后，Wikidata 有 **约 5,850 道"像主菜"的条目**（汤、炖菜、咖喱、肉/鱼/海鲜菜、米饭、面条、意面、披萨等）。其中**有国家、而且有维基百科页面的约 2,400 道**；**我们还没有的约 1,526 道**。抽查 60 道：**78%（95% CI 66–87%）是可直接用的新主菜**，所以**大约能补充 1,000–1,300 道新主菜**，美国、日本、意大利、印尼、中国、法国最多。
-- **能用来校验什么：** 国家（已发现 63 处不一致，约一半是 Wikidata 写成"古代王朝/地区名"之类的写法差异，另一半值得人工看）、菜品类型（我们标"主菜"的、Wikidata 也归为主菜类的占 76%（去掉 Wikidata 没分类的则是 94%））、别名（161 道菜靠 Wikidata 别名才对上）、**主要食材**（Wikidata 有"由什么做成"字段，可以粗查口味标签，比如有辣椒的菜辣度不应为 0——这一步还没做）。仍然**不能直接验证 17 维口味分数**。
-- **许可证：CC0**，可以放心放进产品，不需要署名（我们仍会记录来源）。
-- **建议：采用 Wikidata 作为补充主菜的主要外部来源**，WorldCuisines 作为第二参照。我们的目录仍是主表；新菜进来后还需要我们打 17 维口味标签。下一步可以做"食材 vs 口味标签"的粗校验，以及把 1,526 道候选新主菜整理成一张待审清单。
-
----
-
 ## 1. What was done
 
 1. **Fetched** (text facts only, no Wikipedia text, no images) every Wikidata item under *dish* (Q746549): English label and aliases, country of origin, cuisine, "made from" / "has part" ingredients, number of Wikipedia language editions (sitelinks), and membership in 42 categories (soup, stew, curry, meat dish, dessert, bread, drink, …). Details: `flavor-hunter/data/external/wikidata/SOURCE.md`.

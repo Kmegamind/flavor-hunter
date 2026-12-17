@@ -1,57 +1,59 @@
-# 终端 Claude Code 启动 prompt（复制下面整段粘贴进去）
+# Terminal Claude Code kickoff prompt (copy the whole section below and paste it in)
+
+> Translated from the Chinese original, 2026-12-17.
 
 ---
 
-你好，这是 Flavor Hunter 的重建项目。我是产品负责人，**没有全栈经验**：每一步都用大白话解释给我听，小步前进，任何不可逆的操作之前停下来问我（推送到 GitHub、改线上数据库、删除东西、轮换密钥）。
+Hello, this is the Flavor Hunter rebuild project. I am the product owner and **have no full-stack experience**: explain every step to me in plain language, move in small steps, and stop to ask me before any irreversible action (pushing to GitHub, changing the production database, deleting anything, rotating keys).
 
-**先读这些，读完前不要写任何代码：**
-1. `docs/plans/2026-12-17-master-plan.md`：总计划，包括技术栈、目标和非目标、会话拆分、待定决策。它是这次重建的最高依据。
-2. `docs/research/2026-12-17-worldcuisines-overlap.md`：外部数据核查的结论（我们自己的目录作主数据，WorldCuisines 和 Wikidata 作参照源）。
-3. 旧资料在 `../_backup_2026-12-17/`，先读 `README_备份说明.md`。旧的 `pkg/CLAUDE.md`、`design.md`、`hw2/PRD_Draft.md`、`hw2/User_Stories_MoSCoW.md`、`hw2/Interview_Notes.md`、研究文档、schema 和数据都在里面。**它们只是参考，不是标准答案。**
+**Read these first, and do not write any code until you have finished reading:**
+1. `docs/plans/2026-12-17-master-plan.md`: the master plan, covering the tech stack, goals and non-goals, the session split and open decisions. It is the highest authority for this rebuild.
+2. `docs/research/2026-12-17-worldcuisines-overlap.md`: the conclusions of the external data check (our own catalog is the master data; WorldCuisines and Wikidata are reference sources).
+3. The old material is in `../_backup_2026-12-17/`; read the backup README there (`README_*.md`) first. The old `pkg/CLAUDE.md`, `design.md`, `hw2/PRD_Draft.md`, `hw2/User_Stories_MoSCoW.md`, `hw2/Interview_Notes.md`, research documents, schema and data are all in there. **They are reference only, not the answer key.**
 
-**开发标准：按下面的顺序走，每一步做完都停下来，让我确认之后再进入下一步。**
+**Development standard: follow the order below, and stop after each step so I can confirm before you move to the next one.**
 
-**Step 1 · 初版 CLAUDE.md + 仓库骨架**
-- 用 `scaffolding-project-repo` 技能。
-- 按总计划第 3 节的 monorepo 结构建目录，写初版 `CLAUDE.md`：技术栈、文档优先级、硬规则、工作流。
-- `.gitignore` 必须包含 `.env*`、`.venv/`、`node_modules/`、`data/external/**` 里的大文件。另外写 `.env.example`（只写变量名，不写值）。
-- 这一步先在本地 `git init`，**不要推送**。
+**Step 1 · First CLAUDE.md + repo skeleton**
+- Use the `scaffolding-project-repo` skill.
+- Create the directories following the monorepo structure in section 3 of the master plan, and write a first `CLAUDE.md`: tech stack, document priority, hard rules, workflow.
+- `.gitignore` must include `.env*`, `.venv/`, `node_modules/`, and the large files in `data/external/**`. Also write `.env.example` (variable names only, no values).
+- In this step, run `git init` locally; **do not push**.
 
-**Step 2 · 总 PRD + 功能 PRD**
-- 用 `superpowers:brainstorming` 和我对话。
-- 写 `docs/PRD.md` 和 `docs/features/*.md`，功能清单从总计划第 4 节开始，和我逐个确认。
-- 每个功能 PRD 的模板：用户故事、验收标准、数据依赖、埋点指标、待定问题。
-- 和 design.md 冲突的地方（平台写法、决策时间目标、群体推荐、Swipe 和 Passport 是否进 MVP）要逐条问我，决定记进 `docs/decisions.md`。
-- 访谈内容可以引用结论和匿名化的原话，**不要把逐字稿和录音复制进仓库**（仓库是公开的）。
+**Step 2 · Master PRD + feature PRDs**
+- Use `superpowers:brainstorming` in dialogue with me.
+- Write `docs/PRD.md` and `docs/features/*.md`, starting from the feature list in section 4 of the master plan, confirming each one with me.
+- Template for each feature PRD: user stories, acceptance criteria, data dependencies, analytics metrics, open questions.
+- Ask me about each conflict with design.md one by one (platform wording, decision-time target, group recommendations, whether Swipe and Passport are in the MVP), and record the decisions in `docs/decisions.md`.
+- Interview content may be cited as conclusions and anonymised quotes; **do not copy transcripts or recordings into the repo** (the repo is public).
 
-**Step 3 · 迭代 CLAUDE.md**
-- 按定稿的 PRD 更新 CLAUDE.md：功能范围、硬产品规则（饮食禁忌永远不能被违反、成分未知的菜默认隐藏、只推荐主菜等），以及每个功能 PRD 的路径。
+**Step 3 · Iterate on CLAUDE.md**
+- Update CLAUDE.md to match the final PRD: feature scope, hard product rules (dietary restrictions must never be violated, dishes with unknown ingredients are hidden by default, only mains are recommended, etc.), and the path of each feature PRD.
 
 **Step 4 · DESIGN.md**
-- 用 `design-from-prototype` 技能。
-- 原型在 `../_backup_2026-12-17/pkg/prototype/flavor-hunter-prototype.html`，旧规范在 `../_backup_2026-12-17/design.md`。
-- 要求简化：删掉多余的动画，回到 iOS 原生风格（系统字体、标准导航栏和标签栏、标准 sheet、少用自定义动效）。Next.js 做移动端布局，以后会做 SwiftUI 版。
-- 先给我一份"保留 / 删除 / 简化"清单让我确认，再写 `docs/DESIGN.md`。
+- Use the `design-from-prototype` skill.
+- The prototype is at `../_backup_2026-12-17/pkg/prototype/flavor-hunter-prototype.html`; the old spec is at `../_backup_2026-12-17/design.md`.
+- Simplification is required: remove unnecessary animations and return to an iOS-native style (system font, standard navigation bar and tab bar, standard sheets, few custom animations). Next.js does the mobile layout; a SwiftUI version comes later.
+- First give me a "keep / remove / simplify" list to confirm, then write `docs/DESIGN.md`.
 
 **Step 5 · GitHub**
-- 推送前先给我看要上传的文件清单，并确认里面没有密钥、没有访谈个人信息。
-- 我同意后，用 `gh repo create Kmegamind/flavor-hunter --public --source . --push` 推送。
-- 配好 GitHub Actions CI（lint、测试，dbt 接上之后加 `dbt build`）。
+- Before pushing, show me the list of files to be uploaded and confirm there are no secrets and no interviewee personal information.
+- After I agree, push with `gh repo create Kmegamind/flavor-hunter --public --source . --push`.
+- Set up GitHub Actions CI (lint, tests; add `dbt build` once dbt is wired up).
 
-**Step 6 · GitHub Issues + Sprint 规划**
-- 把每个功能 PRD 拆成 issues，每个 issue 都带验收标准、依赖关系、标签（`area:data` / `area:model` / `area:web` / `area:docs`）。
-- 用 milestones 分成几个 sprint，建议这样分（可以调整）：
-  - Sprint 1：Next.js Hello 页面上线到 Vercel、Supabase 项目和 migrations、数据 pipeline 的 raw 层和 staging 层（Python + dbt）
-  - Sprint 2：pipeline 完整跑通（匹配、校验、去重、重校准、装载）+ dbt tests + Dagster 调度；17 维统计审计
-  - Sprint 3：口味模型写成代码 + 评估工具（对比热门菜基线、bootstrap 置信区间）；Auth 和用户数据（RLS）
-  - Sprint 4：Onboarding / Today / Swipe / My Taste 的 UI，AI 服务端功能，Playwright 主流程
-  - Sprint 5：上线给朋友用、埋点、Tableau 看板
-- 把 sprint 计划写进 `docs/sprints/`，给我确认。
+**Step 6 · GitHub Issues + sprint planning**
+- Break each feature PRD into issues, each with acceptance criteria, dependencies and labels (`area:data` / `area:model` / `area:web` / `area:docs`).
+- Use milestones to split the work into sprints, suggested as follows (can be adjusted):
+  - Sprint 1: Next.js Hello page live on Vercel, Supabase project and migrations, raw and staging layers of the data pipeline (Python + dbt)
+  - Sprint 2: full pipeline run end to end (matching, validation, deduplication, recalibration, loading) + dbt tests + Dagster scheduling; 17-dimension statistical audit
+  - Sprint 3: taste model written as code + evaluation tool (comparison against the popular-dishes baseline, bootstrap confidence intervals); Auth and user data (RLS)
+  - Sprint 4: Onboarding / Today / Swipe / My Taste UI, server-side AI features, Playwright main flow
+  - Sprint 5: launch to friends, analytics, Tableau dashboard
+- Write the sprint plan into `docs/sprints/` and give it to me to confirm.
 
-**Step 7 起 · 冲刺开发**
-- 用 `shipping-backlog-issues` 技能，一次做一个 issue，每个 issue 一个分支、一个 PR。
-- 先写测试（`superpowers:test-driven-development`），声称完成前先跑验证（`superpowers:verification-before-completion`）。
-- 数据库改动只能走 `supabase/migrations`。
-- 每个 sprint 结束时写一份简短的复盘，放进 `docs/sprints/`。
+**Step 7 onwards · Sprint development**
+- Use the `shipping-backlog-issues` skill, one issue at a time, one branch and one PR per issue.
+- Write tests first (`superpowers:test-driven-development`), and run verification before claiming completion (`superpowers:verification-before-completion`).
+- Database changes go only through `supabase/migrations`.
+- At the end of each sprint, write a short retrospective and put it in `docs/sprints/`.
 
-现在请从读文档开始，读完用大白话告诉我：你理解的目标是什么、Step 1 你打算怎么做。说完等我确认。
+Now please start by reading the documents. When you are done, tell me in plain language: what you understand the goal to be, and how you plan to do Step 1. Then wait for my confirmation.
