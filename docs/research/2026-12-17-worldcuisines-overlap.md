@@ -2,16 +2,6 @@
 
 Date: 2026-12-17 · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 dishes) · External: WorldCuisines `food-kb` (2,414 dishes, text columns only)
 
-## 中文摘要（给产品负责人）
-
-- **重合度只有约四分之一。** 我们 2,237 道菜里，能在 WorldCuisines（下称 WC）里找到"同一道菜"的约 **613 道（27%）**；其中可直接信任的（名字完全一致或别名一致或高置信模糊匹配）是 **623 对**。**主菜（main）只有 382 / 1,680 = 23%** 能对上。
-- **名字完全一致的匹配非常可靠**：随机抽 50 对人工检查，50 对全对（100%）。别名匹配 78% 是同一道菜、98% 至少是"同一道菜的变体"。高置信模糊匹配 90%。"需复核"的模糊匹配基本是错的（只有 8% 正确），不能当作匹配。
-- **(a) 用 WC 交叉验证我们的标签：可以，但只是"抽查"级别。** 能验证的只有约 600 道菜的**国家/地区**、**粗略菜品类型**（主菜 vs 甜点）和**别名**。WC **没有任何口味数据**，所以它**不能**验证我们 17 维口味向量，只能验证"这道菜存在、属于哪个国家、大概是什么类型"。抽查结果已经发现了有用的东西：20 处国家归属不一致、约 13 组我们内部可能重复的菜。
-- **(b) 用 WC 作为"主数据源"（canonical ingest source），再把我们的 17 维标签叠上去：不建议作为唯一主源。** 原因：① 我们 66% 的菜（1,475 道，其中 1,195 道主菜）WC 里没有；② WC 有 1,603 道我们没有的菜，但其中大量是面包、糕点、甜点、零食（不是我们要推荐的主菜），真正"像主菜"的新菜约 600 道；③ WC 没有"主菜/配菜/甜点"字段，只能靠 `coarse_categories` 推测；④ WC 的 food-kb 数据卡**没有写明许可证**（同项目的其他数据集是 CC BY-SA 4.0，文字来自维基百科），商用发布描述文字前需要确认。
-- **建议：** 把 WC 当作**第一个外部"参照源"**接入新管道：用于（1）给已匹配的约 620 道菜挂上外部 ID 与别名，（2）国家/类型一致性检查，（3）从 WC 中挑约 600 道"像主菜"的新菜作为扩充候选。**主数据源仍以我们自己的目录为准**，之后再加 Wikidata（CC0，规模更大）做第二个参照源。
-
----
-
 ## 1. What was done
 
 1. **Fetched** WC `food-kb` text columns (name, alias, categories, cuisines, area, countries, regions, description) for all 2,414 rows from the Hugging Face datasets-server API. No images, no parquet. Details and caveats: `flavor-hunter/data/external/worldcuisines/SOURCE.md`.

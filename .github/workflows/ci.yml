@@ -113,3 +113,19 @@ jobs:
 
       - name: dbt build (staging models + tests)
         run: uv run --project pipeline flavor-pipeline dbt build
+
+  docs:
+    name: docs (English-only check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: No CJK characters in tracked text files
+        run: |
+          if git grep -nP '[\x{4e00}-\x{9fff}\x{3000}-\x{303f}\x{ff00}-\x{ffef}]' -- \
+              '*.md' '*.mdx' '*.yml' '*.yaml' '*.toml' '*.py' '*.ts' '*.tsx' '*.sql'; then
+            echo "::error::CJK characters found in the files above. Everything committed to this repo is in English (see CLAUDE.md)."
+            exit 1
+          fi
+          echo "No CJK characters found."
