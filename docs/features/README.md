@@ -1,4 +1,94 @@
 # Feature PRDs
 
-One file per feature, written in Step 2. Template: user stories, acceptance criteria, data dependencies,
-analytics events/metrics, open questions.
+One file per feature. They expand [`../PRD.md`](../PRD.md) §5 and must stay consistent with its product rules (§6),
+NFRs (§7), data requirements (§8) and metrics (§9), and with every decision in [`../decisions.md`](../decisions.md).
+Looks and motion are decided in `DESIGN.md`, not here; these files say **what** must happen.
+
+Status: **draft for owner review** (2026-12-17). Owner questions are collected at the end of this file.
+
+## Index
+
+| # | Feature | v1 status | User stories | Acceptance criteria |
+|---|---|---|---:|---:|
+| 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home, top 3 dishes, no-gos, heat, reveal | Build | 6 | 23 |
+| 02 | [Today](02-today.md): hunger level, Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 32 |
+| 03 | [Swipe](03-swipe.md): Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | 6 | 24 |
+| 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
+| 05 | [My Taste](05-my-taste.md): identity card, level, tolerance bands, My rules, ledger with undo, settings | Build | 6 | 26 |
+| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place (Olympic naming) | Build | 4 | 16 |
+| 07 | [Dietary rules and safety](07-dietary-safety.md): 13 rules, unknown hidden, heat, numbing, skips | Build (must) | 5 | 24 |
+| 08 | [AI features](08-ai.md): dish lookup, Why this, recipes, enrichment (server-side) | Build | 5 | 24 |
+| 09 | [Account and privacy](09-account-privacy.md): email + Google sign-in, Start over, delete account | Build | 5 | 17 |
+| 10 | [Group recommendations](10-group.md) | Specify only (next round) | 5 | 17 |
+| 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool | Build | 5 | 34 |
+
+Counts are maintained by hand; recount when a file changes.
+
+## Conventions
+
+- **Acceptance criteria** are numbered `AC-NN-XX` and written Given / When / Then. Each becomes one or more GitHub issues.
+  Dietary-safety criteria are marked **[safety]**; they need an automated test before the issue can close.
+- **Interview evidence** is cited as participant labels only (P1–P7), with short anonymised quotes. Transcripts are
+  not in this repository.
+- **Prototype screenshots** live in [`../design/reference/light/`](../design/reference/light/) (dark versions alongside).
+  They are the reference for content, order and states, not for styling. Audit row IDs (e.g. `T7`, `D2`) refer to
+  [`../design/prototype-audit.md`](../design/prototype-audit.md).
+- **design.md** means the old design spec v2.1 (kept outside the repo); section numbers are cited for traceability.
+- **On-screen copy** in quotes is the intended wording; DESIGN.md may adjust tone but not meaning.
+
+## Metric IDs (PRD §9)
+
+PRD §9 has no IDs; these short IDs are used in every "Analytics events" section. No numeric targets in v1: events are
+recorded for review and for model evaluation.
+
+| ID | PRD §9 metric |
+|---|---|
+| M1 | Time from opening Today to tapping Eat this |
+| M2 | Share of Today sessions that end in Eat this |
+| M3 | Taste of home pick chosen vs other picks |
+| M4 | Swap use per session |
+| M5 | Swipe batch completion (reaching card 10) |
+| M6 | Today acceptance before vs after the first completed batch |
+| M7 | Feedback response rate and reason-chip use |
+| M8 | Not for me undo rate |
+| M9 | Onboarding completion and duration |
+
+## Event envelope (all features)
+
+Every product event is one row in `app_events`: `event_id`, `user_id`, `event_name`, `props` (jsonb), `client_ts`,
+`server_ts`, `session_id` (new after 30 min idle), `app_version`, `engine_version`. Events are written from the
+server or via an authenticated insert under RLS (see [09](09-account-privacy.md)). Feature files list only
+`event_name` and the feature-specific `props`. Dish references always use `dish_id`, never the name.
+
+## Owner questions (all files)
+
+Each question also appears, with its reasoning, in the named file. Defaults apply until the owner answers.
+
+| # | Question | Proposed default | File |
+|---|---|---|---|
+| Q1 | Right-swipe label: "Like" (prototype) or "Want to try" (design.md, PRD)? | **Want to try** | 03 |
+| Q2 | Ledger lists: Loved / Liked / Curious / Not for me (prototype) or Loved / Want to try / Not for me (design.md)? | **design.md**: three lists; Curious is a hidden signal; "Save for later" goes to Want to try | 05 |
+| Q3 | Heat: 5 levels + Numbing (prototype) or 4 levels (design.md)? | **Prototype**: Not spicy, Mild, Medium, Hot, Extra hot + No numbing / A little / Bring the tingle | 01, 07 |
+| Q4 | Keep "Easy to find / Findable / Harder to find" on Eat out cards? | **Keep**; hidden until the dish-level field exists (it is empty in today's catalog) | 02, 11 |
+| Q5 | Tolerance bands (coded but not mounted in the prototype) | **In scope** (design.md §9.3) | 05 |
+| Q6 | Passport outline stamps: for Curious (prototype) or Want to try (design.md)? | **Want to try** (follows Q2) | 06 |
+| Q7 | Identity tags: LLM-generated (design.md §9.2) or a fixed phrase per flavour (prototype)? | **Fixed phrase list**, reviewed once by the owner | 05, 08 |
+| Q8 | Level basis: countries and regions (design.md) or stamped countries 0/2/4/7/11/16 (prototype)? | **Prototype** thresholds on stamped places | 06 |
+| Q9 | Dishes marked `omit_on_request` (LLM-drafted, not verified) | Shown with an "Ask for it without …" note for **vegetarian, vegan, no pork** only; **hidden** for the 9 allergens and halal | 07 |
+| Q10 | Shellfish / egg / soy before labelling: all `unknown` (decisions) or read from ingredients (prototype)? | Ingredient evidence may set **`not_compatible` only**; everything else stays `unknown` (hidden) | 07, 11 |
+| Q11 | The legacy `fish_status` covers fish **and** shellfish | Keep using it for the fish rule (over-strict but safe) until relabelled | 07, 11 |
+| Q12 | Heat: hard ceiling (prototype) or only a wide starting band (design.md §13)? | **Hard ceiling** + seeded band; at the ceiling, "Too mild" shows a hint to change My rules | 07 |
+| Q13 | Numbing has no catalog dimension | Pipeline derives a 0/1/2 numbing level from ingredients (Sichuan pepper, timur, sansho…) | 07, 11 |
+| Q14 | Free-text "Skip" ingredients (prototype only) | **Keep** as flexible no-gos: non-optional match hides the dish, optional match shows "Skip the …" | 01, 07 |
+| Q15 | Favourites: grid of 12 (design.md §13) or search + AI lookup, exactly 3 (prototype)? | **Prototype**: search + AI lookup, Continue at 3 | 01 |
+| Q16 | Is there an opt-in to see dishes with unknown composition? | **No** opt-in in v1 | 07 |
+| Q17 | "How was it?" timing (PRD open question 1) | Next app open ≥ 1 h after Eat this; no push notifications in v1 | 04 |
+| Q18 | Want to try dishes eaten outside the app (PRD open question 2) | Add **Eat this** on Want to try rows (still the only logging action) | 05, 06 |
+| Q19 | What does "Start over" erase? | Taste answers, signals, ledger, Passport, rules; keeps the account | 09 |
+| Q20 | Sign in before or after onboarding? | **Before** (cover → sign in → onboarding) | 01, 09 |
+| Q21 | Can `seasonal` dishes be Today picks? | **No**; only `main` (plus `snack` and `small plate` at Peckish) | 02 |
+| Q22 | Place names: which list is "Olympic usage"? | ISO 3166 English short names, with Olympic overrides for HK, MO, TW (list in 06) | 06 |
+| Q23 | Popular baseline and minimum useful improvement for the model decision | Leave-one-user-out "Loved" rate; MUI = 0.05 NDCG@6; fixed before unblinding | 11 |
+| Q24 | Group members without an account? | Not in the next round's first build: every member signs in | 10 |
+| Q25 | My rules lets users change heat and numbing, which PRD §6 rule 3 seems to forbid ("no controls") | Rules are **settings, not profile edits**; PRD wording to be clarified | 05 |
+| Q26 | May the pipeline imply statuses from definitions (vegan `compatible` ⇒ egg, dairy, shellfish `compatible`; vegetarian or legacy fish `compatible` ⇒ shellfish `compatible`)? | **Yes**, recorded as `implied` | 07, 11 |
