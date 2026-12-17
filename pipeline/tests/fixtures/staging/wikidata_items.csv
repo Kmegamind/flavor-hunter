@@ -1,0 +1,6 @@
+qid,source,label,name_norm,name_key,sitelinks,enwiki,well_known,aliases,alias_count,countries_raw,country_codes,country_names,country_region_hints,countries_unmapped,cuisines,materials,categories,course_group
+Q1,wikidata,Rawon,rawon,rawon,12,https://en.wikipedia.org/wiki/Rawon_(soup),true,"[""Nasi rawon"", ""Rawon soup""]",2,"[""Indonesia""]","[""ID""]","[""Indonesia""]",[],[],"[""Javanese cuisine""]","[""beef"", ""keluak""]","[""soup""]",main_like
+Q2,wikidata,Dapanji,dapanji,dapanji,2,,false,"[""Big plate chicken""]",1,"[""People's Republic of China"", ""Qing dynasty""]","[""CN""]","[""China""]",[],[],"[""Chinese cuisine""]",[],"[""chicken_dish""]",main_like
+Q4,wikidata,Brownie,brownie,brownie,40,https://en.wikipedia.org/wiki/Brownie,true,[],0,"[""United States""]","[""US""]","[""United States""]",[],[],[],[],"[""dessert"", ""meat_dish""]",sweet
+Q5,wikidata,rawon,rawon,rawon,0,,false,[],0,"[""Kosovo""]",[],[],[],"[""Kosovo""]",[],[],[],unclassified
+Q6,wikidata,Kibbeh,kibbeh,kibbeh,5,,true,[],0,"[""Levant""]",[],[],"[""Western Asia""]",[],[],[],[],unclassified

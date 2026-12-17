@@ -55,19 +55,61 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 7
 
-  # pipeline:
-  #   Added once pipeline/ has a uv project and a dbt project (see docs/plans/2026-12-17-master-plan.md §3).
-  #   name: pipeline (pytest, dbt build)
-  #   runs-on: ubuntu-latest
-  #   defaults:
-  #     run:
-  #       working-directory: pipeline
-  #   services:
-  #     postgres:   # throwaway Postgres for dbt build; never the live Supabase database
-  #       image: pgvector/pgvector:<pin>
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: astral-sh/setup-uv@<pin>
-  #     - run: uv sync --locked
-  #     - run: uv run pytest
-  #     - run: uv run dbt build --profiles-dir .   # target points at the service container
+  pipeline:
+    name: pipeline (ruff, pytest, migrate, load, dbt build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
+        image: pgvector/pgvector:0.8.7-pg15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # throwaway container, not a secret
+          POSTGRES_DB: flavor_hunter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # CI has neither our catalog nor the fetched external data: load the committed fixture staging CSVs.
+      FH_STAGING_DIR: pipeline/tests/fixtures/staging
+      # Database tests must run here, not skip.
+      FH_REQUIRE_DB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv publishes no moving major tag, so the exact release is pinned.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pipeline/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project pipeline --locked
+
+      - name: Lint (ruff)
+        run: uv run --project pipeline ruff check pipeline
+
+      - name: Tests (pytest, incl. database tests)
+        run: uv run --project pipeline pytest pipeline/tests
+
+      - name: Postgres server version
+        run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"
+
+      - name: Migrate (second run must apply nothing)
+        run: |
+          uv run --project pipeline flavor-pipeline migrate
+          uv run --project pipeline flavor-pipeline migrate | tee migrate2.log
+          grep -q ": 0 applied" migrate2.log
+
+      - name: Load fixture staging CSVs
+        run: uv run --project pipeline flavor-pipeline load
+
+      - name: dbt build (staging models + tests)
+        run: uv run --project pipeline flavor-pipeline dbt build

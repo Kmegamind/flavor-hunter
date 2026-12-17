@@ -1,0 +1,25 @@
+-- WorldCuisines food-kb dishes (reference source). List columns as text[].
+select
+    row_idx,
+    source,
+    name,
+    name_norm,
+    name_key,
+    {{ jsonb_to_text_array('aliases') }}              as aliases,
+    alias_count,
+    {{ jsonb_to_text_array('countries_raw') }}        as countries_raw,
+    {{ jsonb_to_text_array('country_codes') }}        as country_codes,
+    {{ jsonb_to_text_array('country_names') }}        as country_names,
+    {{ jsonb_to_text_array('country_region_hints') }} as country_region_hints,
+    is_global,
+    {{ jsonb_to_text_array('countries_unmapped') }}   as countries_unmapped,
+    {{ jsonb_to_text_array('area') }}                 as area,
+    region1,
+    {{ jsonb_to_text_array('regions') }}              as regions,
+    {{ jsonb_to_text_array('coarse_categories') }}    as coarse_categories,
+    {{ jsonb_to_text_array('fine_categories') }}      as fine_categories,
+    {{ jsonb_to_text_array('cuisines') }}             as cuisines,
+    {{ jsonb_to_text_array('associated_cuisines') }}  as associated_cuisines,
+    course_guess,
+    _loaded_at as loaded_at
+from {{ source('raw', 'wc_dishes') }}
