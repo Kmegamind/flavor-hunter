@@ -6,31 +6,28 @@ Flavor Hunter turns "I'm hungry and can't decide" into one confident choice. It 
 a few dishes for you to cook at home or eat out. Every pick comes with a reason in plain words, and there is
 always something that tastes like home.
 
-> **Status:** in active development (December 2026). The product spec, data pipeline and design audit are done;
-> the app screens are being built. See [Roadmap](#roadmap).
+> **Status:** in active development (December 2026). The product spec, data pipeline and database layer are done;
+> the design spec and app screens are next. See [Architecture](#architecture) and [Roadmap](#roadmap).
 
 ---
 
-## Why it exists
+## The idea
 
-People who live away from where they grew up decide their own meals several times a day, and it often goes badly.
-In our interviews, five of seven people told recent stories of losing 10–20 minutes (once, a few hours)
-just deciding: scrolling a delivery app, walking in and out of the kitchen, flipping a coin. One skipped the meal.
+Choosing what to eat is a small decision people make several times a day, and it is surprisingly hard. There is no
+shortage of options; what is missing is **confidence that a new dish will suit you**. Popularity, distance and star
+ratings say what suits other people.
 
-They are not short of options. What they lack is **confidence that a new dish will suit them**. Delivery apps and
-maps show what is popular or nearby, not what fits *you*, and star ratings and photos are not trusted
-("nothing but good reviews", "it doesn't match the picture"). So people fall back on the same few dishes,
-even though their best food memories were surprises someone else pushed them into.
+Flavor Hunter is built on three ideas:
 
-Flavor Hunter is the friend who has eaten everywhere: it knows your taste, respects your rules, and suggests the
-next dish you'll love.
+- **Know the person, not the crowd.** Every pick comes from your own taste profile, learned from the food you react
+  to, not from what is trending.
+- **Explore from a safe base.** New cuisines feel less risky next to something familiar, so there is always a taste
+  of home among the picks.
+- **Trust is earned by explaining.** Each pick says why, in a food writer's words, and your dietary rules are never
+  broken.
 
-## Who it's for
-
-- People who have moved away from home (students, young professionals, immigrants) and feed themselves every day.
-- People who cook most days and eat out when they're tired, busy or bored.
-- People who are curious about other cuisines but careful with their time and money.
-- People with firm food rules: vegetarian, halal, no pork, allergies.
+It is for anyone who feeds themselves every day, especially people living far from where they grew up, people who
+cook most days and eat out when tired, and people with firm food rules (vegetarian, halal, no pork, allergies).
 
 ## What it does
 
@@ -92,6 +89,58 @@ Raw external data is fetched by the pipeline at run time and is not stored in th
 - **Safety by construction.** Dietary rules are enforced as hard filters, tested across the whole library, and
   re-checked after every AI generation.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client["Phone browser"]
+        UI["Next.js pages<br/>iOS-style UI, light and dark"]
+    end
+
+    subgraph Vercel["Vercel"]
+        API["Server route handlers<br/>recommendations, eligibility check, AI calls"]
+    end
+
+    subgraph Supabase["Supabase"]
+        AUTH["Auth<br/>email + Google"]
+        DB[("Postgres + pgvector<br/>user tables with RLS<br/>dish catalog marts")]
+    end
+
+    LLM["Anthropic Claude API<br/>recipes, dish lookup, Why this"]
+
+    subgraph Pipeline["Data pipeline (Python, uv)"]
+        SRC["Our dish catalog<br/>Wikidata, WorldCuisines"]
+        STAGE["Fetch, clean, match<br/>data-quality report"]
+        RAW[("raw schema<br/>versioned migrations")]
+        DBT["dbt: staging, marts<br/>tested models"]
+        SRC --> STAGE --> RAW --> DBT
+    end
+
+    ORCH["Dagster + GitHub Actions<br/>scheduled weekly run"]
+    AN["Analysis<br/>dimension audit, model vs baseline"]
+
+    UI --> API
+    UI --> AUTH
+    API --> DB
+    API --> LLM
+    DBT --> DB
+    ORCH -.-> Pipeline
+    DB -.-> AN
+```
+
+**How a recommendation is made:** the browser asks a server route for picks; the server loads the user's taste
+profile and rules, keeps only dishes that pass **one shared eligibility check** (dietary rules, heat, skipped
+ingredients), ranks them by taste fit with a diversity re-rank, and asks Claude for the "Why this" text.
+The API key never reaches the browser. Every AI-generated recipe is re-checked against the user's rules.
+
+| Part | Status (December 2026) |
+|---|---|
+| Data pipeline: fetch, clean, match, quality report | Built |
+| Postgres: migrations, raw schema, dbt staging with 73 tests, CI on Postgres 15 | Built (local Postgres; Supabase next) |
+| Web app skeleton on Vercel with CI | Built |
+| Product spec (PRD, 11 feature specs) and design audit | Done |
+| Design spec, dbt marts, Supabase Auth, app screens, taste model, scheduling | In progress / next sprints |
+
 ## Tech stack
 
 | Layer | Tools |
@@ -115,7 +164,7 @@ npm run dev                       # http://localhost:3000
 npm run lint && npm test && npm run build && npm run test:e2e
 
 # Data pipeline (from the repo root)
-uv run --project pipeline flavor-pipeline run
+uv run --project pipeline flavor-pipeline all   # fetch → stage → migrate → load → dbt build (needs DATABASE_URL)
 uv run --project pipeline pytest pipeline/tests
 ```
 Configuration: copy `.env.example` to `.env` and fill in values. Never commit `.env`.
@@ -126,7 +175,8 @@ Configuration: copy `.env.example` to `.env` and fill in values. Never commit `.
 - [x] External data checks (Wikidata, WorldCuisines) and a tested ingestion pipeline
 - [x] Statistical audit of the flavour dimensions
 - [x] Design audit of the prototype (iOS-native direction)
-- [ ] Database, dbt models and scheduled pipeline runs
+- [x] Database layer: migrations, transactional load, dbt staging models with tests
+- [ ] Design spec, dbt marts and scheduled pipeline runs
 - [ ] Accounts, onboarding, Today, Swipe, My Taste, Passport
 - [ ] Taste model in code, evaluated against a popular-dish baseline
 - [ ] Launch to friends; group picks
