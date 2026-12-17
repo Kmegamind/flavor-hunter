@@ -32,6 +32,8 @@ OUT = {
     "countries": "countries.csv",
     "country_labels": "country_label_map.csv",
 }
+COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
+LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
 
 
 def _manifest_summary(m: dict[str, Any]) -> dict[str, Any]:
@@ -132,8 +134,8 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["wd"]: (wd_rows, st_wd.COLUMNS),
         OUT["wd_aliases"]: (wd_alias, st_wd.ALIAS_COLUMNS),
         OUT["wd_dropped"]: (wd_dropped, st_wd.DROPPED_COLUMNS),
-        OUT["countries"]: (dim, ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]),
-        OUT["country_labels"]: (lab_map, ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]),
+        OUT["countries"]: (dim, COUNTRY_COLUMNS),
+        OUT["country_labels"]: (lab_map, LABEL_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)

@@ -1,0 +1,4 @@
+dish_id,canonical_name,errors
+T-4/ref,Bad heat,"[""dim_out_of_range:chili_heat""]"
+T-5/ref,Bad status,"[""invalid_status:pork_status""]"
+T-1/ref,Daifuku again,"[""duplicate:dish_id""]"

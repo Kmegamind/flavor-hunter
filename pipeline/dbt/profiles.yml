@@ -1,0 +1,17 @@
+# Connection settings come from environment variables only; no secrets in this file.
+# `flavor-pipeline dbt ...` fills them from DATABASE_URL. To run dbt directly, export them yourself
+# (PGHOST, PGPORT, PGUSER, PGDATABASE, DBT_ENV_SECRET_PGPASSWORD, PGSSLMODE).
+# DBT_ENV_SECRET_* variables are scrubbed from dbt's logs.
+flavor_hunter:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('PGHOST', 'localhost') }}"
+      port: "{{ env_var('PGPORT', '5432') | as_number }}"
+      user: "{{ env_var('PGUSER') }}"
+      password: "{{ env_var('DBT_ENV_SECRET_PGPASSWORD', '') }}"
+      dbname: "{{ env_var('PGDATABASE') }}"
+      sslmode: "{{ env_var('PGSSLMODE', 'prefer') }}"
+      schema: staging
+      threads: 4

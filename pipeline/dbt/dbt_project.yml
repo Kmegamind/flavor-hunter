@@ -1,0 +1,26 @@
+# Flavor Hunter dbt project: raw (loaded by `flavor-pipeline load`) -> staging -> marts (later).
+# Run it through the pipeline so DATABASE_URL is passed in:  uv run --project pipeline flavor-pipeline dbt build
+name: flavor_hunter
+version: "0.1.0"
+config-version: 2
+profile: flavor_hunter
+require-dbt-version: [">=1.12.0", "<2.0.0"]
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, logs]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  flavor_hunter:
+    staging:
+      +schema: staging        # -> Postgres schema `staging` (see macros/generate_schema_name.sql)
+      +materialized: view     # cheap, always current; marts will be tables
+
+data_tests:
+  flavor_hunter:
+    +severity: error
