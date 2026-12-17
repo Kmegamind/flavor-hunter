@@ -1,0 +1,81 @@
+# 06 · Passport
+
+| | |
+|---|---|
+| Status | Build in v1 |
+| Source | design.md §9.2 (level), §9.5, §7.7, §8.3; prototype screens [Passport on My Taste](../design/reference/light/mytaste-passport.png), [full Passport](../design/reference/light/mytaste-passport-all.png), [stamp toast](../design/reference/light/today-eating-toast.png), [tab dot](../design/reference/light/swipe-after-refresh-tab-dot.png); audit rows K13, K14, K15, A16, D3, D6, N2 |
+| Depends on | 02/03/05 (Eat this), 11 (country codes, place display names, regions), 09 (data deletion) |
+
+## Summary
+
+The Passport is a record of real meals. Every **Eat this** creates a stamp for that dish; stamps are grouped and
+counted by place (country or territory), and the number of places sets the user's level on the identity card.
+Want to try dishes appear as outline stamps. Place names follow one neutral rule (ISO English short names, with
+Olympic usage for Chinese Taipei, Hong Kong, China and Macao, China) so that no region is named disrespectfully.
+
+## User stories
+
+1. As someone exploring food from many places, I want a stamp for each dish I actually ate, so that I can see how far my eating has travelled. (P1, P2, P4: best memories are discoveries)
+2. As someone who eats the same favourite often, I want repeat meals to count on one stamp, so that the Passport is about range, not volume.
+3. As someone from a region with a contested name, I want places named in a neutral, internationally accepted way, so that the app never disrespects where I or my friends come from.
+4. As someone who saved dishes to try, I want to see them as empty outlines next to my stamps, so that I know what is left to taste.
+
+## Acceptance criteria
+
+**Stamps**
+
+- AC-06-01: Given the user taps Eat this (Today card, Recipe screen, Swipe detail sheet or Want to try row), then one stamp record is created for that dish with the meal time; this is the only way a stamp is created (saving, viewing a recipe, swiping or sharing never stamps). **[rule PRD §6.5]**
+- AC-06-02: Given the user eats a dish that already has a stamp, then no new stamp appears; the stamp shows a count badge "×{n}".
+- AC-06-03: Given the Eat this is undone (toast Undo), then that meal's contribution to the stamp (and the count, level and place totals) is removed; if it was the only meal, the stamp disappears.
+- AC-06-04: Given the first stamp from a place the user has never stamped (and it is not their first stamp ever), then the toast reads "Stamped! {flag} First stamp from {place}."; otherwise "Stamped! {Dish} added to your Passport."
+- AC-06-05: Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and the new stamp appears with a short fade (no custom spring; audit A16).
+- AC-06-06: Given feedback "It was fine" or "Not for me" on an eaten dish, then the stamp stays.
+
+**Passport on My Taste**
+
+- AC-06-07: Given My Taste, then a "Food passport" section shows the most recent stamps in a 4-column grid (flag, short dish name, Mango ring, ×n badge), at most one row of faint empty slots, and "See all" when there are more than 8 stamps.
+- AC-06-08: Given no stamps, then the section shows one line: "Tap Eat this on a pick to collect your first stamp." and one row of empty slots.
+
+**Full Passport**
+
+- AC-06-09: Given "See all", then a pushed screen shows the subtitle "{d} dishes from {p} places" and one section per place, sorted by number of stamps (then name), with header "{flag} {place} ({count})" and the stamps of that place.
+- AC-06-10: Given the user has Want to try dishes, then a last section "Want to try" shows them as outline stamps (no ring fill); tapping one opens the dish with Eat this. (Q6)
+- AC-06-11: Given a dish whose country is unknown in the catalog, then its stamp is grouped under its cuisine region name (e.g. "West Africa") and does not count toward places or level.
+
+**Place names and counting**
+
+- AC-06-12: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): ISO 3166 English short name, with these overrides: HK "Hong Kong, China", MO "Macao, China", TW "Chinese Taipei", plus the short forms already in the pipeline (e.g. "Iran", "Russia", "Palestine", "DR Congo"). No screen builds its own place name.
+- AC-06-13: Given counting places, then each ISO code counts once; HK, MO and TW each count as their own place (they have their own codes), matching how they appear in the Passport.
+- AC-06-14: Given the user's level, then it is computed from the number of stamped places: Level 1 Homebody (0), 2 Taster (2), 3 Explorer (4), 4 Wanderer (7), 5 Navigator (11), 6 Cartographer (16); the progress caption names the next level and how many places are missing. (Q8)
+- AC-06-15: Given a level-up after Eat this, then the stamp toast is followed by "You're now a {level name}." (one toast at a time; the level toast waits until the stamp toast closes).
+- AC-06-16: Given an account is deleted or Start over is confirmed (09), then all stamps, meal logs and counts for that user are deleted.
+
+## Out of scope (v1)
+
+- Country pages with a large stamp (design.md §9.5 milestones); continent milestones.
+- Rotated "hand-collected" stamps, spring drop animation (audit G7, A16).
+- Sharing the Passport as an image; public profiles; comparing with friends (could come with 10).
+- Stamps for dishes eaten outside the app other than via Eat this on a Want to try row.
+
+## Data dependencies
+
+- Tables: `meal_logs` (meal_id, user_id, dish_id, eaten_at, source: `today` / `recipe` / `swipe` / `want_to_try`, undone_at), `stamps` view or table (user_id, dish_id, first_eaten_at, count), `places` (iso2, display_name, flag, region; from pipeline `countries.csv`, 11).
+- Catalog: `dish.country_code` (ISO alpha-2, nullable), `dish.region`.
+- Derived: places stamped, level, next-level gap; computed on the server so all screens agree.
+
+## Analytics events
+
+| event_name | props | Feeds |
+|---|---|---|
+| `stamp_created` | `dish_id`, `place_code`, `first_for_place`, `count_after`, `source` | M2 (via eat_this), review |
+| `stamp_removed` | `dish_id`, `reason` (`undo`) | — |
+| `level_up` | `level` | — |
+| `passport_opened` | `n_stamps`, `n_places` | — |
+
+## Open questions
+
+1. **Outline stamps** (Q6): for Curious (prototype) or Want to try (design.md)? *Default: Want to try (follows Q2).*
+2. **Level basis** (Q8): design.md counts "countries and regions explored"; the prototype counts stamped countries with thresholds 0/2/4/7/11/16. *Default: prototype thresholds, counting places.*
+3. **Place-name list** (Q22): decisions.md asks this PRD to confirm "Olympic usage". The IOC list also renames many countries in ways users would not expect (e.g. "Great Britain", "Islamic Republic of Iran", "Republic of Korea"). *Default: ISO English short names everywhere, Olympic usage only for HK, MO and TW, plus the short forms in the pipeline's override list; any other change needs the owner.*
+4. Wording "places" vs "countries" in counts ("7 countries"). *Default: "places", because HK, MO and TW are counted separately and are not all countries.*
+5. Multi-country dishes (catalog flag) count for one place only. *Default: the dish's primary country code.*

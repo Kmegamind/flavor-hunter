@@ -1,0 +1,128 @@
+# 02 · Today
+
+| | |
+|---|---|
+| Status | Build in v1 (restaurant layer deferred) |
+| Source | design.md §7.1–7.8, §10, §12; prototype screens [first open](../design/reference/light/today-first-open.png), [loading](../design/reference/light/today-loading.png), [cook](../design/reference/light/today-cook.png), [card](../design/reference/light/today-card.png), [eat out](../design/reference/light/today-eat-out.png), [eat out card](../design/reference/light/today-eat-out-card.png), [peckish](../design/reference/light/today-hunger-peckish.png), [menu](../design/reference/light/today-card-menu.png), [swapped](../design/reference/light/today-swapped.png), [eating toast](../design/reference/light/today-eating-toast.png), [no picks](../design/reference/light/today-no-picks.png), [recipe](../design/reference/light/today-recipe.png), [recipe unavailable](../design/reference/light/today-recipe-unavailable.png); audit rows T1–T13, C1–C22, R1–R11, X1–X6, D7, D8 |
+| Depends on | 07 (eligibility), 11 (catalog, engine), 08 (Why this, recipes, enrichment), 04 (card feedback), 06 (stamps), 05 (ledger) |
+
+## Summary
+
+Today turns "I'm hungry and can't decide" into one confident choice. The user picks a hunger level and gets six dishes:
+three to cook at home and three to eat out, behind one toggle, each with a plain-language reason. At least one pick is a
+Taste of home dish when a home is set. Swaps fix a near miss in one tap, and **Eat this** is the only way to log a meal.
+Eat out recommends **dishes**, not restaurants: distance, open status, price, "Find a spot" and location states are deferred.
+
+## User stories
+
+1. As someone who is hungry and tired of deciding, I want a few specific dishes picked for me with one input, so that I stop scrolling and start eating. (P1, P3, P4, P6, P7; "I scrolled delivery for ten minutes, didn't want anything, so I decided not to eat." P6)
+2. As someone who cooks most days but eats out when tired, I want cook-at-home and eat-out picks side by side, so that I can decide without switching apps. (P1, P2, P3, P5, P6, P7)
+3. As someone who misses home food, I want at least one pick from home every time, and to see where it is, so that comfort is always on the table. (P1, P3, P4, P5, P7)
+4. As someone afraid of a bad new pick, I want a short reason that links a dish to food I already love, so that trying it feels less like a gamble. (P1, P2, P3, P6; "I have no idea if the one I choose this time tastes good or not." P1)
+5. As someone whose first pick is close but not right, I want to swap it for something spicier, milder, lighter, heartier, quicker, veggie or newer, so that I can correct it without starting over.
+6. As someone who has decided, I want to say "I'm eating this" in one tap, and undo a mis-tap, so that the app learns what I actually eat and stamps my Passport.
+7. As someone cooking the pick, I want a recipe that already respects my rules and can be adjusted, so that I can go straight to cooking.
+8. As someone who does not like a pick, I want to say why from the card (Not for me, Too spicy, Too mild, Too heavy) and undo it, so that future picks improve.
+
+## Acceptance criteria
+
+**Hunger level and picks**
+
+- AC-02-01: Given Today opens and no picks exist for this session, then the screen shows a large title "Today", a day/time line ("Friday evening"), a three-segment hunger control (Peckish · Hungry · Starving, Hungry selected), the helper line for the selected level, a "Show my picks" button and the hint "Tell us how hungry you are and we'll pick 6 dishes."
+- AC-02-02: Given each hunger level, then the helper line reads: Peckish "Something small to tide you over"; Hungry "A proper meal, nothing too heavy"; Starving "Big, filling and fast".
+- AC-02-03: Given the user taps "Show my picks", then placeholder cards show immediately, and within 2 s on a normal mobile connection the picks appear; if only part is ready at 2 s, the ready cards show and the rest keep their placeholders. The button becomes a secondary "Refresh picks".
+- AC-02-04: Given picks are built, then there are exactly 3 Cook at home and 3 Eat out picks, no dish (or concept variant) appears twice across the six, and no dish already shown in the last refresh of the same day is repeated unless fewer than 6 eligible dishes remain.
+- AC-02-05: Given hunger is Hungry or Starving, then every pick has meal role `main`. Given Peckish, then every pick has role `main`, `snack` or `small plate`, and snacks/small plates are preferred. Sides, desserts and seasonal dishes are never Today picks. **[safety-adjacent: rule PRD §6.1]**
+- AC-02-06: Given Peckish, lighter dishes rank higher; given Starving, heartier dishes rank higher (richness bias within the user's comfort band); for Cook at home, dishes beyond the level's effort limit rank lower (time limits 15 / 45 / 25 min once practicality data exists, 11).
+- AC-02-07: Given any pick, then it passes every rule in 07 for this user (strict rules, heat ceiling, numbing, skips, Not for me list). **[safety]**
+- AC-02-08: Given the user changes the hunger level after picks are shown, then picks do not change until "Refresh picks" is tapped.
+
+**Cook at home / Eat out toggle**
+
+- AC-02-09: Given picks are shown, then a two-segment toggle "Cook at home · Eat out" sits above the cards. Default when the user never chose: Eat out on Saturday/Sunday or after 19:00 local time, otherwise Cook at home. Once the user taps a segment, that choice is remembered across sessions.
+- AC-02-10: Given the Taste of home pick is in the segment that is not selected, then that segment shows a Mango marker with the accessible label "has your taste of home pick".
+
+**Taste of home guarantee**
+
+- AC-02-11: Given the user has at least one home, then at least one of the six picks is a Taste of home dish (same country as a home, or the home's cuisine region when the catalog has fewer than 3 dishes from that country) and carries the "Taste of home" tag. There is no upper limit.
+- AC-02-12: Given no eligible home dish exists after rules are applied, then no tag is shown and no guarantee is claimed; a one-line note says "No dishes from home fit your rules right now."
+- AC-02-13: Given the user has no home, then no Taste of home tag or marker appears anywhere on Today.
+
+**Dish card**
+
+- AC-02-14: Given a card, then it shows in this order: image tile, flag + place (screen reader: "Origin: {place}"), at most one context tag (priority: Taste of home → You loved this → New for you), dish name, native-script name when known (with `lang` set), one-line description, meta line, "Why this", up to 3 flavour rows with notes ("just right", "bolder than usual"), diet tags (symbol + word), safety notes, Eat this, Recipe, overflow (⋯), and swaps.
+- AC-02-15: Given a Cook at home card, then the meta line shows time and difficulty ("35 min · Easy") when practicality data exists, else "{n} key ingredients · Easy / Some effort / A project".
+- AC-02-16: Given an Eat out card, then the meta line shows "Easy to find", "Findable" or "Harder to find" from the dish-level US availability field; when that field is empty the line is omitted. No distance, price, open status or "Find a spot" appears. (Q4)
+- AC-02-17: Given a "New for you" tag, then it appears only on dishes from a cuisine region the user has not eaten, loved, liked or set as home.
+
+**Why this**
+
+- AC-02-18: Given picks appear, then every card shows a template reason at once ("{texture/technique} from {place}. Picked because you like {flavour}."); an AI reason (08) replaces it with a cross-fade when ready, without moving the card's buttons. No centred loader covers the cards.
+- AC-02-19: Given any reason, then it contains no score, percentage, "algorithm", "AI", model term, or "exotic"/"strange"/"weird"/"surprisingly"; a new user's reason may say "We're still learning your taste".
+
+**Swaps**
+
+- AC-02-20: Given a card, then up to 4 swap chips show, chosen from Spicier, Milder, Lighter, Heartier, Quicker (Cook only, needs practicality data), Veggie (hidden if the dish is already vegetarian), Something new; a chip shows only if an eligible, clearly different dish exists for it.
+- AC-02-21: Given the user taps a swap chip, then the card content cross-fades to the alternative, shows "Swapped: {kind}" and a "Back to {original}" control; tapping another chip replaces the swap (one level deep); Back restores the original.
+- AC-02-22: Given the card is the only Taste of home pick, then swaps that would remove the last home pick are not offered; given a swap moves the guarantee to the other segment, then the marker updates and a toast says "Your taste of home pick is now in {Cook at home / Eat out}."
+
+**Eat this**
+
+- AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to try if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
+- AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, feedback prompt and button state are all reverted.
+- AC-02-25: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
+
+**Overflow menu**
+
+- AC-02-26: Given the user opens ⋯, then the menu offers: Not for me (destructive style), Too spicy, Too mild, Too heavy, Save for later, Share, Report this reason. Each signal action shows a toast with Undo (04, 05).
+- AC-02-27: Given "Not for me", then the card is replaced by the next best eligible dish in the same segment (guarantee kept), and the dish goes to the Not for me list.
+- AC-02-28: Given "Share", then the system share sheet opens with the dish name, place and one-line description (no user data).
+
+**Recipe**
+
+- AC-02-29: Given the user taps Recipe, then a Recipe screen is pushed (title = dish name, system back) showing the states and content in 08; Eat this is available in a bottom toolbar and behaves as on the card.
+
+**States**
+
+- AC-02-30: Given no dish passes the user's rules, then an empty state shows "Nothing fits all your rules right now" with a "Review my rules" button that opens My rules (05).
+- AC-02-31: Given picks fail to load, then an error state shows "Couldn't load picks. Check your connection and try again." with Try again; the hunger control stays usable.
+- AC-02-32: Given every gesture-free path, then all actions are reachable by button and keyboard, and every icon-only button has an accessible name.
+
+## Out of scope (v1)
+
+- Restaurant layer: distance, open status, price band, "Find a spot", location permission, "Turn on location", "Nothing open nearby", Eat out filters by price or travel time, Cheaper/Closer swaps (decisions.md; audit X1–X6).
+- Photos (emoji image tiles until real photos exist), a 9:16 share image.
+- Group picks (10). Ingredient-based ("what's in my fridge") picks (US7, Could).
+
+## Data dependencies
+
+- Catalog: `dish_id`, concept and link ids, name, native name + language, description, country code, region, meal role, 17-dim vector (only dims that passed the gate carry weight, 11), dietary statuses, flavour grammar (ingredients, optional flags), hidden-ingredient risks, practicality fields `make_time_min`, `home_make_difficulty` (0–3), `eat_out_us` (1–5) once labelled (11).
+- User: homes, rules, heat/numbing, skips, taste profile snapshot, ledger (loved, want to try, not for me), today's meal logs, last picks.
+- Writes: `today_sessions` (hunger, mode, picks shown with slot and tag), `meal_logs`, `stamps`, `user_signals` (card feedback), `swaps`.
+- Engine: `rankToday(user, hunger) → {cook[3], eat[3], homeSlot}` and `swapOptions(dish, kind)`; deterministic given a seed for tests.
+- AI: Why this reasons, enrichment (native names, descriptions), recipes (08).
+
+## Analytics events
+
+| event_name | props | Feeds |
+|---|---|---|
+| `today_opened` | `has_picks` | M1, M2 |
+| `picks_shown` | `hunger`, `is_refresh`, `latency_ms`, `partial`, `home_segment`, `dish_ids` (by slot), `tags`, `after_first_batch` | M1, M2, M6 |
+| `mode_switched` | `to` | — |
+| `reason_shown` | `dish_id`, `source` (`template` / `ai`) | 08 quality |
+| `swap_applied` | `dish_id`, `kind`, `to_dish_id`, `home_moved` | M4 |
+| `swap_reverted` | `dish_id` | M4 |
+| `card_signal` | `dish_id`, `signal` (`not_for_me` / `too_spicy` / `too_mild` / `too_heavy` / `save`), `segment` | M7 |
+| `card_signal_undone` | `dish_id`, `signal` | M8 |
+| `recipe_opened` | `dish_id` | — |
+| `eat_this` | `dish_id`, `segment`, `slot`, `is_home_pick`, `tag`, `swapped`, `seconds_since_today_open`, `after_first_batch` | M1, M2, M3, M6 |
+| `eat_this_undone` | `dish_id` | M2 |
+| `today_empty` / `today_error` | `reason` / `error_code` | — |
+
+## Open questions
+
+1. **"Easy to find" line** (Q4): keep it? *Default: keep; omitted until the `eat_out_us` field is labelled (it is empty in today's catalog).*
+2. **Seasonal dishes** (Q21): eligible on Today? *Default: no.*
+3. Between 16:00 and 19:00 on weekdays, design.md left the default open; the prototype uses Cook at home. *Default: Cook at home.*
+4. Should a Taste of home dish be allowed to be the same concept as one of the user's three favourites? *Default: allowed, but ranked lower (as in the prototype), so the first session mostly shows dishes the user did not name.*
+5. Should "Save for later" be renamed "Save to Want to try" to match the list name (Q2)? *Default: "Save to Want to try".*

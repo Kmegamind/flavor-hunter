@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for owner review |
+| Status | Approved by owner 2026-12-17 (feature PRD defaults Q1–Q26 accepted) |
 | Date | 2026-12-17 |
 | Replaces | PRD Draft v1 (October 2026, from 7 interviews) |
 | Platform | Mobile web (Next.js), iOS-native look, English UI. A SwiftUI app comes later as a separate project. |
@@ -77,7 +77,7 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 | 03 | Swipe: Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
 | 04 | Feedback and learning: "How was it?", Loved / Fine / Not for me, reason chips | Build | [`features/04-feedback.md`](features/04-feedback.md) |
 | 05 | My Taste: identity card and level, tolerance bands, ledger with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
-| 06 | Passport: stamps from Eat this, counted by country/region | Build | [`features/06-passport.md`](features/06-passport.md) |
+| 06 | Passport: stamps from Eat this, counted by place (country or territory, Olympic naming) | Build | [`features/06-passport.md`](features/06-passport.md) |
 | 07 | Dietary rules and safety | Build (must) | [`features/07-dietary-safety.md`](features/07-dietary-safety.md) |
 | 08 | AI dish lookup, recipes and explanations (server-side) | Build | [`features/08-ai.md`](features/08-ai.md) |
 | 09 | Account and privacy: email + Google sign-in, delete account | Build | [`features/09-account-privacy.md`](features/09-account-privacy.md) |
@@ -90,10 +90,10 @@ Main flow for v1: **sign up → onboarding → Today → Eat this → Swipe 10 c
 
 1. **Today recommends main dishes.** Sides and desserts are never Today picks. Exception: at the Peckish hunger level, snacks and small plates are eligible. Swipe may show any course, because it is for learning taste.
 2. **Dietary rules are never broken.** Strict exclusions are hard filters. A dish whose composition is unknown for a user's rule is hidden by default. AI-generated recipes are re-checked against the user's rules before they are shown.
-3. **Users steer with food, not with controls.** No sliders or editable numbers; feedback actions (Not for me, Too spicy, Curious, Eat this) are the only way to change the profile.
+3. **Users steer with food, not with controls.** No sliders or editable numbers; feedback actions (Not for me, Too spicy, Curious, Eat this) are the only way to change the taste profile. Dietary rules, heat ceiling, numbing and skipped ingredients in My rules are filtering settings, not profile edits.
 4. **Every signal can be undone** in one tap (swipe undo within a batch, Not for me undo in the ledger, toast undo for mis-taps).
 5. **"Eat this" is the only way to log a meal** and the only source of Passport stamps.
-6. **Home is always on the table:** when a home region is set, at least one of the picks is a Taste of home pick, and the user can always see where it is.
+6. **Home is always on the table:** when a home region is set and an eligible home dish exists, at least one of the picks is a Taste of home pick, and the user can always see where it is.
 7. **Explain like a food writer, never like a model** (vocabulary mapping in design.md §10, carried into DESIGN.md).
 8. **Every culture at full size:** native-script names where known; no "exotic" framing; place names follow the Passport naming rule (Olympic usage).
 
@@ -115,7 +115,8 @@ Details in feature 11. Summary:
 - **Master data is our own catalog** (2,237 dishes, 1,680 mains, 17 flavour dimensions, dietary statuses, flavour grammar). All labels are currently LLM drafts.
 - **External reference sources:** WorldCuisines (first), Wikidata (second). Used for matching, aliases and country/course consistency flags; never to overwrite our values without review.
 - **Pipeline:** one command rebuilds the catalog from raw sources; dbt tests and validation checks pass before anything loads into the app database.
-- **Dietary rules in v1 (13):** vegetarian, vegan, halal, no pork, and the US "big 9" allergens: milk/dairy, egg, fish, shellfish, tree nuts, peanuts, wheat/gluten, soy, sesame. Shellfish, egg and soy are new: until the pipeline labels them, every dish is `unknown` for them and is hidden for users who choose those rules.
+- **Dietary rules in v1 (13):** vegetarian, vegan, halal, no pork, and the US "big 9" allergens: milk/dairy, egg, fish, shellfish, tree nuts, peanuts, wheat/gluten, soy, sesame. Shellfish, egg and soy are new. The legacy fish status covered fish **and** shellfish, so the Fish rule keeps using it. Until the pipeline labels the new rules, a dish is `unknown` for them (hidden for users who choose them) unless its ingredient list proves `not_compatible`, or a definition implies the status (vegan ⇒ egg, dairy, shellfish compatible; vegetarian or legacy fish compatible ⇒ shellfish compatible), recorded as `implied`. Ingredient evidence never sets `compatible`.
+- **Practicality fields** (`make_time_min`, `home_make_difficulty`, `eat_out_us`) and `numbing_level` are needed by Today, swaps and the hunger levels; they are empty for every dish today, so those features use documented fallbacks until the pipeline labels them (feature 11).
 - **Dietary data quality:** every dish has an explicit status per rule (`compatible`, `omit_on_request`, `unknown`, `variant_only`, `not_compatible`); `unknown` is never treated as compatible.
 - **Model evaluation:** the full model is compared with a region-only model and a popular-dish baseline on held-out real ratings; the decision rule is written before results are seen; results carry bootstrap confidence intervals.
 
@@ -123,17 +124,17 @@ Details in feature 11. Summary:
 
 Success for v1 is **the owner's judgement after using it with friends**. These events are logged so behaviour can be reviewed and the model evaluated:
 
-| Metric | Why it matters |
-|---|---|
-| Time from opening Today to tapping Eat this | Is deciding faster? (PRD v1 said < 1 min, design.md said < 45 s; no target in v1.) |
-| Share of Today sessions that end in Eat this | Is the core loop working? |
-| Taste of home pick chosen vs other picks | Is the guarantee used? |
-| Swap use per session | Was the first pick close but not right? |
-| Swipe batch completion (reaching card 10) | Will people teach the app? (untested hypothesis H6) |
-| Today acceptance before vs after the first completed batch | Does Swipe improve picks? |
-| Feedback response rate and reason-chip use | Is the learning signal flowing? |
-| Not for me undo rate | Is Nope too easy to trigger? |
-| Onboarding completion and duration | Is setup short enough? |
+| ID | Metric | Why it matters |
+|---|---|---|
+| M1 | Time from opening Today to tapping Eat this | Is deciding faster? (PRD v1 said < 1 min, design.md said < 45 s; no target in v1.) |
+| M2 | Share of Today sessions that end in Eat this | Is the core loop working? |
+| M3 | Taste of home pick chosen vs other picks | Is the guarantee used? |
+| M4 | Swap use per session | Was the first pick close but not right? |
+| M5 | Swipe batch completion (reaching card 10) | Will people teach the app? (untested hypothesis H6) |
+| M6 | Today acceptance before vs after the first completed batch | Does Swipe improve picks? |
+| M7 | Feedback response rate and reason-chip use | Is the learning signal flowing? |
+| M8 | Not for me undo rate | Is Nope too easy to trigger? |
+| M9 | Onboarding completion and duration | Is setup short enough? |
 
 ## 10. Risks
 
@@ -147,6 +148,4 @@ Success for v1 is **the owner's judgement after using it with friends**. These e
 
 ## 11. Open questions
 
-1. Timing of the "How was it?" prompt (design.md: next app open after 1 hour); feature 04.
-2. Want to try dishes eaten outside the app have no logging path; feature 05/06.
-3. Which taste model ships (prototype heuristic vs Bayesian ordinal); decided after evaluation (feature 11).
+1. Which taste model ships (prototype heuristic vs Bayesian ordinal); decided after evaluation (feature 11).
