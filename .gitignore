@@ -62,3 +62,6 @@ analysis/wikidata_overlap/wd_items_clean.csv
 
 # --- Claude Code agent worktrees (local copies, never committed) ---
 .claude/worktrees/
+
+# --- Pipeline staging outputs and data-quality reports (regenerable; contain external names) ---
+data/staging/

@@ -25,9 +25,22 @@ Do not re-open a decision without the owner. Open questions are listed at the en
 | 2026-12-17 | Development docs (PRD, feature PRDs, DESIGN, code docs) are written in English. | Owner instruction. |
 | 2026-12-17 | Today recommends main dishes only, except at the Peckish hunger level, where snacks and small plates are eligible. Sides and desserts are never Today picks; Swipe may show any course. | Keeps the hunger levels meaningful while holding the main-dish rule everywhere else. Owner choice (A). |
 | 2026-12-17 | v1 supports 13 dietary rules: the existing 10 (vegetarian, vegan, gluten, dairy, peanut, tree nut, sesame, fish, pork, halal) plus shellfish, egg and soy, completing the US big-9 allergens. "No raw fish" is a candidate for the next round. | The catalog had no shellfish/egg/soy status, so a "no seafood" user would still see shrimp. Unlabelled = unknown = hidden, so the gap is safe while the pipeline fills it. Owner choice (B). |
+| 2026-12-17 | Web stack pins: Next.js 16.5.3, React 19.3.1, TypeScript 5.9.3 (not 7.x: the Next 16.5 template targets ^5), ESLint 10.17.0, Vitest 5.1.2, Playwright 1.66.0 (Chromium, 390×844), @types/node 24.x; exact pins + committed lockfile. Tailwind v4 kept only because create-next-app includes it; whether to use it is decided in DESIGN (Step 4). | Latest stable on the day, reproducible builds. My call. |
+| 2026-12-17 | CI: GitHub Actions `web` job (npm ci, lint, test, build, e2e) on PRs and pushes to main; actions pinned to major v7. `pipeline` job (pytest + dbt build) added in phase 2. | Same commands locally and in CI. My call. |
+| 2026-12-17 | Pipeline phase 1 writes staging CSVs to git-ignored `data/staging/`; Postgres/dbt load is phase 2, practised on a local Postgres (Postgres.app) before syncing to Supabase. | No database yet when phase 1 was built; owner wants local Postgres practice first. |
+| 2026-12-17 | Catalog path is configuration (`FH_CATALOG_CSV`, `FH_CATALOG_COUNTRIES_JSON`, `pipeline/config.toml`); the catalog is not copied into the repo; runs record its path and sha256. | Fixes the backup-folder issue without publishing the catalog (publishing is an open owner decision). |
+| 2026-12-17 | Countries stored as ISO 3166 alpha-2; historic/sub-national names map to the modern country; contested or ambiguous ones stay unmapped and are reported; display names for HK/MO/TW follow Olympic usage. `pycountry` (pinned) provides the ISO table. | One key across sources; no silent guessing on contested places. My call. |
+| 2026-12-17 | WorldCuisines alias parsing drops multi-key "record" dicts and junk keys; WC `text_description` is not carried into staging. | 205 generated junk aliases found; WC text licence unclear. My call. |
+| 2026-12-17 | `analysis/` is a uv project (Python 3.12: numpy, pandas, scipy, scikit-learn, matplotlib; pytest). factor-analyzer rejected (broken with scikit-learn 1.10); scikit-learn FactorAnalysis with varimax used instead. | Needed for the 17-dim audit. My call. |
+| 2026-12-17 | Rule for the model: no flavour dimension gets ranking weight until it passes the validation thresholds fixed in `research/2026-12-17-17-dim-audit.md` §7. | No independent re-labelling exists yet. Proposed; confirm with owner. |
+| 2026-12-17 | Design reference screenshots stored at 1× (390 px wide). | Keeps the public repo small; enough for side-by-side checks. |
 
 ## Open (decide in the named step/session)
 1. Which of the 17 flavour dimensions to keep (S2 audit).
 2. Taste model: prototype heuristic vs Bayesian ordinal model (S6).
 3. Dagster vs Airflow (default Dagster).
-4. Whether to add ~600 main-like WC dishes to the catalog (S5).
+4. Whether to add new mains from external sources: ~600 from WorldCuisines, ~1,000–1,300 from Wikidata (S5). Also: make Wikidata the primary external source? (its overlap is 57% vs 28%).
+5. 17-dim audit recommendations: serving_temp and bitter out of the vector; 5 dims to human check (decide after validation).
+6. Picks Refreshed moment: option A / B / C from `design/prototype-audit.md` (Step 4).
+7. Naming conflicts prototype vs design.md: right swipe "Like" vs "Want to try"; ledger lists; 4 vs 5 heat levels (+ numbing); "Easy to find" line on Eat out cards (feature PRDs).
+8. Publish our catalog in the public repo, or keep it private and configured by path?

@@ -103,3 +103,127 @@ Designed external-data ingestion so the repo carries code and provenance, not th
 fetched by the pipeline, documented with licence and lineage, and reproducible from one command.
 
 **Evidence:** `.gitignore`, `data/external/worldcuisines/SOURCE.md`, [`decisions.md`](decisions.md).
+
+---
+
+## 03 · 2026-12-17 · Can the catalog and both reference sources be rebuilt with one command?
+Area: data engineering
+
+**Q: What was the situation?**
+The overlap checks ran as one-off analysis scripts. The matcher read our catalog from a backup folder outside the repo,
+raw data had no record of when or how it was fetched, and nothing checked the catalog's values.
+
+**Q: What problems did it raise?**
+- *Reproducibility:* no single command; the catalog location was hidden in code.
+- *Provenance:* no row counts or checksums for raw files, so "same data as last time?" could not be answered.
+- *Validity:* 17 flavour scores and 10 dietary statuses were never checked against their allowed values; shellfish,
+  egg and soy (needed for the 13 v1 rules) had no status at all.
+- *Dirty external data:* WorldCuisines aliases contain placeholders and generated junk records
+  (e.g. `{'name': 'John', 'age': 30, 'city': 'New York'}`); Wikidata mixes brands, video-game recipes and historic
+  states ("Qing dynasty", "Korean Empire") into "dishes" and "countries".
+
+**Q: What options did we weigh, and what did we decide? Why?**
+- Load straight into Postgres vs stage to files first: staged to CSV first (no database yet; pure functions are easy
+  to unit-test; phase 2 loads the same files into Postgres and dbt).
+- Catalog path hard-coded vs configured: configured (CLI flag > env var > `pipeline/config.toml`); the catalog is not
+  copied into the public repo, only its path and sha256 are recorded.
+- Countries as free text vs codes: ISO 3166 alpha-2 everywhere; historic and sub-national names map to the modern
+  country; contested or ambiguous ones stay unmapped and are counted; HK/MO/TW keep their own codes with Olympic
+  display names.
+
+**Q: What changed? (before → after)**
+| | Before | After |
+|---|---|---|
+| Commands to rebuild | several scripts, paths hard-coded | 1 (`flavor-pipeline run`), paths configured |
+| Raw-file provenance | none | manifest per source: URL, fetch time, rows, sha256 (50 files) |
+| Catalog values checked | 0 | 2,237 dishes × 17 dims in [0,1] + statuses vs enum → 0 rejects |
+| Dietary rules per dish | 10 | 13 (shellfish/egg/soy = unknown for all 2,237 → hidden until labelled) |
+| Wikidata "dishes" | 15,860 labelled items | 14,231 after dropping 1,629 non-dishes |
+| Country values | 613 distinct free-text labels | ISO codes: catalog 2,230/2,237, WC 2,334/2,414 (+80 "Global"), Wikidata 8,008/14,231 |
+| WC alias entries | 4,814 incl. junk | 4,499 (205 junk records dropped) |
+| Tests | 0 | 153 pytest tests, ruff clean |
+
+**Q: How would I describe it in one line?**
+Built a re-runnable, tested Python ingestion layer that fetches two open datasets with checksummed manifests,
+validates a 2,237-dish catalog, removes 1,629 non-dishes from 15,860 Wikidata items and maps 613 free-text country
+labels to ISO codes, emitting a data-quality report on every run.
+
+**Evidence:** `pipeline/` (README, `src/flavor_pipeline/`, `tests/`), `data/staging/dq_report.md` (git-ignored;
+regenerate with `uv run --project pipeline flavor-pipeline run`).
+
+---
+
+## 04 · 2026-12-17 · Which of the 17 flavour dimensions carry real, distinct information?
+Area: data science
+
+**Q: What was the situation?**
+All 2,237 dishes have a 17-dimension flavour/texture vector (0–1) drafted by an LLM and never checked by people.
+The taste model will be built on it, so we needed to know which dimensions are informative, distinct and plausible.
+
+**Q: What problems did it raise?**
+- No reliability evidence: the only "second labelling" (50-dish pilot) is identical to the master on 14 of 17 dims,
+  so it was copied, not re-labelled.
+- Hidden post-processing: recalibration rule classes explain η² = 97.7% of hardness and 81.3% of salty variance,
+  so those two are categories dressed as numbers.
+- Confounding: meal role (dessert vs main) drives much of the correlation structure; analyses were repeated on mains only.
+- Biased statistics: η² across 36 regions is inflated, so a shuffled-label chance level and a stratified bootstrap were used.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+- Merge correlated dims: not supported (max |ρ| = 0.62 for umami–funky, 95% CI 0.60–0.65; no pair ≥ 0.65).
+- Drop weak dims from the vector: recommended for serving_temp (region η² 0.03 = chance; it repeats meal role) and
+  bitter (76% of dishes ≤ 0.1), keeping them as a category and a flag.
+- Human check needed: salty, hardness, sour_ferment, fracturability, elasticity.
+- The owner decides after validation; two studies were designed with acceptance thresholds fixed in advance
+  (LLM self-consistency 100 dishes × 3 runs, pass at Krippendorff α ≥ 0.80; human panel 40 dishes × 3–5 raters).
+
+**Q: What changed? (before → after)**
+| | Before | After |
+|---|---|---|
+| Known information content | "17 dims" | 4 components clearly above chance, 6 in total (66% of variance) |
+| Redundant pairs | unknown | 0 with |ρ| ≥ 0.65 |
+| Dims that separate regions (mains) | unknown | warm spice η² 0.42, chili 0.37, umami 0.27 … serving_temp 0.03 (chance) |
+| Label errors found | unknown | 1/618 chili dishes with heat 0; 44 sour_ferment, 35 fracturability, 20 sour_citrus contradictions with the ingredient list |
+| Reliability evidence | none (pilot was a copy) | still none; both validation studies designed, samples drawn |
+| Recommendation | none | 10 keep, 5 human check, 2 out of the vector, 0 merges |
+
+**Q: How would I describe it in one line?**
+Audited a 2.2k-item, 17-dimension LLM-generated feature set (Spearman, PCA with parallel analysis, factor analysis,
+η² with bootstrap CIs against a permutation baseline, rule-based consistency checks); found 4–6 independent signals,
+2 dimensions at chance level and 2 that were rule-determined, and pre-registered Krippendorff-α studies to validate the rest.
+
+**Evidence:** [`research/2026-12-17-17-dim-audit.md`](research/2026-12-17-17-dim-audit.md), `analysis/dim_audit/`
+(`audit.py`, `outputs/stats.json`, `outputs/eta_squared.csv`, `outputs/sanity_flags.csv`), `research/figures/17-dim-audit/`.
+
+---
+
+## 05 · 2026-12-17 · What from the prototype survives an iOS-native rebuild?
+Area: product, design
+
+**Q: What was the situation?**
+A 1.1 MB single-file HTML prototype (with the catalog embedded) and design.md v2.1 described the app in a custom
+"sticker" style. The rebuild targets an iOS-native look with every feature kept, minus the restaurant layer.
+
+**Q: What problems did it raise?**
+The prototype was too large to read as text, so its real look existed only when rendered. It and design.md disagreed
+on naming and behaviour (right swipe "Like" vs "Want to try", ledger lists, heat levels, a missing "No pork" rule,
+place names), and some specified features (tolerance bands, first-visit coach) were coded but never shown.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Instead of describing the prototype from memory, it was served and driven with Playwright (fixed clock, seeded random
+numbers, stubbed AI runtime) so every capture is reproducible. Every screen, component and animation was classified
+Keep / Simplify / Remove with a named iOS replacement. Three options for the Picks Refreshed moment go to the owner.
+
+**Q: What changed? (before → after)**
+| | Before | After |
+|---|---|---|
+| Reference screenshots | 0 | 52 states × light/dark at 390×844 |
+| Measured design tokens | prose only | computed colours, type, radii, spacing for both themes |
+| Distinct font sizes / radii in use | 20 / 16 (measured) | target: Apple text styles / 3 radii |
+| Audit rows | 0 | 146 (Keep 46, Simplify 77, Remove 23); no kept feature removed |
+| Prototype vs spec conflicts | unknown | 10 surfaced for the owner, 7 prototype defects |
+
+**Q: How would I describe it in one line?**
+Built a reproducible Playwright capture of a 1.1 MB prototype (52 states, light/dark, measured tokens) and turned it
+into a 146-row Keep/Simplify/Remove audit that cut decorative motion and the restaurant layer while keeping every feature.
+
+**Evidence:** `design/prototype-audit.md`, `design/prototype-tokens.json`, `design/reference/`, `design/capture_prototype.mjs`.

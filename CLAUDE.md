@@ -29,7 +29,7 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 ## Stack (pinned to what this machine runs)
 | Layer | Choice |
 |---|---|
-| App | Next.js (App Router) + TypeScript in `apps/web/`, Node 24, deployed on Vercel |
+| App | Next.js 16.5 (App Router) + React 19 + TypeScript 5.9 in `apps/web/`, Node 24, npm, deployed on Vercel |
 | Backend | Supabase: Auth (email + Google), Postgres + pgvector, RLS on every user table |
 | LLM | Anthropic API, called ONLY from server-side route handlers; key in Vercel env vars |
 | Pipeline | Python 3.12 managed with uv in `pipeline/` |
@@ -39,7 +39,17 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 | Tests | Vitest (logic), Playwright (key flows), pytest (pipeline), dbt tests |
 | CI | GitHub Actions: lint, tests, `dbt build` once dbt exists |
 Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → record why in `docs/decisions.md`.
-Commands are added here as each part is created; until then there is nothing to run.
+
+## Commands
+| Where | Command | What it does |
+|---|---|---|
+| `apps/web` | `npm ci` · `npx playwright install chromium` (once) | Install exact deps; browser for e2e |
+| `apps/web` | `npm run dev` | Dev server at http://localhost:3000 |
+| `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI) |
+| repo root | `uv run --project pipeline flavor-pipeline run` | Fetch (or reuse) raw sources and write staging + data-quality report to `data/staging/` (`--offline`, `--refresh`) |
+| repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint |
+| repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
+| repo root | `uv run --project analysis pytest analysis/dim_audit` | Analysis tests |
 
 ## Repo layout
 ```
