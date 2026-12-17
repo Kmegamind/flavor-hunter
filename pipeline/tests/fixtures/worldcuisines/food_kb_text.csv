@@ -1,0 +1,8 @@
+row_idx,name,alias,coarse_categories,fine_categories,cuisines,associated_cuisines,area,countries,region1,region2,region3,region4,region5,text_description
+0,Rawon,[{'ꦫꦮꦺꦴꦤ꧀': 'Javanese'}],"[""soup""]","[""beef soup""]","[""Indonesian""]","[""Indonesian""]","[""East Java""]","[""Indonesia""]",South Eastern Asia,nan,nan,nan,nan,A beef soup.
+1,Mochi,"[{'name': 'John Doe'}, {'no_alias': True}]","[""dessert"", ""rice""]",[],"[""Japanese""]",[],[],"[""Japan""]",Eastern Asia,nan,nan,nan,nan,x
+2,Egg tart,"[{""no_alias"": true}]","[""pastry""]",[],"[""Cantonese""]",[],[],"[""Hong Kong"", ""Macau"", ""Taiwan""]",Eastern Asia,nan,nan,nan,nan,x
+3,Fish and chips,"[{'fish supper': 'not_stated'}, {'chippy tea': 'English'}]","[""fish""]",[],"[""British""]",[],[],"[""England"", ""Scotland""]",Northern Europe,nan,nan,nan,nan,x
+4,Bread,[{'kilawing tokwa't baboy': 'not_stated'}],"[""bread""]",[],[],[],[],"[""Global""]",Global,nan,nan,nan,nan,x
+5,,nan,[],[],[],[],[],[],nan,nan,nan,nan,nan,
+6,Ra-won,[],"[""soup""]",[],[],[],[],"[""Atlantis""]",nan,nan,nan,nan,nan,

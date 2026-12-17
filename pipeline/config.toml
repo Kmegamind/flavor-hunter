@@ -1,0 +1,13 @@
+# Flavor Hunter pipeline configuration (defaults).
+# Relative paths are resolved from the repository root (the folder that contains pipeline/).
+# Every value can be overridden by an environment variable (shown next to it) or a CLI flag.
+
+[catalog]
+# Our master catalog lives outside the repo until the owner decides whether to publish it.
+# Default assumes the backup folder sits next to the repo: "flavor hunter/_backup_2026-12-17/".
+csv = "../_backup_2026-12-17/dishdn/dishes_v2_llm_draft_master.csv"              # FH_CATALOG_CSV
+countries_json = "../_backup_2026-12-17/pkg/data/fh-data.extracted.json"          # FH_CATALOG_COUNTRIES_JSON
+
+[paths]
+external = "data/external"   # FH_EXTERNAL_DIR  raw fetched data, git-ignored except SOURCE.md
+staging = "data/staging"     # FH_STAGING_DIR   staging CSVs and data-quality reports, git-ignored
