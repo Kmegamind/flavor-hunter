@@ -1,0 +1,122 @@
+version: 2
+
+# Place and prior marts (docs/features/11-data-model.md AC-11-18, AC-11-19; docs/features/06-passport.md AC-06-12/13).
+# Singular tests for these models live in tests/places/.
+
+models:
+  - name: dim_place
+    description: >
+      The single places table the app loads as `places`: one row per ISO 3166 alpha-2 code used by any source.
+      Every place name the app shows comes from `display_name` (AC-06-12); HK, MO and TW are places of their own
+      (AC-06-13). Source labels that are contested or ambiguous are not places: they stay unmapped and are listed
+      in the run report (data/staging/dq_report.md, "Unmapped place labels").
+    columns:
+      - name: iso2
+        description: ISO 3166-1 alpha-2 code; the key every other table uses for a place.
+        data_tests: [unique, not_null]
+      - name: display_name
+        description: ISO English short name, or the override from data/seed/places/place_overrides.csv.
+        data_tests: [unique, not_null]
+      - name: display_name_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [iso_3166, place_overrides]
+      - name: flag_emoji
+        description: The two regional-indicator characters for the code (how phones draw a flag).
+        data_tests: [not_null]
+      - name: cuisine_region
+        description: >
+          The catalog cuisine region most of this place's catalog dishes belong to (ties: alphabetical);
+          null when the catalog has no dish from this place.
+      - name: alt_names
+        description: Extra search terms ("Korea" -> South Korea), from the overrides file; empty array if none.
+        data_tests: [not_null]
+      - name: n_catalog_dishes
+        data_tests: [not_null]
+      - name: n_catalog_mains
+        data_tests: [not_null]
+
+  - name: region_priors
+    description: >
+      Cold-start taste prior per catalog cuisine region, meal group and flavour dimension: mean and SD of the
+      dimension over that region's dishes. Regions with fewer than 10 dishes in the group borrow the values of
+      their parent region (the area prefix of the dish id, e.g. EA = East Asia); if the parent also has fewer
+      than 10, the values over all catalog dishes in the group are used. Means and SDs are rounded to 4 places.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "region || '|' || meal_group || '|' || dimension"
+    columns:
+      - name: region
+        data_tests: [not_null]
+      - name: parent_region
+        description: Area code from the dish id prefix (`EA-JP-044/ref` -> EA).
+        data_tests: [not_null]
+      - name: meal_group
+        description: "`main`, or `snack_small_plate` (meal_role snack or small plate)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [main, snack_small_plate]
+      - name: dimension
+        data_tests: [not_null]
+      - name: n_region_dishes
+        description: Dishes of this region and meal group with a value for the dimension.
+        data_tests: [not_null]
+      - name: prior_level
+        description: Where the prior comes from - the region itself, its parent region, or all dishes.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [region, parent, global]
+      - name: n_prior_dishes
+        description: Dishes the mean and SD were computed over.
+        data_tests: [not_null]
+      - name: prior_mean
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: prior_sd
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+
+unit_tests:
+  - name: region_priors_borrow_from_parent_then_global
+    description: >
+      Region A has 10 mains (its own values), B has 2 mains in the same area AA (borrows AA's values over 12
+      dishes), C has 3 mains alone in area CC (CC has 3 < 10, so it uses all 15 mains). Only one snack exists,
+      so every region's snack prior is the global value over 1 dish (SD undefined).
+    model: region_priors
+    given:
+      - input: ref('stg_catalog__dishes')
+        format: csv
+        rows: |
+          dish_id,region,meal_role,sweet
+          AA-A-01/ref,A,main,0.25
+          AA-A-02/ref,A,main,0.25
+          AA-A-03/ref,A,main,0.25
+          AA-A-04/ref,A,main,0.25
+          AA-A-05/ref,A,main,0.25
+          AA-A-06/ref,A,main,0.25
+          AA-A-07/ref,A,main,0.25
+          AA-A-08/ref,A,main,0.25
+          AA-A-09/ref,A,main,0.25
+          AA-A-10/ref,A,main,0.25
+          AA-A-11/ref,A,snack,1.0
+          AA-A-12/ref,A,dessert,0.0
+          AA-B-01/ref,B,main,1.0
+          AA-B-02/ref,B,main,1.0
+          CC-C-01/ref,C,main,0.5
+          CC-C-02/ref,C,main,0.5
+          CC-C-03/ref,C,main,0.5
+    expect:
+      format: csv
+      rows: |
+        region,parent_region,meal_group,dimension,n_region_dishes,prior_level,n_prior_dishes,prior_mean,prior_sd
+        A,AA,main,sweet,10,region,10,0.25,0
+        B,AA,main,sweet,2,parent,12,0.375,0.2919
+        C,CC,main,sweet,3,global,15,0.4,0.2639
+        A,AA,snack_small_plate,sweet,1,global,1,1.0,
+        B,AA,snack_small_plate,sweet,0,global,1,1.0,
+        C,CC,snack_small_plate,sweet,0,global,1,1.0,

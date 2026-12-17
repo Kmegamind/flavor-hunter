@@ -1,4 +1,4 @@
-# Flavor Hunter dbt project: raw (loaded by `flavor-pipeline load`) -> staging -> marts (later).
+# Flavor Hunter dbt project: raw (loaded by `flavor-pipeline load`) -> staging -> marts.
 # Run it through the pipeline so DATABASE_URL is passed in:  uv run --project pipeline flavor-pipeline dbt build
 name: flavor_hunter
 version: "0.1.0"
@@ -9,6 +9,9 @@ require-dbt-version: [">=1.12.0", "<2.0.0"]
 model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
+# Reference data that is ours to publish lives in data/seed/ (CC BY 4.0). Only this folder is a dbt seed folder;
+# the catalog CSV in data/seed/catalog/ is loaded by the Python pipeline instead.
+seed-paths: ["../../data/seed/places"]
 target-path: target
 clean-targets: [target, logs]
 
@@ -19,7 +22,16 @@ models:
   flavor_hunter:
     staging:
       +schema: staging        # -> Postgres schema `staging` (see macros/generate_schema_name.sql)
-      +materialized: view     # cheap, always current; marts will be tables
+      +materialized: view     # cheap, always current
+    marts:
+      +schema: marts          # what the app loads
+      +materialized: table
+
+seeds:
+  flavor_hunter:
+    +schema: seeds
+    place_overrides:
+      +column_types: {iso2: text, display_name: text, alt_names: text, note: text}
 
 data_tests:
   flavor_hunter:
