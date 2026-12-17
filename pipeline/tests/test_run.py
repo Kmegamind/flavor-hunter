@@ -6,7 +6,7 @@ import json
 import pytest
 
 from flavor_pipeline import cli
-from flavor_pipeline.config import load_config
+from flavor_pipeline.config import PIPELINE_DIR, load_config
 from flavor_pipeline.run import OUT, run
 
 
@@ -28,9 +28,12 @@ def test_config_precedence(repo, tmp_path):
     assert cfg.origins["catalog_csv"] == "cli"
 
 
-def test_default_config_points_outside_repo():
+def test_default_config_uses_published_seed_catalog():
     cfg = load_config(env={})
-    assert cfg.catalog_csv.name == "dishes_v2_llm_draft_master.csv"
+    seed = PIPELINE_DIR.parent / "data" / "seed" / "catalog"
+    assert cfg.catalog_csv == (seed / "dishes.csv").resolve()
+    assert cfg.catalog_countries_json == (seed / "catalog-meta.json").resolve()
+    assert cfg.catalog_csv.is_file() and cfg.catalog_countries_json.is_file()
     assert cfg.staging_dir.parts[-2:] == ("data", "staging")
 
 

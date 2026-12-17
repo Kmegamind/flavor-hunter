@@ -2,7 +2,8 @@
 
 Run from the repo root:
     uv run --project analysis python analysis/dim_audit/audit.py
-Optional: --catalog PATH (default: the backup folder next to the repo), --boot N.
+Optional: --catalog PATH (default: the published seed catalog data/seed/catalog/dishes.csv),
+--pilot PATH (default: the backup folder next to the repo), --boot N.
 
 Writes CSV/JSON tables to analysis/dim_audit/outputs/ and PNG figures to
 docs/research/figures/17-dim-audit/. Deterministic (fixed seeds). No network, no LLM calls.
@@ -706,7 +707,7 @@ def draw_samples(df: pd.DataFrame, seed: int = 20261217) -> tuple[pd.DataFrame, 
 # ----------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--catalog", type=Path, default=BACKUP / "dishdn" / "dishes_v2_llm_draft_master.csv")
+    ap.add_argument("--catalog", type=Path, default=REPO / "data" / "seed" / "catalog" / "dishes.csv")
     ap.add_argument("--pilot", type=Path, default=BACKUP / "dishes_v2_pilot_llm_draft.csv")
     ap.add_argument("--boot", type=int, default=1000)
     args = ap.parse_args()
@@ -766,7 +767,7 @@ def main():
     fig_sanity(gtbl)
 
     # How much of hardness / fracturability / salty is fixed by the v2.0.2 recalibration rule class?
-    recal_path = args.catalog.parent / "recalibration_v2.0.2_salty_hardness.csv"
+    recal_path = BACKUP / "dishdn" / "recalibration_v2.0.2_salty_hardness.csv"  # not published; backup only
     if recal_path.exists():
         rc = pd.read_csv(recal_path)  # one row per catalog dish, v2.0.2 value + rule class applied
         out = {"n_rows": len(rc)}

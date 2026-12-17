@@ -1,0 +1,25 @@
+Flavor Hunter seed data
+Copyright (c) 2026 the Flavor Hunter contributors
+
+The data files in this folder (data/seed/), including data/seed/catalog/dishes.csv and
+data/seed/catalog/catalog-meta.json, are licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0).
+
+You are free to share (copy and redistribute the material in any medium or format) and adapt
+(remix, transform, and build upon the material) for any purpose, even commercially, under the
+following term: you must give appropriate credit, provide a link to the license, and indicate
+if changes were made.
+
+Summary:   https://creativecommons.org/licenses/by/4.0/
+Full text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Suggested attribution:
+  Flavor Hunter dish catalog (label version v2.0.2-draft, LLM-drafted, not human-validated),
+  https://github.com/Kmegamind/flavor-hunter, licensed under CC BY 4.0.
+
+The labels in this data were drafted by a large language model and have not been validated by
+people. In particular, dietary and allergen statuses are not verified allergen information.
+The data is provided as is, without warranties of any kind (see Section 5 of the license).
+
+This license applies only to the data in data/seed/. It does not cover the source code in this
+repository.

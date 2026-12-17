@@ -2,7 +2,8 @@
 
 Small staging CSVs built by phase 1 from the raw fixtures next to this folder (`../catalog`, `../worldcuisines`,
 `../wikidata`). CI loads them into a throwaway Postgres (`FH_STAGING_DIR=pipeline/tests/fixtures/staging`) and runs
-`dbt build` on them, because CI has neither our catalog nor the fetched external data.
+`dbt build` on them. CI also runs the real seed catalog (`data/seed/catalog/`) with these raw fixtures for the
+external sources, because CI does not fetch WorldCuisines or Wikidata (see `pipeline/README.md`, CI).
 `tests/test_fixture_staging.py` fails when they no longer match what the staging code produces.
 
 Regenerate from the repo root:

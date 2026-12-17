@@ -267,3 +267,36 @@ COPY loader with row-count reconciliation, and a dbt staging layer with 73 tests
 
 **Evidence:** `supabase/migrations/`, `pipeline/src/flavor_pipeline/{migrate,load,dbt,database}.py`, `pipeline/dbt/`,
 `.github/workflows/ci.yml` (pipeline job), PR #2 CI run.
+
+## 07 · 2026-12-17 · Can anyone who clones the repo rebuild the catalog?
+Area: data engineering
+
+**Q: What was the situation?**
+The pipeline's master input, our 2,237-dish catalog, lived in a backup folder outside the repo. A fresh clone could
+not run the pipeline, and CI tested only 5 fixture dishes.
+
+**Q: What problems did it raise?**
+Reproducibility: the default path resolved to a missing file from any other checkout. Coverage: data problems in
+the real catalog could only be caught on one laptop. Provenance: published data needs a licence and a clear
+statement that its labels are LLM drafts, not validated values.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep the catalog private and configured by path, or publish it. We published it byte-identically in
+`data/seed/catalog/` under CC BY 4.0 with a column dictionary and provenance notes, made it the config default
+(env vars still override), and added a second CI pass on the real catalog. Byte-identical copies keep the sha256 in
+earlier run reports comparable.
+
+**Q: What changed? (before → after)**
+| | Before | After |
+|---|---|---|
+| Catalog rows a fresh clone can stage | 0 (missing file) | 2,237 (1,680 mains, 151 countries, 0 rejects), no settings needed |
+| Catalog rows loaded in CI | 5 (fixtures) | 2,237, plus `dbt build` 80/80 |
+| pytest | 182 | 186 (4 real-data tests) |
+| Documented catalog columns | 0 of 41 | 41 of 41 (a test fails if one is missing) |
+| Local database counts after rebuild | 2,237 dishes, 29,081 dietary rows | identical (same sha256 input) |
+
+**Q: How would I describe it in one line?**
+Published a 2,237-dish dataset under CC BY 4.0 with a full data dictionary and made the pipeline and CI run on it
+end to end, so any clone rebuilds the same database.
+
+**Evidence:** `data/seed/catalog/README.md`, `pipeline/tests/test_seed_catalog.py`, `.github/workflows/ci.yml`.

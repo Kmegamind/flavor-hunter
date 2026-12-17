@@ -4,8 +4,8 @@ Run from the flavor-hunter/ folder:
     analysis/.venv/bin/python -I analysis/worldcuisines_overlap/match.py
 
 Inputs (read-only):
-    ../dishdn/dishes_v2_llm_draft_master.csv     our 2,237 dishes
-    ../pkg/data/fh-data.extracted.json           per-dish ISO country (`co`)
+    data/seed/catalog/dishes.csv                 our 2,237 dishes
+    data/seed/catalog/catalog-meta.json          per-dish ISO country (`co`)
     data/external/worldcuisines/food_kb_text.json
 Outputs (next to this script):
     matches.csv, unmatched_ours.csv, unmatched_wc.csv, candidate_pairs_all.csv, stats.json
@@ -33,9 +33,9 @@ from rapidfuzz import fuzz, process
 
 HERE = pathlib.Path(__file__).resolve().parent
 FH = HERE.parent.parent                      # flavor-hunter/
-BASE = FH.parent                             # "flavor hunter/"
-OURS_CSV = BASE / "dishdn" / "dishes_v2_llm_draft_master.csv"
-PROTO_JSON = BASE / "pkg" / "data" / "fh-data.extracted.json"
+BACKUP = FH.parent / "_backup_2026-12-17"   # near_duplicates_v2.csv is not published; still read from the backup
+OURS_CSV = FH / "data" / "seed" / "catalog" / "dishes.csv"
+PROTO_JSON = FH / "data" / "seed" / "catalog" / "catalog-meta.json"
 WC_JSON = FH / "data" / "external" / "worldcuisines" / "food_kb_text.json"
 
 FUZZ_HIGH, FUZZ_LOW = 90, 80
@@ -366,7 +366,7 @@ def main():
     st["ours_internal_dup_keys"] = [k for k, n in okeys.items() if n > 1]
 
     # our near_duplicates file vs WC: do both sides of a pair hit the same WC row?
-    nd = list(csv.DictReader(open(BASE / "dishdn" / "near_duplicates_v2.csv", newline="")))
+    nd = list(csv.DictReader(open(BACKUP / "dishdn" / "near_duplicates_v2.csv", newline="")))
     name2best = {r.canonical_name: (r.wc_name, r.tier) for r in best_o.itertuples()}
     st["near_dup_pairs"] = [dict(a=r["dish_a"], b=r["dish_b"], action=r["recommended_action"],
                                  wc_a=name2best.get(r["dish_a"]), wc_b=name2best.get(r["dish_b"])) for r in nd]

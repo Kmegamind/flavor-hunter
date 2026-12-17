@@ -67,13 +67,14 @@ something you avoid, we hide it.
 
 | Source | What it gives us | Licence |
 |---|---|---|
-| **Our dish library** | 2,237 dishes (1,680 mains) from 150+ countries, each with a 17-dimension flavour and texture profile, an ingredient structure, and a status for each of the 13 dietary rules | Ours |
+| **Our dish library** ([`data/seed/catalog/`](data/seed/catalog/README.md)) | 2,237 dishes (1,680 mains) from 150+ countries, each with a 17-dimension flavour and texture profile, an ingredient structure, and a status for each of the 13 dietary rules. LLM-drafted, not yet human-validated | Ours, published under [CC BY 4.0](data/seed/LICENSE) |
 | **[Wikidata](https://www.wikidata.org/)** | External check for 57% of our dishes (country, course, aliases, ingredients), plus ~1,000 candidate new mains | CC0 |
 | **[WorldCuisines](https://huggingface.co/datasets/worldcuisines/food-kb)** | Second reference for 28% of our dishes: country, course and alias checks | see [`SOURCE.md`](data/external/worldcuisines/SOURCE.md) |
 
 External sources are **references, not the master list**: when they disagree with us (for example, about which
 country a dish comes from), they raise a flag for a person to review; they never overwrite our data.
-Raw external data is fetched by the pipeline at run time and is not stored in this repository.
+Our dish library ships with the repository, so the pipeline runs from a fresh clone. Raw external data is
+fetched by the pipeline at run time and is not stored in this repository.
 
 ## How it works
 
