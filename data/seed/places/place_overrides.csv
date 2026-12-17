@@ -1,0 +1,30 @@
+iso2,display_name,alt_names,note
+HK,"Hong Kong, China",Hong Kong,Olympic usage (docs/features/06-passport.md AC-06-12)
+MO,"Macao, China",Macao;Macau,Olympic usage (docs/features/06-passport.md AC-06-12)
+TW,Chinese Taipei,Taiwan;Taipei,Olympic usage (docs/features/06-passport.md AC-06-12)
+RU,Russia,Russian Federation,pipeline short form for the ISO long name
+CD,DR Congo,Democratic Republic of the Congo;Congo-Kinshasa;DRC,pipeline short form for the ISO long name
+CG,Republic of the Congo,Congo;Congo-Brazzaville,pipeline short form for the ISO long name
+PS,Palestine,"Palestine, State of",pipeline short form for the ISO long name
+BN,Brunei,Brunei Darussalam,pipeline short form for the ISO long name
+FM,Micronesia,"Micronesia, Federated States of",pipeline short form for the ISO long name
+VA,Vatican City,Holy See,pipeline short form for the ISO long name
+BQ,Caribbean Netherlands,Bonaire;Sint Eustatius;Saba,pipeline short form for the ISO long name
+SH,Saint Helena,St Helena,pipeline short form for the ISO long name
+VG,British Virgin Islands,"Virgin Islands, British",pipeline short form for the ISO long name
+VI,US Virgin Islands,"Virgin Islands, U.S.",pipeline short form for the ISO long name
+IR,Iran,Persia,pipeline short form for the ISO long name
+KR,,Korea;Republic of Korea,search aliases only; display name stays the ISO short name
+KP,,DPRK,search aliases only; display name stays the ISO short name
+US,,USA;United States of America;America,search aliases only; display name stays the ISO short name
+GB,,UK;Britain;Great Britain;England;Scotland;Wales;Northern Ireland,search aliases only; display name stays the ISO short name
+TR,,Turkey,search aliases only; display name stays the ISO short name
+CZ,,Czech Republic,search aliases only; display name stays the ISO short name
+CI,,Ivory Coast,search aliases only; display name stays the ISO short name
+MM,,Burma,search aliases only; display name stays the ISO short name
+CV,,Cape Verde,search aliases only; display name stays the ISO short name
+SZ,,Swaziland,search aliases only; display name stays the ISO short name
+MK,,Macedonia,search aliases only; display name stays the ISO short name
+TL,,East Timor,search aliases only; display name stays the ISO short name
+NL,,Holland,search aliases only; display name stays the ISO short name
+AE,,UAE,search aliases only; display name stays the ISO short name

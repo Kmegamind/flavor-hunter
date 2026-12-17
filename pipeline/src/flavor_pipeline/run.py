@@ -124,6 +124,12 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     report.add(*items)
 
     dim, lab_map = build_country_tables(cat_rows, wc_rows, wd_rows)
+    kinds = Counter(r["kind"] for r in lab_map)
+    report.add(Step("places", "map_country_labels", len(lab_map), kinds["country"],
+                    dropped={k: n for k, n in kinds.items() if k != "country"},
+                    notes={"places": len(dim)}))
+    report.unmapped_places = [{"source": r["source"], "raw_label": r["raw_label"], "rows": r["rows"]}
+                              for r in lab_map if r["kind"] == "unmapped"]
 
     s = cfg.staging_dir
     outputs = {

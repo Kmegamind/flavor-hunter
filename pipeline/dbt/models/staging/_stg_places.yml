@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: stg_places
+    description: >
+      One row per ISO 3166 alpha-2 code used by any source (raw.countries), with the place overrides seed
+      (data/seed/places/place_overrides.csv) joined in: the override display name, if any, and search aliases.
+    columns:
+      - name: iso2
+        data_tests: [unique, not_null]
+      - name: staged_display_name
+        description: The name the Python pipeline staged (countries.display_name, which reads the same seed file).
+        data_tests: [not_null]
+      - name: override_display_name
+        description: Display name from the overrides seed; null when the ISO short name is kept.
+      - name: alt_names
+        data_tests: [not_null]

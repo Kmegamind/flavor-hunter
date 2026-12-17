@@ -59,6 +59,8 @@ class QualityReport:
     duplicates: list[Duplicate] = field(default_factory=list)
     inputs: dict[str, Any] = field(default_factory=dict)
     outputs: dict[str, int] = field(default_factory=dict)  # file -> rows
+    # source country labels left unmapped on purpose (contested or ambiguous): {source, raw_label, rows}
+    unmapped_places: list[dict[str, Any]] = field(default_factory=list)
     finished_at: str | None = None
 
     def add(self, *items: Step | Duplicate) -> None:
@@ -91,6 +93,10 @@ class QualityReport:
             if s.notes:
                 out.append(f"- **{s.source} / {s.step}**: " + "; ".join(f"{k} = {_short(v)}"
                                                                          for k, v in s.notes.items()))
+        out += ["", "## Unmapped place labels", "",
+                "Contested or ambiguous country labels, left unmapped on purpose (no place, not counted).", "",
+                "| Source | Label | Rows |", "|---|---|---:|"]
+        out += [f"| {u['source']} | {u['raw_label']} | {u['rows']:,} |" for u in self.unmapped_places]
         out += ["", "## Outputs", "", "| File | Rows |", "|---|---:|"]
         out += [f"| {k} | {v:,} |" for k, v in self.outputs.items()]
         return "\n".join(out) + "\n"

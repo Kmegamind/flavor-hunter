@@ -103,7 +103,9 @@ What ends up in the database:
 | Schema | Made by | Contents |
 |---|---|---|
 | `raw` | migrations + `load` | one table per staging CSV: `catalog_dishes`, `catalog_rejects`, `wc_dishes`, `wc_aliases`, `wd_items`, `wd_aliases`, `wd_dropped`, `countries`, `country_label_map`; list cells as `jsonb`; every row has `_loaded_at` |
-| `staging` | dbt (views) | `stg_catalog__dishes`, `stg_catalog__dietary` (long: dish_id, rule, status), `stg_wc__dishes`, `stg_wc__aliases`, `stg_wd__items`, `stg_wd__aliases`, `stg_countries`; list columns as `text[]` |
+| `staging` | dbt (views) | `stg_catalog__dishes`, `stg_catalog__dietary` (long: dish_id, rule, status), `stg_wc__dishes`, `stg_wc__aliases`, `stg_wd__items`, `stg_wd__aliases`, `stg_countries`, `stg_places`; list columns as `text[]` |
+| `seeds` | dbt seed | `place_overrides` (from `data/seed/places/place_overrides.csv`: display-name overrides and search aliases; `countries.py` reads the same file) |
+| `marts` | dbt (tables) | `dim_place` (one row per ISO code: display name, flag, cuisine region, search aliases), `region_priors` (mean/SD per cuisine region × meal group × dimension; regions under 10 dishes borrow from the parent area, then from all dishes) |
 | `supabase_migrations` | `migrate` | `schema_migrations`: which migration files have run (same table the Supabase CLI uses) |
 | `extensions` | migration | `vector` (pgvector) |
 | `public` | migration | type `dietary_status` (`not_compatible`, `variant_only`, `unknown`, `omit_on_request`, `compatible`) |
@@ -232,6 +234,6 @@ pipeline/
     quality.py io.py          data-quality report, file helpers (atomic writes, sha256, manifests)
     fetch/                    worldcuisines.py, wikidata.py (+ http.py: User-Agent, retries)
     staging/                  catalog.py, worldcuisines.py, wikidata.py (pure functions)
-  dbt/                        dbt project: models/staging (7 views + tests), tests/ (generic + singular), macros/
+  dbt/                        dbt project: models/staging (8 views), models/marts (dim_place, region_priors), tests/, macros/
   tests/                      pytest with small fixtures; no network; fixtures/staging = what CI loads
 ```

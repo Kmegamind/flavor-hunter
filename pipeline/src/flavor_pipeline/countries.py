@@ -11,30 +11,27 @@ Rules (docs/decisions.md, 2026-12-17):
   counted in the data-quality report instead of being guessed.
 """
 
+import csv
 from functools import cache
 
 import pycountry
 
-# Olympic usage for the three places named in docs/decisions.md, plus short forms where the ISO name is a
-# long "X, Republic of" style name with no common name in pycountry. The full Passport list is confirmed in
-# the Passport PRD; change it here only.
-DISPLAY_OVERRIDES: dict[str, str] = {
-    "HK": "Hong Kong, China",
-    "MO": "Macao, China",
-    "TW": "Chinese Taipei",
-    "RU": "Russia",
-    "CD": "DR Congo",
-    "CG": "Republic of the Congo",
-    "PS": "Palestine",
-    "BN": "Brunei",
-    "FM": "Micronesia",
-    "VA": "Vatican City",
-    "BQ": "Caribbean Netherlands",
-    "SH": "Saint Helena",
-    "VG": "British Virgin Islands",
-    "VI": "US Virgin Islands",
-    "IR": "Iran",
-}
+from flavor_pipeline.config import PIPELINE_DIR
+
+# One override file for the whole app (AC-06-12): ISO short names everywhere, Olympic usage for HK, MO and TW,
+# plus short forms where the ISO name is a long "X, Republic of" style name. dbt loads the same file as the seed
+# `place_overrides` (pipeline/dbt/dbt_project.yml), so dim_place and the staged country names read the
+# same values.
+# Columns: iso2, display_name (empty = keep the ISO short name), alt_names (";"-separated search terms), note.
+PLACE_OVERRIDES_CSV = PIPELINE_DIR.parent / "data" / "seed" / "places" / "place_overrides.csv"
+
+
+def _load_display_overrides() -> dict[str, str]:
+    with PLACE_OVERRIDES_CSV.open(newline="", encoding="utf-8") as f:
+        return {r["iso2"]: r["display_name"] for r in csv.DictReader(f) if r["display_name"]}
+
+
+DISPLAY_OVERRIDES: dict[str, str] = _load_display_overrides()
 
 # Names that pycountry does not resolve, or resolves differently from how our sources mean them.
 # Keys are matched case-insensitively.
