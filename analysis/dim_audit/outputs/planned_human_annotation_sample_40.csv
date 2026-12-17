@@ -1,0 +1,41 @@
+dish_id,canonical_name,variant_label,region,subregion,meal_role,sweet,salty,sour_citrus,sour_ferment,umami,richness,chili_heat,warm_earthy_spice,herbaceous_green,allium_pungent,hardness,elasticity,fracturability,adhesiveness_viscosity,serving_temp,funky_ferment,bitter
+SEU-IT-035/ref,Polenta con funghi,,Italy,North,main,0.05,0.45,0.0,0.0,0.7,0.65,0.0,0.0,0.15,0.2,0.05,0.15,0.0,0.6,0.85,0.25,0.05
+EA-JP-049/ref,Kakigori,syrup,Japan,National,dessert,0.75,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.05,0.0,0.25,0.0,0.3,0.2,0.0,0.0,0.0
+NEU-NO-028/ref,Rakfisk,,Nordic,Norway,seasonal,0.05,0.95,0.1,0.15,0.7,0.5,0.0,0.0,0.1,0.25,0.25,0.5,0.0,0.3,0.2,0.9,0.05
+ME-TR-048/ref,Lokum,,Turkey,National,dessert,0.8,0.1,0.1,0.0,0.0,0.1,0.0,0.0,0.15,0.0,0.45,0.75,0.0,0.7,0.4,0.0,0.0
+EA-JP-013/ref,Tendon,,Japan,National,main,0.35,0.5,0.0,0.0,0.6,0.7,0.0,0.0,0.05,0.05,0.25,0.3,0.8,0.35,0.85,0.1,0.05
+SA-IN-128/ref,Pani puri,,India,National,snack,0.25,0.5,0.55,0.0,0.3,0.15,0.55,0.5,0.6,0.2,0.25,0.1,0.85,0.1,0.25,0.05,0.1
+SA-IN-126/ref,Rasam,,India,Tamil Nadu,side,0.05,0.5,0.55,0.0,0.4,0.15,0.5,0.6,0.3,0.5,0.05,0.0,0.0,0.1,0.95,0.0,0.1
+NEU-NO-029/ref,Hákarl,,Nordic,Iceland,seasonal,0.0,0.9,0.0,0.0,0.55,0.4,0.0,0.0,0.0,0.0,0.9,0.65,0.0,0.25,0.3,0.98,0.2
+SEU-IT-102/ref,Granita,lemon,Italy,Sicily,dessert,0.75,0.1,0.85,0.0,0.0,0.0,0.0,0.0,0.05,0.0,0.25,0.0,0.4,0.1,0.0,0.0,0.1
+EA-KR-002/ref,Kimchi,aged napa cabbage,Korea,National,side,0.1,0.9,0.0,0.6,0.55,0.1,0.6,0.0,0.15,0.55,0.55,0.15,0.7,0.15,0.35,0.7,0.1
+ME-TR-056/ref,Cacık,,Turkey,National,side,0.05,0.45,0.1,0.5,0.25,0.45,0.0,0.0,0.5,0.6,0.1,0.1,0.25,0.4,0.15,0.0,0.05
+SEA-MCL-020/ref,Or lam,,"Myanmar, Cambodia, Laos",Luang Prabang,main,0.05,0.8,0.0,0.0,0.6,0.4,0.55,0.1,0.6,0.35,0.25,0.55,0.1,0.55,0.85,0.6,0.55
+ME-IR-038/ref,Sangak,,Iran,National,side,0.0,0.25,0.0,0.1,0.15,0.1,0.0,0.0,0.0,0.0,0.45,0.45,0.35,0.15,0.75,0.0,0.15
+AM-MX-041/ref,Relleno negro,,Mexico,Yucatán,main,0.05,0.6,0.15,0.0,0.6,0.65,0.4,0.5,0.1,0.3,0.25,0.4,0.0,0.4,0.85,0.15,0.8
+EA-CN-126/ref,Mango shaved ice,,China,Taiwan,dessert,0.65,0.1,0.35,0.0,0.0,0.3,0.0,0.0,0.0,0.0,0.2,0.1,0.2,0.3,0.05,0.0,0.0
+ME-IR-036/ref,Faloodeh,,Iran,Shiraz,dessert,0.7,0.1,0.4,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.45,0.55,0.3,0.25,0.0,0.0,0.05
+SEU-FR-036/ref,Flammekueche,,France,Alsace,main,0.15,0.8,0.0,0.15,0.5,0.75,0.0,0.0,0.05,0.35,0.5,0.25,0.65,0.25,0.85,0.1,0.1
+EA-CN-052/ref,Luosifen,,China,Guangxi (Liuzhou),main,0.05,0.6,0.0,0.7,0.6,0.5,0.7,0.3,0.15,0.2,0.3,0.7,0.55,0.15,0.9,0.9,0.1
+EA-KR-008/ref,Seolleongtang,,Korea,Seoul,main,0.0,0.25,0.0,0.0,0.65,0.4,0.0,0.0,0.15,0.2,0.45,0.4,0.0,0.25,0.95,0.05,0.0
+SEA-MCL-013/ref,Samlor korko,,"Myanmar, Cambodia, Laos",Cambodia,main,0.05,0.8,0.05,0.0,0.6,0.4,0.25,0.25,0.5,0.4,0.3,0.2,0.4,0.3,0.85,0.7,0.5
+AM-US-034/ref,Poke bowl,shoyu ahi,United States,Hawaii,main,0.15,0.7,0.05,0.0,0.7,0.45,0.25,0.0,0.15,0.3,0.45,0.45,0.15,0.3,0.3,0.15,0.05
+SEU-FR-021/ref,Poulet basquaise,,France,Basque Country,main,0.15,0.5,0.3,0.0,0.6,0.5,0.35,0.15,0.25,0.45,0.45,0.35,0.0,0.4,0.85,0.05,0.1
+SEA-PH-029/ref,Ginisang monggo,with pork and shrimp,Philippines,National,main,0.05,0.5,0.05,0.0,0.55,0.45,0.1,0.0,0.35,0.45,0.25,0.15,0.0,0.6,0.9,0.25,0.1
+SEU-IB-051/ref,Alheira,,Iberia,Mirandela (Portugal),main,0.05,0.6,0.0,0.0,0.6,0.65,0.15,0.15,0.1,0.5,0.45,0.3,0.55,0.4,0.8,0.15,0.1
+ME-LEV-015/ref,Fasolia with rice,with lamb,Levant,Lebanon / Syria,main,0.05,0.5,0.3,0.0,0.55,0.5,0.05,0.3,0.15,0.4,0.25,0.3,0.0,0.4,0.85,0.0,0.05
+SA-OSA-046/ref,Hoentay,,Other South Asia,Bhutan (Haa),main,0.05,0.5,0.0,0.0,0.45,0.65,0.3,0.1,0.3,0.3,0.45,0.5,0.1,0.5,0.8,0.3,0.15
+AF-SC-017/ref,Calulu,,Southern & Central Africa,Angola,main,0.1,0.6,0.2,0.0,0.65,0.65,0.4,0.1,0.45,0.4,0.25,0.3,0.0,0.55,0.85,0.45,0.15
+NEU-CEE-053/ref,Rakott krumpli,,Central/Eastern Europe & Balkans,Hungary,main,0.05,0.6,0.0,0.25,0.55,0.8,0.15,0.2,0.05,0.15,0.25,0.2,0.15,0.7,0.85,0.15,0.05
+SEA-PH-007/ref,Bistek Tagalog,,Philippines,National,main,0.15,0.8,0.45,0.0,0.65,0.5,0.1,0.0,0.1,0.55,0.45,0.35,0.0,0.3,0.85,0.05,0.05
+NEU-UK-026/ref,Jacket potato,with cheese and beans,UK & Ireland,UK,main,0.15,0.5,0.15,0.0,0.5,0.7,0.05,0.0,0.05,0.1,0.3,0.2,0.5,0.45,0.9,0.15,0.05
+AF-WA-019/ref,Red red,,West Africa,Ghana,main,0.25,0.5,0.1,0.0,0.5,0.7,0.4,0.1,0.1,0.5,0.25,0.2,0.0,0.6,0.85,0.1,0.1
+SEA-TH-013/ref,Gai yang,,Thailand,Isan,main,0.25,0.6,0.15,0.0,0.6,0.55,0.3,0.15,0.35,0.5,0.45,0.4,0.4,0.15,0.75,0.2,0.2
+AF-EA-026/ref,Chipsi mayai,,East Africa,Tanzania,main,0.05,0.5,0.1,0.0,0.4,0.65,0.1,0.0,0.1,0.2,0.25,0.25,0.45,0.4,0.8,0.0,0.05
+SEA-MSI-017/ref,Fish head curry,Indian-style,"Malaysia, Singapore, Indonesia",Singapore,main,0.1,0.6,0.4,0.0,0.65,0.6,0.65,0.8,0.3,0.5,0.25,0.4,0.0,0.4,0.9,0.2,0.1
+AM-MX-057/ref,Tacos de lengua,,Mexico,National,main,0.05,0.5,0.15,0.0,0.65,0.7,0.4,0.1,0.3,0.35,0.45,0.35,0.0,0.3,0.8,0.1,0.05
+SEA-TH-050/ref,Tom saep,pork ribs,Thailand,Isan,main,0.1,0.6,0.7,0.0,0.65,0.35,0.75,0.05,0.7,0.45,0.45,0.45,0.0,0.15,0.9,0.25,0.05
+AM-CAM-001/ref,Pupusas,cheese and bean,Central America,El Salvador,main,0.05,0.6,0.1,0.1,0.45,0.65,0.15,0.05,0.15,0.2,0.25,0.45,0.25,0.5,0.85,0.15,0.05
+SEU-GR-004/ref,Souvlaki,pork,Greece & Cyprus,Greece,main,0.05,0.6,0.3,0.0,0.6,0.6,0.1,0.05,0.4,0.35,0.5,0.45,0.25,0.15,0.8,0.05,0.2
+AF-SC-024/ref,Achu soup,,Southern & Central Africa,Cameroon (Bamenda),main,0.05,0.6,0.0,0.0,0.65,0.75,0.75,0.4,0.15,0.3,0.25,0.55,0.0,0.85,0.85,0.45,0.15
+AM-AND-017/ref,Sopa de maní,,Andean,Bolivia,main,0.05,0.5,0.0,0.0,0.6,0.7,0.15,0.1,0.25,0.25,0.1,0.25,0.3,0.6,0.9,0.05,0.1
