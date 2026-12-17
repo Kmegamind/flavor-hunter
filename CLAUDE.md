@@ -10,7 +10,23 @@ This rebuild has two goals at once:
 2. **Portfolio:** the same repo demonstrates Data Engineering (re-runnable pipeline, dbt, orchestration, CI)
    and Data Science (dimension validation, annotation agreement, model vs baseline with confidence intervals).
 
-Feature scope: **TBD, pending `docs/PRD.md` (Step 2).** Do not build features before the PRD defines them.
+Feature scope (v1): `docs/PRD.md` and the feature PRDs indexed in `docs/features/README.md`:
+01 Onboarding, 02 Today, 03 Swipe, 04 Feedback, 05 My Taste, 06 Passport, 07 Dietary rules and safety,
+08 AI features, 09 Account and privacy, 11 Data and model: **build**. 10 Group recommendations: **specify only**
+(built next round). Eat out recommends dishes; the restaurant layer (distance, open status, "Find a spot",
+price band) is out of scope. Every change cites the acceptance criteria it serves (`AC-NN-xx`).
+Do not build anything a PRD does not define; ask the owner instead.
+
+### Product rules (PRD §6, apply everywhere)
+1. Today recommends **main dishes** only; at the Peckish hunger level snacks and small plates are also eligible.
+2. Dietary rules are never broken; unknown composition is hidden. One shared server-side eligibility function
+   serves every surface (`docs/features/07-dietary-safety.md`).
+3. Users steer with food, not controls: no sliders or editable taste numbers. My rules are filters, not profile edits.
+4. Every signal can be undone in one tap.
+5. "Eat this" is the only way to log a meal and the only source of Passport stamps.
+6. When a home region is set and an eligible home dish exists, at least one pick is a Taste of home pick.
+7. Explain like a food writer, never like a model.
+8. Every culture at full size; place names follow Olympic usage ("Chinese Taipei", "Hong Kong, China", "Macao, China").
 
 ## The owner
 The product owner has no full-stack experience. Explain every step in plain language,
@@ -19,7 +35,7 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 
 ## Source of truth, in priority order
 1. `docs/plans/2026-12-17-master-plan.md`: rebuild plan: stack, goals and non-goals, sessions, open decisions.
-2. `docs/PRD.md` and `docs/features/*.md`: product scope and acceptance criteria (once written).
+2. `docs/PRD.md` and `docs/features/*.md`: product scope and acceptance criteria (approved).
 3. `docs/DESIGN.md`: simplified iOS-style visual and interaction spec (once written).
 4. `docs/decisions.md`: decisions already made; do not re-open them without the owner.
 5. `docs/research/`: evidence (e.g. `2026-12-17-worldcuisines-overlap.md`).
@@ -30,14 +46,15 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 | Layer | Choice |
 |---|---|
 | App | Next.js 16.5 (App Router) + React 19 + TypeScript 5.9 in `apps/web/`, Node 24, npm, deployed on Vercel |
-| Backend | Supabase: Auth (email + Google), Postgres + pgvector, RLS on every user table |
+| Backend | Supabase: Auth (email + Google), Postgres + pgvector, RLS on every user table. Local practice on Postgres.app; CI checks Postgres 15 compatibility |
 | LLM | Anthropic API, called ONLY from server-side route handlers; key in Vercel env vars |
 | Pipeline | Python 3.12 managed with uv in `pipeline/` |
 | Transforms | dbt-core + dbt-postgres: raw → staging → marts, every model tested |
 | Orchestration | Dagster; weekly scheduled run via GitHub Actions |
 | Analysis | Python notebooks/scripts in `analysis/`; write-ups in `docs/research/` |
 | Tests | Vitest (logic), Playwright (key flows), pytest (pipeline), dbt tests |
-| CI | GitHub Actions: lint, tests, `dbt build` once dbt exists |
+| Styling | Tailwind CSS v4; every design token defined once as a CSS variable (`@theme`), light and dark; no hard-coded colours or sizes in components |
+| CI | GitHub Actions: `web` (lint, unit, build, e2e), `pipeline` (ruff, pytest, migrate, load, `dbt build` on Postgres 15), `docs` (English-only guard) |
 Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → record why in `docs/decisions.md`.
 
 ## Commands
@@ -47,7 +64,9 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 | `apps/web` | `npm run dev` | Dev server at http://localhost:3000 |
 | `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI) |
 | repo root | `uv run --project pipeline flavor-pipeline run` | Fetch (or reuse) raw sources and write staging + data-quality report to `data/staging/` (`--offline`, `--refresh`) |
-| repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint |
+| repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` (`--offline`, `--refresh`, `--skip-fetch`); needs `DATABASE_URL` |
+| repo root | `uv run --project pipeline flavor-pipeline migrate` · `load` · `dbt build` | The database steps one at a time |
+| repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
 | repo root | `uv run --project analysis pytest analysis/dim_audit` | Analysis tests |
 
@@ -55,7 +74,7 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 ```
 apps/web/              Next.js app
 pipeline/              Python ingestion/labelling, dbt project, Dagster definitions
-analysis/              notebooks and statistics scripts (existing: worldcuisines_overlap/)
+analysis/              statistics scripts (worldcuisines_overlap/, wikidata_overlap/, dim_audit/)
 supabase/migrations/   every database change, as SQL migrations
 data/seed/             small seed data that is ours to publish
 data/external/         external raw data: fetched by scripts, git-ignored except SOURCE.md
@@ -68,6 +87,8 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 - **No secrets in git.** Never commit or print `.env*`; keep `.env.example` (names only) up to date.
 - **No interview personal data in git.** The repo is public. Quote only conclusions and anonymised lines
   (P1–P7); never copy transcripts or recordings.
+- **Dietary safety is tested on every surface.** Every surface that shows dishes has a test that a dish breaking a rule,
+  or with unknown composition for that rule, never appears.
 - **External raw data stays out of git.** Commit the fetch script and `SOURCE.md` (URL, date, licence);
   the pipeline fetches the data. Record `source` on anything imported so it can be attributed or removed.
 - **Statistical claims carry confidence intervals**, and evaluation criteria are written down before results.

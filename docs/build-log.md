@@ -227,3 +227,43 @@ Built a reproducible Playwright capture of a 1.1 MB prototype (52 states, light/
 into a 146-row Keep/Simplify/Remove audit that cut decorative motion and the restaurant layer while keeping every feature.
 
 **Evidence:** `design/prototype-audit.md`, `design/prototype-tokens.json`, `design/reference/`, `design/capture_prototype.mjs`.
+
+## 06 · 2026-12-17 · Can the staging files become a tested database with one command?
+Area: data engineering
+
+**Q: What was the situation?**
+Phase 1 produced 9 clean staging CSVs (33,379 rows), but there was no database: nothing enforced types, nothing
+tested relationships across sources, and the app (Supabase, Postgres 15/17) had no schema to build on.
+
+**Q: What problems did it raise?**
+Schema changes had to be reproducible migrations, not hand edits. A load had to be all-or-nothing so a partial run
+never leaves mixed data. CI had no access to the catalog or the fetched external data, yet had to prove that the
+migrations and models run on Postgres 15. dbt needed credentials without any secret in git.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+- Migrations: Supabase CLI file naming, applied by a small `flavor-pipeline migrate` that records versions in the
+  same `supabase_migrations.schema_migrations` table the CLI uses (local practice now, Supabase later, one history).
+- Load: truncate + COPY of all 9 tables in one transaction with header and row-count checks, vs. per-table upserts;
+  chose the simpler full refresh (the data is small and regenerated each run).
+- Constraints in two layers: hard CHECKs and an enum in raw (a bad value fails the load), cross-source rules as dbt tests.
+- CI: committed fixture staging CSVs built from the phase-1 raw fixtures, kept in sync by a test, loaded into a
+  `pgvector/pgvector:0.8.7-pg15` container.
+
+**Q: What changed? (before → after)**
+| | Before | After |
+|---|---|---|
+| Database | none | local Postgres: raw (9 tables) + staging (7 dbt views) |
+| Rows in Postgres | 0 | 33,379 (catalog 2,237; WorldCuisines 2,414 + 4,499 aliases; Wikidata 14,231 + 7,546 aliases + 1,629 dropped; 210 countries; 613 label mappings) |
+| Migrations | 0 | 2, applied idempotently (a second run applies 0) |
+| Data tests | 0 | 73 dbt tests, all passing; deliberately broken data fails 4 of them |
+| Dietary statuses | 13 wide text columns | enum-typed, plus a long table (29,081 rows = 2,237 × 13); shellfish/egg/soy tested `unknown` |
+| pytest | 153 | 182 (29 new, including database tests on throwaway databases) |
+| CI | web only | + pipeline job: ruff, pytest, migrate, load, `dbt build` on Postgres 15.20 (35 s) |
+| Commands to rebuild | several | one: `flavor-pipeline all` |
+
+**Q: How would I describe it in one line?**
+Built an idempotent Postgres layer for a 33k-row multi-source food dataset: versioned SQL migrations, a transactional
+COPY loader with row-count reconciliation, and a dbt staging layer with 73 tests, verified in CI on Postgres 15.
+
+**Evidence:** `supabase/migrations/`, `pipeline/src/flavor_pipeline/{migrate,load,dbt,database}.py`, `pipeline/dbt/`,
+`.github/workflows/ci.yml` (pipeline job), PR #2 CI run.
