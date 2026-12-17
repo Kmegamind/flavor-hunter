@@ -1,0 +1,6 @@
+# dbt writes these next to the project/profiles (target/ and logs/ are ignored in the root .gitignore too)
+target/
+logs/
+dbt_packages/
+.user.yml
+package-lock.yml

@@ -1,0 +1,27 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Staging CSVs from pipeline phase 1, loaded as-is by `flavor-pipeline load` (truncate + COPY).
+      Tables and constraints are defined in supabase/migrations/.
+    schema: raw
+    tables:
+      - name: catalog_dishes
+        description: Our dish catalog (master data), one row per dish.
+      - name: catalog_rejects
+        description: Catalog rows that failed validation.
+      - name: wc_dishes
+        description: WorldCuisines food-kb dishes.
+      - name: wc_aliases
+        description: WorldCuisines aliases, one row per alias.
+      - name: wd_items
+        description: Wikidata dish items after removing non-dishes.
+      - name: wd_aliases
+        description: Wikidata aliases, one row per alias.
+      - name: wd_dropped
+        description: Wikidata items removed as non-dishes.
+      - name: countries
+        description: ISO 3166 alpha-2 codes used by any source, with display names.
+      - name: country_label_map
+        description: How each raw country label was mapped.

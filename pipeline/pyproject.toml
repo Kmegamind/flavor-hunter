@@ -1,10 +1,15 @@
 [project]
 name = "flavor-pipeline"
 version = "0.1.0"
-description = "Flavor Hunter data pipeline: fetch raw sources and build clean staging tables (phase 1, no database)."
+description = "Flavor Hunter data pipeline: fetch raw sources, build staging CSVs, load Postgres, dbt staging models."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    # dbt Core v1 (latest on PyPI; dbt "v2"/Fusion is a separate engine) + Postgres adapter: staging models, tests
+    "dbt-core==1.12.8",
+    "dbt-postgres==1.11.0",
+    # Postgres driver for migrate + load (COPY). [binary] bundles libpq, so CI needs no system packages.
+    "psycopg[binary]==3.3.10",
     # ISO 3166 country table, offline (used to map country names to ISO alpha-2 codes)
     "pycountry==26.2.16",
 ]

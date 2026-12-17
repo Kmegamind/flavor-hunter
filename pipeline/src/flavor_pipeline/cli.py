@@ -1,13 +1,15 @@
-"""Command line: `uv run --project pipeline flavor-pipeline run`."""
+"""Command line: `uv run --project pipeline flavor-pipeline <command>`.
+
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, all.
+"""
 
 import argparse
 import json
 import logging
 import sys
 
-from flavor_pipeline.config import load_config
+from flavor_pipeline.config import Config, load_config
 from flavor_pipeline.fetch.http import FetchError
-from flavor_pipeline.run import fetch_sources, run
 
 
 def _common(p: argparse.ArgumentParser) -> None:
@@ -18,20 +20,62 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--staging-dir", help="staging output folder (env FH_STAGING_DIR)")
 
 
+def _db(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--database-url", help="Postgres URL (default: env DATABASE_URL, then the repo's .env)")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="flavor-pipeline", description=__doc__)
+    ap = argparse.ArgumentParser(prog="flavor-pipeline", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_run = sub.add_parser("run", help="fetch (or reuse) raw sources, build staging, write the DQ report")
     p_fetch = sub.add_parser("fetch", help="fetch raw sources only")
     p_stage = sub.add_parser("stage", help="build staging from raw files already on disk (no network)")
     p_cfg = sub.add_parser("config", help="print the resolved paths and where each came from")
-    for p in (p_run, p_fetch):
+    p_mig = sub.add_parser("migrate", help="apply pending supabase/migrations/*.sql to DATABASE_URL")
+    p_load = sub.add_parser("load", help="truncate + COPY every staging CSV into its raw.* table (one transaction)")
+    p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
+    p_all = sub.add_parser("all", help="end to end: fetch -> stage -> migrate -> load -> dbt build")
+    for p in (p_run, p_fetch, p_all):
         p.add_argument("--refresh", action="store_true", help="re-download even if raw files exist")
         p.add_argument("--offline", action="store_true", help="never use the network; fail if files missing")
+    p_all.add_argument("--skip-fetch", action="store_true", help="build staging from raw files on disk (= stage)")
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
-    for p in (p_run, p_fetch, p_stage, p_cfg):
+    for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
+    for p in (p_mig, p_load, p_dbt, p_all):
+        _db(p)
+    p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
+
+
+def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> None:
+    from flavor_pipeline.run import run
+
+    rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
+              skip_fetch=skip_fetch)
+    print(rep.to_markdown())
+    print(f"staging written to {cfg.staging_dir}")
+
+
+def _migrate(url: str) -> None:
+    from flavor_pipeline.database import redact
+    from flavor_pipeline.migrate import find_migrations, migrate
+
+    done = migrate(url)
+    print(f"migrate ({redact(url)}): {len(done)} applied, {len(find_migrations()) - len(done)} already applied")
+    for m in done:
+        print(f"  applied {m.path.name}")
+
+
+def _load(url: str, cfg: Config) -> None:
+    from flavor_pipeline.load import load
+
+    counts = load(url, cfg.staging_dir)
+    print(f"load from {cfg.staging_dir}: {len(counts)} tables, {sum(counts.values()):,} rows (counts match)")
+    w = max(len(k) for k in counts)
+    for table, n in counts.items():
+        print(f"  {table:<{w}} {n:>8,}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     cfg = load_config({k: getattr(args, k, None) for k in
                        ("catalog_csv", "catalog_countries_json", "external_dir", "staging_dir")})
+    # imported lazily so phase-1 commands work without a database driver loaded
+    from flavor_pipeline.database import resolve_database_url
+    from flavor_pipeline.load import LoadError
+    from flavor_pipeline.migrate import MigrationError
+
     try:
         if args.cmd == "config":
             print(json.dumps({"config_file": str(cfg.config_file), "catalog_csv": str(cfg.catalog_csv),
@@ -47,19 +96,49 @@ def main(argv: list[str] | None = None) -> int:
                               "origins": dict(cfg.origins)}, indent=1, ensure_ascii=False))
             return 0
         if args.cmd == "fetch":
+            from flavor_pipeline.run import fetch_sources
+
             srcs = ("worldcuisines", "wikidata") if args.source == "all" else (args.source,)
             for name, m in fetch_sources(cfg, refresh=args.refresh, offline=args.offline,
                                          sources=srcs).items():
                 print(f"{name}: {len(m['files'])} files, fetched this run: {m['groups_fetched_this_run']}")
             return 0
-        rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
-                  skip_fetch=args.cmd == "stage")
-    except (FetchError, FileNotFoundError) as e:
+        if args.cmd in ("run", "stage"):
+            _stage(cfg, args, skip_fetch=args.cmd == "stage")
+            return 0
+
+        url = resolve_database_url(args.database_url)
+        if args.cmd == "migrate":
+            _migrate(url)
+            return 0
+        if args.cmd == "load":
+            _load(url, cfg)
+            return 0
+        from flavor_pipeline.dbt import run_dbt
+
+        if args.cmd == "dbt":
+            return run_dbt(args.dbt_args or ["build"], url)
+        # all
+        print("== 1/4 fetch + stage")
+        _stage(cfg, args, skip_fetch=args.skip_fetch)
+        print("== 2/4 migrate")
+        _migrate(url)
+        print("== 3/4 load")
+        _load(url, cfg)
+        print("== 4/4 dbt build")
+        code = run_dbt(["build"], url)
+        print("all steps passed" if code == 0 else f"dbt build failed (exit {code})")
+        return code
+    except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    print(rep.to_markdown())
-    print(f"staging written to {cfg.staging_dir}")
-    return 0
+    except Exception as e:  # e.g. database unreachable: one readable line, not a traceback
+        import psycopg
+
+        if isinstance(e, psycopg.OperationalError):
+            print(f"error: cannot connect to the database: {e}", file=sys.stderr)
+            return 1
+        raise
 
 
 if __name__ == "__main__":

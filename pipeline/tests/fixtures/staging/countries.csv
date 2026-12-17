@@ -1,0 +1,10 @@
+iso2,display_name,n_catalog,n_worldcuisines,n_wikidata
+CN,China,0,0,1
+GB,United Kingdom,0,1,0
+HK,"Hong Kong, China",1,1,0
+ID,Indonesia,0,1,1
+JP,Japan,1,1,0
+MO,"Macao, China",0,1,0
+TR,Türkiye,1,0,0
+TW,Chinese Taipei,1,1,0
+US,United States,0,0,1

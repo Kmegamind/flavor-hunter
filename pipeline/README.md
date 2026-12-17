@@ -1,23 +1,38 @@
 # pipeline
 
-Data pipeline: Python 3.12 (uv) for fetching, matching, labelling and validation; later a dbt project
-(raw → staging → marts, with tests) and Dagster definitions. It must re-run from scratch with one command.
+Data pipeline: Python 3.12 (uv) for fetching, matching, labelling and validation, a dbt project
+(raw → staging → marts, with tests), and later Dagster definitions. It re-runs from scratch with one command.
 
-**Phase 1 (this folder today): no database.** Fetch the external sources, read our catalog, and write clean,
-typed, tested staging CSVs plus a data-quality report. Phase 2 loads these into Postgres and dbt.
+- **Phase 1: files.** Fetch the external sources, read our catalog, write clean, typed, tested staging CSVs plus a
+  data-quality report to `data/staging/`.
+- **Phase 2: database.** Apply the SQL migrations in `supabase/migrations/`, load every staging CSV into the `raw`
+  schema of a Postgres database, and build + test the dbt staging models (schema `staging`).
 
-## One command
+## One command, end to end
 
-From the repo root:
+From the repo root, with `DATABASE_URL` set (see [Database](#database-local-postgres)):
 
 ```bash
-uv run --project pipeline flavor-pipeline run
+uv run --project pipeline flavor-pipeline all
 ```
 
-- Re-uses raw files already in `data/external/<source>/`; downloads only what is missing.
-  `--refresh` re-downloads everything; `--offline` never touches the network.
-- `flavor-pipeline fetch [--source worldcuisines|wikidata]` fetches only; `flavor-pipeline stage` builds staging
-  from files on disk; `flavor-pipeline config` prints the resolved paths and where each came from.
+It runs fetch → stage → migrate → load → `dbt build` and stops at the first failure. Flags: `--offline` (never
+touch the network), `--refresh` (re-download raw files), `--skip-fetch` (build staging from raw files on disk).
+
+The steps one by one:
+
+| Command | What it does |
+|---|---|
+| `flavor-pipeline run` | fetch (or reuse) raw sources, write staging CSVs + data-quality report (`--offline`, `--refresh`) |
+| `flavor-pipeline fetch [--source worldcuisines\|wikidata]` | fetch only |
+| `flavor-pipeline stage` | build staging from raw files already on disk (no network) |
+| `flavor-pipeline config` | print the resolved paths and where each came from |
+| `flavor-pipeline migrate` | apply pending `supabase/migrations/*.sql`, each once, each in its own transaction |
+| `flavor-pipeline load` | truncate + COPY every staging CSV into its `raw.*` table in **one** transaction; prints row counts and fails (rolling everything back) if any table count differs from its CSV |
+| `flavor-pipeline dbt build` | run dbt in `pipeline/dbt/` against `DATABASE_URL` (any dbt arguments work: `dbt test --select stg_countries`, `dbt docs generate`, ...) |
+| `flavor-pipeline all` | all of the above in order |
+
+Prefix every command with `uv run --project pipeline`.
 
 Checks:
 
@@ -29,6 +44,10 @@ uv run --project pipeline pytest pipeline/tests
 uv run --project pipeline ruff check pipeline
 ```
 
+Database tests create a throwaway database (`fh_test_<random>`) on the server in `DATABASE_URL` (or
+`FH_TEST_DATABASE_URL`) and drop it afterwards; your loaded data is never touched. Without a database they are
+skipped (in CI, `FH_REQUIRE_DB_TESTS=1` makes them fail instead).
+
 ## Inputs and configuration
 
 | Input | Where it comes from | Setting (env var / `pipeline/config.toml`) |
@@ -37,6 +56,9 @@ uv run --project pipeline ruff check pipeline
 | Per-dish ISO country code (`co`) | prototype data file, outside the repo | `FH_CATALOG_COUNTRIES_JSON` / `[catalog].countries_json` |
 | WorldCuisines food-kb (text columns) | Hugging Face datasets-server API | fetched into `FH_EXTERNAL_DIR/worldcuisines/` |
 | Wikidata dishes (48 SPARQL queries) | query.wikidata.org | fetched into `FH_EXTERNAL_DIR/wikidata/` |
+
+`DATABASE_URL` (Postgres connection string) comes from `--database-url` > environment > the repo root's
+git-ignored `.env` file.
 
 Precedence: CLI flag > environment variable > `pipeline/config.toml`. Relative paths in the config file are
 resolved from the repo root. The default catalog path assumes the backup folder sits next to the repo
@@ -65,6 +87,132 @@ manifest, fetch time taken from the file's modification time). Requests send a g
 
 List-valued cells are JSON arrays (Postgres can cast them to `jsonb`). Booleans are `true`/`false`.
 
+## Database (local Postgres)
+
+Production will be Supabase (Postgres 15/17); every migration and model must run on **Postgres 15**. Locally we
+practise on Postgres.app (it includes pgvector):
+
+```bash
+createdb flavor_hunter                                    # once (Postgres.app's bin folder must be on PATH)
+echo 'DATABASE_URL=postgresql://<your-mac-user>@localhost:5432/flavor_hunter' > .env   # repo root, git-ignored
+uv run --project pipeline flavor-pipeline all --offline
+```
+
+What ends up in the database:
+
+| Schema | Made by | Contents |
+|---|---|---|
+| `raw` | migrations + `load` | one table per staging CSV: `catalog_dishes`, `catalog_rejects`, `wc_dishes`, `wc_aliases`, `wd_items`, `wd_aliases`, `wd_dropped`, `countries`, `country_label_map`; list cells as `jsonb`; every row has `_loaded_at` |
+| `staging` | dbt (views) | `stg_catalog__dishes`, `stg_catalog__dietary` (long: dish_id, rule, status), `stg_wc__dishes`, `stg_wc__aliases`, `stg_wd__items`, `stg_wd__aliases`, `stg_countries`; list columns as `text[]` |
+| `supabase_migrations` | `migrate` | `schema_migrations`: which migration files have run (same table the Supabase CLI uses) |
+| `extensions` | migration | `vector` (pgvector) |
+| `public` | migration | type `dietary_status` (`not_compatible`, `variant_only`, `unknown`, `omit_on_request`, `compatible`) |
+
+Rules the database enforces on load (a bad row fails the whole load): the 17 dims are `numeric` between 0 and 1,
+the 13 statuses use the `dietary_status` enum, `meal_role`, `course_guess`, `course_group` and country codes have
+CHECK constraints, list columns must be JSON arrays. dbt then tests keys, relationships between sources and to
+`stg_countries`, accepted values, the 0–1 range, 13 rules per dish, and that shellfish/egg/soy are still `unknown`
+for every dish (remove that test when labelling starts).
+
+### dbt directly
+
+`pipeline/dbt/profiles.yml` reads only environment variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`,
+`DBT_ENV_SECRET_PGPASSWORD`, `PGSSLMODE`); `flavor-pipeline dbt ...` fills them from `DATABASE_URL`. To call dbt
+yourself, export them and run `uv run --project pipeline dbt build --project-dir pipeline/dbt --profiles-dir pipeline/dbt`.
+
+### Adding a migration
+
+New file `supabase/migrations/<YYYYMMDDHHMMSS>_<what_it_does>.sql` (UTC timestamp, lower-case name), newer than
+every existing one. Never edit a migration that has been applied anywhere; write a new one. `migrate` refuses a
+pending file older than the last applied one.
+
+### CI
+
+The `pipeline` job in `.github/workflows/ci.yml` runs ruff, pytest (database tests included), `migrate` (twice;
+the second run must apply nothing), `load` and `dbt build` against a throwaway `pgvector/pgvector:0.8.7-pg15`
+container. CI has no catalog or fetched data, so it loads the committed fixture staging CSVs
+(`FH_STAGING_DIR=pipeline/tests/fixtures/staging`, see the README there).
+
+## Look at the data in psql (beginner's guide)
+
+`psql` is Postgres's command-line client. Open it on the local database:
+
+```bash
+psql flavor_hunter          # or: psql "$DATABASE_URL"
+```
+
+Inside psql, lines starting with a backslash are psql commands; everything else is SQL and must end with `;`.
+
+| Type this | To |
+|---|---|
+| `\dn` | list schemas (`raw`, `staging`, ...) |
+| `\dt raw.*` | list the raw tables |
+| `\dv staging.*` | list the dbt staging views |
+| `\d+ raw.catalog_dishes` | show a table's columns, types and CHECK constraints |
+| `\dT+ dietary_status` | show the enum values |
+| `\x auto` | show wide rows vertically (try it before selecting from `catalog_dishes`) |
+| `\q` | quit |
+
+Queries to start with:
+
+```sql
+-- How many rows did the last load bring in?
+select count(*) from raw.catalog_dishes;
+
+-- Ten dishes, a few columns
+select dish_id, canonical_name, country_name, meal_role, chili_heat
+from staging.stg_catalog__dishes
+order by canonical_name
+limit 10;
+
+-- Dishes per meal role
+select meal_role, count(*) as dishes
+from staging.stg_catalog__dishes
+group by meal_role
+order by dishes desc;
+
+-- The five spiciest Thai mains
+select canonical_name, chili_heat
+from staging.stg_catalog__dishes
+where country_code = 'TH' and meal_role = 'main'
+order by chili_heat desc
+limit 5;
+
+-- Dietary status counts per rule (long form makes this one GROUP BY)
+select rule, status, count(*)
+from staging.stg_catalog__dietary
+group by rule, status
+order by rule, status;
+
+-- Vegan mains (status `compatible`; `unknown` never counts as compatible)
+select d.canonical_name, d.country_name
+from staging.stg_catalog__dishes d
+join staging.stg_catalog__dietary r on r.dish_id = d.dish_id
+where r.rule = 'vegan' and r.status = 'compatible' and d.meal_role = 'main'
+limit 20;
+
+-- Countries with the most catalog dishes (join to the country dimension)
+select c.display_name, count(*) as dishes
+from staging.stg_catalog__dishes d
+join staging.stg_countries c on c.country_code = d.country_code
+group by c.display_name
+order by dishes desc
+limit 10;
+
+-- Wikidata items for Japan (text[] column: use = any(...))
+select label, course_group, sitelinks
+from staging.stg_wd__items
+where 'JP' = any(country_codes)
+order by sitelinks desc
+limit 10;
+
+-- Which migrations have run?
+select version, name from supabase_migrations.schema_migrations order by version;
+```
+
+Reading is always safe. Do not `update`/`delete` by hand: the next `flavor-pipeline load` replaces the raw tables
+anyway, and schema changes go through a new migration file.
+
 ## Layout
 
 ```
@@ -72,9 +220,12 @@ pipeline/
   config.toml                 default paths
   src/flavor_pipeline/
     cli.py run.py config.py   command line, orchestration, settings
+    database.py               DATABASE_URL resolution (flag > env > .env), split into dbt's env vars
+    migrate.py load.py dbt.py apply supabase/migrations, COPY staging CSVs into raw.*, run dbt
     normalize.py countries.py name keys (same rules as analysis/ matchers), ISO mapping + display names
     quality.py io.py          data-quality report, file helpers (atomic writes, sha256, manifests)
     fetch/                    worldcuisines.py, wikidata.py (+ http.py: User-Agent, retries)
     staging/                  catalog.py, worldcuisines.py, wikidata.py (pure functions)
-  tests/                      pytest with small fixtures; no network
+  dbt/                        dbt project: models/staging (7 views + tests), tests/ (generic + singular), macros/
+  tests/                      pytest with small fixtures; no network; fixtures/staging = what CI loads
 ```

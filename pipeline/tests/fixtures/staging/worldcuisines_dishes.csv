@@ -1,0 +1,7 @@
+row_idx,source,name,name_norm,name_key,aliases,alias_count,countries_raw,country_codes,country_names,country_region_hints,is_global,countries_unmapped,area,region1,regions,coarse_categories,fine_categories,cuisines,associated_cuisines,course_guess
+0,worldcuisines,Rawon,rawon,rawon,"[""ꦫꦮꦺꦴꦤ꧀""]",1,"[""Indonesia""]","[""ID""]","[""Indonesia""]",[],false,[],"[""East Java""]",South Eastern Asia,"[""South Eastern Asia""]","[""soup""]","[""beef soup""]","[""Indonesian""]","[""Indonesian""]",main_like
+1,worldcuisines,Mochi,mochi,mochi,[],0,"[""Japan""]","[""JP""]","[""Japan""]",[],false,[],[],Eastern Asia,"[""Eastern Asia""]","[""dessert"", ""rice""]",[],"[""Japanese""]",[],sweet
+2,worldcuisines,Egg tart,egg tart,eggtart,[],0,"[""Hong Kong"", ""Macau"", ""Taiwan""]","[""HK"", ""MO"", ""TW""]","[""Hong Kong, China"", ""Macao, China"", ""Chinese Taipei""]",[],false,[],[],Eastern Asia,"[""Eastern Asia""]","[""pastry""]",[],"[""Cantonese""]",[],other
+3,worldcuisines,Fish and chips,fish and chips,fishandchips,"[""fish supper"", ""chippy tea""]",2,"[""England"", ""Scotland""]","[""GB""]","[""United Kingdom""]",[],false,[],[],Northern Europe,"[""Northern Europe""]","[""fish""]",[],"[""British""]",[],main_like
+4,worldcuisines,Bread,bread,bread,[],0,"[""Global""]",[],[],[],true,[],[],Global,"[""Global""]","[""bread""]",[],[],[],other
+6,worldcuisines,Ra-won,ra won,rawon,[],0,"[""Atlantis""]",[],[],[],false,"[""Atlantis""]",[],,[],"[""soup""]",[],[],[],main_like

@@ -1,0 +1,162 @@
+version: 2
+
+# Tests run with `dbt build` (after each model is built). Key rules:
+# - keys unique + not null; relationships between sources and to stg_countries
+# - closed vocabularies (meal_role, dietary status, course_guess, course_group) via accepted_values
+# - the 17 dims stay in [0, 1]
+# - shellfish/egg/soy stay `unknown` for every dish until labelling starts (tests/assert_new_allergens_unknown.sql)
+
+models:
+  - name: stg_catalog__dishes
+    description: Our catalog, one row per dish, with the 17 flavour/texture dimensions (0..1).
+    columns:
+      - name: dish_id
+        data_tests: [unique, not_null]
+      - name: canonical_name
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: meal_role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [main, snack, dessert, side, small plate, seasonal]
+      - name: country_code
+        description: ISO 3166 alpha-2; null for the few dishes with no single country (reported in dq_report).
+        data_tests:
+          - relationships:
+              arguments: {to: ref('stg_countries'), field: country_code}
+      - name: sweet
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: salty
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_citrus
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_ferment
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: umami
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: richness
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: chili_heat
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: warm_earthy_spice
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: herbaceous_green
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: allium_pungent
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: hardness
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: elasticity
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: fracturability
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: adhesiveness_viscosity
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: serving_temp
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: funky_ferment
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: bitter
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+
+  - name: stg_catalog__dietary
+    description: One row per dish and dietary rule (13 rules). `unknown` is never treated as compatible.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || rule"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: rule
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [vegetarian, vegan, gluten_free, dairy_free, peanut_free, tree_nut_free, sesame_free, fish_free, pork_free, halal, shellfish_free, egg_free, soy_free]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [not_compatible, variant_only, unknown, omit_on_request, compatible]
+
+  - name: stg_wc__dishes
+    description: WorldCuisines food-kb dishes (reference source).
+    columns:
+      - name: row_idx
+        data_tests: [unique, not_null]
+      - name: name
+        data_tests: [not_null]
+      - name: course_guess
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [sweet, main_like, other]
+      - name: country_codes
+        data_tests:
+          - array_values_in:
+              arguments: {to: ref('stg_countries'), field: country_code}
+
+  - name: stg_wc__aliases
+    description: WorldCuisines aliases, one row per alias.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "row_idx || '|' || alias"
+    columns:
+      - name: row_idx
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_wc__dishes'), field: row_idx}
+      - name: alias
+        data_tests: [not_null]
+
+  - name: stg_wd__items
+    description: Wikidata dish items (reference source), non-dishes removed.
+    columns:
+      - name: qid
+        data_tests: [unique, not_null]
+      - name: label
+        data_tests: [not_null]
+      - name: course_group
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [sweet, drink_sauce, main_like, maybe_main, bread_pastry, side_snack, unclassified]
+      - name: country_codes
+        data_tests:
+          - array_values_in:
+              arguments: {to: ref('stg_countries'), field: country_code}
+
+  - name: stg_wd__aliases
+    description: Wikidata aliases, one row per alias.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "qid || '|' || alias"
+    columns:
+      - name: qid
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_wd__items'), field: qid}
+      - name: alias
+        data_tests: [not_null]
+
+  - name: stg_countries
+    description: Every ISO 3166 alpha-2 code used by any source, with its display name.
+    columns:
+      - name: country_code
+        data_tests: [unique, not_null]
+      - name: display_name
+        data_tests: [not_null]
