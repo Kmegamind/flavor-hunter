@@ -107,7 +107,7 @@ flowchart LR
         DB[("Postgres + pgvector<br/>user tables with RLS<br/>dish catalog marts")]
     end
 
-    LLM["Anthropic Claude API<br/>recipes, dish lookup, Why this"]
+    LLM["DeepSeek API<br/>recipes, dish lookup, Why this"]
 
     subgraph Pipeline["Data pipeline (Python, uv)"]
         SRC["Our dish catalog<br/>Wikidata, WorldCuisines"]
@@ -131,7 +131,7 @@ flowchart LR
 
 **How a recommendation is made:** the browser asks a server route for picks; the server loads the user's taste
 profile and rules, keeps only dishes that pass **one shared eligibility check** (dietary rules, heat, skipped
-ingredients), ranks them by taste fit with a diversity re-rank, and asks Claude for the "Why this" text.
+ingredients), ranks them by taste fit with a diversity re-rank, and asks the LLM (DeepSeek) for the "Why this" text.
 The API key never reaches the browser. Every AI-generated recipe is re-checked against the user's rules.
 
 | Part | Status (December 2026) |
@@ -148,7 +148,7 @@ The API key never reaches the browser. Every AI-generated recipe is re-checked a
 |---|---|
 | App | Next.js 16 (App Router), React 19, TypeScript, deployed on Vercel |
 | Backend | Supabase: Auth (email + Google), Postgres with pgvector, Row Level Security on every user table |
-| AI | Anthropic Claude API, server-side only (recipes, dish lookup, "Why this" text) |
+| AI | DeepSeek API, server-side only (recipes, dish lookup, "Why this" text) |
 | Data pipeline | Python 3.12 + uv; dbt (raw → staging → marts) with tests; Dagster for scheduling |
 | Analysis | pandas, SciPy, scikit-learn; Krippendorff's α for annotation reliability; bootstrap confidence intervals |
 | Testing | Vitest, Playwright, pytest, dbt tests |
