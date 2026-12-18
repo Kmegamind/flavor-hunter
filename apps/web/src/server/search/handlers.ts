@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { PlaceIndex } from "../places/places";
-import { searchDishes, type DishIndex, type DishTier, MIN_QUERY_LENGTH } from "./dishes";
+import { searchDishes, type DishIndex, type DishTier, MIN_QUERY_LENGTH, type NativeName } from "./dishes";
 import { searchPlaces, type PlaceHit } from "./places";
 import { norm } from "./text";
 
@@ -29,6 +29,8 @@ export interface DishSearchItem {
   /** From the `places` table only (AC-06-12); null for a dish with no country. */
   place: PlaceHit | null;
   tier: DishTier;
+  /** The native name as written, present only when the typed text matched it or a variant of it (issue 176). */
+  native?: NativeName;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -62,16 +64,18 @@ export async function dishSearchResponse(url: URL, deps: SearchDeps): Promise<Re
   try {
     const [index, places, homes] = await Promise.all([deps.dishIndex(), deps.places(), deps.homes(userId)]);
     const { results, confident } = searchDishes(index, q, { homes });
-    const items: DishSearchItem[] = results.map(({ dishId, tier }) => {
+    const items: DishSearchItem[] = results.map(({ dishId, tier, native }) => {
       const dish = index.byId.get(dishId)!;
       const place = dish.country_code ? places.byCode.get(dish.country_code) : undefined;
-      return {
+      const item: DishSearchItem = {
         dishId,
         name: dish.canonical_name,
         variantLabel: dish.variant_label,
         place: place ? { iso2: place.iso2, displayName: place.display_name, flag: place.flag_emoji } : null,
         tier,
       };
+      if (native) item.native = native;
+      return item;
     });
     return json({ query: q, confident, results: items });
   } catch (err) {

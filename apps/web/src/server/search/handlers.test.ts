@@ -78,6 +78,36 @@ describe("dishSearchResponse", () => {
     expect(JSON.stringify(hidden)).not.toContain("Hidden WorldCuisines");
   });
 
+  it("adds the native name when the query matched it (issue #176)", async () => {
+    const thai = "ผัดไทย";
+    const index = buildDishIndex(
+      [{ dish_id: "SEA-TH-001", canonical_name: "Pad thai", variant_label: null, country_code: "TH" }],
+      [],
+      [{ dish_id: "SEA-TH-001", name: thai, lang: "th", kind: "native" }],
+    );
+    const body = await (
+      await dishSearchResponse(url(`/api/search/dishes?q=${encodeURIComponent(thai)}`), deps({ dishIndex: async () => index }))
+    ).json();
+    expect(body).toEqual({
+      query: thai,
+      confident: true,
+      results: [
+        {
+          dishId: "SEA-TH-001",
+          name: "Pad thai",
+          variantLabel: null,
+          place: { iso2: "TH", displayName: "Thailand", flag: "🇹🇭" },
+          tier: "alias",
+          native: { name: thai, lang: "th" },
+        },
+      ],
+    });
+    const english = await (
+      await dishSearchResponse(url("/api/search/dishes?q=pad%20thai"), deps({ dishIndex: async () => index }))
+    ).json();
+    expect(english.results[0]).not.toHaveProperty("native");
+  });
+
   it("answers an empty list below 2 characters without reading the catalog", async () => {
     const dishIndex = vi.fn(async () => DISHES);
     const res = await dishSearchResponse(url("/api/search/dishes?q=p"), deps({ dishIndex }));

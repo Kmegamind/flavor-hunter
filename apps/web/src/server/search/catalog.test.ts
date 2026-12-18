@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { cached, PAGE_SIZE, readAll, type CatalogReader } from "./catalog";
+import { cached, PAGE_SIZE, readAll, readOptional, type CatalogReader } from "./catalog";
 
 /** A fake Supabase client serving `rows` of one table in ranges, recording each call. */
 function fakeClient(rows: Record<string, unknown>[], failAt?: number) {
@@ -60,6 +60,40 @@ describe("readAll", () => {
   it("fails loudly instead of returning part of a table", async () => {
     const { client } = fakeClient(Array.from({ length: PAGE_SIZE + 5 }, (_, i) => ({ id: i })), PAGE_SIZE);
     await expect(readAll(client, "dishes", "id", ["id"])).rejects.toThrow("reading dishes failed: boom");
+  });
+});
+
+describe("readOptional (issue #176)", () => {
+  /** A client whose every read fails with `error`. */
+  const failing = (error: { message: string; code?: string }): CatalogReader => ({
+    from: () => ({
+      select: () => {
+        const query = { order: () => query, range: async () => ({ data: null, error }) };
+        return query;
+      },
+    }),
+  });
+
+  it("reads a table that exists like readAll", async () => {
+    const { client } = fakeClient([{ id: 1 }, { id: 2 }]);
+    expect(await readOptional(client, "dish_search_names", "id", ["dish_id", "name_norm"])).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+
+  it("reads a table that does not exist yet as empty", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const missing = failing({ code: "PGRST205", message: "Could not find the table 'public.dish_search_names'" });
+    expect(await readOptional(missing, "dish_search_names", "id", ["dish_id"])).toEqual([]);
+    expect(await readOptional(failing({ code: "42P01", message: "relation does not exist" }), "t", "id", ["id"])).toEqual(
+      [],
+    );
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("still fails loudly on any other error", async () => {
+    await expect(readOptional(failing({ code: "42501", message: "denied" }), "t", "id", ["id"])).rejects.toThrow(
+      "reading t failed: denied",
+    );
   });
 });
 

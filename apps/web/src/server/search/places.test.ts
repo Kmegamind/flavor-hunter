@@ -52,6 +52,12 @@ describe("searchPlaces", () => {
     expect(codes("hong kong china")).toEqual(["HK"]);
   });
 
+  it("ignores spaces from a later word's start, never from the middle of a word (issue #173)", () => {
+    expect(codes("kongchina")).toEqual(["HK"]);
+    expect(codes("taipeichinese")).toEqual([]);
+    expect(codes("ongkong")).toEqual([]);
+  });
+
   it("ranks an exact name first, then names that start with the text, then later words", () => {
     // "China" is CN's display name; "Hong Kong, China" and "People's Republic of China" only contain it
     expect(codes("china")).toEqual(["CN", "HK"]);
