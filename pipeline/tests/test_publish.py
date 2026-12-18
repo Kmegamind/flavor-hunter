@@ -133,6 +133,17 @@ def test_publish_copies_every_mart_and_row_counts_match(db):
     assert counts["dishes"] > 0 and counts["dish_dietary"] == 13 * counts["dishes"]
 
 
+def test_publish_activates_the_seed_engine_config_in_the_same_load(db):
+    """#43 + #28: publishing the catalog also makes data/seed/engine_config.json the one active configuration."""
+    from flavor_pipeline.engine_config import read_seed
+
+    pub.publish(db, gates_exit_code=0)
+    pub.publish(db, gates_exit_code=0)  # publishing again is a no-op for the configuration
+    with psycopg.connect(db) as c:
+        active = c.execute("select version from public.engine_config where is_active").fetchall()
+    assert active == [(read_seed()["version"],)]
+
+
 def test_publish_replaces_the_previous_rows(db):
     pub.publish(db, gates_exit_code=0)
     _drop_dish(db, "max")

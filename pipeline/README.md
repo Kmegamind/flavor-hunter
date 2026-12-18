@@ -16,7 +16,8 @@ From the repo root, with `DATABASE_URL` set (see [Database](#database-local-post
 uv run --project pipeline flavor-pipeline all
 ```
 
-It runs fetch → stage → migrate → load → `dbt build` and stops at the first failure. Flags: `--offline` (never
+It runs fetch → stage → migrate → load → `dbt build` → data-quality report → publish, and stops at the first
+failure (a failed build never publishes). Flags: `--offline` (never
 touch the network), `--refresh` (re-download raw files), `--skip-fetch` (build staging from raw files on disk).
 
 The steps one by one:
@@ -30,7 +31,8 @@ The steps one by one:
 | `flavor-pipeline migrate` | apply pending `supabase/migrations/*.sql`, each once, each in its own transaction |
 | `flavor-pipeline load` | truncate + COPY every staging CSV into its `raw.*` table in **one** transaction; prints row counts and fails (rolling everything back) if any table count differs from its CSV |
 | `flavor-pipeline dbt build` | run dbt in `pipeline/dbt/` against `DATABASE_URL` (any dbt arguments work: `dbt test --select stg_countries`, `dbt docs generate`, ...) |
-| `flavor-pipeline all` | all of the above in order |
+| `flavor-pipeline publish` | run the error-severity dbt tests, then copy the marts into the app catalog tables and make `data/seed/engine_config.json` the active engine configuration, in **one** transaction; nothing is written if a test fails |
+| `flavor-pipeline all` | all of the above in order, plus the data-quality report before publish |
 
 Prefix every command with `uv run --project pipeline`.
 

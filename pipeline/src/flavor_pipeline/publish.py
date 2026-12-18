@@ -9,6 +9,8 @@ order, so each one is replaced with `delete` + `insert ... select * from marts.<
    as many rows as its mart. Any error rolls everything back, so the app keeps the previous catalog.
 3. Refused when a table outside the catalog has a foreign key to a catalog table: replacing the catalog would
    delete (or be blocked by) rows that are not ours to replace. That case needs its own design.
+4. The same transaction makes data/seed/engine_config.json (#43) the active engine configuration, so the app
+   never reads a catalog and a dimension list that were not published together.
 
 `delete` (not `truncate`) keeps the old rows readable by the app while the transaction runs.
 """
@@ -17,6 +19,7 @@ import psycopg
 from psycopg import sql
 
 from flavor_pipeline.dbt import run_dbt
+from flavor_pipeline.engine_config import EngineConfigError, read_seed, write_engine_config
 
 # app table -> mart it is copied from, in insert order (places before dishes, dishes before their child tables)
 MART_OF: dict[str, str] = {
@@ -98,10 +101,8 @@ def _replace(conn: psycopg.Connection) -> dict[str, int]:
         if n_app != n_mart:
             raise PublishError(f"public.{table} has {n_app:,} rows after the copy but marts.{mart} has {n_mart:,}")
         counts[table] = n_app
-    # TODO(#43): when `write_engine_config(conn, data)` (pipeline/src/flavor_pipeline/engine_config.py, branch
-    # feat/43-engine-config-dims) is on main, load data/seed/engine_config.json here, in this same transaction:
-    #     from flavor_pipeline.engine_config import read_seed, write_engine_config
-    #     write_engine_config(conn, read_seed())
+    # The engine configuration (#43) goes live with the catalog it was written for, in this same transaction.
+    write_engine_config(conn, read_seed())
     return counts
 
 
@@ -118,7 +119,7 @@ def publish(url: str, gates_exit_code: int) -> dict[str, int]:
         with psycopg.connect(url) as conn:
             counts = _replace(conn)
             conn.commit()
-    except psycopg.Error as e:
+    except (psycopg.Error, EngineConfigError) as e:
         raise PublishError(f"publish rolled back, the app tables keep their previous rows: {e}") from e
     return counts
 
