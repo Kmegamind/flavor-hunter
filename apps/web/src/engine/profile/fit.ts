@@ -1,4 +1,4 @@
-// Taste fit (#148): the one place where ranking weights meet the profile. Pure, like profile.ts.
+// Taste fit (issue 148): the one place where ranking weights meet the profile. Pure, like profile.ts.
 //
 // tasteFit(profile, dish) = weighted mean over the weighted dimensions of 1 − |dish − sweet spot|, on 0–1.
 // Only dimensions with weight > 0 in engine_config count, so which dimensions rank is data, not code.

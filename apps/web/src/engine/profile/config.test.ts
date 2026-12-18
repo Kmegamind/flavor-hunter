@@ -10,7 +10,7 @@ import {
   parseEngineConfig,
 } from "./config";
 
-/** The 15 dimensions that passed #21, minus serving_temp and bitter (#148). Hardness and elasticity were "coarse only". */
+/** The 15 dimensions that passed #21, minus serving_temp and bitter (issue 148). Hardness and elasticity were "coarse only". */
 const VALIDATED_13 = [
   "sweet",
   "salty",
@@ -27,7 +27,7 @@ const VALIDATED_13 = [
   "funky_ferment",
 ];
 
-describe("DEFAULT_ENGINE_CONFIG (#148)", () => {
+describe("DEFAULT_ENGINE_CONFIG (issue 148)", () => {
   it("weights exactly the validated dimensions, each > 0", () => {
     const weighted = Object.keys(DEFAULT_ENGINE_CONFIG.dimensionWeights).sort();
     expect(weighted).toEqual([...VALIDATED_13].sort());
@@ -60,7 +60,7 @@ describe("DEFAULT_ENGINE_CONFIG (#148)", () => {
   });
 });
 
-describe("parseEngineConfig: coarse bins (#148)", () => {
+describe("parseEngineConfig: coarse bins (issue 148)", () => {
   it("accepts weight on a coarse-only dimension that has bins", () => {
     const config = parseEngineConfig({
       version: "v",

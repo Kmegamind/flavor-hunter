@@ -245,7 +245,7 @@ describe("asOf: the profile used for shown picks stays put (AC-04-12)", () => {
   });
 });
 
-describe("heat change in My rules resets chili-heat chips (#148, 05-my-taste Q25)", () => {
+describe("heat change in My rules resets chili-heat chips (issue 148, 05-my-taste Q25)", () => {
   const flavours = new Map([
     ["spicy", flavour({ chili_heat: 0.5, umami: 0.8 }, 0.4)],
     ["mild", flavour({ chili_heat: 0.2 }, 0.4)],
@@ -334,7 +334,7 @@ describe("heat change in My rules resets chili-heat chips (#148, 05-my-taste Q25
 });
 
 describe("weights come from configuration (AC-11-23)", () => {
-  it("carries the default config's 13 weighted dimensions, and weight 0 elsewhere (#148)", () => {
+  it("carries the default config's 13 weighted dimensions, and weight 0 elsewhere (issue 148)", () => {
     const p = buildProfile(baseInput(), cfg);
     expect(p.weightedDimensions).toHaveLength(13);
     for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(cfg.dimensionWeights[dim] ?? 0);

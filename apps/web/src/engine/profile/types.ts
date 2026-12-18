@@ -49,7 +49,7 @@ export interface ProfileInput {
   readonly regionPriors: readonly RegionPriorRow[];
   readonly heat: HeatLevel;
   /**
-   * When the user last changed their heat level in My rules (ISO 8601), or null/absent if never (#148).
+   * When the user last changed their heat level in My rules (ISO 8601), or null/absent if never (issue 148).
    * Chili-heat `too_much` / `too_little` signals created strictly before it are not replayed: they were
    * judged against the old setting, so chili heat restarts from the new heat seed. Every other signal,
    * and every other dimension, is untouched. The current `heat` is the level set at this moment.

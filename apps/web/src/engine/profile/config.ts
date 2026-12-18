@@ -3,7 +3,7 @@
 // nothing here hard-codes which dimensions count.
 //
 // Rule (docs/decisions.md): no flavour dimension gets ranking weight until it passes the validation
-// thresholds (AC-11-20 to AC-11-22). The default list (#148, owner decision on PR #136) is the 15 dimensions
+// thresholds (AC-11-20 to AC-11-22). The default list (issue 148, owner decision on PR 136) is the 15 dimensions
 // that passed the LLM self-consistency study (#21, docs/research/2026-12-18-llm-self-consistency.md) minus
 // serving_temp and bitter: 13 dimensions, all at weight 1. PROVISIONAL until the human rating study (AC-11-21).
 // The two "coarse only" dimensions, hardness and elasticity, may rank only through coarse bins (`coarseBins`).

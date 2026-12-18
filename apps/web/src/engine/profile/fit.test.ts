@@ -1,4 +1,4 @@
-// Taste fit (#148): how weighted dimensions enter ranking, and coarse bins for hardness and elasticity.
+// Taste fit (issue 148): how weighted dimensions enter ranking, and coarse bins for hardness and elasticity.
 import { describe, expect, it } from "vitest";
 
 import type { FlavourVector } from "../types";
