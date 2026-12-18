@@ -2,21 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
 
 import { TabIcon } from "./tab-icons";
-import { TABS, type TabId, isTabSelected } from "./tabs";
+import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
 
 /**
  * The tab bar (DESIGN 5.1, UITabBar): fixed to the bottom, `--color-bar` with backdrop blur and a top hairline,
  * three equal items (icon above a caption-2 label). The selected tab is tint with a filled icon and
  * `aria-current="page"`; the others are secondary with outline icons. Items are centred in the readable width.
  *
- * `badges` fills a tab's badge slot. The slot sits inside the label's text run, so a badge that renders visually
- * hidden text (", new") extends the tab's accessible name to "My Taste, new" (a separate flex item would add a
- * space: "My Taste , new"); its dot is positioned against the item, at the icon's corner.
+ * A tab in `badged` shows the badge: an 8 px Mango dot at the icon's top-trailing corner, no number, and the tab's
+ * accessible name gains ", new" (set as aria-label: hidden text in a separate element would read "My Taste , new").
  */
-export function TabBar({ badges = {} }: { badges?: Partial<Record<TabId, ReactNode>> }) {
+export function TabBar({ badged = [] }: { badged?: readonly TabId[] }) {
   const pathname = usePathname();
   return (
     <nav
@@ -26,42 +24,31 @@ export function TabBar({ badges = {} }: { badges?: Partial<Record<TabId, ReactNo
       <ul className="mx-auto flex h-tabbar max-w-readable">
         {TABS.map((tab) => {
           const selected = isTabSelected(pathname, tab.href);
+          const badge = badged.includes(tab.id);
           return (
             <li key={tab.id} className="flex flex-1">
               <Link
                 href={tab.href}
                 aria-current={selected ? "page" : undefined}
+                aria-label={badge ? tabAccessibleName(tab.label, true) : undefined}
                 className={`relative flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 ${
                   selected ? "text-tint" : "text-label-secondary"
                 }`}
               >
                 <TabIcon id={tab.id} filled={selected} className="size-icon" />
-                <span className="text-caption-2 font-medium">
-                  {tab.label}
-                  {badges[tab.id]}
-                </span>
+                <span className="text-caption-2 font-medium">{tab.label}</span>
+                {badge && (
+                  <span
+                    data-testid="tab-badge"
+                    aria-hidden="true"
+                    className="absolute top-1/2 left-1/2 ml-2 -mt-5 size-2 rounded-capsule bg-mango"
+                  />
+                )}
               </Link>
             </li>
           );
         })}
       </ul>
     </nav>
-  );
-}
-
-/**
- * A tab badge (DESIGN 5.1): an 8 px Mango dot at the icon's top-trailing corner, no number, and ", new" for screen
- * readers. Rendered inside a TabBar item.
- */
-export function TabBadgeDot() {
-  return (
-    <>
-      <span
-        data-testid="tab-badge"
-        aria-hidden="true"
-        className="absolute top-1/2 left-1/2 ml-2 -mt-5 size-2 rounded-capsule bg-mango"
-      />
-      <span className="sr-only">, new</span>
-    </>
   );
 }

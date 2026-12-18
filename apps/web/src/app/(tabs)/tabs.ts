@@ -11,3 +11,8 @@ export type TabId = (typeof TABS)[number]["id"];
 export function isTabSelected(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+/** A tab's accessible name: its label, plus ", new" while its badge shows (DESIGN 5.1). */
+export function tabAccessibleName(label: string, badged: boolean): string {
+  return badged ? `${label}, new` : label;
+}

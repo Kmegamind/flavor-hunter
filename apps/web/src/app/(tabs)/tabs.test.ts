@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TABS, isTabSelected } from "./tabs";
+import { TABS, isTabSelected, tabAccessibleName } from "./tabs";
 
 describe("tab bar items (DESIGN 5.1)", () => {
   it("are Today, Swipe and My Taste, in that order, at the signed-in app paths", () => {
@@ -20,5 +20,10 @@ describe("tab bar items (DESIGN 5.1)", () => {
     expect(isTabSelected("/todays", "/today")).toBe(false);
     expect(isTabSelected("/swipe", "/today")).toBe(false);
     expect(isTabSelected("/", "/today")).toBe(false);
+  });
+
+  it("gain ', new' in their accessible name when badged, and nothing else (DESIGN 5.1)", () => {
+    expect(tabAccessibleName("My Taste", true)).toBe("My Taste, new");
+    expect(tabAccessibleName("My Taste", false)).toBe("My Taste");
   });
 });
