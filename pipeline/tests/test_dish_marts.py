@@ -16,7 +16,7 @@ from flavor_pipeline.load import load
 from flavor_pipeline.migrate import migrate
 
 STAGING_FIXTURES = Path(__file__).parent / "fixtures" / "staging"
-MARTS = ["dim_dish", "dish_dietary", "dish_ingredients", "dish_aliases", "dish_external_refs"]
+MARTS = ["dim_dish", "dish_dietary", "dish_ingredients", "dish_aliases", "dish_search_names", "dish_external_refs"]
 # the marts, everything they depend on, dim_place (dim_dish.country_code refers to it) and their tests
 SELECT = ["--select", *(f"+{m}" for m in MARTS), "+dim_place", "--indirect-selection", "cautious"]
 
@@ -95,3 +95,26 @@ def test_external_refs_hold_counted_matches_only(marts_db):
     counted = _one(url, "select count(*) from raw.external_match_candidates where is_counted")
     assert counted > 0
     assert _one(url, "select count(*) from marts.dish_external_refs") == counted
+
+
+def test_search_names_hold_english_native_alias_and_variant_names(marts_db):
+    """#175: T-9 "Big plate chicken" matches Wikidata Q2 (Dapanji): its native label (simplified) and alt label
+    (traditional) are native names; the pinyin is a generated variant; the traditional variant of the label equals
+    the alt label, and the Wikidata alias equals the English name, so each is kept once, by the stronger kind."""
+    url, _ = marts_db
+    with psycopg.connect(url) as c:
+        rows = set(c.execute("select name, lang, kind, source from marts.dish_search_names "
+                             "where dish_id = 'T-9/ref'").fetchall())
+    assert rows == {
+        ("Big plate chicken", "en", "english", "catalog"),
+        ("\u5927\u76d8\u9e21", "zh", "native", "wikidata"),
+        ("\u5927\u76e4\u96de", "zh-Hant", "native", "wikidata"),
+        ("da pan ji", "zh-Latn-pinyin", "variant", "generated"),
+        ("Dapanji", "en", "alias", "wikidata"),
+    }
+
+
+def test_every_dish_has_its_english_search_name(marts_db):
+    url, _ = marts_db
+    n = _one(url, "select count(*) from raw.catalog_dishes")
+    assert _one(url, "select count(*) from marts.dish_search_names where kind = 'english'") == n

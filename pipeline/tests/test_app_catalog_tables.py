@@ -30,6 +30,7 @@ MART_OF = {
     "dish_dietary": "dish_dietary",
     "dish_ingredients": "dish_ingredients",
     "dish_aliases": "dish_aliases",
+    "dish_search_names": "dish_search_names",
     "dish_external_refs": "dish_external_refs",
 }
 CATALOG_TABLES = [*MART_OF, "engine_config"]

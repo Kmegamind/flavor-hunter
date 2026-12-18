@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flavor_pipeline import countries
+from flavor_pipeline import countries, native_draft, search_names
 from flavor_pipeline.config import Config
 from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
@@ -37,6 +37,9 @@ OUT = {
     "country_labels": "country_label_map.csv",
     "match_candidates": "external_match_candidates.csv",
     "wd_native_labels": "wikidata_native_labels.csv",
+    "wd_native_altlabels": "wikidata_native_altlabels.csv",
+    "native_name_drafts": "native_name_drafts.csv",
+    "search_name_forms": "search_name_forms.csv",
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -144,11 +147,24 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     wd_rows, wd_alias, wd_dropped, items = st_wd.stage(st_wd.folder_loader(cfg.wikidata_dir))
     report.add(*items)
 
-    native_file = cfg.wikidata_dir / f"{wd_native.QUERY_NAME}.json"
-    native_raw = json.loads(native_file.read_text(encoding="utf-8")) if native_file.exists() else []
-    native_rows, step = wd_native.native_labels(native_raw, wd_rows)
-    if not native_file.exists():
-        step.notes["missing_file"] = f"{native_file.name}: run `flavor-pipeline fetch` online to add native names"
+    native: dict[str, list[dict[str, Any]]] = {}
+    for query in (wd_native.QUERY_NAME, wd_native.ALT_QUERY_NAME):
+        native_file = cfg.wikidata_dir / f"{query}.json"
+        native_raw = json.loads(native_file.read_text(encoding="utf-8")) if native_file.exists() else []
+        native[query], step = wd_native.native_labels(native_raw, wd_rows, query_name=query)
+        if not native_file.exists():
+            step.notes["missing_file"] = f"{native_file.name}: run `flavor-pipeline fetch` online to add native names"
+        report.add(step)
+    native_rows, native_alt_rows = native[wd_native.QUERY_NAME], native[wd_native.ALT_QUERY_NAME]
+
+    # ---- search names (#175): LLM drafts behind their spot-check gate, then every non-English name's forms
+    draft_rows, step = native_draft.gate(cfg.external_dir / native_draft.DRAFT_DIR)
+    report.add(step)
+    form_rows, step = search_names.build_forms([
+        *(search_names.NameIn(r["native_name"], r["lang"], "wikimedia") for r in native_rows + native_alt_rows),
+        *(search_names.NameIn(r["alias"], r["language"] or "", "language_name") for r in wc_alias),
+        *(search_names.NameIn(r["native_name"], r["lang"], "bcp47") for r in draft_rows),
+    ])
     report.add(step)
 
     # ---- external matching (candidates only; never changes a catalog value)
@@ -176,6 +192,9 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["country_labels"]: (lab_map, LABEL_COLUMNS),
         OUT["match_candidates"]: (match_rows, CANDIDATE_COLUMNS),
         OUT["wd_native_labels"]: (native_rows, wd_native.COLUMNS),
+        OUT["wd_native_altlabels"]: (native_alt_rows, wd_native.COLUMNS),
+        OUT["native_name_drafts"]: (draft_rows, native_draft.DRAFT_COLUMNS),
+        OUT["search_name_forms"]: (form_rows, search_names.FORM_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)

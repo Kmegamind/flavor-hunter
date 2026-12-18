@@ -37,12 +37,17 @@ QUERIES: dict[str, str] = {
     "materials": f"""SELECT ?item ?matLabel WHERE {{ {DISH}
         ?item (wdt:P186|wdt:P527) ?mat . ?mat rdfs:label ?matLabel . FILTER(LANG(?matLabel)="en") }}""",
     "direct_classes": f"""SELECT ?item ?cls WHERE {{ {DISH} ?item (wdt:P31|wdt:P279) ?cls . }}""",
-    # native-language label: the item's label in an official language (P37 -> code P424) of its country of
-    # origin or its cuisine's country (match/native.py keeps non-English labels that differ from the English one)
-    "native_labels": f"""SELECT DISTINCT ?item ?lang ?label WHERE {{ {DISH}
-        ?item (wdt:P495|wdt:P2012/wdt:P17) ?country . ?country wdt:P37 ?language . ?language wdt:P424 ?lang .
-        ?item rdfs:label ?label . FILTER(LANG(?label) = ?lang) }}""",
 }
+# Native-language labels and alt labels (#175, AC-11-07): the item's labels in an official language (P37 -> code
+# P424) of its country of origin or its cuisine's country. Languages are compared by primary subtag, because an
+# official-language code (e.g. zh-tw for Taiwan) and the label tags (zh, zh-hant, zh-hans ...) often differ;
+# ?lang is the label's own tag. match/native.py keeps the labels whose script matches the tag.
+_NATIVE = """SELECT DISTINCT ?item ?lang ?label WHERE {{ {dish}
+        ?item (wdt:P495|wdt:P2012/wdt:P17) ?country . ?country wdt:P37 ?language . ?language wdt:P424 ?code .
+        ?item {prop} ?label . BIND(LANG(?label) AS ?lang)
+        FILTER(STRBEFORE(CONCAT(?lang, "-"), "-") = STRBEFORE(CONCAT(LCASE(?code), "-"), "-")) }}"""
+QUERIES["native_labels"] = _NATIVE.format(dish=DISH, prop="rdfs:label")
+QUERIES["native_altlabels"] = _NATIVE.format(dish=DISH, prop="skos:altLabel")
 
 # Category membership (transitive), used to sort items into course groups. Not limited to dishes (that join
 # times out); staging intersects them with the dish set.
@@ -71,7 +76,7 @@ for _name, _q in CATEGORIES.items():
 # attempts). These queries run as SHARDS smaller queries, one per last digit of the item's QID, merged
 # before writing. Each shard computes the same dish set; only the rows returned are split.
 SHARDS = 10
-SHARDED: tuple[str, ...] = ("country", "materials", "direct_classes", "native_labels")
+SHARDED: tuple[str, ...] = ("country", "materials", "direct_classes", "native_labels", "native_altlabels")
 
 
 def query_texts(name: str) -> list[str]:

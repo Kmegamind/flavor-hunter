@@ -249,4 +249,23 @@ def _hdrs():
 
 def test_every_category_has_a_query():
     assert all(f"cat_{c}" in fwd.QUERIES for c in fwd.CATEGORIES)
-    assert len(fwd.QUERIES) == 7 + len(fwd.CATEGORIES) == 49
+    assert len(fwd.QUERIES) == 8 + len(fwd.CATEGORIES) == 50
+
+
+def test_native_queries_take_labels_and_alt_labels_in_the_language_family_of_the_country():
+    """#175: a Taiwan dish's official language code is zh-tw, but its Chinese labels are tagged zh, zh-hant,
+    zh-hans ...: the queries compare the primary language subtag and return each label's own tag."""
+    for name, prop in (("native_labels", "rdfs:label"), ("native_altlabels", "skos:altLabel")):
+        q = fwd.QUERIES[name]
+        assert prop in q and "wdt:P424" in q and "wdt:P37" in q
+        assert 'STRBEFORE(CONCAT(?lang, "-"), "-")' in q  # primary subtag of the label's language
+        assert "BIND(LANG(" in q and "AS ?lang)" in q
+        assert name in fwd.SHARDED
+
+
+def test_native_altlabels_query_is_fetched_and_sharded(tmp_path):
+    rows = [{"item": "Q2", "lang": "zh-hant", "label": "\u5927\u76e4\u96de"}]
+    fake = FakeSparql(rows={"native_altlabels": rows})
+    fwd.fetch(tmp_path, only=["native_altlabels"], transport=fake, sleep=no_sleep)
+    assert json.loads((tmp_path / "native_altlabels.json").read_text(encoding="utf-8")) == rows
+    assert len(fake.requests) == fwd.SHARDS

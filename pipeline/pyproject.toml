@@ -18,6 +18,10 @@ dependencies = [
     # dagster-dbt turns each dbt model, seed and test into assets and checks (pipeline/dagster_defs/)
     "dagster==1.13.34",
     "dagster-dbt==0.29.34",
+    # #175 search-name variants: Chinese simplified <-> traditional conversion (OpenCC tables; Apache-2.0, wheels)
+    "opencc==1.4.2",
+    # #175 search-name variants: Mandarin pinyin without tones (MIT, pure Python, no dependencies)
+    "pypinyin==0.55.0",
 ]
 
 [project.scripts]

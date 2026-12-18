@@ -1,0 +1,11 @@
+name,raw_lang,form,form_norm,lang,kind,method
+chippy tea,English,chippy tea,chippy tea,en,as_written,as_written
+fish supper,,fish supper,fish supper,,as_written,as_written
+大盘鸡,zh,大盘鸡,大盘鸡,zh,as_written,as_written
+大盘鸡,zh,大盤雞,大盤雞,zh-Hant,variant,opencc_s2t
+大盘鸡,zh,da pan ji,da pan ji,zh-Latn-pinyin,variant,pinyin
+大盤雞,zh-hant,大盤雞,大盤雞,zh-Hant,as_written,as_written
+大盤雞,zh-hant,大盘鸡,大盘鸡,zh-Hans,variant,opencc_t2s
+大盤雞,zh-hant,da pan ji,da pan ji,zh-Latn-pinyin,variant,pinyin
+ꦫꦮꦺꦴꦤ꧀,Javanese,ꦫꦮꦺꦴꦤ꧀,ꦫꦮ ꦤ,jv,as_written,as_written
+ꦫꦮꦺꦴꦤ꧀,jv,ꦫꦮꦺꦴꦤ꧀,ꦫꦮ ꦤ,jv,as_written,as_written
