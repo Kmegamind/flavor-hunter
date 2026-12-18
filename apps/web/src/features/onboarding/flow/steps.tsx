@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, type ComponentType } from "react";
+import type { ComponentType } from "react";
 
+import { HomeStep, homeStepCanContinue } from "../home/home-step";
 import { HeatStepBody, RulesStepBody } from "../rules/rules-steps";
 
 import type { OnboardingAnswers, StepNumber } from "./answers";
@@ -25,33 +26,21 @@ export interface StepDefinition {
   readonly primaryLabel: string;
   /** False keeps the primary button disabled (e.g. step 2 until three favourites, AC-01-15). Default: enabled. */
   readonly canContinue?: (answers: OnboardingAnswers) => boolean;
+  /** The step's plain button under the primary one (step 1 "Skip for now", AC-01-09); it saves the step too. */
+  readonly secondary?: SecondaryAction;
   readonly Body: ComponentType<StepBodyProps>;
 }
 
-/** Step 1 stub: the optional first name only (AC-01-08); #55 adds the place search and selection. */
-function HomeStepStub({ answers, onChange }: StepBodyProps) {
-  const id = useId();
-  return (
-    <section className="flex flex-col">
-      <h2 className="px-4 pb-1.5 text-footnote text-label-secondary">Your name</h2>
-      <div className="rounded-card bg-surface px-4">
-        <label htmlFor={id} className="sr-only">
-          First name (optional)
-        </label>
-        <input
-          id={id}
-          type="text"
-          autoComplete="given-name"
-          placeholder="First name (optional)"
-          maxLength={80}
-          value={answers.displayName}
-          onChange={(e) => onChange({ displayName: e.target.value })}
-          className="h-touch w-full bg-transparent text-body text-label outline-none"
-        />
-      </div>
-    </section>
-  );
+export interface SecondaryAction {
+  readonly label: string;
+  /** Whether the button shows for these answers. */
+  readonly shown: (answers: OnboardingAnswers) => boolean;
+  /** A one-line note shown on the next step after this button was used. */
+  readonly note?: string;
 }
+
+/** AC-01-09: the note on step 2 after "Skip for now". */
+export const NO_HOME_NOTE = "No home set, so we won't promise a taste of home. You can add one in My Taste.";
 
 /** Step 2 stub: no controls yet; its answers keep what is saved (or the defaults). */
 function EmptyStepStub() {
@@ -59,7 +48,14 @@ function EmptyStepStub() {
 }
 
 export const STEPS: Readonly<Record<StepNumber, StepDefinition>> = {
-  1: { step: 1, title: "Where's home?", primaryLabel: "Continue", Body: HomeStepStub },
+  1: {
+    step: 1,
+    title: "Where's home?",
+    primaryLabel: "Continue",
+    canContinue: homeStepCanContinue,
+    secondary: { label: "Skip for now", shown: (answers) => !homeStepCanContinue(answers), note: NO_HOME_NOTE },
+    Body: HomeStep,
+  },
   2: { step: 2, title: "Your top 3 dishes", primaryLabel: "Continue", Body: EmptyStepStub },
   3: { step: 3, title: "Anything you can't eat?", primaryLabel: "Continue", Body: RulesStepBody },
   4: { step: 4, title: "How do you handle heat?", primaryLabel: "Build my taste", Body: HeatStepBody },

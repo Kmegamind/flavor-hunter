@@ -5,9 +5,11 @@ import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
 import { Pepper } from "@phosphor-icons/react/dist/ssr/Pepper";
+import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
+import { X } from "@phosphor-icons/react/dist/ssr/X";
 
 import { Icon, type IconName } from "./icons";
 
@@ -24,6 +26,8 @@ const PHOSPHOR: Record<IconName, typeof Check> = {
   tray: Tray,
   plus: Plus,
   pepper: Pepper,
+  magnifyingglass: MagnifyingGlass,
+  xmark: X,
 };
 
 describe("UI kit icons (DESIGN 5.15, Phosphor)", () => {
