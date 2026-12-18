@@ -17,3 +17,4 @@ Problems noticed but out of scope for the change that found them. Each becomes a
 | 2026-12-17 | The repo has a data licence (`data/seed/LICENSE`, CC BY 4.0) but no licence for the code. | repo root | Owner to choose a code licence (e.g. MIT). |
 | 2026-12-17 | 7 catalog dishes have no country: `SEA-MCL-027/ref` has no record in `catalog-meta.json` and 6 more have no `co` value. | `data/seed/catalog/` | Human review (S5). |
 | 2026-12-17 | Safe-area padding sits on `body` in `globals.css`; it belongs in the app shell (DESIGN.md §5.1). | `apps/web/src/app/globals.css` | Move it when the tab bar shell is built. |
+| 2026-12-17 | CI's secret canaries and bundle scan still name `ANTHROPIC_API_KEY` / `sk-ant-` patterns; the LLM provider is now DeepSeek. | `.github/workflows/ci.yml` | Switch the canary and scan to `DEEPSEEK_API_KEY` in #37 (AI server foundation). |

@@ -34,7 +34,7 @@ All old material is in `../_backup_2026-12-17/`, for reference only; it is **no 
 |---|---|---|
 | App | Next.js (App Router) + TypeScript, deployed on Vercel, mobile layout, iOS look | Decided |
 | Backend | Supabase: Auth (email + Google), Postgres + pgvector, RLS on every user table | Decided |
-| LLM | Anthropic API called only from server-side route handlers; key stored in Vercel environment variables | Decided |
+| LLM | DeepSeek API (changed from Anthropic on 2026-12-17) called only from server-side route handlers; key stored in Vercel environment variables | Decided |
 | Data pipeline | Python 3.12 + uv, for fetching, matching, labelling, validation | Shared by DS/DE |
 | Data transformation | **dbt-core + dbt-postgres**, three layers raw → staging → marts, every model with tests | Core of the DE pitch |
 | Scheduling | **Dagster** (official dbt integration; the asset lineage graph is itself a showcase); a weekly scheduled run via GitHub Actions | Lighter than Airflow, maintainable by one person; "knows Dagster" is equally recognised in interviews. Can switch if the Airflow keyword is wanted |

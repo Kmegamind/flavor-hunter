@@ -47,7 +47,7 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 |---|---|
 | App | Next.js 16.5 (App Router) + React 19 + TypeScript 5.9 in `apps/web/`, Node 24, npm, deployed on Vercel |
 | Backend | Supabase: Auth (email + Google), Postgres + pgvector, RLS on every user table. Local practice on Postgres.app; CI checks Postgres 15 compatibility |
-| LLM | Anthropic API, called ONLY from server-side route handlers; key in Vercel env vars |
+| LLM | DeepSeek API (OpenAI-compatible), called ONLY from server-side route handlers; key `DEEPSEEK_API_KEY` in Vercel env vars; model id pinned in config. Prompts carry no email, name or user id |
 | Pipeline | Python 3.12 managed with uv in `pipeline/` |
 | Transforms | dbt-core + dbt-postgres: raw → staging → marts, every model tested |
 | Orchestration | Dagster; weekly scheduled run via GitHub Actions |
