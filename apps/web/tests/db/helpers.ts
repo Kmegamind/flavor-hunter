@@ -287,6 +287,15 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, source: "today" }),
     patch: { feedback_state: "shown" },
   },
+  "public.custom_dishes": {
+    row: (userId) => ({
+      user_id: userId,
+      name: "Isolation test dish",
+      flavour_grammar: { base: [], body: [], accent: [] },
+      flavour: { sweet: 0.5 },
+    }),
+    patch: { name: "Changed by another user" },
+  },
   "public.profiles": {
     row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1 }),
     patch: { display_name: "Changed by another user", onboarding_step: 2 },
@@ -333,6 +342,40 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     // picks keeps its default (an empty JSON array): the pg driver would send a JS array as a Postgres array.
     row: (userId) => ({ user_id: userId, hunger: "hungry", mode: "cook" }),
     patch: { mode: "eat_out" },
+  },
+  "public.taste_profile_snapshots": {
+    row: (userId) => ({
+      user_id: userId,
+      engine_version: "isolation-test",
+      trigger: "onboarding",
+      snapshot: { n: 1 },
+    }),
+    patch: { trigger: "refresh", snapshot: { n: 2 } },
+  },
+  "public.user_favourites": {
+    row: (userId) => ({ user_id: userId, position: 1, dish_id: "EA-JP-044/ref" }),
+    patch: { dish_id: "EA-CN-112/ref" },
+  },
+  "public.user_heat": {
+    row: (userId) => ({ user_id: userId, level: 2, numbing: 1 }),
+    patch: { level: 3, numbing: 0 },
+  },
+  "public.user_homes": {
+    row: (userId) => ({ user_id: userId, place_code: "JP", position: 1 }),
+    patch: { place_code: "KR" },
+  },
+  "public.user_rules": {
+    row: (userId) => ({ user_id: userId, vegan: true }),
+    patch: { vegan: false, peanut_free: true },
+  },
+  // Signals are append-only for the app: authenticated may update undone_at alone, so the patch is an undo.
+  "public.user_signals": {
+    row: (userId) => ({ user_id: userId, kind: "negative", dish_id: "EA-JP-044/ref", source: "card" }),
+    patch: { undone_at: "2099-01-01T00:00:00Z" },
+  },
+  "public.user_skip_terms": {
+    row: (userId) => ({ user_id: userId, term: "cilantro" }),
+    patch: { term: "coriander" },
   },
 };
 
