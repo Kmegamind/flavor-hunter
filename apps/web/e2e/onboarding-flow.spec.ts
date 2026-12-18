@@ -2,7 +2,8 @@
  * Onboarding flow (issue #54, feature 01): step 1 of 4 with a progress bar and no tab bar (AC-01-01), Back keeps the
  * answers (AC-01-02), resume at the same step after a reload and from another browser (AC-01-03), and a finished
  * user goes to Today (AC-01-04). The step bodies are stubs until #55-#57; this spec drives the shell with the
- * step-1 first-name field and "Skip for now" (step 1 needs a place for Continue, #55).
+ * step-1 first-name field and "Skip for now" (step 1 needs a place for Continue, #55), and saves three favourites
+ * directly for step 2 (issue #56).
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`): each test
  * signs a new user in through the email link in Mailpit, as e2e/auth.spec.ts does. Without a stack the tests are
@@ -142,6 +143,24 @@ test.describe("onboarding flow", () => {
 
     await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    // Step 2 needs three favourites (AC-01-15, #56; its own spec drives the search): save three, and stand in for
+    // the route that reads their rows back (the local stack has no catalog).
+    await withDb((db) =>
+      db.query(
+        `insert into public.user_favourites (user_id, position, dish_id)
+         select u.id, p.position, p.dish_id from auth.users u,
+                (values (1, 'E2E-1'), (2, 'E2E-2'), (3, 'E2E-3')) as p (position, dish_id)
+          where u.email = $1`,
+        [email],
+      ),
+    );
+    await page.route("**/api/favourites/cards", async (route) => {
+      const { favourites } = route.request().postDataJSON() as { favourites: { dishId: string }[] };
+      const cards = favourites.map((f) => ({ favourite: f, name: f.dishId, variantLabel: null, place: null, tileHue: 0, words: [] }));
+      await route.fulfill({ json: { cards } });
+    });
+    await page.reload();
+    await expect(page.getByRole("list", { name: "Your dishes" }).getByRole("listitem")).toHaveCount(3);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Anything you can't eat?" })).toBeVisible();
     expect(await profileOf(email)).toEqual({ display_name: "Mei", onboarding_step: 3, completed: false });

@@ -118,9 +118,21 @@ describe("OnboardingFlow", () => {
         throw new Error("offline");
       }),
     });
-    render(<OnboardingFlow initialStep={2} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    render(<OnboardingFlow initialStep={3} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
     await act(async () => fireEvent.click(continueButton()));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+  });
+
+  it("step 2's Continue stays disabled until three favourites are chosen (AC-01-15, issue #56)", async () => {
+    const a = actions();
+    render(<OnboardingFlow initialStep={2} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    expect(continueButton().getAttribute("aria-disabled")).toBe("true");
+    await act(async () => fireEvent.click(continueButton()));
+    expect(a.save).not.toHaveBeenCalled();
+    cleanup();
+    const three = [{ dishId: "D1" }, { dishId: "D2" }, { customDishId: "6f1c2a52-8a7b-4c35-9d0e-6d8a3a1b2c3d" }];
+    render(<OnboardingFlow initialStep={2} initialAnswers={{ ...DEFAULT_ANSWERS, favourites: three }} actions={a} />);
+    expect(continueButton().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("step 4's button reads Build my taste; it saves step 4, finishes and leaves (AC-01-20)", async () => {

@@ -2,16 +2,17 @@
 
 import type { ComponentType } from "react";
 
+import { FavouritesStepBody } from "../favourites/favourites-step";
 import { HomeStep, homeStepCanContinue } from "../home/home-step";
 import { HeatStepBody, RulesStepBody } from "../rules/rules-steps";
 
 import type { OnboardingAnswers, StepNumber } from "./answers";
 
 /**
- * The four onboarding steps (feature 01, DESIGN 6.2) as the flow shell sees them. Each step's body is a stub until
- * its issue fills it: step 1 #55 (src/features/onboarding/home/), step 2 #56 (favourites/), steps 3-4 #57 (rules/).
- * A step issue replaces its `Body` (and sets `canContinue` / `secondary` where its criteria need them); the shell,
- * saving, Back and resume stay as they are.
+ * The four onboarding steps (feature 01, DESIGN 6.2) as the flow shell sees them: step 1 issue 55
+ * (src/features/onboarding/home/), step 2 issue 56 (favourites/), steps 3-4 issue 57 (rules/). Each step sets its
+ * `Body` (and `canContinue` / `secondary` where its criteria need them); the shell, saving, Back and resume are
+ * shared.
  */
 
 export interface StepBodyProps {
@@ -42,11 +43,6 @@ export interface SecondaryAction {
 /** AC-01-09: the note on step 2 after "Skip for now". */
 export const NO_HOME_NOTE = "No home set, so we won't promise a taste of home. You can add one in My Taste.";
 
-/** Step 2 stub: no controls yet; its answers keep what is saved (or the defaults). */
-function EmptyStepStub() {
-  return null;
-}
-
 export const STEPS: Readonly<Record<StepNumber, StepDefinition>> = {
   1: {
     step: 1,
@@ -56,7 +52,14 @@ export const STEPS: Readonly<Record<StepNumber, StepDefinition>> = {
     secondary: { label: "Skip for now", shown: (answers) => !homeStepCanContinue(answers), note: NO_HOME_NOTE },
     Body: HomeStep,
   },
-  2: { step: 2, title: "Your top 3 dishes", primaryLabel: "Continue", Body: EmptyStepStub },
+  // Step 2 (#56): exactly three favourites before Continue (AC-01-15).
+  2: {
+    step: 2,
+    title: "Your top 3 dishes",
+    primaryLabel: "Continue",
+    canContinue: (answers) => answers.favourites.length === 3,
+    Body: FavouritesStepBody,
+  },
   3: { step: 3, title: "Anything you can't eat?", primaryLabel: "Continue", Body: RulesStepBody },
   4: { step: 4, title: "How do you handle heat?", primaryLabel: "Build my taste", Body: HeatStepBody },
 };
