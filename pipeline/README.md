@@ -118,7 +118,7 @@ Either way the data-quality report lists every failed group under "Fetch failure
 | `wikidata_items.csv` | Wikidata item (QID) | non-dishes removed; course group; ISO country codes and region hints |
 | `wikidata_aliases.csv` | Wikidata alias | |
 | `wikidata_dropped.csv` | removed non-dish | brand, video-game recipe, pasta shape, ... |
-| `countries.csv` | ISO code used anywhere | display name (Olympic usage for HK, MO, TW) and use counts per source |
+| `countries.csv` | ISO code used anywhere | display name (ISO short name, or the override in `data/seed/places/place_overrides.csv`) and use counts per source |
 | `country_label_map.csv` | raw country label per source | how each label was mapped: country / region / global / unmapped |
 | `dq_report.md`, `dq_report.json` | run | rows in/out per step, drops and why, duplicates; history in `reports/` |
 

@@ -128,8 +128,8 @@ raw data had no record of when or how it was fetched, and nothing checked the ca
 - Catalog path hard-coded vs configured: configured (CLI flag > env var > `pipeline/config.toml`); the catalog is not
   copied into the public repo, only its path and sha256 are recorded.
 - Countries as free text vs codes: ISO 3166 alpha-2 everywhere; historic and sub-national names map to the modern
-  country; contested or ambiguous ones stay unmapped and are counted; HK/MO/TW keep their own codes with Olympic
-  display names.
+  country; contested or ambiguous ones stay unmapped and are counted; display names come from the ISO table plus one
+  overrides file.
 
 **Q: What changed? (before → after)**
 | | Before | After |

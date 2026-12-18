@@ -372,7 +372,7 @@ function PlaceLine({ place, variant }: { place: FavouritePlace | null; variant: 
     <span className="text-footnote text-label-secondary">
       {place && (
         <>
-          <PlaceMark iso2={place.iso2} flag={place.flag} />{" "}
+          <PlaceMark flag={place.flag} />{" "}
         </>
       )}
       {place?.displayName}

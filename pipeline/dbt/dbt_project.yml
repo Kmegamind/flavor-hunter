@@ -31,7 +31,7 @@ seeds:
   flavor_hunter:
     +schema: seeds
     place_overrides:
-      +column_types: {iso2: text, display_name: text, alt_names: text, note: text}
+      +column_types: {iso2: text, display_name: text, alt_names: text, flag: text, note: text}
 
 data_tests:
   flavor_hunter:

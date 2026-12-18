@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from flavor_pipeline import countries
 from flavor_pipeline.staging import catalog
 
 
@@ -52,8 +53,8 @@ def test_country_resolution(staged):
     _, _, (clean, _, items) = staged
     c = {r["canonical_name"]: (r["country_code"], r["country_name"], r["country_source"]) for r in clean}
     assert c["Daifuku"] == ("JP", "Japan", "prototype")
-    assert c["Curry fish balls"] == ("HK", "Hong Kong, China", "prototype")
-    assert c["Lu rou fan"] == ("TW", "Chinese Taipei", "prototype")
+    # every resolved country shows the places name for its code (AC-06-12)
+    assert all(name == countries.display_name(code) for code, name, _ in c.values() if code)
     assert c["Pide"] == ("TR", "Türkiye", "region")  # region name is itself a country
     assert c["Plov"] == (None, None, None)  # a multi-country region is never guessed
     step = next(i for i in items if getattr(i, "step", "") == "country_codes")

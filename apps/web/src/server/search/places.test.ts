@@ -19,8 +19,11 @@ const place = (iso2: string, display_name: string, alt_names: string[] = []): Pl
 const PLACES: PlaceRow[] = [
   place("KR", "South Korea", ["Korea", "Republic of Korea"]),
   place("KP", "North Korea", ["Democratic People's Republic of Korea"]),
-  place("TW", "Chinese Taipei", ["Taiwan"]),
-  place("HK", "Hong Kong, China", ["Hong Kong"]),
+  place("NL", "Netherlands", ["Holland"]),
+  // made-up places for the ranking and spacing rules
+  place("XA", "Testland", []),
+  place("XT", "Testland, North Coast", []),
+  place("XN", "New Testland", []),
   place("CN", "China", ["People's Republic of China"]),
   place("CI", "Côte d'Ivoire", ["Ivory Coast"]),
   place("US", "United States", ["USA", "United States of America", "America"]),
@@ -37,11 +40,11 @@ describe("searchPlaces", () => {
 
   it("matches the display name from its start or from a later word", () => {
     expect(codes("south")).toEqual(["KR"]);
-    expect(codes("taipei")).toEqual(["TW"]);
+    expect(codes("states")).toEqual(["US"]);
   });
 
   it("matches alternative names, but shows only the display name", () => {
-    expect(searchPlaces(PLACES, "taiwan")).toEqual([{ iso2: "TW", displayName: "Chinese Taipei", flag: "flag-TW" }]);
+    expect(searchPlaces(PLACES, "holland")).toEqual([{ iso2: "NL", displayName: "Netherlands", flag: "flag-NL" }]);
     expect(codes("ivory")).toEqual(["CI"]);
     expect(codes("usa")).toEqual(["US"]);
   });
@@ -49,22 +52,22 @@ describe("searchPlaces", () => {
   it("ignores case, accents and punctuation", () => {
     expect(codes("COTE D IVOIRE")).toEqual(["CI"]);
     expect(codes("cote d'iv")).toEqual(["CI"]);
-    expect(codes("hong kong china")).toEqual(["HK"]);
+    expect(codes("testland north coast")).toEqual(["XT"]);
   });
 
   it("ignores spaces from a later word's start, never from the middle of a word (issue #173)", () => {
-    expect(codes("kongchina")).toEqual(["HK"]);
-    expect(codes("taipeichinese")).toEqual([]);
-    expect(codes("ongkong")).toEqual([]);
+    expect(codes("northcoast")).toEqual(["XT"]);
+    expect(codes("coastnorth")).toEqual([]);
+    expect(codes("orthcoast")).toEqual([]);
   });
 
   it("ranks an exact name first, then names that start with the text, then later words", () => {
-    // "China" is CN's display name; "Hong Kong, China" and "People's Republic of China" only contain it
-    expect(codes("china")).toEqual(["CN", "HK"]);
+    // "Testland" is XA's display name; XT's starts with it; XN's has it as a later word
+    expect(codes("testland")).toEqual(["XA", "XT", "XN"]);
   });
 
   it("returns every place, by display name, for an empty query", () => {
-    expect(codes("")).toEqual(["CN", "TW", "CI", "HK", "KP", "KR", "US"]);
+    expect(codes("")).toEqual(["CN", "CI", "NL", "XN", "KP", "KR", "XA", "XT", "US"]);
     expect(codes("   ")).toHaveLength(PLACES.length);
   });
 

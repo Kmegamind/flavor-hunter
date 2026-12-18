@@ -17,10 +17,11 @@ afterEach(cleanup);
 
 // What GET /api/search/places would return; the names are the `places` table's display names.
 const KR: PlaceOption = { iso2: "KR", displayName: "South Korea", flag: "\u{1F1F0}\u{1F1F7}" };
-const TW: PlaceOption = { iso2: "TW", displayName: "Chinese Taipei", flag: "\u{1F1F9}\u{1F1FC}" };
-const HK: PlaceOption = { iso2: "HK", displayName: "Hong Kong, China", flag: "\u{1F1ED}\u{1F1F0}" };
+const JP: PlaceOption = { iso2: "JP", displayName: "Japan", flag: "\u{1F1EF}\u{1F1F5}" };
+// A made-up place the table gives no flag, with a comma in its name.
+const XT: PlaceOption = { iso2: "XT", displayName: "Testland, North", flag: null };
 const MX: PlaceOption = { iso2: "MX", displayName: "Mexico", flag: "\u{1F1F2}\u{1F1FD}" };
-const ALL = [TW, HK, MX, KR];
+const ALL = [JP, XT, MX, KR];
 
 /** A fake place search: empty text lists every place, "korea" finds South Korea by its alternative name. */
 function fakeSearch(): PlaceSearch & { calls: string[] } {
@@ -54,12 +55,13 @@ const homes = () => screen.getByTestId("homes").textContent;
 describe("HomeStep", () => {
   it("lists every place as place mark + name, with the table's names (AC-01-05, AC-01-06, AC-06-12)", async () => {
     render(<Harness search={fakeSearch()} />);
-    const row = await findInPlaces("Chinese Taipei");
-    // DESIGN 5 place marks: Chinese Taipei shows the location icon, never its flag emoji.
-    expect(row.textContent).not.toContain(TW.flag);
-    expect(row.querySelector("svg")).toBeTruthy();
+    // DESIGN 5 place marks: the table's flag, or the location icon when the table gives none.
+    const row = await findInPlaces("Japan");
+    expect(row.textContent).toContain(JP.flag);
+    const noFlag = within(placeList()).getByRole("checkbox", { name: "Testland, North" });
+    expect(noFlag.querySelector("svg")).toBeTruthy();
     expect(within(placeList()).getByRole("checkbox", { name: "Mexico" }).textContent).toContain(MX.flag);
-    expect(within(placeList()).getByRole("checkbox", { name: "Hong Kong, China" })).toBeTruthy();
+    expect(within(placeList()).getByRole("checkbox", { name: "Testland, North" })).toBeTruthy();
     expect(within(placeList()).getAllByRole("checkbox")).toHaveLength(4);
   });
 
@@ -82,18 +84,18 @@ describe("HomeStep", () => {
 
   it("keeps two or more homes in order, listed under Selected, each removable (AC-01-07)", async () => {
     render(<Harness search={fakeSearch()} />);
-    fireEvent.click(await findInPlaces("Chinese Taipei"));
+    fireEvent.click(await findInPlaces("Japan"));
     fireEvent.click(within(placeList()).getByRole("checkbox", { name: "Mexico" }));
-    expect(homes()).toBe("TW,MX");
-    expect(within(placeList()).getByRole("checkbox", { name: "Chinese Taipei" }).getAttribute("aria-checked")).toBe("true");
+    expect(homes()).toBe("JP,MX");
+    expect(within(placeList()).getByRole("checkbox", { name: "Japan" }).getAttribute("aria-checked")).toBe("true");
 
     const selected = screen.getByRole("list", { name: "Selected" });
     expect(within(selected).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      expect.stringContaining("Chinese Taipei"),
+      expect.stringContaining("Japan"),
       expect.stringContaining("Mexico"),
     ]);
 
-    fireEvent.click(within(selected).getByRole("button", { name: "Remove Chinese Taipei" }));
+    fireEvent.click(within(selected).getByRole("button", { name: "Remove Japan" }));
     expect(homes()).toBe("MX");
     // Tapping a checked row in the list also removes it.
     fireEvent.click(within(placeList()).getByRole("checkbox", { name: "Mexico" }));
@@ -102,9 +104,9 @@ describe("HomeStep", () => {
   });
 
   it("a saved home shows under Selected on resume, named from the place list (AC-01-03)", async () => {
-    render(<Harness initial={{ ...DEFAULT_ANSWERS, homes: ["HK"] }} search={fakeSearch()} />);
+    render(<Harness initial={{ ...DEFAULT_ANSWERS, homes: ["XT"] }} search={fakeSearch()} />);
     const selected = await screen.findByRole("list", { name: "Selected" });
-    expect(within(selected).getByText("Hong Kong, China")).toBeTruthy();
+    expect(within(selected).getByText("Testland, North")).toBeTruthy();
   });
 
   it("a selection made from search results stays named after the search is cleared", async () => {
@@ -139,6 +141,6 @@ describe("HomeStep", () => {
 
   it("Continue needs a place; without one only Skip for now moves on (AC-01-09)", () => {
     expect(homeStepCanContinue(DEFAULT_ANSWERS)).toBe(false);
-    expect(homeStepCanContinue({ ...DEFAULT_ANSWERS, homes: ["TW"] })).toBe(true);
+    expect(homeStepCanContinue({ ...DEFAULT_ANSWERS, homes: ["JP"] })).toBe(true);
   });
 });

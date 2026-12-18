@@ -4,8 +4,7 @@ Rules (docs/decisions.md, 2026-12-17):
 - Every source's country text is mapped to a modern ISO alpha-2 code. Historic states, official long names
   and sub-national places that sit clearly inside one modern country map to that country
   (Qing dynasty -> CN, Russian Empire -> RU, Bavaria -> DE, Hawaii -> US).
-- Hong Kong, Macao and Taipei keep their own codes (HK, MO, TW). Display names follow Olympic (IOC) usage:
-  "Hong Kong, China", "Macao, China", "Chinese Taipei".
+- Display names are the ISO short name, or the override in data/seed/places/place_overrides.csv.
 - Broad regions (Middle East, Levant, Balkans, ...) are not countries: they become UN sub-region hints.
 - Anything ambiguous (spans several modern countries, or is disputed) is left unmapped on purpose and is
   counted in the data-quality report instead of being guessed.
@@ -18,11 +17,12 @@ import pycountry
 
 from flavor_pipeline.config import PIPELINE_DIR
 
-# One override file for the whole app (AC-06-12): ISO short names everywhere, Olympic usage for HK, MO and TW,
-# plus short forms where the ISO name is a long "X, Republic of" style name. dbt loads the same file as the seed
+# One override file for the whole app (AC-06-12): ISO short names everywhere, except where the file gives
+# another display name. dbt loads the same file as the seed
 # `place_overrides` (pipeline/dbt/dbt_project.yml), so dim_place and the staged country names read the
 # same values.
-# Columns: iso2, display_name (empty = keep the ISO short name), alt_names (";"-separated search terms), note.
+# Columns: iso2, display_name (empty = keep the ISO short name), alt_names (";"-separated search terms),
+# flag (empty = the flag for the code; "none" = no flag), note.
 PLACE_OVERRIDES_CSV = PIPELINE_DIR.parent / "data" / "seed" / "places" / "place_overrides.csv"
 
 
@@ -59,7 +59,6 @@ SYNONYMS: dict[str, str] = {
     # pre-division Korea: mapped to KR, as the old matcher grouped all Korea labels together
     "korean empire": "KR", "joseon": "KR", "goryeo": "KR", "goguryeo": "KR", "buyeo": "KR",
     "fourth republic of south korea": "KR", "korea under japanese rule": "KR",
-    # Hong Kong / Macao / Taipei keep their own codes
     "british hong kong": "HK", "portuguese macau": "MO", "taiwan island": "TW",
     "taiwan under japanese rule": "TW", "tainan": "TW", "taichung": "TW", "hsinchu city": "TW",
     "yilan county": "TW", "changhua county": "TW", "daxi district": "TW",
@@ -184,7 +183,7 @@ def classify(name: str | None) -> tuple[str, str | None, frozenset[str]]:
 
 
 def display_name(iso2: str) -> str:
-    """Name shown to users for an ISO alpha-2 code (Olympic usage for HK, MO, TW)."""
+    """Name shown to users for an ISO alpha-2 code: the override if the file has one, else the ISO short name."""
     code = iso2.upper()
     if code in DISPLAY_OVERRIDES:
         return DISPLAY_OVERRIDES[code]

@@ -11,20 +11,21 @@ import { norm, startsAtWord } from "./text";
 export interface PlaceRow {
   iso2: string;
   display_name: string;
-  flag_emoji: string;
+  /** Null when the places table gives the place no flag. */
+  flag_emoji: string | null;
   alt_names: readonly string[];
 }
 
 export interface PlaceHit {
   iso2: string;
   displayName: string;
-  flag: string;
+  flag: string | null;
 }
 
 /**
  * Rank of a name against the typed text: 0 equal, 1 starts with it, 2 a later word starts with it, null no match.
- * Spacing is ignored, so "hongkong" finds "Hong Kong, China" and "kongchina" finds it from a later word; never
- * from the middle of a word (issue 173).
+ * Spacing is ignored, so "southkorea" finds "South Korea" and "korea" finds it from a later word; never from the
+ * middle of a word (issue 173).
  */
 function rankName(name: string, q: string): number | null {
   const n = norm(name);

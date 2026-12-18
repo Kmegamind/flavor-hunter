@@ -155,7 +155,7 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
           {selected.map((p) => (
             <ListRow
               key={p.iso2}
-              leading={<PlaceMark iso2={p.iso2} flag={p.flag} className="text-title-3" />}
+              leading={<PlaceMark flag={p.flag} className="text-title-3" />}
               title={p.displayName}
               trailing={
                 <button
@@ -186,7 +186,7 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
           {shown.map((p) => (
             <ListRow
               key={p.iso2}
-              leading={<PlaceMark iso2={p.iso2} flag={p.flag} className="text-title-3" />}
+              leading={<PlaceMark flag={p.flag} className="text-title-3" />}
               title={p.displayName}
               selection={{ kind: "checkbox", checked: chosen.has(p.iso2), onCheckedChange: (on) => setHome(p.iso2, on) }}
             />

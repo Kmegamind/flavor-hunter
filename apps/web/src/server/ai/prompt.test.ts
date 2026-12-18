@@ -19,7 +19,7 @@ const schema = {
 
 const goodContext: PromptContext = {
   dishes: [{ id: "dish-mapo-tofu", name: "Mapo tofu", place: "Sichuan, China", topFlavours: ["numbing", "spicy"] }],
-  homePlaces: ["Chinese Taipei"],
+  homePlaces: ["Mexico"],
   favourites: ["Beef noodle soup"],
   ruleNames: ["No pork"],
   hungerLevel: "Hungry",

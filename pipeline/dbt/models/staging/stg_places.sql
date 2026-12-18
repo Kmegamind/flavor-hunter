@@ -6,6 +6,7 @@ select
     c.display_name        as staged_display_name,
     o.display_name        as override_display_name,
     coalesce(string_to_array(nullif(o.alt_names, ''), ';'), '{}'::text[]) as alt_names,
+    coalesce(o.flag = 'none', false) as no_flag,
     c.n_catalog           as n_catalog_dishes,
     c.n_worldcuisines     as n_wc_dishes,
     c.n_wikidata          as n_wd_items

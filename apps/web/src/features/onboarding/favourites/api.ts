@@ -45,10 +45,10 @@ export interface FavouritesApi {
   cards(favourites: readonly FavouriteAnswer[]): Promise<(FavouriteCard | null)[]>;
 }
 
-/** A place mark from the server: Chinese Taipei never shows a flag emoji (DESIGN 5.15). */
+/** A place from the server, as the places table gives it (AC-06-12). */
 function place(raw: { iso2: string; displayName: string; flag: string | null } | null | undefined): FavouritePlace | null {
   if (!raw) return null;
-  return { iso2: raw.iso2, displayName: raw.displayName, flag: raw.iso2 === "TW" ? null : raw.flag };
+  return { iso2: raw.iso2, displayName: raw.displayName, flag: raw.flag };
 }
 
 /** The row shown for a suggestion until the server's row (with flavour words) arrives. */
@@ -63,7 +63,7 @@ export function suggestionCard(s: Suggestion): FavouriteCard {
   };
 }
 
-type RawSuggestion = Omit<Suggestion, "place"> & { place: { iso2: string; displayName: string; flag: string } | null };
+type RawSuggestion = Omit<Suggestion, "place"> & { place: { iso2: string; displayName: string; flag: string | null } | null };
 
 function suggestions(raw: unknown): Suggestion[] {
   return Array.isArray(raw) ? (raw as RawSuggestion[]).map((s) => ({ ...s, place: place(s.place) })) : [];

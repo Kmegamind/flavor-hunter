@@ -15,7 +15,7 @@ Date: 2026-12-17 · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 
    | `fuzzy_review` | Similarity 80–90, or ≥ 90 but countries disagree |
    | `related_contains` | Not the same dish: one name's words are contained in the other's ("Risotto alla milanese" ↔ "Risotto"), same country. Reported separately, **never counted as overlap**. |
 
-   Country was used as a tie-breaker (when several WC rows fit, the one from the same country wins) and as a sanity check. Our country comes from the prototype's per-dish `co` code (`pkg/data/fh-data.extracted.json`); Hong Kong / Macau / Taiwan were grouped with China, and England / Scotland / Wales with the UK, because the two datasets draw those lines differently.
+   Country was used as a tie-breaker (when several WC rows fit, the one from the same country wins) and as a sanity check. Our country comes from the prototype's per-dish `co` code (`pkg/data/fh-data.extracted.json`); where the two datasets file the same area under different countries (e.g. England / Scotland / Wales vs the UK), countries were compared at the coarser level, because the two datasets draw those lines differently.
 3. **Checked by hand** a random sample of 50 pairs per tier (250 pairs) and labelled each one *same dish*, *variant* (parent/child or regional version of the same dish), *component* (WC row is only an ingredient of our dish) or *wrong*.
 4. **Recall spot check:** 40 random dishes we left unmatched were compared against their three most similar WC names by eye.
 

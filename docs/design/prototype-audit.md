@@ -232,7 +232,7 @@ These are not style questions; the two sources disagree on behaviour or naming. 
 | D3 | Passport outline stamps | Outline stamps for Curious dishes | Outline stamps for Want to try (design.md 8.3) | Follow D2. |
 | D4 | Heat levels | 5 (Not spicy, Mild, Medium, Hot, Extra hot) + a Numbing choice | 4 (Mild, Medium, Hot, Bring it), no numbing | Keep the prototype's 5 + numbing (more precise, already coded). |
 | D5 | Dietary rules | 12: 9 allergens + Vegetarian, Vegan, Halal | PRD / decisions: 13 incl. **No pork** | Add No pork. |
-| D6 | Place names | Country table uses e.g. "Taiwan", "Hong Kong" | decisions.md: Olympic (IOC) naming, e.g. "Chinese Taipei", "Hong Kong, China" | Apply the IOC list everywhere a place is named (origin line, Passport, home picker). |
+| D6 | Place names | Country table builds its own names | decisions.md: names come from the one places table | Use the `places` table everywhere a place is named (origin line, Passport, home picker). |
 | D7 | Recipe | AI recipe on the back of the card, adjustable | "See recipe" text link (design.md 7.4) | Keep the AI recipe, as a pushed screen (R1). |
 | D8 | Today first screen | Hunger tiles with emoji, no helper line | Segmented control + helper line | Segmented control + helper line (T1, T2). |
 | D9 | My Taste content | My rules inline; no bands | Bands, ledger, passport; rules not on this page | Bands + rules summary row + ledger + passport (M4, M7). |

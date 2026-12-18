@@ -26,19 +26,19 @@ import {
 const USER = "00000000-0000-4000-a000-00000000000a";
 const CUSTOM_ID = "11111111-1111-4111-8111-111111111111";
 
-const PLACES = placeIndex([{ iso2: "TW", display_name: "Chinese Taipei", flag_emoji: "🇹🇼", alt_names: [] }]);
+const PLACES = placeIndex([{ iso2: "JP", display_name: "Japan", flag_emoji: "\u{1F1EF}\u{1F1F5}", alt_names: [] }]);
 const DISHES = buildDishIndex(
-  [{ dish_id: "EA-TW-001", canonical_name: "Beef noodle soup", variant_label: null, country_code: "TW" }],
+  [{ dish_id: "EA-JP-001", canonical_name: "Ramen", variant_label: null, country_code: "JP" }],
   [],
 );
 
 const flavour = Object.fromEntries(FLAVOUR_DIMENSIONS.map((d, i) => [d, (i % 5) / 5])) as LlmDish["flavour"];
 
 const LLM_DISH: LlmDish = {
-  name: "Lu rou fan",
-  native_name: "\u6ef7\u8089\u98ef" /* lu rou fan, escaped: committed text is English-only */,
-  native_language: "zh-Hant",
-  country_code: "TW",
+  name: "Oyakodon",
+  native_name: "\u89aa\u5b50\u4e3c" /* oyakodon, escaped: committed text is English-only */,
+  native_language: "ja",
+  country_code: "JP",
   description: "Soy-braised minced pork belly spooned over rice.",
   ingredients: {
     base: [{ ingredient: "Soy sauce", prominence: 0.6, drives: ["salty", "umami"], optional: false }],
@@ -51,7 +51,7 @@ const LLM_DISH: LlmDish = {
 const found: LookupOutput = { status: "found", dish: LLM_DISH, candidates: [] };
 
 function candidate(n: number) {
-  return { name: `Candidate ${n}`, native_name: null, country_code: "TW", description: `Dish number ${n}.` };
+  return { name: `Candidate ${n}`, native_name: null, country_code: "JP", description: `Dish number ${n}.` };
 }
 
 let ai: ReturnType<typeof vi.fn<LookupDeps["ai"]>>;
@@ -65,7 +65,7 @@ function aiReturns(data: LookupOutput): void {
 function deps(over: Partial<LookupDeps> = {}): LookupDeps {
   return {
     userId: async () => USER,
-    homes: async () => ["TW"],
+    homes: async () => ["JP"],
     dishIndex: async () => DISHES,
     places: async () => PLACES,
     ai,
@@ -97,7 +97,7 @@ beforeEach(() => {
 
 describe("request checks", () => {
   it("refuses a signed-out caller without calling the AI", async () => {
-    const res = await lookupResponse(post({ text: "lu rou fan" }), deps({ userId: async () => null }));
+    const res = await lookupResponse(post({ text: "oyakodon" }), deps({ userId: async () => null }));
     expect(res.status).toBe(401);
     expect(ai).not.toHaveBeenCalled();
   });
@@ -108,8 +108,8 @@ describe("request checks", () => {
     ["text not a string", { text: 3 }],
     ["text too short", { text: " a " }],
     ["text too long", { text: "x".repeat(MAX_LOOKUP_TEXT + 1) }],
-    ["a pick without a name", { text: "rice", pick: { countryCode: "TW" } }],
-    ["a pick with a bad country code", { text: "rice", pick: { name: "Lu rou fan", countryCode: "Taiwan" } }],
+    ["a pick without a name", { text: "rice", pick: { countryCode: "JP" } }],
+    ["a pick with a bad country code", { text: "rice", pick: { name: "Oyakodon", countryCode: "Japan" } }],
   ])("answers 400 for %s", async (_label, body) => {
     const res = await lookupResponse(post(body), deps());
     expect(res.status).toBe(400);
@@ -119,16 +119,16 @@ describe("request checks", () => {
 
 describe("catalog first (AC-08-07)", () => {
   it("a confident catalog match skips the LLM and stores nothing", async () => {
-    const res = await lookupResponse(post({ text: "beef noodle soup" }), deps());
+    const res = await lookupResponse(post({ text: "ramen" }), deps());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       outcome: "catalog",
       results: [
         {
-          dishId: "EA-TW-001",
-          name: "Beef noodle soup",
+          dishId: "EA-JP-001",
+          name: "Ramen",
           variantLabel: null,
-          place: { iso2: "TW", displayName: "Chinese Taipei", flag: "🇹🇼" },
+          place: { iso2: "JP", displayName: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },
           tier: "exact",
         },
       ],
@@ -139,7 +139,7 @@ describe("catalog first (AC-08-07)", () => {
 
   it("a type-ahead (partial) match is not confident, so the LLM is asked", async () => {
     aiReturns({ status: "not_found", dish: null, candidates: [] });
-    await lookupResponse(post({ text: "beef noo" }), deps());
+    await lookupResponse(post({ text: "rame" }), deps());
     expect(ai).toHaveBeenCalledOnce();
   });
 });
@@ -147,24 +147,24 @@ describe("catalog first (AC-08-07)", () => {
 describe("found (AC-08-08)", () => {
   it("asks the LLM with only the typed text and the user's homes, as a lookup call", async () => {
     aiReturns(found);
-    await lookupResponse(post({ text: "  lu rou fan  " }), deps());
+    await lookupResponse(post({ text: "  oyakodon  " }), deps());
     const request = ai.mock.calls[0][0] as AiRequest<LookupOutput>;
     expect(request.kind).toBe("lookup");
-    expect(request.context).toEqual({ favourites: ["lu rou fan"], homePlaces: ["TW"] });
+    expect(request.context).toEqual({ favourites: ["oyakodon"], homePlaces: ["JP"] });
     expect(JSON.stringify(request.context)).not.toContain(USER);
     expect(request.schema).toBe(LOOKUP_SCHEMA);
   });
 
   it("stores a user-only provisional dish with the 17-dim estimate and ingredients by tier", async () => {
     aiReturns(found);
-    const res = await lookupResponse(post({ text: "lu rou fan" }), deps());
+    const res = await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(saved).toHaveLength(1);
     const input = saved[0];
     expect(input).toEqual({
-      name: "Lu rou fan",
-      nativeName: "\u6ef7\u8089\u98ef",
-      nativeLanguage: "zh-Hant",
-      countryCode: "TW",
+      name: "Oyakodon",
+      nativeName: "\u89aa\u5b50\u4e3c",
+      nativeLanguage: "ja",
+      countryCode: "JP",
       description: "Soy-braised minced pork belly spooned over rice.",
       flavourGrammar: {
         base: [{ ingredient: "soy sauce", prominence: 0.6, drives: ["salty", "umami"] }],
@@ -180,10 +180,10 @@ describe("found (AC-08-08)", () => {
       outcome: "found",
       customDish: {
         id: CUSTOM_ID,
-        name: "Lu rou fan",
-        nativeName: "\u6ef7\u8089\u98ef",
-        nativeLanguage: "zh-Hant",
-        countryCode: "TW",
+        name: "Oyakodon",
+        nativeName: "\u89aa\u5b50\u4e3c",
+        nativeLanguage: "ja",
+        countryCode: "JP",
         description: "Soy-braised minced pork belly spooned over rice.",
         source: "llm_lookup",
       },
@@ -192,15 +192,15 @@ describe("found (AC-08-08)", () => {
   });
 
   it("drops a native name that only repeats the English name, and its language", async () => {
-    aiReturns({ ...found, dish: { ...LLM_DISH, native_name: "lu rou fan", native_language: "en" } });
-    await lookupResponse(post({ text: "lu rou fan" }), deps());
+    aiReturns({ ...found, dish: { ...LLM_DISH, native_name: "oyakodon", native_language: "en" } });
+    await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(saved[0].nativeName).toBeNull();
     expect(saved[0].nativeLanguage).toBeNull();
   });
 
   it("treats `found` without a dish as a failed call", async () => {
     aiReturns({ status: "found", dish: null, candidates: [] });
-    const res = await lookupResponse(post({ text: "lu rou fan" }), deps());
+    const res = await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(await res.json()).toEqual({ outcome: "error" });
     expect(saved).toEqual([]);
     expect(events).toEqual([{ name: "favourite_added", props: { source: "lookup", lookup_outcome: "error" } }]);
@@ -209,7 +209,7 @@ describe("found (AC-08-08)", () => {
   it("answers error, without internals, when the custom dish cannot be stored", async () => {
     aiReturns(found);
     const res = await lookupResponse(
-      post({ text: "lu rou fan" }),
+      post({ text: "oyakodon" }),
       deps({ saveCustomDish: async () => Promise.reject(new Error("insert failed: secret detail")) }),
     );
     expect(res.status).toBe(200);
@@ -230,7 +230,7 @@ describe("ambiguous and not found (AC-08-09)", () => {
     expect(body.candidates[0]).toEqual({
       name: "Candidate 1",
       nativeName: null,
-      countryCode: "TW",
+      countryCode: "JP",
       description: "Dish number 1.",
     });
     expect(saved).toEqual([]);
@@ -253,7 +253,7 @@ describe("ambiguous and not found (AC-08-09)", () => {
 
   it("a picked candidate is checked against the catalog first", async () => {
     const res = await lookupResponse(
-      post({ text: "noodles", pick: { name: "Beef noodle soup", countryCode: "TW" } }),
+      post({ text: "noodles", pick: { name: "Ramen", countryCode: "JP" } }),
       deps(),
     );
     expect((await res.json()).outcome).toBe("catalog");
@@ -262,19 +262,19 @@ describe("ambiguous and not found (AC-08-09)", () => {
 
   it("a picked candidate is looked up as that exact dish and stored when found", async () => {
     aiReturns(found);
-    const res = await lookupResponse(post({ text: "rice", pick: { name: "Lu rou fan", countryCode: "TW" } }), deps());
+    const res = await lookupResponse(post({ text: "rice", pick: { name: "Oyakodon", countryCode: "JP" } }), deps());
     const request = ai.mock.calls[0][0] as AiRequest<LookupOutput>;
     expect(request.context).toEqual({
       favourites: ["rice"],
-      homePlaces: ["TW"],
-      dishes: [{ name: "Lu rou fan", countryCode: "TW" }],
+      homePlaces: ["JP"],
+      dishes: [{ name: "Oyakodon", countryCode: "JP" }],
     });
     expect((await res.json()).outcome).toBe("found");
   });
 
   it("a picked candidate that comes back ambiguous again is not_found (no endless Which one?)", async () => {
     aiReturns({ status: "ambiguous", dish: null, candidates: [candidate(1), candidate(2)] });
-    const res = await lookupResponse(post({ text: "rice", pick: { name: "Lu rou fan", countryCode: null } }), deps());
+    const res = await lookupResponse(post({ text: "rice", pick: { name: "Oyakodon", countryCode: null } }), deps());
     expect(await res.json()).toEqual({ outcome: "not_found" });
   });
 });
@@ -282,7 +282,7 @@ describe("ambiguous and not found (AC-08-09)", () => {
 describe("AI failures", () => {
   it.each(["timeout", "invalid", "error"] as const)("a %s call answers error and logs it", async (outcome) => {
     ai.mockResolvedValue({ ok: false, outcome, data: { status: "not_found", dish: null, candidates: [] } });
-    const res = await lookupResponse(post({ text: "lu rou fan" }), deps());
+    const res = await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ outcome: "error" });
     expect(events).toEqual([{ name: "favourite_added", props: { source: "lookup", lookup_outcome: "error" } }]);
@@ -294,7 +294,7 @@ describe("AI failures", () => {
       outcome: "unauthenticated",
       data: { status: "not_found", dish: null, candidates: [] },
     } as AiResult<LookupOutput>);
-    const res = await lookupResponse(post({ text: "lu rou fan" }), deps());
+    const res = await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(res.status).toBe(401);
   });
 

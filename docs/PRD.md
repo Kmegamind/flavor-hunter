@@ -77,7 +77,7 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 | 03 | Swipe: Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
 | 04 | Feedback and learning: "How was it?", Loved / Fine / Not for me, reason chips | Build | [`features/04-feedback.md`](features/04-feedback.md) |
 | 05 | My Taste: identity card and level, tolerance bands, ledger with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
-| 06 | Passport: stamps from Eat this, counted by place (country or territory, Olympic naming) | Build | [`features/06-passport.md`](features/06-passport.md) |
+| 06 | Passport: stamps from Eat this, counted by place (country or territory) | Build | [`features/06-passport.md`](features/06-passport.md) |
 | 07 | Dietary rules and safety | Build (must) | [`features/07-dietary-safety.md`](features/07-dietary-safety.md) |
 | 08 | AI dish lookup, recipes and explanations (server-side) | Build | [`features/08-ai.md`](features/08-ai.md) |
 | 09 | Account and privacy: email + Google sign-in, delete account | Build | [`features/09-account-privacy.md`](features/09-account-privacy.md) |
@@ -95,7 +95,7 @@ Main flow for v1: **sign up → onboarding → Today → Eat this → Swipe 10 c
 5. **"Eat this" is the only way to log a meal** and the only source of Passport stamps.
 6. **Home is always on the table:** when a home region is set and an eligible home dish exists, at least one of the picks is a Taste of home pick, and the user can always see where it is.
 7. **Explain like a food writer, never like a model** (vocabulary mapping in design.md §10, carried into DESIGN.md).
-8. **Every culture at full size:** native-script names where known; no "exotic" framing; place names follow the Passport naming rule (Olympic usage).
+8. **Every culture at full size:** native-script names where known; no "exotic" framing; every place name and flag comes from the one places table.
 
 ## 7. Non-functional requirements
 

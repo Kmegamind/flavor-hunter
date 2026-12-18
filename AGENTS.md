@@ -26,7 +26,7 @@ Do not build anything a PRD does not define; ask the owner instead.
 5. "Eat this" is the only way to log a meal and the only source of Passport stamps.
 6. When a home region is set and an eligible home dish exists, at least one pick is a Taste of home pick.
 7. Explain like a food writer, never like a model.
-8. Every culture at full size; place names follow Olympic usage ("Chinese Taipei", "Hong Kong, China", "Macao, China").
+8. Every culture at full size; every place name and flag comes from the one places table (AC-06-12).
 9. Every dish keeps its native name in its original script and language (any language) next to the shared English name, as catalog data in the database. Search matches English names, native names and aliases in any script; the AI lookup is only for dishes the catalog lacks.
 
 ## The owner

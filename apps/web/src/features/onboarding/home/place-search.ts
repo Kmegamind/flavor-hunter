@@ -8,7 +8,7 @@
 export interface PlaceOption {
   readonly iso2: string;
   readonly displayName: string;
-  readonly flag: string;
+  readonly flag: string | null;
 }
 
 /** Places matching `text`, best first; every place for empty text. Throws when the server cannot answer. */
@@ -21,7 +21,7 @@ function isPlace(value: unknown): value is PlaceOption {
     v !== null &&
     typeof v.iso2 === "string" &&
     typeof v.displayName === "string" &&
-    typeof v.flag === "string"
+    (typeof v.flag === "string" || v.flag === null)
   );
 }
 

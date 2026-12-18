@@ -33,7 +33,7 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 **Step 1 · Where's home?**
 
 - AC-01-05: Given step 1, when the user types in the search field, then the place list filters by name and common alternative names (e.g. "Korea" finds South Korea), and each row shows flag + name.
-- AC-01-06: Given the place list, when places are shown, then names follow the Passport naming rule (06), e.g. "Chinese Taipei", "Hong Kong, China", "Macao, China".
+- AC-01-06: Given the place list, when places are shown, then each name is the display name from the places table (06, AC-06-12).
 - AC-01-07: Given the user selects two or more places, then all are kept as homes, listed in a "Selected" section, each removable.
 - AC-01-08: Given step 1, an optional first-name field is shown; when it is left empty, then the app never shows a name (greeting and reveal use neutral wording).
 - AC-01-09: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home. You can add one in My Taste."; Continue is disabled until a place is selected.
