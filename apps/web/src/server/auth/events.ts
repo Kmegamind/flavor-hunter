@@ -32,19 +32,32 @@ export function isFirstSignIn(user: Omit<SignedInUser, "id">): boolean {
   return Math.abs(signedIn - confirmed) <= FIRST_SIGN_IN_WINDOW_MS;
 }
 
-export function authEventFor(user: SignedInUser, method: SignInMethod): AuthEvent {
+/**
+ * The event for this sign-in. `hasEarlierEvents`: the user already has rows in app_events, so this sign-in did
+ * not create the account, whatever the timestamps say (a second sign-in can follow sign-up within seconds).
+ */
+export function authEventFor(user: SignedInUser, method: SignInMethod, hasEarlierEvents = false): AuthEvent {
   return {
-    name: isFirstSignIn(user) ? "sign_up_completed" : "sign_in",
+    name: !hasEarlierEvents && isFirstSignIn(user) ? "sign_up_completed" : "sign_in",
     userId: user.id,
     props: { method },
   };
 }
 
 /**
- * Writes the event to public.app_events through logEvent (issue #31). Pass supabaseEventStore() of the signed-in
- * user's client. Never throws: a lost event must not block sign-in.
+ * Records this sign-in in public.app_events through logEvent (issue #31): `sign_up_completed` for the sign-in that
+ * created the account, otherwise `sign_in`, with props `{ method }` only. Pass supabaseEventStore() of the signed-in
+ * user's own client, so row level security applies. Never throws: a lost event must not block sign-in.
  */
-export async function recordAuthEvent(store: EventStore, event: AuthEvent): Promise<void> {
+export async function recordSignIn(store: EventStore, user: SignedInUser, method: SignInMethod): Promise<void> {
+  let hasEarlierEvents = false;
+  try {
+    hasEarlierEvents = (await store.lastEvent(user.id)) !== null;
+  } catch (err) {
+    // Fall back to the timestamps alone.
+    console.error("reading earlier events before sign-in failed:", err instanceof Error ? err.message : err);
+  }
+  const event = authEventFor(user, method, hasEarlierEvents);
   try {
     await logEvent(store, { userId: event.userId, eventName: event.name, props: event.props });
   } catch (err) {
