@@ -1,0 +1,55 @@
+# PR status (issue #154): label open PRs that are behind main or conflict with it, so the owner sees in the
+# GitHub web UI which PRs must be rebased before merging. The logic lives in .github/scripts/pr-status.mjs
+# (unit tested); this file only wires it up.
+#
+# It never pushes, updates a branch or merges. Pushes made with GITHUB_TOKEN do not start CI, so a bot rebase
+# would leave a PR with no checks. Rebasing stays manual (.claude/skills/rebase-pr/SKILL.md).
+name: PR status
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+# Least privilege: read code and compare commits, write labels and comments on PRs. Nothing else.
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-status-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: pr-status (needs-rebase label)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Unit tests for the decision logic
+        run: node --test .github/scripts/*.test.mjs
+
+      - name: Lint this workflow (actionlint, pinned image)
+        if: github.event_name == 'pull_request'
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color .github/workflows/pr-status.yml
+
+      # A PR from a fork gets a read-only token, so it cannot be labelled from its own event;
+      # the next push to main labels it instead.
+      - name: Label PRs that are behind or conflicting
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        run: node .github/scripts/pr-status.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

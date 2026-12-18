@@ -114,11 +114,9 @@
   --blur-bar: 20px;
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
-}
 
-/* Motion and image-tile tokens: not Tailwind namespaces, used as var(--...) (DESIGN 4.5, 4.6). */
-:root {
-  color-scheme: light dark;
+  /* Motion and image-tile tokens (DESIGN 4.5, 4.6). Not Tailwind utility namespaces: components use them as
+     var(--...); they sit in @theme so every token is declared, and emitted, in one place. */
   --duration-fast: 150ms;
   --duration-base: 200ms;
   --duration-swipe: 250ms;
@@ -128,6 +126,11 @@
   --duration-toast: 5000ms;
   --tile-saturation: 92%;
   --tile-lightness: 95%;
+}
+
+/* Native controls, scrollbars and the canvas follow the same light/dark choice as the tokens. */
+:root {
+  color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
