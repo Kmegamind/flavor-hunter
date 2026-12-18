@@ -41,6 +41,17 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Fails if an Anthropic key or a Supabase secret key ends up in what the browser downloads.
+      # Patterns need key-length tails, so a bare prefix in code (e.g. a startsWith check) is not a hit.
+      - name: No secret keys in the client bundle
+        run: |
+          pattern='sk-ant-[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{16,}'
+          if grep -rlE "$pattern" .next/static; then
+            echo "::error::A secret key pattern was found in the client bundle (files above). Keys belong in server-only code."
+            exit 1
+          fi
+          echo "No secret key patterns in .next/static."
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
@@ -138,6 +149,49 @@ jobs:
 
       - name: dbt build on the seed catalog (staging models + tests)
         run: uv run --project pipeline flavor-pipeline dbt build
+
+  secrets:
+    name: secrets (gitleaks over full git history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # sha256 of gitleaks_8.30.1_linux_x64.tar.gz from the release's checksums.txt.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # scan every commit, not just the tip
+
+      # The pinned release binary, checksum-verified (no third-party action, no licence key needed).
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP" gitleaks
+          rm gitleaks.tar.gz
+
+      # Default rules (Anthropic keys included) plus Supabase's sb_secret_ keys, which the defaults
+      # only catch next to a KEY= name. Test files use keys containing FAKEfake; those are allowed.
+      - name: Scan git history for secrets
+        run: |
+          cat > "$RUNNER_TEMP/gitleaks.toml" <<'TOML'
+          [extend]
+          useDefault = true
+
+          [[rules]]
+          id = "supabase-secret-key"
+          description = "Supabase secret API key"
+          regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+          keywords = ["sb_secret_"]
+
+          [[rules.allowlists]]
+          description = "Obviously fake keys used in tests"
+          regexTarget = "match"
+          regexes = ['''FAKEfake''']
+          TOML
+          "$RUNNER_TEMP/gitleaks" git --config "$RUNNER_TEMP/gitleaks.toml" --redact --verbose --no-banner .
 
   docs:
     name: docs (English-only check)
