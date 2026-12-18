@@ -32,6 +32,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Each migration needs its own 14-digit version (YYYYMMDDHHMMSS_name.sql); parallel PRs once reused one.
+      - name: Migration versions are unique
+        run: node ../../scripts/check_migration_versions.mjs ../../supabase/migrations
+
       # Local Supabase stack (Docker), never the real project: applies supabase/migrations/ and
       # supabase/seed.sql (test users A and B). Only the services tests need: Postgres, Auth, REST, API gateway,
       # and the Mailpit mail catcher (e2e/auth.spec.ts reads the sign-in link from it).
@@ -72,19 +76,13 @@ jobs:
           # Fake canary values (not real keys). Server code reads them only at request time, so the
           # build ignores them; if code ever pulled them into client JS, the next step would find them.
           SUPABASE_SECRET_KEY: sb_secret_FAKEfakeCIcanary000000000
-          ANTHROPIC_API_KEY: sk-ant-FAKEfakeCIcanaryCIcanary0000
+          DEEPSEEK_API_KEY: sk-FAKEfakeCIcanary0000000000000000
 
-      # Fails if an Anthropic key or a Supabase secret key ends up in what the browser downloads.
+      # Fails if a DeepSeek-style key (sk-...) or a Supabase secret key ends up in what the browser downloads.
       # Patterns need key-length tails, so a bare prefix in code (e.g. a startsWith check) is not a hit.
+      # Prints file names only, never the matched text (scripts/scan_client_bundle.mjs).
       - name: No secret keys in the client bundle
-        run: |
-          test -d .next/static || { echo "::error::.next/static is missing; did the build run?"; exit 1; }
-          pattern='sk-ant-[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{16,}'
-          if grep -rlE "$pattern" .next/static; then
-            echo "::error::A secret key pattern was found in the client bundle (files above). Keys belong in server-only code."
-            exit 1
-          fi
-          echo "No secret key patterns in .next/static."
+        run: node ../../scripts/scan_client_bundle.mjs .next/static
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
