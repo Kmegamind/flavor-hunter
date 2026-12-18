@@ -2,6 +2,8 @@
 
 import { useId, type ComponentType } from "react";
 
+import { HeatStepBody, RulesStepBody } from "../rules/rules-steps";
+
 import type { OnboardingAnswers, StepNumber } from "./answers";
 
 /**
@@ -51,7 +53,7 @@ function HomeStepStub({ answers, onChange }: StepBodyProps) {
   );
 }
 
-/** Steps 2-4 stubs: no controls yet; their answers keep what is saved (or the defaults). */
+/** Step 2 stub: no controls yet; its answers keep what is saved (or the defaults). */
 function EmptyStepStub() {
   return null;
 }
@@ -59,6 +61,6 @@ function EmptyStepStub() {
 export const STEPS: Readonly<Record<StepNumber, StepDefinition>> = {
   1: { step: 1, title: "Where's home?", primaryLabel: "Continue", Body: HomeStepStub },
   2: { step: 2, title: "Your top 3 dishes", primaryLabel: "Continue", Body: EmptyStepStub },
-  3: { step: 3, title: "Anything you can't eat?", primaryLabel: "Continue", Body: EmptyStepStub },
-  4: { step: 4, title: "How do you handle heat?", primaryLabel: "Build my taste", Body: EmptyStepStub },
+  3: { step: 3, title: "Anything you can't eat?", primaryLabel: "Continue", Body: RulesStepBody },
+  4: { step: 4, title: "How do you handle heat?", primaryLabel: "Build my taste", Body: HeatStepBody },
 };

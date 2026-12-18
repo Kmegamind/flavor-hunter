@@ -2,6 +2,7 @@ import type { IconWeight } from "@phosphor-icons/react";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
+import { Pepper } from "@phosphor-icons/react/dist/ssr/Pepper";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
@@ -19,7 +20,8 @@ export type IconName =
   | "exclamationmark.triangle"
   | "fork.knife"
   | "tray"
-  | "plus";
+  | "plus"
+  | "pepper";
 
 const ICONS: Record<IconName, typeof Check> = {
   "chevron.right": CaretRight,
@@ -28,6 +30,7 @@ const ICONS: Record<IconName, typeof Check> = {
   "fork.knife": ForkKnife,
   tray: Tray,
   plus: Plus,
+  pepper: Pepper,
 };
 
 /**

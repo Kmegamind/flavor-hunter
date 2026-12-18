@@ -4,10 +4,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { OnboardingScreen } from "@/features/onboarding/flow/onboarding-screen";
+import { RulesCoverageProvider } from "@/features/rules/coverage-context";
 import { pageTitle } from "@/lib/site";
 import { TODAY_PATH } from "@/server/auth/route-after-sign-in";
 import { loadOnboarding, recordOnboardingStarted } from "@/server/onboarding/flow";
 import { supabaseOnboardingEvents, supabaseOnboardingStore } from "@/server/onboarding/supabase-store";
+import { getIncompleteCoverageRules } from "@/server/rules/coverage";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 import { PlaceholderCard } from "@/ui";
 
@@ -25,7 +27,8 @@ export default function OnboardingPage() {
 /**
  * Reads the signed-in user's saved progress on every request, so the flow resumes at the same step with the answers
  * kept on any device (AC-01-03); a user who finished onboarding goes to Today and never sees it again (AC-01-04).
- * Logs onboarding_started once per onboarding.
+ * Logs onboarding_started once per onboarding. Also reads which rules still have incomplete catalog coverage, for
+ * the step-3 footnote (AC-01-19).
  */
 async function SavedOnboarding() {
   await connection(); // per request, whatever the build-time environment
@@ -36,7 +39,14 @@ async function SavedOnboarding() {
 
   const state = await loadOnboarding(supabaseOnboardingStore(supabase), userId);
   if (state.completed) redirect(TODAY_PATH);
-  await recordOnboardingStarted(supabaseOnboardingEvents(supabase), userId);
+  const [incompleteRules] = await Promise.all([
+    getIncompleteCoverageRules(),
+    recordOnboardingStarted(supabaseOnboardingEvents(supabase), userId),
+  ]);
 
-  return <OnboardingScreen initialStep={state.step} initialAnswers={state.answers} />;
+  return (
+    <RulesCoverageProvider incomplete={incompleteRules}>
+      <OnboardingScreen initialStep={state.step} initialAnswers={state.answers} />
+    </RulesCoverageProvider>
+  );
 }
