@@ -1,6 +1,6 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, all.
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, all, export-catalog.
 """
 
 import argparse
@@ -36,6 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_load = sub.add_parser("load", help="truncate + COPY every staging CSV into its raw.* table (one transaction)")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
     p_all = sub.add_parser("all", help="end to end: fetch -> stage -> migrate -> load -> dbt build")
+    p_exp = sub.add_parser("export-catalog",
+                           help="write the published catalog (dim_dish + dish_dietary marts) as JSON for the "
+                                "web app's 8,192 rule-set eligibility test")
+    p_exp.add_argument("--out", required=True, help="output JSON file (a build artefact: keep it out of git)")
     for p in (p_run, p_fetch, p_all):
         p.add_argument("--refresh", action="store_true", help="re-download even if raw files exist")
         p.add_argument("--offline", action="store_true", help="never use the network; fail if files missing")
@@ -43,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_dbt, p_all):
+    for p in (p_mig, p_load, p_dbt, p_all, p_exp):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -130,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "load":
             _load(url, cfg)
+            return 0
+        if args.cmd == "export-catalog":
+            from flavor_pipeline.export_catalog import export_catalog
+
+            summary = export_catalog(url, args.out)
+            counts = ", ".join(f"{k} {v:,}" for k, v in summary["status_counts"].items())
+            print(f"export-catalog: {summary['n_dishes']:,} dishes x 13 rules written to {summary['out']} ({counts})")
             return 0
         from flavor_pipeline.dbt import run_dbt
 

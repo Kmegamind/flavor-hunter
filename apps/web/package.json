@@ -13,6 +13,7 @@
     "test": "vitest run && npm run -s test:db",
     "test:db": "vitest run --config vitest.db.config.mts",
     "test:e2e": "playwright test",
+    "test:catalog": "node scripts/test-catalog.mts",
     "db:start": "supabase start --workdir ../..",
     "db:stop": "supabase stop --workdir ../..",
     "db:status": "supabase status --workdir ../..",
