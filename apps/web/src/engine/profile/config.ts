@@ -3,13 +3,25 @@
 // nothing here hard-codes which dimensions count.
 //
 // Rule (docs/decisions.md): no flavour dimension gets ranking weight until it passes the validation
-// thresholds (AC-11-20 to AC-11-22). So the default weight list is empty; a dimension is added to the
-// stored config only with a recorded pass (or coarse) result.
+// thresholds (AC-11-20 to AC-11-22). The default list (#148, owner decision on PR #136) is the 15 dimensions
+// that passed the LLM self-consistency study (#21, docs/research/2026-12-18-llm-self-consistency.md) minus
+// serving_temp and bitter: 13 dimensions, all at weight 1. PROVISIONAL until the human rating study (AC-11-21).
+// The two "coarse only" dimensions, hardness and elasticity, may rank only through coarse bins (`coarseBins`).
 import { FLAVOUR_DIMENSIONS, HEAT_LEVELS, type FlavourDimension, type HeatLevel } from "../types";
 import type { SignalKind, SignalSource } from "./types";
 
 /** Off the vector until an owner decision (17-dim audit §6, AC-11-23). */
 export const EXCLUDED_FROM_WEIGHTS: readonly FlavourDimension[] = ["serving_temp", "bitter"];
+
+/**
+ * "Coarse only" in the #21 study (0.667 ≤ α < 0.80): usable in 3–4 bins, never as fine values (AC-11-20).
+ * A config that weights one of these without bins is rejected.
+ */
+export const COARSE_ONLY_DIMENSIONS: readonly FlavourDimension[] = ["hardness", "elasticity"];
+
+/** A coarse band has 3 or 4 bins, so 2 or 3 interior edges (AC-11-20). */
+const MIN_BINS = 3;
+const MAX_BINS = 4;
 
 export interface HeatSeed {
   readonly low: number;
@@ -79,12 +91,38 @@ export interface EngineConfig {
   readonly version: string;
   /** Only validated dimensions, each with weight > 0. Absent = no ranking weight. */
   readonly dimensionWeights: Readonly<Partial<Record<FlavourDimension, number>>>;
+  /**
+   * Interior bin edges (strictly ascending, inside (0, 1)) for dimensions that rank only in coarse bands.
+   * Bins are [0, e1), [e1, e2), …, [eN, 1]. A binned dimension compares bins, never fine values (fit.ts).
+   */
+  readonly coarseBins: Readonly<Partial<Record<FlavourDimension, readonly number[]>>>;
   readonly profile: ProfileConstants;
 }
 
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
-  version: "profile-heuristic-0.1.0+weights-none",
-  dimensionWeights: {},
+  version: "profile-heuristic-0.2.0+weights-llm13-provisional",
+  dimensionWeights: {
+    sweet: 1,
+    salty: 1,
+    sour_citrus: 1,
+    sour_ferment: 1,
+    umami: 1,
+    richness: 1,
+    chili_heat: 1,
+    warm_earthy_spice: 1,
+    herbaceous_green: 1,
+    allium_pungent: 1,
+    fracturability: 1,
+    adhesiveness_viscosity: 1,
+    funky_ferment: 1,
+  },
+  // Three bins: low < 0.35 ≤ mid < 0.65 ≤ high. These are the #21 study's pre-registered 4-bin edges without
+  // its "zero" bin (< 0.025), because hardness and elasticity have almost no zeros in the catalog (audit §7a).
+  // Hardness and elasticity carry no weight yet; the bins are ready for when one is approved.
+  coarseBins: {
+    hardness: [0.35, 0.65],
+    elasticity: [0.35, 0.65],
+  },
   profile: DEFAULT_PROFILE_CONSTANTS,
 };
 
@@ -119,7 +157,7 @@ function mergeConstants(defaults: unknown, override: unknown, where: string): un
  */
 export function parseEngineConfig(raw: unknown): EngineConfig {
   if (!isRecord(raw)) throw new Error("engine_config: must be an object");
-  const { version, dimensionWeights, profile } = raw;
+  const { version, dimensionWeights, coarseBins, profile } = raw;
   if (typeof version !== "string" || version.trim() === "") throw new Error("engine_config: version is required");
   if (!isRecord(dimensionWeights)) throw new Error("engine_config: dimensionWeights must be an object");
 
@@ -134,6 +172,13 @@ export function parseEngineConfig(raw: unknown): EngineConfig {
     weights[dim as FlavourDimension] = weight;
   }
 
+  const bins = parseCoarseBins(coarseBins === undefined ? {} : coarseBins);
+  for (const dim of COARSE_ONLY_DIMENSIONS) {
+    if (weights[dim] !== undefined && bins[dim] === undefined) {
+      throw new Error(`engine_config: ${dim} is coarse only (#21) and needs coarseBins to carry weight`);
+    }
+  }
+
   const constants =
     profile === undefined
       ? DEFAULT_PROFILE_CONSTANTS
@@ -144,5 +189,25 @@ export function parseEngineConfig(raw: unknown): EngineConfig {
       throw new Error(`engine_config: heat seed ${level} must satisfy low ≤ sweetSpot ≤ high ≤ 1`);
     }
   }
-  return { version, dimensionWeights: weights, profile: constants };
+  return { version, dimensionWeights: weights, coarseBins: bins, profile: constants };
+}
+
+function parseCoarseBins(raw: unknown): Partial<Record<FlavourDimension, readonly number[]>> {
+  if (!isRecord(raw)) throw new Error("engine_config: coarseBins must be an object");
+  const out: Partial<Record<FlavourDimension, readonly number[]>> = {};
+  for (const [dim, edges] of Object.entries(raw)) {
+    if (!DIMENSION_SET.has(dim)) throw new Error(`engine_config: unknown dimension ${dim} in coarseBins`);
+    if (!Array.isArray(edges) || edges.length + 1 < MIN_BINS || edges.length + 1 > MAX_BINS) {
+      throw new Error(`engine_config: coarseBins.${dim} must give ${MIN_BINS}–${MAX_BINS} bins`);
+    }
+    let previous = 0;
+    for (const e of edges) {
+      if (typeof e !== "number" || !Number.isFinite(e) || e <= previous || e >= 1) {
+        throw new Error(`engine_config: coarseBins.${dim} edges must be strictly ascending inside (0, 1)`);
+      }
+      previous = e;
+    }
+    out[dim as FlavourDimension] = [...(edges as number[])];
+  }
+  return out;
 }

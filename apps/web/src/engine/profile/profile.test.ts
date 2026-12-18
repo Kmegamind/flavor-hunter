@@ -246,11 +246,20 @@ describe("asOf: the profile used for shown picks stays put (AC-04-12)", () => {
 });
 
 describe("weights come from configuration (AC-11-23)", () => {
-  it("gives every dimension weight 0 under the default config", () => {
+  it("carries the default config's 13 weighted dimensions, and weight 0 elsewhere (#148)", () => {
     const p = buildProfile(baseInput(), cfg);
+    expect(p.weightedDimensions).toHaveLength(13);
+    for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(cfg.dimensionWeights[dim] ?? 0);
+    for (const dim of ["serving_temp", "bitter", "hardness", "elasticity"] as const) {
+      expect(p.dimensions[dim].weight).toBe(0);
+    }
+    expect(p.engineVersion).toBe(cfg.version);
+  });
+
+  it("gives every dimension weight 0 under an empty weight list", () => {
+    const p = buildProfile(baseInput(), parseEngineConfig({ version: "none", dimensionWeights: {} }));
     expect(p.weightedDimensions).toEqual([]);
     for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(0);
-    expect(p.engineVersion).toBe(cfg.version);
   });
 
   it("exposes the configured weights and list without changing the bands", () => {
