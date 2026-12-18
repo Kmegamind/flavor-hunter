@@ -4,9 +4,13 @@ Date: 2026-12-18 · Issue #41 · Serves AC-11-24 to AC-11-28 (`docs/features/11-
 (`docs/features/README.md`, accepted in `docs/decisions.md` on 2026-12-17) · Implemented by #99 (rankers),
 #94 (harness), #79 (recruitment), #109 (the run and the write-up)
 
-**Status: draft for owner approval. No evaluation data exists yet.** No rating has been collected, no ranker has
-scored a rated dish, and no LLM call was made for this plan. Once the owner approves, this file is frozen: the commit
-that approves it is cited in the final write-up (#109), and any later change follows §11.
+**Status: approved by the owner on 2026-12-18 (owner decisions at the end). No evaluation data exists yet.** No
+rating has been collected, no ranker has scored a rated dish, and no LLM call was made for this plan. From the merge
+of this file on, it is frozen: the merge commit is cited in the final write-up (#109), and any later change follows §11.
+
+**The app's launch is not gated on this evaluation.** The app launches with the engine as configured at launch. This
+evaluation is a post-launch decision about whether to change `engine_config` (for example `favouriteWeight` = 0),
+made through a follow-up PR (§8.2).
 
 ## 0. In plain words
 
@@ -23,10 +27,11 @@ The rule for what we do with each possible outcome is written below, before any 
 | Main metric | **NDCG@6** over the dishes a person has eaten and rated (Loved 2, Fine 1, Not for me 0) | Accuracy of a predicted rating (the product shows an order, not a number); AUC (ignores position at the top) |
 | Data | The rating study only; onboarding answers in, all ratings held out | In-app feedback as the main set (too little of it, and the full model chose those dishes, which biases the test toward it) |
 | Split | People, not dishes: ⅓ development (may tune), ⅔ evaluation (scored once), by seeded blocks of 3 in sign-up order | Random dish split within a person (lets tuning see every person); a coin flip per person (group sizes could drift far from ⅓ with 30 people) |
-| Sample size | At most 30 raters (about 20 evaluation users); one analysis at the end, no peeking | Collecting "until significant" (inflates false positives); sizing for 80 % power (needs up to about 40 evaluation users even for a +0.10 effect, out of reach for v1) |
+| Sample size | At most 30 raters (about 20 evaluation users); a fixed 4-week window, then one analysis, no peeking, no extension; fewer than 8 analysable evaluation users = descriptive pilot only, no verdict | Collecting "until significant" (inflates false positives); sizing for 80 % power (needs up to about 40 evaluation users even for a +0.10 effect, out of reach for v1) |
 | Confidence intervals | Paired per-user differences, 95 % percentile bootstrap over users, 10,000 resamples, seed 41002; Holm across the 2 comparisons; Wilcoxon as a cross-check | t-interval alone (NDCG differences are bounded and lumpy); BCa (no better at this size, harder to explain) |
 | Success threshold | Minimum useful improvement (MUI) **0.05 NDCG@6** (Q23): about one loved dish moved from 4th to 2nd place in a 10-dish list | 0.02 (too small to notice in the app); 0.10 (would rarely be met even if the engine helps) |
-| If the engine does not win | Ship the simpler ranker (region-only) and report the verdict in words ("inconclusive", never "no effect") | Collect more data until it wins; quietly change the metric |
+| Launch | The app launches with the engine as configured; the evaluation only decides, after launch, whether `engine_config` changes (follow-up PR) | Holding the launch until the study ends (a small friend study should not block the product) |
+| If the engine does not win | Switch to the simpler ranker (region-only: `favouriteWeight` = 0, in-app learning stays on) and report the verdict in words ("inconclusive", never "no effect") | Collect more data until it wins; quietly change the metric |
 
 **Honest expectation (§6):** with about 20 evaluation users the most likely verdict is **inconclusive** unless the
 engine is clearly better (about +0.10 NDCG@6). v1 is a pilot; the plan is built so that a pilot result is still
@@ -140,15 +145,16 @@ me" dish in 5th gives 0.746 (−0.018). A random order of the same list averages
 ## 6. Sample size and what it can show
 
 - **Planned maximum: 30 raters** (AC-11-28), about 10 development and 20 evaluation. Target: at least 15 evaluation
-  users over the 6-dish line (#79).
+  users over the 6-dish line (#79); a recruitment target, not a condition for scoring.
 - **Collection window:** 4 weeks from the day the rating tool goes live, stopping early when 30 raters have
-  completed their session. If fewer than 15 evaluation users pass the 6-dish line at the end of the window, it is
-  extended **once** by 2 weeks. These rules use counts only. Then recruitment closes and the evaluation set is scored
-  once. If, at that point, fewer than 8 evaluation users are analysable, no CI is computed and the verdict is
-  "inconclusive (too few users)".
+  completed their session. There is **no extension**: at the end of the window recruitment closes and the evaluation
+  set is scored once, whatever the count. The stopping rule uses dates and counts only.
+- **Fewer than 8 analysable evaluation users:** no CI is computed and **there is no verdict**. Nothing in the ranking
+  changes: the configuration the app launched with stays, and the write-up reports descriptive numbers only (per
+  ranker means and per-user differences), labelled a pilot. With 8 or more, the decision rule (§8) applies as written.
 - **Why there is no interim look.** AC-11-28 says an inconclusive result leads to collecting "up to the planned
   maximum". Looking at results, then collecting more, then looking again raises the false-positive rate. So we always
-  collect to the maximum (or the end of the window) **before** the single look. An inconclusive verdict at that look
+  collect to the maximum (or the end of the 4-week window) **before** the single look. An inconclusive verdict at that look
   is final for v1.
 - **Planning simulation (not results).** Per-user differences drawn from Normal(δ, σ), 500 simulated studies per
   cell, percentile bootstrap with 2,000 resamples, numpy seed 1. σ is unknown; a random order of a 10-dish list has
@@ -216,24 +222,27 @@ comparisons (stricter than 95 %, so that "equivalent" is not claimed twice at a 
 A case not covered above: significant and positive but the point estimate below the MUI. It is **inconclusive** if
 the CI reaches above 0.05, and **equivalent** if the 97.5 % CI also lies below 0.05.
 
-### 8.2 What ships
+### 8.2 What changes in `engine_config` after the evaluation
 
-Only full and region-only can rank the whole catalog. The popular ranker exists only for dishes the raters ate (a
-few hundred of 2,237), so it is a benchmark, not a candidate to ship.
+The app has already launched with the engine as configured at launch; the launch never waits for this study. The
+outcome below decides, after launch, whether `engine_config` changes, through a follow-up PR after the owner signs
+off (#109). Only full and region-only can rank the whole catalog. The popular ranker exists only for dishes the
+raters ate (a few hundred of 2,237), so it is a benchmark, not a candidate to ship.
 
-| A (vs region-only) | B (vs popular) | Ships | What we may say |
-|---|---|---|---|
-| useful | useful | **full** | "Favourites improve the picks, and the engine beats a popularity ranking by at least 0.05 NDCG@6" (with CIs) |
-| useful | not useful | **region-only** under Q23 as recorded (owner question 1) | "Favourites help, but the engine was not shown to beat popularity" |
-| equivalent, harm or inconclusive | any | **region-only** | the verdicts in words; "inconclusive", never "no effect" |
+| Analysable evaluation users | A (vs region-only) | B (vs popular) | Engine after the evaluation | What we may say |
+|---|---|---|---|---|
+| ≥ 8 | useful | useful | **full** (no change if the app launched with full) | "Favourites improve the picks, and the engine beats a popularity ranking by at least 0.05 NDCG@6" (with CIs) |
+| ≥ 8 | useful | not useful | **region-only** (Q23 as recorded; owner decision 1) | "Favourites help, but the engine was not shown to beat popularity" |
+| ≥ 8 | equivalent, harm or inconclusive | any | **region-only** | the verdicts in words; "inconclusive", never "no effect" |
+| < 8 | no verdict | no verdict | **no change**: the launch configuration stays | descriptive numbers only, labelled a pilot (§6) |
 
-- **Harm on B** (popularity clearly better than the engine): the full engine is rejected; region-only ships, and a
+- **Region-only** means `favouriteWeight` = 0 in `engine_config`; in-app learning stays on, because the primary set
+  does not measure it (owner decision 2).
+- **Harm on B** (popularity clearly better than the engine): the full engine is rejected; region-only is used, and a
   follow-up issue proposes a popularity term, designed and evaluated on new data, never on this evaluation set.
-- **Shipping region-only** means `favouriteWeight` set to 0 in `engine_config`, in a follow-up PR after the owner
-  signs off (#109). In-app signals stay on: the primary set does not measure them (owner question 2).
-- **Inconclusive at the maximum**: region-only ships on cost grounds and the write-up says "inconclusive with n = …
-  evaluation users"; the result is labelled a pilot (PRD §10 risk).
-- The verdict for each comparison is reported even when it does not change what ships.
+- **Inconclusive with 8 or more users**: region-only is used on cost grounds and the write-up says "inconclusive
+  with n = … evaluation users"; the result is labelled a pilot (PRD §10 risk).
+- The verdict for each comparison is reported even when it does not change the configuration.
 
 ## 9. Sensitivity analyses (reported, never change the verdict)
 
@@ -284,11 +293,14 @@ Not yet filled. Added in a separate PR before any evaluation user is scored (§1
 - **Onboarding only on the primary set.** The value of learning from in-app feedback is not tested by the primary
   comparison (§1).
 
-## Owner questions (to settle before approval)
+## Owner decisions (decided 2026-12-18)
 
-1. **A useful, B not useful.** Q23 as recorded says the model must beat the popular baseline, so region-only would
-   ship even though favourites helped. Alternative: ship full whenever A is useful and report that it did not beat
-   popularity. *Default in this plan: as recorded (region-only).*
-2. **Region-only in the product** keeps in-app learning on (only the favourites' ranking weight goes to 0).
-   *Default: yes.*
-3. **Collection window** of 4 weeks plus one 2-week extension. *Default: yes.*
+1. **A useful, B not useful.** Decided as recorded under Q23: region-only is used even though favourites helped,
+   and the write-up says the engine was not shown to beat popularity.
+2. **Region-only in the product** means `favouriteWeight` = 0 with in-app learning kept on. Decided: yes.
+3. **Collection window and launch.** Changed by the owner: the window is 4 weeks with no extension; then
+   recruitment closes and the evaluation set is scored once, whatever the count. The app's launch is not gated on
+   this evaluation; it launches with the engine as configured at launch, and the evaluation only decides a later
+   `engine_config` change through a follow-up PR. Fewer than 8 analysable evaluation users means no CI, no verdict
+   and no ranking change (descriptive pilot only); with 8 or more, inconclusive leads to region-only.
+4. **The plan as a whole** is approved.
