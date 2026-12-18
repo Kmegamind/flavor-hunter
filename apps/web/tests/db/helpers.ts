@@ -230,6 +230,16 @@ export interface UserTableFixture {
 
 /** One sample row per user table, keyed by schema.table. Every discovered user table needs an entry. */
 export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
+  "public.app_events": {
+    row: (userId) => ({
+      user_id: userId,
+      event_name: "isolation_test",
+      props: { n: 1 },
+      session_id: "00000000-0000-4000-c000-000000000031",
+      app_version: "0.0.0-test",
+    }),
+    patch: { event_name: "changed_by_another_user", props: { n: 2 } },
+  },
   "public.profiles": {
     row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1 }),
     patch: { display_name: "Changed by another user", onboarding_step: 2 },
