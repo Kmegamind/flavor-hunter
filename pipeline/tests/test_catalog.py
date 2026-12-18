@@ -42,7 +42,9 @@ def test_types(staged):
     assert clean[1]["variant_label"] is None
     assert d["name_key"] == "daifuku"
     assert d["source"] == "flavor_hunter_catalog"
-    assert json.loads(d["flavour_grammar"]) == {"base": [], "body": [], "accent": []}
+    # every fixture dish has one body item (#25: the grammar gate needs >= 1 body item); "rice" matches no rule
+    assert json.loads(d["flavour_grammar"]) == {
+        "base": [], "body": [{"ingredient": "rice", "prominence": 0.5, "drives": []}], "accent": []}
     assert list(catalog.COLUMNS).count("dish_id") == 1
 
 
