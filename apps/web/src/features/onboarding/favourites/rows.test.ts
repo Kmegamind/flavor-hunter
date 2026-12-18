@@ -78,4 +78,16 @@ describe("favourites rows", () => {
     expect(resolveRow(rows, "b", card("D9"))).toBe(rows);
     expect(updateRow(rows, "b", { id: "b", status: "pending", text: "x", pick: null })).toBe(rows);
   });
+
+  it("treats two looked-up dishes with the same name as the same dish, and the same typed text twice as one lookup", () => {
+    const custom = (id: string, name: string): FavouriteCard => ({ ...card("x", name), favourite: { customDishId: id } });
+    let rows: Row[] = addResolved([], "a", custom("c1", "Grandma soup"));
+    rows = addPending(rows, "b", "grandma soup ");
+    expect(rows.map((r) => r.id)).toEqual(["a"]);
+    rows = addPending(rows, "c", "Grandma's soup");
+    rows = resolveRow(rows, "c", custom("c2", "Grandma  Soup"));
+    expect(rows.map((r) => r.id)).toEqual(["a"]);
+    expect(addPending(addPending([], "d", "pancit"), "e", "Pancit").map((r) => r.id)).toEqual(["d"]);
+  });
 });
+

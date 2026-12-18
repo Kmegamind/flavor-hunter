@@ -227,4 +227,58 @@ describe("FavouritesStep", () => {
     await act(async () => vi.advanceTimersByTimeAsync(10));
     expect(lastFavourites()).toEqual([{ dishId: "D1" }]);
   });
+
+  it("a tap while a lookup answer is still being applied keeps both rows (no lost update)", async () => {
+    let answer!: (a: LookupAnswer) => void;
+    const id = "6f1c2a52-8a7b-4c35-9d0e-6d8a3a1b2c3d";
+    const { lastFavourites } = setup(fakeApi({ lookup: vi.fn(() => new Promise<LookupAnswer>((r) => (answer = r))) }));
+    await type("Grandma soup");
+    await click(screen.getByRole("button", { name: /Find/ }));
+    await type("si");
+    const sisig = screen.getByRole("button", { name: /Sisig/ });
+    await act(async () => {
+      answer({ kind: "found", card: card({ customDishId: id }, "Grandma soup") });
+      await Promise.resolve();
+      await Promise.resolve();
+      fireEvent.click(sisig);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.queryByText("Looking it up\u2026")).toBeNull();
+    expect(lastFavourites()).toEqual([{ customDishId: id }, { dishId: "D3" }]);
+  });
+
+  it("a lookup that lands on a dish already chosen adds nothing and logs nothing more", async () => {
+    const api = fakeApi({
+      lookup: vi.fn(async (): Promise<LookupAnswer> => ({ kind: "catalog", suggestions: [suggestion("D3", "Sisig")] })),
+    });
+    const { lastFavourites } = setup(api);
+    await type("si");
+    await click(screen.getByRole("button", { name: /Sisig/ }));
+    await type("sisig na baboy");
+    await click(screen.getByRole("button", { name: /Find/ }));
+    expect(api.addCatalog).toHaveBeenCalledTimes(1);
+    expect(lastFavourites()).toEqual([{ dishId: "D3" }]);
+    expect(screen.getAllByRole("listitem").length).toBe(1);
+  });
+
+  it("a second tap on a candidate does not start a second lookup", async () => {
+    const lookup = vi
+      .fn<FavouritesApi["lookup"]>()
+      .mockResolvedValueOnce({
+        kind: "choice",
+        candidates: [{ kind: "lookup", label: "Pancit bihon", pick: { name: "Pancit bihon", countryCode: "PH" } }],
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    setup(fakeApi({ lookup }));
+    await type("pancit");
+    await click(screen.getByRole("button", { name: /Find/ }));
+    const button = screen.getByRole("button", { name: "Pancit bihon" });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
 });
+

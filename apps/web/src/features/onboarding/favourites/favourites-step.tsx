@@ -44,6 +44,17 @@ export function FavouritesStepBody(props: StepBodyProps) {
 
 export function FavouritesStep({ answers, onChange, api }: StepBodyProps & { api: FavouritesApi }) {
   const [rows, setRows] = useState<Row[]>([]);
+  // The latest rows, read and changed synchronously: a tap and an arriving answer in the same tick both see each
+  // other's change, so neither overwrites the other.
+  const latest = useRef<Row[]>([]);
+  const commit = useCallback((change: (prev: Row[]) => Row[]): Row[] => {
+    const next = change(latest.current);
+    if (next !== latest.current) {
+      latest.current = next;
+      setRows(next);
+    }
+    return next;
+  }, []);
   // Saved favourites (resume, Back) are shown once their rows are read back.
   const [restore, setRestore] = useState<"loading" | "failed" | "done">(answers.favourites.length ? "loading" : "done");
   const [query, setQuery] = useState("");
@@ -61,14 +72,14 @@ export function FavouritesStep({ answers, onChange, api }: StepBodyProps & { api
       .cards(initial.current)
       .then((cards) => {
         if (!live) return;
-        setRows(cards.flatMap((c) => (c ? [{ id: newId(), status: "resolved" as const, card: c }] : [])));
+        commit(() => cards.flatMap((c) => (c ? [{ id: newId(), status: "resolved" as const, card: c }] : [])));
         setRestore("done");
       })
       .catch(() => live && setRestore("failed"));
     return () => {
       live = false;
     };
-  }, [api, restoreAttempt]);
+  }, [api, commit, restoreAttempt]);
 
   // The shell keeps the answers: the chosen dishes, in row order.
   useEffect(() => {
@@ -97,27 +108,33 @@ export function FavouritesStep({ answers, onChange, api }: StepBodyProps & { api
     };
   }, [api, q]);
 
-  /** Row `id` becomes this catalog dish; the server's row (with flavour words) replaces it when it arrives. */
+  const isResolved = (id: string) => latest.current.some((r) => r.id === id && r.status === "resolved");
+
+  /**
+   * Row `id` becomes this catalog dish; the server's row (with flavour words, and the favourite_added event) follows.
+   * A dish already chosen drops the row and is not sent again, so the event counts each favourite once.
+   */
   const chooseCatalog = useCallback(
     (id: string, card: FavouriteCard) => {
-      setRows((prev) => resolveRow(prev, id, card));
-      if (!("dishId" in card.favourite)) return;
-      void api.addCatalog(card.favourite.dishId).then((full) => full && setRows((prev) => resolveRow(prev, id, full)));
+      commit((prev) => resolveRow(prev, id, card));
+      if (!isResolved(id) || !("dishId" in card.favourite)) return;
+      void api.addCatalog(card.favourite.dishId).then((full) => full && commit((prev) => resolveRow(prev, id, full)));
     },
-    [api],
+    [api, commit],
   );
 
   const runLookup = useCallback(
     async (id: string, text: string, pick: LookupPick | null) => {
-      setRows((prev) => updateRow(prev, id, { id, status: "pending", text, pick }));
+      commit((prev) => updateRow(prev, id, { id, status: "pending", text, pick }));
       const answer = await api.lookup(text, pick);
       switch (answer.kind) {
         case "found": {
-          setRows((prev) => resolveRow(prev, id, answer.card));
+          commit((prev) => resolveRow(prev, id, answer.card));
+          if (!isResolved(id)) return;
           // The flavour words come with the full row.
           api
             .cards([answer.card.favourite])
-            .then(([full]) => full && setRows((prev) => resolveRow(prev, id, full)))
+            .then(([full]) => full && commit((prev) => resolveRow(prev, id, full)))
             .catch(() => {});
           return;
         }
@@ -128,17 +145,17 @@ export function FavouritesStep({ answers, onChange, api }: StepBodyProps & { api
             label: s.name,
             card: suggestionCard(s),
           }));
-          setRows((prev) => updateRow(prev, id, { id, status: "choice", text, candidates }));
+          commit((prev) => updateRow(prev, id, { id, status: "choice", text, candidates }));
           return;
         }
         case "choice":
-          setRows((prev) => updateRow(prev, id, { id, status: "choice", text, candidates: answer.candidates }));
+          commit((prev) => updateRow(prev, id, { id, status: "choice", text, candidates: answer.candidates }));
           return;
         case "failed":
-          setRows((prev) => updateRow(prev, id, { id, status: "failed", text, pick }));
+          commit((prev) => updateRow(prev, id, { id, status: "failed", text, pick }));
       }
     },
-    [api, chooseCatalog],
+    [api, commit, chooseCatalog],
   );
 
   function addSuggestion(s: Suggestion) {
@@ -146,28 +163,26 @@ export function FavouritesStep({ answers, onChange, api }: StepBodyProps & { api
     setFound(null);
     const card = suggestionCard(s);
     const id = newId();
-    const next = addResolved(rows, id, card);
-    if (next === rows) return; // already chosen, or full
-    setRows(next);
-    chooseCatalog(id, card);
+    commit((prev) => addResolved(prev, id, card));
+    if (isResolved(id)) chooseCatalog(id, card); // not when already chosen, or full
   }
 
   function findTyped(text: string) {
     setQuery("");
     setFound(null);
     const id = newId();
-    const next = addPending(rows, id, text);
-    if (next === rows) return;
-    setRows(next);
-    void runLookup(id, text, null);
+    commit((prev) => addPending(prev, id, text));
+    if (latest.current.some((r) => r.id === id)) void runLookup(id, text, null);
   }
 
   function pickCandidate(row: Extract<Row, { status: "choice" }>, candidate: Candidate) {
+    // Only while the row still asks "Which one?": a second tap does nothing.
+    if (!latest.current.some((r) => r.id === row.id && r.status === "choice")) return;
     if (candidate.kind === "catalog") chooseCatalog(row.id, candidate.card);
     else void runLookup(row.id, row.text, candidate.pick);
   }
 
-  const remove = (id: string) => setRows((prev) => removeRow(prev, id));
+  const remove = (id: string) => commit((prev) => removeRow(prev, id));
 
   if (restore === "loading") return <PlaceholderCard lines={2} tile={false} />;
   if (restore === "failed") {

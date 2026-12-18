@@ -46,9 +46,26 @@ export function isComplete(rows: readonly Row[]): boolean {
   return favouritesOf(rows).length === MAX_ROWS;
 }
 
+/** Typed text and dish names compared without case or extra spaces. */
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * The same dish: the same catalog dish or custom dish id, or two of the user's own looked-up dishes with the same
+ * name (every lookup stores a new custom dish, so the id alone would let "Grandma soup" in twice).
+ */
+function sameDish(a: FavouriteCard, b: FavouriteCard): boolean {
+  if (favouriteKey(a.favourite) === favouriteKey(b.favourite)) return true;
+  return "customDishId" in a.favourite && "customDishId" in b.favourite && plain(a.name) === plain(b.name);
+}
+
 function hasDish(rows: readonly Row[], card: FavouriteCard, exceptId?: string): boolean {
-  const key = favouriteKey(card.favourite);
-  return rows.some((r) => r.id !== exceptId && r.status === "resolved" && favouriteKey(r.card.favourite) === key);
+  return rows.some((r) => r.id !== exceptId && r.status === "resolved" && sameDish(r.card, card));
+}
+
+/** A row already holds this typed text (a lookup for it, or a chosen dish of that name). */
+function hasText(rows: readonly Row[], text: string): boolean {
+  const t = plain(text);
+  return rows.some((r) => plain(r.status === "resolved" ? r.card.name : r.text) === t);
 }
 
 /** Adds a chosen dish; unchanged when full or when the dish is already chosen. */
@@ -57,9 +74,9 @@ export function addResolved(rows: Row[], id: string, card: FavouriteCard): Row[]
   return [...rows, { id, status: "resolved", card }];
 }
 
-/** Adds a "Looking it up…" row; unchanged when full. */
+/** Adds a "Looking it up…" row; unchanged when full or when a row already holds the same text. */
 export function addPending(rows: Row[], id: string, text: string): Row[] {
-  if (!canAddMore(rows)) return rows;
+  if (!canAddMore(rows) || hasText(rows, text)) return rows;
   return [...rows, { id, status: "pending", text, pick: null }];
 }
 
