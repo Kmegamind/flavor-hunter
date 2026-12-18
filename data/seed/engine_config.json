@@ -1,0 +1,216 @@
+{
+  "version": "profile-heuristic-0.3.0+weights-llm13-coarse2-provisional",
+  "dimensionWeights": {
+    "sweet": 1,
+    "salty": 1,
+    "sour_citrus": 1,
+    "sour_ferment": 1,
+    "umami": 1,
+    "richness": 1,
+    "chili_heat": 1,
+    "warm_earthy_spice": 1,
+    "herbaceous_green": 1,
+    "allium_pungent": 1,
+    "fracturability": 1,
+    "adhesiveness_viscosity": 1,
+    "funky_ferment": 1,
+    "hardness": 1,
+    "elasticity": 1
+  },
+  "coarseBins": {
+    "hardness": [
+      0.35,
+      0.65
+    ],
+    "elasticity": [
+      0.35,
+      0.65
+    ]
+  },
+  "profile": {
+    "bandSd": 1,
+    "priorWeight": 1,
+    "heatSeedWeight": 2,
+    "favouriteWeight": 3,
+    "fallbackPriorMean": 0.5,
+    "fallbackPriorSd": 0.25,
+    "kindWeights": {
+      "positive": 1,
+      "neutral": 1,
+      "negative": 1,
+      "too_much": 1,
+      "too_little": 1
+    },
+    "sourceWeights": {
+      "feedback": 1,
+      "card": 1,
+      "swipe": 0.5
+    },
+    "negativeEvidenceShare": 0.5,
+    "negativeStep": 0.5,
+    "edgeMargin": 0.05,
+    "confidenceHalfEvidence": 4,
+    "uncertainBelow": 0.5,
+    "heatSeeds": {
+      "not_spicy": {
+        "low": 0,
+        "sweetSpot": 0.03,
+        "high": 0.12
+      },
+      "mild": {
+        "low": 0,
+        "sweetSpot": 0.2,
+        "high": 0.35
+      },
+      "medium": {
+        "low": 0.12,
+        "sweetSpot": 0.45,
+        "high": 0.6
+      },
+      "hot": {
+        "low": 0.35,
+        "sweetSpot": 0.7,
+        "high": 0.82
+      },
+      "extra_hot": {
+        "low": 0.6,
+        "sweetSpot": 0.85,
+        "high": 1
+      }
+    }
+  },
+  "studies": {
+    "llm-self-consistency-2026-12-18": {
+      "issue": 21,
+      "writeUp": "docs/research/2026-12-18-llm-self-consistency.md",
+      "results": "analysis/llm_consistency/outputs/alpha_by_dimension.csv",
+      "rule": "pass: alpha >= 0.80 and 95% CI lower bound >= 0.667; coarse: alpha >= 0.667 otherwise; fail: alpha < 0.667",
+      "note": "Consistency, not validity: provisional until the human rating study (AC-11-21)."
+    }
+  },
+  "verdicts": {
+    "sweet": {
+      "verdict": "pass",
+      "alpha": 0.9668,
+      "ciLow": 0.9427,
+      "ciHigh": 0.9781,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "salty": {
+      "verdict": "pass",
+      "alpha": 0.9453,
+      "ciLow": 0.9047,
+      "ciHigh": 0.9655,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "sour_citrus": {
+      "verdict": "pass",
+      "alpha": 0.8955,
+      "ciLow": 0.8396,
+      "ciHigh": 0.9324,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "sour_ferment": {
+      "verdict": "pass",
+      "alpha": 0.8364,
+      "ciLow": 0.7417,
+      "ciHigh": 0.8926,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "umami": {
+      "verdict": "pass",
+      "alpha": 0.9435,
+      "ciLow": 0.9092,
+      "ciHigh": 0.9622,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "richness": {
+      "verdict": "pass",
+      "alpha": 0.9236,
+      "ciLow": 0.8875,
+      "ciHigh": 0.9452,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "chili_heat": {
+      "verdict": "pass",
+      "alpha": 0.9283,
+      "ciLow": 0.8957,
+      "ciHigh": 0.953,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "warm_earthy_spice": {
+      "verdict": "pass",
+      "alpha": 0.9155,
+      "ciLow": 0.8762,
+      "ciHigh": 0.94,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "herbaceous_green": {
+      "verdict": "pass",
+      "alpha": 0.8942,
+      "ciLow": 0.8532,
+      "ciHigh": 0.9238,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "allium_pungent": {
+      "verdict": "pass",
+      "alpha": 0.9124,
+      "ciLow": 0.8699,
+      "ciHigh": 0.9388,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "hardness": {
+      "verdict": "coarse",
+      "alpha": 0.7305,
+      "ciLow": 0.6205,
+      "ciHigh": 0.8074,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "elasticity": {
+      "verdict": "coarse",
+      "alpha": 0.7349,
+      "ciLow": 0.6312,
+      "ciHigh": 0.8186,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "fracturability": {
+      "verdict": "pass",
+      "alpha": 0.8586,
+      "ciLow": 0.7523,
+      "ciHigh": 0.908,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "adhesiveness_viscosity": {
+      "verdict": "pass",
+      "alpha": 0.8595,
+      "ciLow": 0.8025,
+      "ciHigh": 0.897,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "serving_temp": {
+      "verdict": "pass",
+      "alpha": 0.9754,
+      "ciLow": 0.9621,
+      "ciHigh": 0.983,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "funky_ferment": {
+      "verdict": "pass",
+      "alpha": 0.8993,
+      "ciLow": 0.828,
+      "ciHigh": 0.9372,
+      "study": "llm-self-consistency-2026-12-18"
+    },
+    "bitter": {
+      "verdict": "pass",
+      "alpha": 0.8258,
+      "ciLow": 0.7083,
+      "ciHigh": 0.8887,
+      "study": "llm-self-consistency-2026-12-18"
+    }
+  },
+  "offVector": {
+    "serving_temp": "Passed the study; off the vector until the owner decides (17-dim audit section 6).",
+    "bitter": "Passed the study; off the vector until the owner decides (17-dim audit section 6)."
+  }
+}

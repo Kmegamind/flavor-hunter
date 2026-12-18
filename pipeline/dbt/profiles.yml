@@ -14,4 +14,6 @@ flavor_hunter:
       dbname: "{{ env_var('PGDATABASE') }}"
       sslmode: "{{ env_var('PGSSLMODE', 'prefer') }}"
       schema: staging
-      threads: 4
+      # One thread by default: with more, dbt can replace two dependent views at once and Postgres reports
+      # "deadlock detected" on pg_rewrite (#168). Set DBT_THREADS to raise it.
+      threads: "{{ env_var('DBT_THREADS', '1') | as_number }}"
