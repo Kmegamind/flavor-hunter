@@ -226,7 +226,28 @@ export interface UserTableFixture {
   row: (userId: string) => Record<string, unknown>;
   /** A change another user will try to make to this row; must differ from row(). */
   patch: Record<string, unknown>;
+  /**
+   * Rows that must exist before row(userId) can be inserted (the parent a child row points at), in insert order.
+   * The isolation test deletes the user's rows in each parent table first (children go with them), then inserts these.
+   */
+  parents?: (userId: string) => { table: string; row: Record<string, unknown> }[];
 }
+
+/** Fixed ids for the parent rows that child-table fixtures point at, one set per test user. */
+const PARENT_IDS: Record<string, { mealLog: string; todaySession: string; swipeBatch: string }> = {
+  [TEST_USERS.A.id]: {
+    mealLog: "00000000-0000-4000-d033-00000000001a",
+    todaySession: "00000000-0000-4000-d033-00000000002a",
+    swipeBatch: "00000000-0000-4000-d033-00000000003a",
+  },
+  [TEST_USERS.B.id]: {
+    mealLog: "00000000-0000-4000-d033-00000000001b",
+    todaySession: "00000000-0000-4000-d033-00000000002b",
+    swipeBatch: "00000000-0000-4000-d033-00000000003b",
+  },
+};
+const FIXTURE_DISH = "EA-JP-044/ref";
+const FIXTURE_OTHER_DISH = "EA-CN-001/ref";
 
 /** One sample row per user table, keyed by schema.table. Every discovered user table needs an entry. */
 export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
@@ -252,9 +273,66 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     }),
     patch: { event_name: "changed_by_another_user", props: { n: 2 } },
   },
+  "public.feedback": {
+    parents: (userId) => [
+      {
+        table: "public.meal_logs",
+        row: { id: PARENT_IDS[userId].mealLog, user_id: userId, dish_id: FIXTURE_DISH, source: "today" },
+      },
+    ],
+    row: (userId) => ({ user_id: userId, meal_log_id: PARENT_IDS[userId].mealLog, rating: "fine" }),
+    patch: { rating: "loved" },
+  },
+  "public.meal_logs": {
+    row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, source: "today" }),
+    patch: { feedback_state: "shown" },
+  },
   "public.profiles": {
     row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1 }),
     patch: { display_name: "Changed by another user", onboarding_step: 2 },
+  },
+  "public.swaps": {
+    parents: (userId) => [
+      {
+        table: "public.today_sessions",
+        row: { id: PARENT_IDS[userId].todaySession, user_id: userId, hunger: "hungry", mode: "cook" },
+      },
+    ],
+    row: (userId) => ({
+      user_id: userId,
+      session_id: PARENT_IDS[userId].todaySession,
+      slot: 1,
+      from_dish_id: FIXTURE_DISH,
+      kind: "milder",
+      to_dish_id: FIXTURE_OTHER_DISH,
+    }),
+    patch: { reverted_at: "2026-12-18T12:00:00+00:00" },
+  },
+  "public.swipe_actions": {
+    parents: (userId) => [
+      {
+        table: "public.swipe_batches",
+        row: { id: PARENT_IDS[userId].swipeBatch, user_id: userId, dish_ids: [FIXTURE_DISH, FIXTURE_OTHER_DISH] },
+      },
+    ],
+    row: (userId) => ({
+      user_id: userId,
+      batch_id: PARENT_IDS[userId].swipeBatch,
+      position: 1,
+      dish_id: FIXTURE_DISH,
+      action: "want",
+      input: "button",
+    }),
+    patch: { undone_at: "2026-12-18T12:00:00+00:00" },
+  },
+  "public.swipe_batches": {
+    row: (userId) => ({ user_id: userId, dish_ids: [FIXTURE_DISH, FIXTURE_OTHER_DISH] }),
+    patch: { completed_at: "2026-12-18T12:00:00+00:00" },
+  },
+  "public.today_sessions": {
+    // picks keeps its default (an empty JSON array): the pg driver would send a JS array as a Postgres array.
+    row: (userId) => ({ user_id: userId, hunger: "hungry", mode: "cook" }),
+    patch: { mode: "eat_out" },
   },
 };
 
