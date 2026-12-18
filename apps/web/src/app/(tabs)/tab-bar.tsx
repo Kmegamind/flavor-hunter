@@ -12,8 +12,9 @@ import { TABS, type TabId, isTabSelected } from "./tabs";
  * three equal items (icon above a caption-2 label). The selected tab is tint with a filled icon and
  * `aria-current="page"`; the others are secondary with outline icons. Items are centred in the readable width.
  *
- * `badges` fills a tab's badge slot. The slot sits after the label, so a badge that renders visually hidden text
- * (", new") extends the tab's accessible name to "My Taste, new"; its dot is positioned at the icon's corner.
+ * `badges` fills a tab's badge slot. The slot sits inside the label's text run, so a badge that renders visually
+ * hidden text (", new") extends the tab's accessible name to "My Taste, new" (a separate flex item would add a
+ * space: "My Taste , new"); its dot is positioned against the item, at the icon's corner.
  */
 export function TabBar({ badges = {} }: { badges?: Partial<Record<TabId, ReactNode>> }) {
   const pathname = usePathname();
@@ -35,8 +36,10 @@ export function TabBar({ badges = {} }: { badges?: Partial<Record<TabId, ReactNo
                 }`}
               >
                 <TabIcon id={tab.id} filled={selected} className="size-icon" />
-                <span className="text-caption-2 font-medium">{tab.label}</span>
-                {badges[tab.id]}
+                <span className="text-caption-2 font-medium">
+                  {tab.label}
+                  {badges[tab.id]}
+                </span>
               </Link>
             </li>
           );
