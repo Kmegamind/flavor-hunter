@@ -86,7 +86,7 @@ describe("omit_on_request notes (AC-07-04)", () => {
     const dish = makeDish({ dietary: { vegan: "omit_on_request", vegetarian: "omit_on_request" } });
     const result = eligible(dish, makeRules(["vegan", "vegetarian", "vegan"]));
     expect(result.ok).toBe(true);
-    expect(result.notes.map((n) => n.rule)).toEqual(["vegetarian", "vegan"]);
+    expect(result.notes.map((n) => ("rule" in n ? n.rule : null))).toEqual(["vegetarian", "vegan"]);
   });
 });
 
