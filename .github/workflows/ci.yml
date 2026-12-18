@@ -33,9 +33,10 @@ jobs:
         run: npm ci
 
       # Local Supabase stack (Docker), never the real project: applies supabase/migrations/ and
-      # supabase/seed.sql (test users A and B). Only the services tests need: Postgres, Auth, REST, API gateway.
+      # supabase/seed.sql (test users A and B). Only the services tests need: Postgres, Auth, REST, API gateway,
+      # and the Mailpit mail catcher (e2e/auth.spec.ts reads the sign-in link from it).
       - name: Start local Supabase stack
-        run: npx supabase start --workdir ../.. -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: npx supabase start --workdir ../.. -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # The stack's built-in local demo URL and keys (the same on every machine, not secrets), as env vars
       # for the later steps. Only these three names are exported.
