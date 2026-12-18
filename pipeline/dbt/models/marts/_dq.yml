@@ -1,0 +1,52 @@
+version: 2
+
+# Data-quality summary (#26, AC-11-10, AC-11-12). Built on every `dbt build`; rendered as Markdown by
+# `flavor_pipeline.report` (data/staging/dq_summary.md). Warn checks are listed here and in tests/warn/ with
+# severity warn: they never block the build or the load. The coverage rows are checked against dish_dietary by
+# tests/dq/assert_dq_summary_coverage_matches_dish_dietary.sql (error).
+
+models:
+  - name: dq_summary
+    description: >
+      One long table, three sections. dietary_coverage: per rule, meal role and status the count of dishes (n),
+      the dishes of that meal role (n_total) and the share; is_highlight marks the `unknown` share for mains.
+      warn_check: one row per warn check with the number and sorted list of failing items. row_count: rows per
+      pipeline model now (n) and in the previous run (previous_n), share = relative change.
+    columns:
+      - name: summary_key
+        description: section:key of the row (e.g. dietary_coverage:egg_free:main:unknown), unique.
+        data_tests: [unique, not_null]
+      - name: section
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [dietary_coverage, warn_check, row_count]}
+      - name: check_name
+        description: The warn check (warn_check) or the model name (row_count); null for coverage rows.
+      - name: rule
+        description: Dietary rule (dietary_coverage only).
+      - name: meal_role
+        description: Meal role of the dishes counted (dietary_coverage only).
+      - name: status
+        description: One of the 5 dietary statuses (dietary_coverage only); zero counts are listed too.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [not_compatible, variant_only, unknown, omit_on_request, compatible]
+      - name: n
+        description: Dishes with the status; failing items of the warn check; rows of the model.
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 100000000}}}]
+      - name: n_total
+        description: Dishes of the meal role (coverage) or items checked (warn); null for row counts.
+      - name: share
+        description: n / n_total (coverage, warn); relative change from previous_n (row_count, null on a first run).
+      - name: is_highlight
+        description: True for the `unknown` share of mains, the dishes hidden from anyone following the rule.
+        data_tests: [not_null]
+      - name: previous_n
+        description: Rows of the model in the previous run (row_count only; null on the first run).
+      - name: failing_items
+        description: 'Sorted failing items of a warn check, "dish_id | name | detail"; empty otherwise.'
+        data_tests: [not_null]
+      - name: description
+        description: What the warn check looks for.

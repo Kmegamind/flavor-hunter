@@ -5,8 +5,9 @@
 // Rule (docs/decisions.md): no flavour dimension gets ranking weight until it passes the validation
 // thresholds (AC-11-20 to AC-11-22). The default list (issue 148, owner decision on PR 136) is the 15 dimensions
 // that passed the LLM self-consistency study (#21, docs/research/2026-12-18-llm-self-consistency.md) minus
-// serving_temp and bitter: 13 dimensions, all at weight 1. PROVISIONAL until the human rating study (AC-11-21).
-// The two "coarse only" dimensions, hardness and elasticity, may rank only through coarse bins (`coarseBins`).
+// serving_temp and bitter: 13 fine dimensions, all at weight 1. PROVISIONAL until the human rating study (AC-11-21).
+// The two "coarse only" dimensions, hardness and elasticity, rank only through coarse bins (`coarseBins`), at
+// weight 1 (issue 152, owner decision 2026-12-18): 15 weighted dimensions in total.
 import { FLAVOUR_DIMENSIONS, HEAT_LEVELS, type FlavourDimension, type HeatLevel } from "../types";
 import type { SignalKind, SignalSource } from "./types";
 
@@ -100,7 +101,7 @@ export interface EngineConfig {
 }
 
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
-  version: "profile-heuristic-0.2.0+weights-llm13-provisional",
+  version: "profile-heuristic-0.3.0+weights-llm13-coarse2-provisional",
   dimensionWeights: {
     sweet: 1,
     salty: 1,
@@ -115,10 +116,12 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
     fracturability: 1,
     adhesiveness_viscosity: 1,
     funky_ferment: 1,
+    hardness: 1,
+    elasticity: 1,
   },
   // Three bins: low < 0.35 ≤ mid < 0.65 ≤ high. These are the #21 study's pre-registered 4-bin edges without
   // its "zero" bin (< 0.025), because hardness and elasticity have almost no zeros in the catalog (audit §7a).
-  // Hardness and elasticity carry no weight yet; the bins are ready for when one is approved.
+  // Hardness and elasticity rank only through these bins (issue 152).
   coarseBins: {
     hardness: [0.35, 0.65],
     elasticity: [0.35, 0.65],
