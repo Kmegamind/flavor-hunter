@@ -40,6 +40,11 @@ def test_lexicon_has_a_semantic_version(lex):
     assert lex["source"]
 
 
+def test_lexicon_version_bumped_for_seafood_change(lex):
+    """1.0.0 had "seafood" as fish may-contain only; 1.1.0 makes it (and synonyms) definite for fish (#128)."""
+    assert tuple(int(p) for p in lex["version"].split(".")) >= (1, 1, 0)
+
+
 def test_rules_are_exactly_the_13_catalog_status_columns(lex):
     catalog_rules = [c.removesuffix("_status") for c in st_catalog.EXISTING_STATUSES + st_catalog.NEW_STATUSES]
     assert list(lx.RULES) == catalog_rules
@@ -145,6 +150,25 @@ def test_match_rules(lex, ingredient, must, must_not):
     got = lx.match_rules(ingredient, lex)
     assert must <= got, f"{ingredient!r}: expected {sorted(must)} in {sorted(got)}"
     assert not (must_not & got), f"{ingredient!r}: unexpected {sorted(must_not & got)}"
+
+
+@pytest.mark.parametrize("ingredient", [
+    "seafood", "mixed seafood", "chicken or seafood", "diner-chosen meats, seafood and vegetables",
+    "frutti di mare", "spaghetti ai frutti di mare", "fruits de mer", "assiette de fruits de mer",
+])
+def test_seafood_is_definite_for_fish_and_shellfish(lex, ingredient):
+    """#128: "seafood" (and its clear synonyms) usually means fish and shellfish, so it is definite evidence for
+    both rules. As a fish `may_contain` term it could not show that a dish labelled fish-free contradicts its own
+    ingredients (Doria, Mala xiang guo, Moo kratha)."""
+    got = lx.match_rules(ingredient, lex)
+    assert {"fish", "shellfish", "veg", "vegan"} <= got, f"{ingredient!r}: got {sorted(got)}"
+
+
+def test_seafood_terms_are_not_may_contain_for_fish(lex):
+    for term in ("seafood", "frutti di mare", "fruits de mer"):
+        for rule in ("fish", "shellfish"):
+            assert term in lex["rules"][rule]["terms"], (rule, term)
+            assert term not in lex["rules"][rule]["may_contain"], (rule, term)
 
 
 def test_may_contain_is_reported_separately_from_definite_matches(lex):

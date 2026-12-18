@@ -10,19 +10,20 @@ files by default, so a fresh clone runs end to end without any private input.
 
 | File | Size | Contents |
 |---|---:|---|
-| `dishes.csv` | 1,977,754 bytes | one row per dish, 2,237 rows, 41 columns (UTF-8, comma-separated, header row) |
+| `dishes.csv` | 1,977,802 bytes | one row per dish, 2,237 rows, 41 columns (UTF-8, comma-separated, header row) |
 | `catalog-meta.json` | 1,123,513 bytes | data extracted from our prototype app: per-dish ISO country codes, region list, regional priors |
 
 sha256 (the pipeline's data-quality report records the same hash on every run):
 
 ```
-2dc56d685747fef4906a620ec30b844379ac3edf6611e960d87a5211e7dd8a42  dishes.csv
+4b4cdb2f904802b1fbb6f94ab279e169b9d34eaa4b3478be7329b02afa3ae67c  dishes.csv
 206351953e8f782efc9711351f507a54e4d3633910616cfddfc55233162cc870  catalog-meta.json
 ```
 
-The files are byte-identical copies of the originals (`dishes_v2_llm_draft_master.csv` and
-`fh-data.extracted.json`), so a run against either path gives the same hash. Do not edit them in place: a new
-label version should be a new, reviewed commit with a new `label_version`.
+`catalog-meta.json` is a byte-identical copy of the original `fh-data.extracted.json`. `dishes.csv` started as a
+byte-identical copy of `dishes_v2_llm_draft_master.csv` (sha256 `2dc56d68…dd8a42`, 1,977,754 bytes) and has since
+changed only as listed in the [Changelog](#changelog). Do not edit it in place: a new label version is a new,
+reviewed commit that bumps `label_version` on the rows it changes and adds a changelog entry here.
 
 ## Row counts
 
@@ -55,7 +56,7 @@ label version should be a new, reviewed commit with a new `label_version`.
 | Column | Type | Meaning |
 |---|---|---|
 | `rating_source` | text | how the labels were made. Always `llm_draft` in this release. |
-| `label_version` | text | label schema and calibration version. Always `v2.0.2-draft` in this release. |
+| `label_version` | text | label schema and calibration version of the row: `v2.0.2-draft` (2,225 rows) or `v2.0.3-draft` (12 rows relabelled in [#128](#changelog)). |
 | `gated` | `True` / `False` | acquired-taste or extreme dish (e.g. strongly fermented fish); the app shows it only after the user signals openness |
 | `eligible_after_consensus` | `True` / `False` | flag from the labelling workflow: whether the dish is planned to become servable once human consensus labels exist. Not used by the pipeline yet. |
 
@@ -126,7 +127,8 @@ A JSON object extracted from our prototype app. The pipeline reads only `dishes[
 ## Provenance
 
 - Drafted by a large language model in 22 regional batches, then recalibrated (label version `v2.0.2-draft`);
-  every row has `rating_source = llm_draft`.
+  every row has `rating_source = llm_draft`. 12 dietary statuses were then corrected by hand (`v2.0.3-draft`,
+  see the [Changelog](#changelog)).
 - **Not yet validated by people.** Human annotation studies are planned; until then, treat every number as what
   the model wrote, not as what the food tastes like.
 - The statistical audit of the 17 dimensions is in
@@ -140,7 +142,9 @@ A JSON object extracted from our prototype app. The pipeline reads only `dishes[
 
 - All labels are LLM drafts (see above). Dietary statuses in particular must not be treated as verified
   allergen information; the app fails closed on `unknown`, but a wrong `compatible` would not be caught by the data
-  alone.
+  alone. Since #128 the pipeline's `dbt build` fails when a label contradicts one of the dish's own required
+  ingredients (as listed in `flavour_grammar` and matched by the ingredient lexicon); a wrong `compatible` whose
+  ingredients do not reveal it is still not caught.
 - Shellfish, egg and soy statuses are missing (added as `unknown` by the pipeline).
 - 7 dishes have no country code: 6 have no `co` in `catalog-meta.json`, and `SEA-MCL-027/ref` has no record there
   at all (2,236 records for 2,237 rows).
@@ -148,6 +152,34 @@ A JSON object extracted from our prototype app. The pipeline reads only `dishes[
   and 20 country conflicts with WorldCuisines (see [`docs/known-issues.md`](../../../docs/known-issues.md)).
 - Values are quantised to 0.05 and some dimensions use only a handful of levels (see the audit).
 - Dish names are English renderings; spellings and transliterations vary.
+
+## Changelog
+
+### v2.0.3-draft (2026-12-17, #128)
+
+12 dietary statuses contradicted the dish's own required ingredients (found by the ingredient lexicon, #14, and
+`intermediate.int_dietary_contradictions`, #16). Each was changed from `compatible` to `not_compatible`, and
+`label_version` on those 12 rows was bumped from `v2.0.2-draft` to `v2.0.3-draft`. No other row or column changed.
+`dishes.csv`: 1,977,754 → 1,977,802 bytes, sha256 `2dc56d68…dd8a42` → `4b4cdb2f…a3ae67c`.
+
+| `dish_id` | Dish | Column | Evidence in `flavour_grammar` |
+|---|---|---|---|
+| `SEU-FR-039/ref` | Soupe au pistou | `dairy_status` | pistou with parmesan |
+| `SEU-FR-040/ref` | Bourride | `gluten_status` | croutons |
+| `AM-AND-014/ref` | Tallarines verdes | `treenut_status` | pesto |
+| `EA-JP-029/ref` | Tonjiru | `sesame_status` | shichimi |
+| `NEU-UK-039/ref` | Christmas pudding | `veg_status` | suet (`vegan_status` was already `not_compatible`) |
+| `ME-TR-036/ref` | Kumpir | `veg_status` | sausage topping (`vegan_status` was already `not_compatible`) |
+| `AF-NA-053/ref` | Chebakia | `vegan_status` | honey soak |
+| `AF-NA-065/ref` | Makroudh | `vegan_status` | honey soak |
+| `AM-BSC-057/ref` | Açaí bowl | `vegan_status` | honey |
+| `EA-JP-043/ref` | Doria | `fish_status` | chicken or seafood |
+| `EA-CN-014/ref` | Mala xiang guo | `fish_status` | diner-chosen meats, seafood and vegetables |
+| `SEA-TH-037/ref` | Moo kratha | `fish_status` | grilled pork, seafood and meats |
+
+The legacy `fish_status` covers fish and shellfish, and "seafood" counts as both since ingredient lexicon 1.1.0.
+In every case the evidence is a required (not `optional`) grammar ingredient, so `not_compatible` was used rather
+than `variant_only`; both are hidden from users with that rule.
 
 ## Licence
 
@@ -157,5 +189,5 @@ see [`../LICENSE`](../LICENSE). This licence covers only the data under `data/se
 
 Suggested attribution:
 
-> Flavor Hunter dish catalog (label version v2.0.2-draft, LLM-drafted, not human-validated),
+> Flavor Hunter dish catalog (label version v2.0.3-draft, LLM-drafted, not human-validated),
 > https://github.com/Kmegamind/flavor-hunter, licensed under CC BY 4.0.

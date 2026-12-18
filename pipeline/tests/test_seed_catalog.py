@@ -39,7 +39,37 @@ def test_seed_catalog_stages_without_rejects(staged):
 def test_seed_catalog_provenance_is_llm_draft(staged):
     _, rows, _ = staged
     assert {r["rating_source"] for r in rows} == {"llm_draft"}
-    assert {r["label_version"] for r in rows} == {"v2.0.2-draft"}
+    # v2.0.3-draft marks the rows relabelled in #128; every other row keeps the original v2.0.2-draft
+    assert {r["label_version"] for r in rows} == {"v2.0.2-draft", "v2.0.3-draft"}
+
+
+# #128: labels that contradicted the dish's own required ingredients (found by #14 / #16), relabelled.
+# dish_id -> {catalog status column: new status}
+RELABELLED_128 = {
+    "SEU-FR-039/ref": {"dairy_status": "not_compatible"},    # Soupe au pistou: parmesan in the pistou
+    "SEU-FR-040/ref": {"gluten_status": "not_compatible"},   # Bourride: croutons
+    "AM-AND-014/ref": {"treenut_status": "not_compatible"},  # Tallarines verdes: pesto
+    "EA-JP-029/ref": {"sesame_status": "not_compatible"},    # Tonjiru: shichimi
+    "NEU-UK-039/ref": {"veg_status": "not_compatible"},      # Christmas pudding: suet
+    "ME-TR-036/ref": {"veg_status": "not_compatible"},       # Kumpir: sausage topping
+    "AF-NA-053/ref": {"vegan_status": "not_compatible"},     # Chebakia: honey
+    "AF-NA-065/ref": {"vegan_status": "not_compatible"},     # Makroudh: honey
+    "AM-BSC-057/ref": {"vegan_status": "not_compatible"},    # Acai bowl: honey
+    "EA-JP-043/ref": {"fish_status": "not_compatible"},      # Doria: chicken or seafood
+    "EA-CN-014/ref": {"fish_status": "not_compatible"},      # Mala xiang guo: seafood
+    "SEA-TH-037/ref": {"fish_status": "not_compatible"},     # Moo kratha: seafood
+}
+
+
+def test_issue_128_relabelled_cells(staged):
+    raw, _, _ = staged
+    by_id = {r["dish_id"]: r for r in raw}
+    for dish_id, cells in RELABELLED_128.items():
+        row = by_id[dish_id]
+        for col, status in cells.items():
+            assert row[col] == status, (dish_id, col, row[col])
+        assert row["label_version"] == "v2.0.3-draft", dish_id
+    assert sorted(r["dish_id"] for r in raw if r["label_version"] == "v2.0.3-draft") == sorted(RELABELLED_128)
 
 
 def test_seed_catalog_columns_documented():

@@ -1,6 +1,6 @@
 {
   "$schema": "./ingredient_lexicon.schema.json",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source": "flavor_hunter_lexicon",
   "description": "Ingredient lexicon shared by the pipeline, the recipe checker (feature 08) and the eligibility tests (feature 07). Hand-curated: edit this file only, and bump `version` on every change.",
   "matching": [
@@ -187,6 +187,8 @@
         "escargot",
         "sea cucumber",
         "seafood",
+        "frutti di mare",
+        "fruits de mer",
         "ebi",
         "ebiko"
       ],
@@ -482,6 +484,8 @@
         "escargot",
         "sea cucumber",
         "seafood",
+        "frutti di mare",
+        "fruits de mer",
         "ebi",
         "ebiko",
         "milk",
@@ -1215,7 +1219,10 @@
         "bacalhau",
         "baccala",
         "stockfish",
-        "fish maw"
+        "fish maw",
+        "seafood",
+        "frutti di mare",
+        "fruits de mer"
       ],
       "hidden_forms": [
         "fish sauce",
@@ -1246,7 +1253,6 @@
         "ngapi"
       ],
       "may_contain": [
-        "seafood",
         "curry paste",
         "xo sauce",
         "kimchi"
@@ -1487,6 +1493,8 @@
         "escargot",
         "sea cucumber",
         "seafood",
+        "frutti di mare",
+        "fruits de mer",
         "ebi",
         "ebiko"
       ],
