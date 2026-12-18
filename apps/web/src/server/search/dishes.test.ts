@@ -9,7 +9,15 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { buildDishIndex, MAX_DISH_RESULTS, MIN_QUERY_LENGTH, searchDishes, type DishAliasRow, type DishRow } from "./dishes";
+import {
+  buildDishIndex,
+  MAX_DISH_RESULTS,
+  MIN_QUERY_LENGTH,
+  searchDishes,
+  type DishAliasRow,
+  type DishRow,
+  type DishSearchNameRow,
+} from "./dishes";
 
 const dish = (dish_id: string, canonical_name: string, country_code: string | null, variant_label?: string): DishRow => ({
   dish_id,
@@ -160,6 +168,7 @@ describe("searchDishes", () => {
     const r = searchDishes(index, "mapo tofu", { homes: ["CN"] });
     expect(r.results.filter((x) => x.dishId === "EA-CN-001")).toEqual([{ dishId: "EA-CN-001", tier: "exact" }]);
   });
+
   describe("issue #173: spaces inside a name are ignored from a word start", () => {
     const pots = buildDishIndex(
       [
@@ -188,6 +197,94 @@ describe("searchDishes", () => {
       expect(searchDishes(pots, "otpot", { homes: [] }).results).toEqual([]);
       expect(searchDishes(pots, "ot pot", { homes: [] }).results).toEqual([]);
       expect(searchDishes(pots, "imsum", { homes: [] }).results).toEqual([]);
+    });
+  });
+
+  describe("issue #176: search names in any script (dish_search_names)", () => {
+    // Braised pork rice: traditional and simplified Chinese, pinyin; pad thai in Thai; a long Chinese name
+    const TRAD = "\u6ef7\u8089\u98ef";
+    const SIMP = "\u5364\u8089\u996d";
+    const THAI = "\u0e1c\u0e31\u0e14\u0e44\u0e17\u0e22";
+    const LONG = "\u56db\u5ddd\u98ce\u5473\u9178\u83dc\u9c7c\u7f8a\u8089\u6c64";
+    const LONG_TYPO = "\u56db\u5ddd\u98ce\u5473\u9178\u83dc\u9c7c\u7f8a\u8089\u9762";
+    const NAMES: DishSearchNameRow[] = [
+      { dish_id: "EA-TW-101", name: "Braised pork rice", lang: "en", kind: "english" },
+      { dish_id: "EA-TW-101", name: TRAD, lang: "zh-Hant", kind: "native" },
+      { dish_id: "EA-TW-101", name: SIMP, lang: "zh-Hans", kind: "variant" },
+      { dish_id: "EA-TW-101", name: "lu rou fan", lang: "zh-Latn-pinyin", kind: "variant" },
+      { dish_id: "SEA-TH-101", name: THAI, lang: "th", kind: "native" },
+      { dish_id: "EA-CN-104", name: LONG, lang: "zh-Hans", kind: "native" },
+      { dish_id: "XX-NOPE", name: "Orphan name", lang: "en", kind: "alias" },
+    ];
+    const multi = buildDishIndex(
+      [
+        dish("EA-TW-101", "Braised pork rice", "TW"),
+        dish("SEA-TH-101", "Pad thai", "TH"),
+        dish("EA-CN-104", "Sichuan pickled fish and lamb soup", "CN"),
+        dish("EA-CN-105", "Lu rou fan", "CN"),
+      ],
+      [{ dish_id: "SEA-TH-101", alias: "Phat thai" }],
+      NAMES,
+    );
+    const top = (q: string, homes: string[] = []) => searchDishes(multi, q, { homes }).results[0];
+
+    it("traditional, simplified, pinyin and English find the same dish with confidence", () => {
+      for (const q of [TRAD, SIMP, "lu rou fan", "Braised pork rice"]) {
+        const r = searchDishes(multi, q, { homes: [] });
+        expect(r.confident).toBe(true);
+        expect(ids(r.results)).toContain("EA-TW-101");
+      }
+      expect(top(TRAD)).toMatchObject({ dishId: "EA-TW-101", tier: "alias" });
+      expect(top(SIMP)).toMatchObject({ dishId: "EA-TW-101", tier: "alias" });
+      expect(top("braised pork rice")).toMatchObject({ dishId: "EA-TW-101", tier: "exact" });
+      // a dish whose English name is the pinyin is an exact match; the other dish's pinyin variant is an alias
+      const both = searchDishes(multi, "luroufan", { homes: [] }).results;
+      expect(both.map((x) => [x.dishId, x.tier])).toEqual([
+        ["EA-CN-105", "exact"],
+        ["EA-TW-101", "alias"],
+      ]);
+    });
+
+    it("a Thai name finds its dish, and dish_aliases still count", () => {
+      expect(top(THAI)).toMatchObject({ dishId: "SEA-TH-101", tier: "alias" });
+      expect(top("phat thai")).toMatchObject({ dishId: "SEA-TH-101", tier: "alias" });
+    });
+
+    it("shows the native name when the query matched a native name or variant", () => {
+      expect(top(TRAD).native).toEqual({ name: TRAD, lang: "zh-Hant" });
+      expect(top(SIMP).native).toEqual({ name: SIMP, lang: "zh-Hans" });
+      // a romanised variant shows the dish's native name in its own script
+      const pinyin = searchDishes(multi, "lu rou fan", { homes: [] }).results.find((x) => x.dishId === "EA-TW-101");
+      expect(pinyin?.native).toEqual({ name: TRAD, lang: "zh-Hant" });
+      expect(top(THAI).native).toEqual({ name: THAI, lang: "th" });
+      // an English or alias match shows none
+      expect(top("braised pork rice").native).toBeUndefined();
+      expect(top("phat thai").native).toBeUndefined();
+    });
+
+    it("a 2-character prefix of a Chinese name suggests it, without spaces", () => {
+      const r = searchDishes(multi, TRAD.slice(0, 2), { homes: [] });
+      expect(r.results).toEqual([{ dishId: "EA-TW-101", tier: "partial", native: { name: TRAD, lang: "zh-Hant" } }]);
+      expect(r.confident).toBe(false);
+      expect(ids(searchDishes(multi, SIMP.slice(0, 2), { homes: [] }).results)).toEqual(["EA-TW-101"]);
+      expect(ids(searchDishes(multi, THAI.slice(0, 4), { homes: [] }).results)).toEqual(["SEA-TH-101"]);
+    });
+
+    it("a fragment from the middle of a name does not match", () => {
+      expect(searchDishes(multi, TRAD.slice(1), { homes: [] }).results).toEqual([]);
+      expect(searchDishes(multi, THAI.slice(3), { homes: [] }).results).toEqual([]);
+      expect(searchDishes(multi, "ou fan", { homes: [] }).results).toEqual([]);
+    });
+
+    it("typo tolerance stays for Latin-script names only", () => {
+      // one character off in a 10-character Chinese name would score 90; it is not a fuzzy match
+      expect(searchDishes(multi, LONG_TYPO, { homes: ["CN"] }).results).toEqual([]);
+      expect(top(LONG, ["CN"])).toMatchObject({ dishId: "EA-CN-104", tier: "alias" });
+      expect(top("braised pork ricee", ["TW"])).toMatchObject({ dishId: "EA-TW-101", tier: "fuzzy_high" });
+    });
+
+    it("ignores names of dishes that are not in the catalog", () => {
+      expect(searchDishes(multi, "orphan name", { homes: [] }).results).toEqual([]);
     });
   });
 });

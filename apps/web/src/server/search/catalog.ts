@@ -1,11 +1,12 @@
 import "server-only";
 
-import { buildDishIndex, type DishAliasRow, type DishIndex, type DishRow } from "./dishes";
+import { buildDishIndex, type DishAliasRow, type DishIndex, type DishRow, type DishSearchNameRow } from "./dishes";
 
 /**
- * Reading catalog tables (issue #27, read-only for signed-in users) for search. The catalog is the same for every
- * user and changes only when the pipeline loads a new one, so each server process keeps one copy for a few
- * minutes instead of reading ~2,000 dishes per keystroke.
+ * Reading catalog tables (issue #27, read-only for signed-in users) for search: `dishes`, `dish_aliases` and
+ * `dish_search_names` (issue 176). The catalog is the same for every user and changes only when the pipeline
+ * loads a new one, so each server process keeps one copy for a few minutes instead of reading ~2,000 dishes per
+ * keystroke.
  */
 
 /** The Data API returns at most 1000 rows per select; read in pages of this size. */
@@ -13,7 +14,20 @@ export const PAGE_SIZE = 1000;
 /** How long one process reuses a catalog read. A pipeline load shows up within this time. */
 export const CATALOG_TTL_MS = 10 * 60 * 1000;
 
-type Page = { data: unknown[] | null; error: { message: string } | null };
+type Page = { data: unknown[] | null; error: { message: string; code?: string } | null };
+
+/** A failed catalog read, with the Data API's (or Postgres's) error code. */
+class CatalogReadError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** Error codes for a table that does not exist: PostgREST's schema cache miss, Postgres's undefined_table. */
+const MISSING_TABLE = new Set(["PGRST205", "42P01"]);
 
 interface OrderedQuery {
   order(column: string): OrderedQuery;
@@ -38,10 +52,29 @@ export async function readAll<T>(
     let query = client.from(table).select(columns).order(first);
     for (const column of rest) query = query.order(column);
     const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error(`reading ${table} failed: ${error.message}`);
+    if (error) throw new CatalogReadError(`reading ${table} failed: ${error.message}`, error.code);
     const rows = (data ?? []) as T[];
     out.push(...rows);
     if (rows.length < PAGE_SIZE) return out;
+  }
+}
+
+/**
+ * readAll for a catalog table that a newer migration adds (`dish_search_names`, issue 175): until that migration
+ * reaches a database, the table reads as empty instead of failing the whole search. Any other error still fails.
+ */
+export async function readOptional<T>(
+  client: CatalogReader,
+  table: string,
+  columns: string,
+  orderBy: readonly [string, ...string[]],
+): Promise<T[]> {
+  try {
+    return await readAll<T>(client, table, columns, orderBy);
+  } catch (err) {
+    if (!(err instanceof CatalogReadError) || !MISSING_TABLE.has(err.code ?? "")) throw err;
+    console.warn(`catalog table ${table} is missing; searching without it`);
+    return [];
   }
 }
 
@@ -66,11 +99,12 @@ export function cached<T>(load: () => Promise<T>, ttlMs: number, now: () => numb
 let reader: CatalogReader | null = null;
 const loadDishIndex = cached(async () => {
   const client = reader!;
-  const [dishes, aliases] = await Promise.all([
+  const [dishes, aliases, searchNames] = await Promise.all([
     readAll<DishRow>(client, "dishes", "dish_id, canonical_name, variant_label, country_code", ["dish_id"]),
     readAll<DishAliasRow>(client, "dish_aliases", "dish_id, alias", ["dish_id", "alias_norm"]),
+    readOptional<DishSearchNameRow>(client, "dish_search_names", "dish_id, name, lang, kind", ["dish_id", "name_norm"]),
   ]);
-  return buildDishIndex(dishes, aliases);
+  return buildDishIndex(dishes, aliases, searchNames);
 }, CATALOG_TTL_MS);
 
 /**

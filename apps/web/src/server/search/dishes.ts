@@ -2,16 +2,21 @@ import "server-only";
 
 /**
  * Catalog dish search (AC-08-07, AC-01-10): the catalog-first half of dish lookup. Pure functions over an
- * in-memory index; catalog.ts loads the index from the `dishes` and `dish_aliases` tables.
+ * in-memory index; catalog.ts loads the index from the `dishes`, `dish_aliases` and `dish_search_names` tables.
+ * A dish is found by any of its names in any script (issue 176): English, native names, aliases and generated
+ * variants (simplified and traditional Chinese, romanisations).
  *
  * Tiers, strongest first, follow the pipeline matcher (pipeline/src/flavor_pipeline/match/tiers.py, AC-11-06):
  *   exact       the typed text's key equals the dish's name key (case, spacing, accents, punctuation ignored)
- *   alias       it equals one of the dish's other names: bracket-stripped, '/' parts, name + variant label, or an
- *               alias from `dish_aliases` (Wikidata labels and native names, WorldCuisines names)
- *   fuzzy_high  fuzzy score >= 90 against a name or alias AND country agreement: the dish's country is one of the
- *               user's homes (Greater China as one, North and South Korea as one); never for Vietnamese dishes
- *   partial     type-ahead only: a name or alias starts with the typed text, from its start or a later word,
- *               spaces ignored from that point on (issue 173: 'hotpot' finds 'Chongqing hot pot')
+ *   alias       it equals one of the dish's other names: bracket-stripped, '/' parts, name + variant label, an
+ *               alias from `dish_aliases` (Wikidata labels and native names, WorldCuisines names), or a search
+ *               name from `dish_search_names` in any script
+ *   fuzzy_high  fuzzy score >= 90 against a Latin-script name or alias AND country agreement: the dish's country is
+ *               one of the user's homes (Greater China as one, North and South Korea as one); never for Vietnamese
+ *               dishes; never for other scripts (one character off in a Chinese name is another dish)
+ *   partial     type-ahead only: a name starts with the typed text, from its start or a later word, spaces ignored
+ *               from that point on (issue 173: 'hotpot' finds 'Chongqing hot pot'); scripts written without
+ *               spaces match by prefix (two Chinese characters suggest the dish)
  * exact, alias and fuzzy_high are confident matches; when none is found the caller offers the LLM lookup (08).
  * A fuzzy match without country agreement (the pipeline's fuzzy_review) is never returned.
  *
@@ -19,7 +24,7 @@ import "server-only";
  * not filtered by dietary rules (a favourite that breaks a rule is kept as a taste signal, AC-01-16; it is never
  * recommended back, 07).
  */
-import { fuzzyScore, key, norm, startsAtWord, stripParens, variantsOf } from "./text";
+import { fuzzyScore, isLatin, key, norm, startsAtWord, stripParens, variantsOf } from "./text";
 
 export const MIN_QUERY_LENGTH = 2;
 export const MAX_DISH_RESULTS = 5;
@@ -47,15 +52,39 @@ export interface DishAliasRow {
   alias: string;
 }
 
+/**
+ * The `dish_search_names` columns the search reads (issue 175: one row per name of a dish, in any script; `name`
+ * as written, `lang` a BCP 47 tag). The index normalises `name` itself, with the same `norm` as the pipeline.
+ */
+export interface DishSearchNameRow {
+  dish_id: string;
+  name: string;
+  lang: string | null;
+  kind: "english" | "native" | "alias" | "variant";
+}
+
+/** A dish's native name, shown next to the English name when the typed text matched a native name or variant. */
+export interface NativeName {
+  name: string;
+  lang: string | null;
+}
+
+/** A normalised name, and the native name to show when the typed text matches it (null: show none). */
+interface IndexedName {
+  readonly text: string;
+  readonly native: NativeName | null;
+}
+
 interface IndexedDish {
   readonly row: DishRow;
   readonly order: number;
   readonly nameKey: string;
-  readonly altKeys: ReadonlySet<string>;
-  /** Normalised strings for fuzzy scoring (names and aliases with >= 4 letters). */
+  /** Keys of the dish's other names, each with the native name to show on a match. */
+  readonly altKeys: ReadonlyMap<string, NativeName | null>;
+  /** Normalised Latin-script strings for fuzzy scoring (names and aliases with >= 4 letters). */
   readonly fuzzyStrings: readonly string[];
-  /** Normalised names and aliases for type-ahead. */
-  readonly prefixStrings: readonly string[];
+  /** Normalised names in every script for type-ahead, the dish's own name first. */
+  readonly prefixNames: readonly IndexedName[];
 }
 
 export interface DishIndex {
@@ -66,6 +95,8 @@ export interface DishIndex {
 export interface DishHit {
   dishId: string;
   tier: DishTier;
+  /** Present only when the typed text matched a native name or a variant of one. */
+  native?: NativeName;
 }
 
 export interface DishSearchResult {
@@ -78,34 +109,71 @@ function canon(code: string | null | undefined): string | null {
   return code ? (COUNTRY_GROUP[code] ?? code) : null;
 }
 
-/** Build the search index once per catalog load. Dishes keep the order given (the loader sorts by dish id). */
-export function buildDishIndex(dishes: readonly DishRow[], aliases: readonly DishAliasRow[]): DishIndex {
-  const aliasesOf = new Map<string, string[]>();
-  for (const a of aliases) {
-    const list = aliasesOf.get(a.dish_id) ?? [];
-    list.push(a.alias);
-    aliasesOf.set(a.dish_id, list);
+function groupByDish<T extends { dish_id: string }>(rows: readonly T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const r of rows) {
+    const list = out.get(r.dish_id) ?? [];
+    list.push(r);
+    out.set(r.dish_id, list);
   }
+  return out;
+}
+
+/**
+ * The native name a search name shows: a native name shows itself, a variant in another script (simplified
+ * Chinese) shows itself, a romanised variant (pinyin) shows the dish's first native name; others show none.
+ */
+function shownNative(n: DishSearchNameRow, firstNative: NativeName | null): NativeName | null {
+  if (n.kind === "native") return { name: n.name, lang: n.lang };
+  if (n.kind !== "variant") return null;
+  return isLatin(norm(n.name)) ? firstNative : { name: n.name, lang: n.lang };
+}
+
+/**
+ * Build the search index once per catalog load. Dishes keep the order given (the loader sorts by dish id). Aliases
+ * and search names of dishes that are not in `dishes` are ignored.
+ */
+export function buildDishIndex(
+  dishes: readonly DishRow[],
+  aliases: readonly DishAliasRow[],
+  searchNames: readonly DishSearchNameRow[] = [],
+): DishIndex {
+  const aliasesOf = groupByDish(aliases);
+  const namesOf = groupByDish(searchNames);
   const indexed = dishes.map((row, order): IndexedDish => {
+    const nameKey = key(row.canonical_name);
     const alt = variantsOf(row.canonical_name);
     if (row.variant_label) for (const v of variantsOf(`${row.canonical_name} ${row.variant_label}`)) alt.add(v);
-    const own = aliasesOf.get(row.dish_id) ?? [];
-    const altKeys = new Set([...alt].map(key));
-    for (const a of own) {
-      const k = key(a);
-      if (k.length > 0) altKeys.add(k);
-    }
-    const names = [norm(row.canonical_name), norm(stripParens(row.canonical_name))];
-    const fuzzyStrings = new Set([...names, ...own.map(norm)].filter((s) => s.replaceAll(" ", "").length >= FUZZY_MIN_KEY));
-    const prefixStrings = new Set([...names, ...own.map(norm)].filter(Boolean));
-    return {
-      row,
-      order,
-      nameKey: key(row.canonical_name),
-      altKeys,
-      fuzzyStrings: [...fuzzyStrings],
-      prefixStrings: [...prefixStrings],
+    const altKeys = new Map<string, NativeName | null>([...alt].map((v) => [key(v), null]));
+    // one key, several names: a native name to show wins over none
+    const addAlt = (k: string, native: NativeName | null) => {
+      if (k.length > 0 && (!altKeys.has(k) || (altKeys.get(k) === null && native !== null))) altKeys.set(k, native);
     };
+
+    const ownNames = [norm(row.canonical_name), norm(stripParens(row.canonical_name))];
+    const names: IndexedName[] = ownNames.map((text) => ({ text, native: null }));
+    for (const a of aliasesOf.get(row.dish_id) ?? []) {
+      addAlt(key(a.alias), null);
+      names.push({ text: norm(a.alias), native: null });
+    }
+    const searchNamesOfDish = namesOf.get(row.dish_id) ?? [];
+    const first = searchNamesOfDish.find((n) => n.kind === "native" && key(n.name) !== nameKey);
+    const firstNative = first ? { name: first.name, lang: first.lang } : null;
+    for (const n of searchNamesOfDish) {
+      const text = norm(n.name);
+      const k = text.replaceAll(" ", "");
+      // a native name spelled like the English one adds nothing to show
+      const native = k === nameKey ? null : shownNative(n, firstNative);
+      addAlt(k, native);
+      names.push({ text, native });
+    }
+
+    const seen = new Set<string>();
+    const prefixNames = names.filter((n) => n.text !== "" && !seen.has(n.text) && Boolean(seen.add(n.text)));
+    const fuzzyStrings = prefixNames
+      .map((n) => n.text)
+      .filter((s) => isLatin(s) && s.replaceAll(" ", "").length >= FUZZY_MIN_KEY);
+    return { row, order, nameKey, altKeys, fuzzyStrings, prefixNames };
   });
   return { dishes: indexed, byId: new Map(dishes.map((d) => [d.dish_id, d])) };
 }
@@ -119,30 +187,37 @@ export function searchDishes(index: DishIndex, text: string, { homes }: { homes:
   const q = norm(text);
   const qKey = q.replaceAll(" ", "");
   if (qKey.length < MIN_QUERY_LENGTH) return { results: [], confident: false };
-  const qKeys = new Set([qKey, ...[...variantsOf(text)].map(key)]);
+  const qKeys = [...new Set([qKey, ...[...variantsOf(text)].map(key)])];
+  const qLatin = isLatin(q);
   const homeGroups = new Set(homes.map(canon));
 
-  const hits: { d: IndexedDish; tier: DishTier; score: number; home: boolean }[] = [];
+  const hits: { d: IndexedDish; tier: DishTier; score: number; home: boolean; native: NativeName | null }[] = [];
   for (const d of index.dishes) {
     const country = canon(d.row.country_code);
     const home = country !== null && homeGroups.has(country);
     let tier: DishTier | null = null;
     let score = 100;
+    let native: NativeName | null = null;
+    const altKey = qKeys.find((k) => d.altKeys.has(k));
     if (d.nameKey === qKey) tier = "exact";
-    else if ([...qKeys].some((k) => d.altKeys.has(k))) tier = "alias";
-    else {
+    else if (altKey !== undefined) {
+      tier = "alias";
+      native = d.altKeys.get(altKey) ?? null;
+    } else {
       const fuzzyAllowed =
-        home && qKey.length >= FUZZY_MIN_KEY && !NO_FUZZY_HIGH.has(d.row.country_code ?? "");
+        home && qLatin && qKey.length >= FUZZY_MIN_KEY && !NO_FUZZY_HIGH.has(d.row.country_code ?? "");
       if (fuzzyAllowed) {
         score = Math.max(0, ...d.fuzzyStrings.map((s) => fuzzyScore(q, s)));
         if (score >= FUZZ_HIGH) tier = "fuzzy_high";
       }
-      if (tier === null && d.prefixStrings.some((s) => startsAtWord(s, q))) {
+      const prefix = tier === null ? d.prefixNames.find((n) => startsAtWord(n.text, q)) : undefined;
+      if (prefix) {
         tier = "partial";
         score = 0;
+        native = prefix.native;
       }
     }
-    if (tier) hits.push({ d, tier, score, home });
+    if (tier) hits.push({ d, tier, score, home, native });
   }
 
   hits.sort(
@@ -153,6 +228,10 @@ export function searchDishes(index: DishIndex, text: string, { homes }: { homes:
       a.d.row.canonical_name.length - b.d.row.canonical_name.length ||
       a.d.order - b.d.order,
   );
-  const results = hits.slice(0, MAX_DISH_RESULTS).map((h) => ({ dishId: h.d.row.dish_id, tier: h.tier }));
+  const results = hits.slice(0, MAX_DISH_RESULTS).map(({ d, tier, native }): DishHit => {
+    const hit: DishHit = { dishId: d.row.dish_id, tier };
+    if (native) hit.native = native;
+    return hit;
+  });
   return { results, confident: results.some((r) => CONFIDENT_TIERS.has(r.tier)) };
 }

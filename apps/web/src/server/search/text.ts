@@ -28,7 +28,8 @@ const SPECIAL_RE = new RegExp(`[${Object.keys(SPECIAL).join("")}]`, "g");
 /**
  * Lower-case, strip diacritics and punctuation, '&' -> 'and', collapse spaces. Latin, Cyrillic, Greek and CJK text
  * normalise exactly as in Python; for scripts with spacing vowel signs (e.g. Devanagari) this drops every combining
- * mark, where Python splits the word at some of them: such names still match themselves, only the spacing differs.
+ * mark, where Python splits the word at some of them: such names still match themselves, only the spacing differs
+ * (the spacing-free key is the same). No script is stripped: CJK, Thai, Devanagari, Hangul and kana letters stay.
  */
 export function norm(s: string | null | undefined): string {
   if (!s) return "";
@@ -57,6 +58,11 @@ export function startsAtWord(s: string, q: string): boolean {
     if ((i === 0 || s[i - 1] === " ") && s[i] !== " " && s.slice(i).replaceAll(" ", "").startsWith(qKey)) return true;
   }
   return false;
+}
+
+/** Normalised text written in Latin script only (letters, digits, spaces); the only text typo tolerance applies to. */
+export function isLatin(s: string): boolean {
+  return /^[\p{Script=Latin}\p{N} ]+$/u.test(s) && /\p{L}/u.test(s);
 }
 
 /** Remove bracketed parts: 'Manti (Central Asian)' -> 'Manti'. */
