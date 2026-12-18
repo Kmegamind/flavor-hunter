@@ -51,7 +51,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2263,
       "sweetSpot": 0.3652,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "allium_pungent": {
       "confidence": 0.7778,
@@ -59,7 +59,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2414,
       "sweetSpot": 0.4164,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "bitter": {
       "confidence": 0.7949,
@@ -75,7 +75,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2476,
       "sweetSpot": 0.3159,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "elasticity": {
       "confidence": 0.7895,
@@ -91,7 +91,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.1733,
       "sweetSpot": 0.3983,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "funky_ferment": {
       "confidence": 0.7895,
@@ -99,7 +99,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.343,
       "sweetSpot": 0.4893,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "hardness": {
       "confidence": 0.7949,
@@ -115,7 +115,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.1883,
       "sweetSpot": 0.4144,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "richness": {
       "confidence": 0.7778,
@@ -123,7 +123,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2831,
       "sweetSpot": 0.6302,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "salty": {
       "confidence": 0.7778,
@@ -131,7 +131,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.1635,
       "sweetSpot": 0.3174,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "serving_temp": {
       "confidence": 0.8,
@@ -147,7 +147,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2513,
       "sweetSpot": 0.4975,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "sour_ferment": {
       "confidence": 0.8,
@@ -155,7 +155,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.285,
       "sweetSpot": 0.4932,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "sweet": {
       "confidence": 0.8,
@@ -163,7 +163,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.9589,
       "sweetSpot": 0.9599,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "umami": {
       "confidence": 0.7778,
@@ -171,7 +171,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.155,
       "sweetSpot": 0.3854,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "warm_earthy_spice": {
       "confidence": 0.7949,
@@ -179,12 +179,26 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.232,
       "sweetSpot": 0.232,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
   },
-  "engineVersion": "profile-heuristic-0.1.0+weights-none",
+  "engineVersion": "profile-heuristic-0.2.0+weights-llm13-provisional",
   "priorFallbackDimensions": [],
   "skipped": [],
-  "weightedDimensions": [],
+  "weightedDimensions": [
+    "sweet",
+    "salty",
+    "sour_citrus",
+    "sour_ferment",
+    "umami",
+    "richness",
+    "chili_heat",
+    "warm_earthy_spice",
+    "herbaceous_green",
+    "allium_pungent",
+    "fracturability",
+    "adhesiveness_viscosity",
+    "funky_ferment",
+  ],
 }
 `;

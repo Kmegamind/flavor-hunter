@@ -1,15 +1,104 @@
 // Engine configuration (#40, AC-11-23): ranking weights are data, validated, never hard-coded.
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ENGINE_CONFIG, DEFAULT_PROFILE_CONSTANTS, EXCLUDED_FROM_WEIGHTS, parseEngineConfig } from "./config";
+import { FLAVOUR_DIMENSIONS } from "../types";
+import {
+  COARSE_ONLY_DIMENSIONS,
+  DEFAULT_ENGINE_CONFIG,
+  DEFAULT_PROFILE_CONSTANTS,
+  EXCLUDED_FROM_WEIGHTS,
+  parseEngineConfig,
+} from "./config";
 
-describe("DEFAULT_ENGINE_CONFIG", () => {
-  it("gives no dimension ranking weight until one passes validation (decisions.md)", () => {
-    expect(DEFAULT_ENGINE_CONFIG.dimensionWeights).toEqual({});
+/** The 15 dimensions that passed #21, minus serving_temp and bitter (issue 148). Hardness and elasticity were "coarse only". */
+const VALIDATED_13 = [
+  "sweet",
+  "salty",
+  "sour_citrus",
+  "sour_ferment",
+  "umami",
+  "richness",
+  "chili_heat",
+  "warm_earthy_spice",
+  "herbaceous_green",
+  "allium_pungent",
+  "fracturability",
+  "adhesiveness_viscosity",
+  "funky_ferment",
+];
+
+describe("DEFAULT_ENGINE_CONFIG (issue 148)", () => {
+  it("weights exactly the validated dimensions, each > 0", () => {
+    const weighted = Object.keys(DEFAULT_ENGINE_CONFIG.dimensionWeights).sort();
+    expect(weighted).toEqual([...VALIDATED_13].sort());
+    expect(weighted).toHaveLength(13);
+    for (const w of Object.values(DEFAULT_ENGINE_CONFIG.dimensionWeights)) expect(w).toBeGreaterThan(0);
   });
 
-  it("carries a version string to store with every pick", () => {
+  it("still leaves serving_temp and bitter unweighted", () => {
+    for (const dim of EXCLUDED_FROM_WEIGHTS) expect(DEFAULT_ENGINE_CONFIG.dimensionWeights[dim]).toBeUndefined();
+  });
+
+  it("keeps hardness and elasticity unweighted but ready in coarse bands of 3–4 bins", () => {
+    expect(COARSE_ONLY_DIMENSIONS).toEqual(["hardness", "elasticity"]);
+    for (const dim of COARSE_ONLY_DIMENSIONS) {
+      expect(DEFAULT_ENGINE_CONFIG.dimensionWeights[dim]).toBeUndefined();
+      const edges = DEFAULT_ENGINE_CONFIG.coarseBins[dim];
+      expect(edges).toBeDefined();
+      expect(edges!.length + 1).toBeGreaterThanOrEqual(3);
+      expect(edges!.length + 1).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it("has a new version string, so picks record that ranking changed", () => {
     expect(DEFAULT_ENGINE_CONFIG.version).toMatch(/\S/);
+    expect(DEFAULT_ENGINE_CONFIG.version).not.toBe("profile-heuristic-0.1.0+weights-none");
+  });
+
+  it("round-trips through parseEngineConfig unchanged", () => {
+    expect(parseEngineConfig(JSON.parse(JSON.stringify(DEFAULT_ENGINE_CONFIG)))).toEqual(DEFAULT_ENGINE_CONFIG);
+  });
+});
+
+describe("parseEngineConfig: coarse bins (issue 148)", () => {
+  it("accepts weight on a coarse-only dimension that has bins", () => {
+    const config = parseEngineConfig({
+      version: "v",
+      dimensionWeights: { hardness: 1 },
+      coarseBins: { hardness: [0.35, 0.65] },
+    });
+    expect(config.dimensionWeights).toEqual({ hardness: 1 });
+    expect(config.coarseBins).toEqual({ hardness: [0.35, 0.65] });
+  });
+
+  it.each(COARSE_ONLY_DIMENSIONS)("rejects weight on %s without coarse bins (fine values never rank)", (dim) => {
+    expect(() => parseEngineConfig({ version: "v", dimensionWeights: { [dim]: 1 } })).toThrow(/coarse/);
+  });
+
+  it.each([
+    ["too few bins (2)", [0.5]],
+    ["too many bins (5)", [0.2, 0.4, 0.6, 0.8]],
+    ["edges out of order", [0.65, 0.35]],
+    ["a repeated edge", [0.35, 0.35]],
+    ["an edge at 0", [0, 0.5]],
+    ["an edge at 1", [0.5, 1]],
+    ["a non-number edge", [0.3, "0.6"]],
+  ])("rejects bins with %s", (_label, edges) => {
+    expect(() =>
+      parseEngineConfig({ version: "v", dimensionWeights: { hardness: 1 }, coarseBins: { hardness: edges } }),
+    ).toThrow();
+  });
+
+  it("rejects bins on an unknown dimension", () => {
+    expect(() => parseEngineConfig({ version: "v", dimensionWeights: {}, coarseBins: { crunch: [0.35, 0.65] } })).toThrow();
+  });
+
+  it("defaults to no bins when the row has none", () => {
+    expect(parseEngineConfig({ version: "v", dimensionWeights: { umami: 1 } }).coarseBins).toEqual({});
+  });
+
+  it("knows every dimension it names", () => {
+    for (const dim of COARSE_ONLY_DIMENSIONS) expect(FLAVOUR_DIMENSIONS).toContain(dim);
   });
 });
 

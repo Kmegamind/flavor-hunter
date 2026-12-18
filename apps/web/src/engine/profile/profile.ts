@@ -2,6 +2,8 @@
 //
 // The profile is never stored as a running state that signals mutate. It is always rebuilt:
 //   region prior(s) → heat seed → favourites (strong positives) → every standing signal, oldest first.
+// After a heat change in My rules (`heatChangedAt`, issue 148) earlier chili-heat too_much / too_little signals
+// are left out, so chili heat restarts from the new seed.
 // So undo is exact (AC-04-15): an undone signal is simply not replayed. The caller stores the result as a
 // `taste_profile_snapshots` row and passes `asOf` to freeze the profile behind picks already shown (AC-04-12).
 //
@@ -174,6 +176,14 @@ export function buildProfile(input: ProfileInput, config: EngineConfig): Profile
     if (Number.isNaN(asOf)) throw new Error(`buildProfile: unreadable asOf ${input.asOf}`);
   }
 
+  // A heat change (issue 148) supersedes earlier chili-heat chips, once it is known at asOf.
+  let heatResetAt: number | null = null;
+  if (input.heatChangedAt !== undefined && input.heatChangedAt !== null) {
+    const t = parseTime(input.heatChangedAt);
+    if (Number.isNaN(t)) throw new Error(`buildProfile: unreadable heatChangedAt ${input.heatChangedAt}`);
+    if (asOf === null || t <= asOf) heatResetAt = t;
+  }
+
   const standing: { s: ProfileSignal; t: number }[] = [];
   for (const s of input.signals) {
     const t = parseTime(s.createdAt);
@@ -189,9 +199,13 @@ export function buildProfile(input: ProfileInput, config: EngineConfig): Profile
   standing.sort((a, b) => a.t - b.t || (a.s.id < b.s.id ? -1 : a.s.id > b.s.id ? 1 : 0));
 
   const applied: string[] = [];
-  for (const { s } of standing) {
+  for (const { s, t } of standing) {
     if (SCOPED_KINDS.has(s.kind) && (s.dimension === undefined || !DIMENSION_SET.has(s.dimension))) {
       skipped.push({ id: s.id, reason: "missing_dimension" });
+      continue;
+    }
+    if (heatResetAt !== null && t < heatResetAt && SCOPED_KINDS.has(s.kind) && s.dimension === "chili_heat") {
+      skipped.push({ id: s.id, reason: "superseded_by_heat_change" });
       continue;
     }
     const vector = input.flavours.get(s.dishId);

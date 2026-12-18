@@ -245,12 +245,109 @@ describe("asOf: the profile used for shown picks stays put (AC-04-12)", () => {
   });
 });
 
+describe("heat change in My rules resets chili-heat chips (issue 148, 05-my-taste Q25)", () => {
+  const flavours = new Map([
+    ["spicy", flavour({ chili_heat: 0.5, umami: 0.8 }, 0.4)],
+    ["mild", flavour({ chili_heat: 0.2 }, 0.4)],
+  ]);
+  const changedAt = "2026-12-05T00:00:00.000Z";
+  const tooSpicy = signal("too_much", "spicy", { id: "h1", dimension: "chili_heat", createdAt: "2026-12-04T00:00:00.000Z" });
+  const tooMild = signal("too_little", "mild", { id: "h2", dimension: "chili_heat", createdAt: "2026-12-04T01:00:00.000Z" });
+  const tooHeavy = signal("too_much", "spicy", { id: "h3", dimension: "richness", createdAt: "2026-12-04T02:00:00.000Z" });
+  const loved = signal("positive", "spicy", { id: "h4", createdAt: "2026-12-04T03:00:00.000Z" });
+  const tooSpicyAfter = signal("too_much", "spicy", { id: "h5", dimension: "chili_heat", createdAt: "2026-12-06T00:00:00.000Z" });
+  const input = (over: Partial<Parameters<typeof baseInput>[0]> = {}) =>
+    baseInput({ flavours, heat: "hot", heatChangedAt: changedAt, ...over });
+
+  it("ignores chili-heat too_much / too_little from before the change: same as never recording them", () => {
+    const withOld = buildProfile(input({ signals: [tooSpicy, tooMild, tooHeavy, loved] }), cfg);
+    const without = buildProfile(input({ signals: [tooHeavy, loved] }), cfg);
+    expect(withOld.dimensions).toEqual(without.dimensions);
+    expect(withOld.skipped).toEqual([
+      { id: "h1", reason: "superseded_by_heat_change" },
+      { id: "h2", reason: "superseded_by_heat_change" },
+    ]);
+    expect(withOld.appliedSignalIds).toEqual(["h3", "h4"]);
+  });
+
+  it("restarts chili heat from the new heat seed when only chips came before", () => {
+    const p = buildProfile(input({ signals: [tooSpicy, tooMild] }), cfg);
+    expect(p.dimensions.chili_heat).toMatchObject(DEFAULT_PROFILE_CONSTANTS.heatSeeds.hot);
+    expect(p.dimensions.chili_heat.uncertain).toBe(true);
+  });
+
+  it("still counts chili-heat chips made after the change", () => {
+    const p = buildProfile(input({ signals: [tooSpicy, tooSpicyAfter] }), cfg);
+    expect(p.appliedSignalIds).toEqual(["h5"]);
+    expect(p.dimensions.chili_heat.high).toBeLessThan(0.5);
+  });
+
+  it("leaves other dimensions and other signal kinds untouched", () => {
+    const changed = buildProfile(input({ signals: [tooSpicy, tooHeavy, loved] }), cfg);
+    const unchanged = buildProfile(input({ signals: [tooSpicy, tooHeavy, loved], heatChangedAt: null }), cfg);
+    for (const dim of FLAVOUR_DIMENSIONS) {
+      if (dim !== "chili_heat") expect(changed.dimensions[dim]).toEqual(unchanged.dimensions[dim]);
+    }
+    expect(changed.appliedSignalIds).toContain("h3");
+    expect(changed.appliedSignalIds).toContain("h4");
+  });
+
+  it("changes nothing when there was no heat change", () => {
+    const signals = [tooSpicy, tooMild, tooHeavy];
+    expect(buildProfile(input({ signals, heatChangedAt: null }), cfg)).toEqual(
+      buildProfile(input({ signals, heatChangedAt: undefined }), cfg),
+    );
+    expect(buildProfile(input({ signals, heatChangedAt: null }), cfg).appliedSignalIds).toEqual(["h1", "h2", "h3"]);
+  });
+
+  it("keeps a chip made at the very instant of the change (only earlier ones are dropped)", () => {
+    const same = signal("too_much", "spicy", { id: "h6", dimension: "chili_heat", createdAt: changedAt });
+    expect(buildProfile(input({ signals: [same] }), cfg).appliedSignalIds).toEqual(["h6"]);
+  });
+
+  it("keeps undo exact after a heat change", () => {
+    const undone = { ...tooSpicyAfter, undoneAt: "2026-12-06T01:00:00.000Z" };
+    const withUndo = buildProfile(input({ signals: [tooSpicy, tooHeavy, undone] }), cfg);
+    const without = buildProfile(input({ signals: [tooSpicy, tooHeavy] }), cfg);
+    expect(withUndo.dimensions).toEqual(without.dimensions);
+  });
+
+  it("is deterministic and independent of signal order", () => {
+    const signals = [tooSpicy, tooMild, tooHeavy, loved, tooSpicyAfter];
+    const a = buildProfile(input({ signals }), cfg);
+    expect(buildProfile(input({ signals: [...signals].reverse() }), cfg)).toEqual(a);
+  });
+
+  it("does not apply a change that is later than asOf (shown picks stay put)", () => {
+    const p = buildProfile(input({ signals: [tooSpicy], asOf: "2026-12-04T12:00:00.000Z" }), cfg);
+    expect(p.appliedSignalIds).toEqual(["h1"]);
+  });
+
+  it("applies the change once asOf has passed it", () => {
+    const p = buildProfile(input({ signals: [tooSpicy], asOf: "2026-12-05T12:00:00.000Z" }), cfg);
+    expect(p.appliedSignalIds).toEqual([]);
+  });
+
+  it("throws on an unreadable heatChangedAt", () => {
+    expect(() => buildProfile(input({ heatChangedAt: "last week" }), cfg)).toThrow(/heatChangedAt/);
+  });
+});
+
 describe("weights come from configuration (AC-11-23)", () => {
-  it("gives every dimension weight 0 under the default config", () => {
+  it("carries the default config's 13 weighted dimensions, and weight 0 elsewhere (issue 148)", () => {
     const p = buildProfile(baseInput(), cfg);
+    expect(p.weightedDimensions).toHaveLength(13);
+    for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(cfg.dimensionWeights[dim] ?? 0);
+    for (const dim of ["serving_temp", "bitter", "hardness", "elasticity"] as const) {
+      expect(p.dimensions[dim].weight).toBe(0);
+    }
+    expect(p.engineVersion).toBe(cfg.version);
+  });
+
+  it("gives every dimension weight 0 under an empty weight list", () => {
+    const p = buildProfile(baseInput(), parseEngineConfig({ version: "none", dimensionWeights: {} }));
     expect(p.weightedDimensions).toEqual([]);
     for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(0);
-    expect(p.engineVersion).toBe(cfg.version);
   });
 
   it("exposes the configured weights and list without changing the bands", () => {
