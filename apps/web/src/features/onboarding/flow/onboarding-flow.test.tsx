@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+/**
+ * Issue #54: the onboarding shell (DESIGN 6.2): step n of 4 with a progress bar (AC-01-01), Back keeps the answers
+ * (AC-01-02), each Continue saves that step on the server (AC-01-03), a failed save keeps the answers (AC-01-22).
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { DEFAULT_ANSWERS } from "./answers";
+import { OnboardingFlow, type OnboardingFlowActions } from "./onboarding-flow";
+
+afterEach(cleanup);
+
+function actions(overrides: Partial<OnboardingFlowActions> = {}): OnboardingFlowActions {
+  return {
+    save: vi.fn(async (input) => ({ ok: true as const, step: Math.min(input.step + 1, 4) as 2 | 3 | 4 })),
+    back: vi.fn(async () => {}),
+    finish: vi.fn(async () => ({ ok: true as const })),
+    onFinished: vi.fn(),
+    ...overrides,
+  };
+}
+
+const progress = () => screen.getByRole("progressbar");
+const continueButton = () => screen.getByRole("button", { name: "Continue" });
+
+describe("OnboardingFlow", () => {
+  it("shows step 1 of 4 with a progress bar, a title and no Back (AC-01-01)", () => {
+    render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={actions()} />);
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect(progress().getAttribute("aria-valuenow")).toBe("25");
+    expect(screen.getByRole("heading", { level: 1, name: "Where's home?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("resumes at the step it is given, with its answers (AC-01-03)", () => {
+    render(
+      <OnboardingFlow initialStep={3} initialAnswers={{ ...DEFAULT_ANSWERS, displayName: "Mei" }} actions={actions()} />,
+    );
+    expect(progress().getAttribute("aria-label")).toBe("Step 3 of 4");
+    expect(screen.getByRole("heading", { level: 1, name: "Anything you can't eat?" })).toBeTruthy();
+  });
+
+  it("Continue saves only that step's answers, then shows the next step", async () => {
+    const a = actions();
+    render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
+    await act(async () => fireEvent.click(continueButton()));
+    expect(a.save).toHaveBeenCalledWith({ step: 1, displayName: "Mei", homes: [] }, expect.any(Number));
+    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 4");
+    expect(screen.getByRole("heading", { level: 1, name: "Your top 3 dishes" })).toBeTruthy();
+  });
+
+  it("Back shows the previous step with the earlier answers kept and tells the server (AC-01-02)", async () => {
+    const a = actions();
+    render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
+    await act(async () => fireEvent.click(continueButton()));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })));
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
+    expect(a.back).toHaveBeenCalledWith(2);
+  });
+
+  it("a failed save keeps the user on the step with the answers and says so (AC-01-22)", async () => {
+    const a = actions({ save: vi.fn(async () => ({ ok: false as const, errorCode: "save_failed" as const })) });
+    render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
+    await act(async () => fireEvent.click(continueButton()));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
+  });
+
+  it("a network error counts as a failed save", async () => {
+    const a = actions({
+      save: vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    });
+    render(<OnboardingFlow initialStep={2} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    await act(async () => fireEvent.click(continueButton()));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+  });
+
+  it("step 4's button reads Build my taste; it saves step 4, finishes and leaves (AC-01-20)", async () => {
+    const a = actions();
+    render(<OnboardingFlow initialStep={4} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build my taste" })));
+    expect(a.save).toHaveBeenCalledWith({ step: 4, heat: "medium", numbing: "a_little" }, expect.any(Number));
+    await waitFor(() => expect(a.finish).toHaveBeenCalled());
+    expect(a.onFinished).toHaveBeenCalled();
+  });
+
+  it("a failed finish keeps step 4 and shows the error (AC-01-22)", async () => {
+    const a = actions({ finish: vi.fn(async () => ({ ok: false as const })) });
+    render(<OnboardingFlow initialStep={4} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build my taste" })));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+    expect(a.onFinished).not.toHaveBeenCalled();
+  });
+});

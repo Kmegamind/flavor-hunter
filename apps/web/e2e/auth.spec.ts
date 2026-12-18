@@ -144,7 +144,7 @@ test.describe("email link against the local stack", () => {
     const events = await withDb(async (db) => {
       const { rows } = await db.query(
         `select e.event_name, e.props from public.app_events e join auth.users u on u.id = e.user_id
-          where u.email = $1 order by e.server_ts`,
+          where u.email = $1 and e.event_name in ('sign_up_completed', 'sign_in') order by e.server_ts`,
         [email],
       );
       return rows;
@@ -174,7 +174,7 @@ test.describe("email link against the local stack", () => {
     const names = await withDb(async (db) => {
       const { rows } = await db.query<{ event_name: string }>(
         `select e.event_name from public.app_events e join auth.users u on u.id = e.user_id
-          where u.email = $1 order by e.server_ts`,
+          where u.email = $1 and e.event_name in ('sign_up_completed', 'sign_in') order by e.server_ts`,
         [email],
       );
       return rows.map((r) => r.event_name);
