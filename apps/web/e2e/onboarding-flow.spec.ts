@@ -2,7 +2,7 @@
  * Onboarding flow (issue #54, feature 01): step 1 of 4 with a progress bar and no tab bar (AC-01-01), Back keeps the
  * answers (AC-01-02), resume at the same step after a reload and from another browser (AC-01-03), and a finished
  * user goes to Today (AC-01-04). The step bodies are stubs until #55-#57; this spec drives the shell with the
- * step-1 first-name field.
+ * step-1 first-name field and "Skip for now" (step 1 needs a place for Continue, #55).
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`): each test
  * signs a new user in through the email link in Mailpit, as e2e/auth.spec.ts does. Without a stack the tests are
@@ -124,7 +124,7 @@ test.describe("onboarding flow", () => {
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
 
     await firstName(page).fill("Mei");
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
     await expect(page.getByRole("heading", { level: 1, name: "Your top 3 dishes" })).toBeVisible();
 
@@ -140,7 +140,7 @@ test.describe("onboarding flow", () => {
     await page.reload();
     await expect(firstName(page)).toHaveValue("Mei");
 
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Anything you can't eat?" })).toBeVisible();

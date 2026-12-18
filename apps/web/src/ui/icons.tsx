@@ -2,9 +2,11 @@ import type { IconWeight } from "@phosphor-icons/react";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
+import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
+import { X } from "@phosphor-icons/react/dist/ssr/X";
 
 /**
  * UI kit icons (DESIGN 5.15) from Phosphor (owner decision 2026-12-18, issue 171). Callers use SF Symbols-style names;
@@ -19,7 +21,9 @@ export type IconName =
   | "exclamationmark.triangle"
   | "fork.knife"
   | "tray"
-  | "plus";
+  | "plus"
+  | "magnifyingglass"
+  | "xmark";
 
 const ICONS: Record<IconName, typeof Check> = {
   "chevron.right": CaretRight,
@@ -28,6 +32,8 @@ const ICONS: Record<IconName, typeof Check> = {
   "fork.knife": ForkKnife,
   tray: Tray,
   plus: Plus,
+  magnifyingglass: MagnifyingGlass,
+  xmark: X,
 };
 
 /**
