@@ -15,7 +15,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 | 03 | [Swipe](03-swipe.md): Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | 6 | 24 |
 | 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
 | 05 | [My Taste](05-my-taste.md): identity card, level, tolerance bands, My rules, ledger with undo, settings | Build | 6 | 26 |
-| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place (Olympic naming) | Build | 4 | 16 |
+| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
 | 07 | [Dietary rules and safety](07-dietary-safety.md): 13 rules, unknown hidden, heat, numbing, skips | Build (must) | 5 | 24 |
 | 08 | [AI features](08-ai.md): dish lookup, Why this, recipes, enrichment (server-side) | Build | 5 | 24 |
 | 09 | [Account and privacy](09-account-privacy.md): email + Google sign-in, Start over, delete account | Build | 5 | 17 |
@@ -87,7 +87,7 @@ Each question also appears, with its reasoning, in the named file. Defaults appl
 | Q19 | What does "Start over" erase? | Taste answers, signals, ledger, Passport, rules; keeps the account | 09 |
 | Q20 | Sign in before or after onboarding? | **Before** (cover → sign in → onboarding) | 01, 09 |
 | Q21 | Can `seasonal` dishes be Today picks? | **No**; only `main` (plus `snack` and `small plate` at Peckish) | 02 |
-| Q22 | Place names: which list is "Olympic usage"? | ISO 3166 English short names, with Olympic overrides for HK, MO, TW (list in 06) | 06 |
+| Q22 | Place names: which list? | ISO 3166 English short names, with the overrides in `data/seed/places/place_overrides.csv` | 06 |
 | Q23 | Popular baseline and minimum useful improvement for the model decision | Leave-one-user-out "Loved" rate; MUI = 0.05 NDCG@6; fixed before unblinding | 11 |
 | Q24 | Group members without an account? | Not in the next round's first build: every member signs in | 10 |
 | Q25 | My rules lets users change heat and numbing, which PRD §6 rule 3 seems to forbid ("no controls") | Rules are **settings, not profile edits**; PRD wording to be clarified | 05 |

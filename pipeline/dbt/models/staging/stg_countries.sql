@@ -1,5 +1,5 @@
 -- Country dimension: every ISO 3166 alpha-2 code used by any source.
--- Display names follow Olympic usage (e.g. "Chinese Taipei", "Hong Kong, China").
+-- Display names: the ISO short name, or the override in data/seed/places/place_overrides.csv.
 select
     iso2            as country_code,
     display_name,

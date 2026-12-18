@@ -47,7 +47,7 @@ reviewed commit that bumps `label_version` on the rows it changes and adds a cha
 | `canonical_name` | text | English display name, e.g. `Daifuku` |
 | `variant_label` | text, may be empty | the specific version rated, e.g. `anko`, `Seoul street` (264 distinct values) |
 | `region` | text | one of 36 cuisine regions, e.g. `Japan`, `Levant`, `Gulf, Iraq, Yemen` |
-| `subregion` | text | finer origin, e.g. `Hong Kong`, `Seoul`, or `National` |
+| `subregion` | text | finer origin, e.g. `Sichuan`, `Seoul`, or `National` |
 | `meal_role` | enum | `main`, `snack`, `dessert`, `side`, `small plate`, `seasonal`. The app's Today screen recommends mains only. |
 | `batch` | text | labelling batch the row was drafted in (22 batches, e.g. `b06_japan_korea`) |
 

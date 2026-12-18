@@ -7,8 +7,8 @@ models:
   - name: dim_place
     description: >
       The single places table the app loads as `places`: one row per ISO 3166 alpha-2 code used by any source.
-      Every place name the app shows comes from `display_name` (AC-06-12); HK, MO and TW are places of their own
-      (AC-06-13). Source labels that are contested or ambiguous are not places: they stay unmapped and are listed
+      Every place name and flag the app shows comes from `display_name` and `flag_emoji` (AC-06-12); each code is a
+      place of its own (AC-06-13). Source labels that are contested or ambiguous are not places: they stay unmapped and are listed
       in the run report (data/staging/dq_report.md, "Unmapped place labels").
     columns:
       - name: iso2
@@ -24,8 +24,9 @@ models:
               arguments:
                 values: [iso_3166, place_overrides]
       - name: flag_emoji
-        description: The two regional-indicator characters for the code (how phones draw a flag).
-        data_tests: [not_null]
+        description: >
+          The two regional-indicator characters for the code (how phones draw a flag); null when
+          data/seed/places/place_overrides.csv sets flag = none, and the app then shows the neutral location icon.
       - name: cuisine_region
         description: >
           The catalog cuisine region most of this place's catalog dishes belong to (ties: alphabetical);

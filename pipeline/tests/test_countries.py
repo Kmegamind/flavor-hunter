@@ -13,7 +13,7 @@ from flavor_pipeline import countries
     ("People's Republic of China", "CN"), ("Qing dynasty", "CN"), ("Russian Empire", "RU"),
     ("Soviet Union", "RU"), ("Korean Empire", "KR"), ("Joseon", "KR"), ("Empire of Japan", "JP"),
     ("Ottoman Empire", None), ("Hawaii", "US"), ("Bavaria", "DE"), ("Yucatán", "MX"), ("Sicily", "IT"),
-    # HK / MO / TW keep their own codes
+    # places with their own ISO codes
     ("Hong Kong", "HK"), ("British Hong Kong", "HK"), ("Macau", "MO"), ("Macao", "MO"),
     ("Portuguese Macau", "MO"), ("Taiwan", "TW"), ("Tainan", "TW"),
     # not countries
@@ -23,18 +23,18 @@ def test_to_iso(name, iso):
     assert countries.to_iso(name) == iso
 
 
-def test_olympic_display_names():
-    assert countries.display_name("HK") == "Hong Kong, China"
-    assert countries.display_name("MO") == "Macao, China"
-    assert countries.display_name("TW") == "Chinese Taipei"
-    assert countries.display_name("tw") == "Chinese Taipei"
+def test_override_display_names_win_over_iso():
+    for code, name in countries.DISPLAY_OVERRIDES.items():
+        assert countries.display_name(code) == name
+        assert countries.display_name(code.lower()) == name
 
 
 def test_display_names_are_short_forms():
-    # pycountry names like "Korea, Republic of" must never reach users; only the two Olympic names have commas
+    # pycountry names like "Korea, Republic of" must never reach users; only names set in the overrides file may
+    # have commas
     for c in pycountry.countries:
         name = countries.display_name(c.alpha_2)
-        if c.alpha_2 not in ("HK", "MO"):
+        if c.alpha_2 not in countries.DISPLAY_OVERRIDES:
             assert ", " not in name, (c.alpha_2, name)
         assert "Province of China" not in name
     assert countries.display_name("KR") == "South Korea"

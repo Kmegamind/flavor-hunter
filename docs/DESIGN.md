@@ -95,7 +95,7 @@ Count: **18 screens** and **9 overlay components** (dish detail sheet, feedback 
 4. **Never colour alone.** Every coloured meaning also has an icon and a word (diet tags, action buttons, notes).
 5. **Explain like a food writer, never like a model.** No scores, percentages or model words on screen (section 9).
 6. **Motion only when it informs.** Seven motions are kept (section 7); each has a Reduce Motion fallback.
-7. **Every culture at full size.** Native-script names with `lang`, no truncation of dish or place names inside a card, Olympic place names from the `places` table (AC-06-12).
+7. **Every culture at full size.** Native-script names with `lang`, no truncation of dish or place names inside a card, place names from the `places` table (AC-06-12).
 
 ## 4. Tokens
 
@@ -475,10 +475,10 @@ and recorded in decisions.md; SF Symbols themselves are licensed for Apple platf
 form; filled variant for selected tabs and toggled states. Inline icons are `1em` of the adjacent text. Emoji only for
 food (image tile) and flags (always followed by the place name in text; G12–G14).
 
-**Place marks (owner decision 2026-12-17).** Every place shows its flag emoji followed by its display name from
-`dim_place`, except Chinese Taipei (`TW`): it shows the neutral location icon (`mappin` style, same size as the flag
-emoji) followed by "Chinese Taipei", never the 🇹🇼 emoji. Hong Kong, China and Macao, China use their regional flag
-emoji. The place mark is one shared component, so the rule lives in one place. A dish whose place is known is always
+**Place marks.** Every place shows its mark followed by its display name, both from `dim_place`: the flag emoji when
+the place has one, otherwise the neutral location icon (`mappin` style, same size as a flag emoji). The place mark is
+one shared component that only reads the data; no component decides a mark for a particular place. A dish whose
+place is known is always
 shown and counted under that place name; a cuisine region name (e.g. "West Africa") appears only for dishes whose
 country is unknown (AC-06-11).
 
@@ -726,7 +726,7 @@ the reference for content and order.
 |---|---|
 | Use tokens through Tailwind utilities (`bg-surface`, `text-footnote`, `rounded-card`) | Hard-code colours, px sizes or arbitrary values (`text-[#333]`, `p-[13px]`); the check fails |
 | Use grouped lists and system-style controls | Build custom pickers, accordions or popups where a list, sheet or menu does the job |
-| Pair every flag with the place name; take names from the `places` table | Build place names in a component; use "Taiwan" or "Hong Kong" alone |
+| Pair every place mark with the place name; take names and flags from the `places` table | Build a place name or flag in a component; write a place name in code |
 | Keep one prominent button per view | Put two filled buttons side by side |
 | Show progress inline; let content appear when ready | Cover content with a centred loader |
 | Keep cards flat on the grouped background | Add borders, hard shadows, tilts or dotted backgrounds |

@@ -15,3 +15,6 @@ models:
         description: Display name from the overrides seed; null when the ISO short name is kept.
       - name: alt_names
         data_tests: [not_null]
+      - name: no_flag
+        description: True when the overrides file sets flag = none for this place.
+        data_tests: [not_null]

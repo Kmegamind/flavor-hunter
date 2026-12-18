@@ -1,5 +1,6 @@
 import pytest
 
+from flavor_pipeline.countries import display_name
 from flavor_pipeline.staging import worldcuisines as wc
 
 
@@ -63,7 +64,7 @@ def test_stage_rows(staged):
     r = {r["name"]: r for r in rows}
     assert r["Rawon"]["country_codes"] == ["ID"] and r["Rawon"]["course_guess"] == "main_like"
     assert r["Egg tart"]["country_codes"] == ["HK", "MO", "TW"]
-    assert r["Egg tart"]["country_names"] == ["Hong Kong, China", "Macao, China", "Chinese Taipei"]
+    assert r["Egg tart"]["country_names"] == [display_name(c) for c in r["Egg tart"]["country_codes"]]
     assert r["Fish and chips"]["country_codes"] == ["GB"]
     assert r["Bread"]["is_global"] is True and r["Bread"]["country_codes"] == []
     assert r["Ra-won"]["countries_unmapped"] == ["Atlantis"]

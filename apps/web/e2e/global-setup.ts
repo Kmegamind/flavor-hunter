@@ -5,7 +5,7 @@
  * before any test opens step 1. Rows that already exist (a stack with a published catalog) are left alone; only
  * the rows added here are removed afterwards. Without a local stack this does nothing.
  *
- * Names follow the Passport naming rule (06, AC-06-12): "Chinese Taipei", "Hong Kong, China", "Macao, China".
+ * One made-up place ("XT") has no flag, so the location-icon place mark is covered too (AC-06-12).
  */
 import pg from "pg";
 
@@ -19,11 +19,10 @@ function isLocal(url: string | undefined): boolean {
   }
 }
 
-/** iso2, display name, display name source, flag (as escapes), alternative names. */
-const E2E_PLACES: readonly (readonly [string, string, string, string, readonly string[]])[] = [
-  ["TW", "Chinese Taipei", "place_overrides", "\u{1F1F9}\u{1F1FC}", ["Taiwan"]],
-  ["HK", "Hong Kong, China", "place_overrides", "\u{1F1ED}\u{1F1F0}", ["Hong Kong"]],
-  ["MO", "Macao, China", "place_overrides", "\u{1F1F2}\u{1F1F4}", ["Macao", "Macau"]],
+/** iso2, display name, display name source, flag (as escapes; null = none), alternative names. */
+const E2E_PLACES: readonly (readonly [string, string, string, string | null, readonly string[]])[] = [
+  ["XT", "Testland, North", "place_overrides", null, ["Testland"]],
+  ["NL", "Netherlands", "iso_3166", "\u{1F1F3}\u{1F1F1}", ["Holland"]],
   ["KR", "South Korea", "place_overrides", "\u{1F1F0}\u{1F1F7}", ["Korea", "Republic of Korea"]],
   ["JP", "Japan", "iso_3166", "\u{1F1EF}\u{1F1F5}", []],
   ["MX", "Mexico", "iso_3166", "\u{1F1F2}\u{1F1FD}", []],

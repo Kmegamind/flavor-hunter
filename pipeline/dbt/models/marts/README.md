@@ -37,7 +37,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `variant_label` | text | yes | The specific version rated, e.g. `anko` |
 | `name_norm` | text | no | Normalised name for search (lower case, no accents or punctuation) |
 | `region` | text | no | Cuisine region (internal grouping for priors; shown only when there is no country) |
-| `subregion` | text | yes | Finer origin, e.g. `Hong Kong` |
+| `subregion` | text | yes | Finer origin, e.g. `Sichuan` |
 | `country_code` | text | yes | ISO 3166 alpha-2, references `places.iso2`; null when the dish has no single country |
 | `meal_role` | text | no | `main`, `snack`, `dessert`, `side`, `small plate`, `seasonal` |
 | `course_group` | text | no | `main` (every main, however sweet; #141), `sweet` (dessert, or `sweet` ≥ 0.6 in any other role), `savory_other` (the rest). Retrieval partition; replaces the untested v2.0.2 `course_group` migration |

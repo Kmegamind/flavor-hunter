@@ -9,17 +9,6 @@ from flavor_pipeline import countries
 from flavor_pipeline.config import load_config
 from flavor_pipeline.run import run
 
-# AC-06-12: ISO short names, with exactly these overrides (Olympic usage for HK, MO, TW + pipeline short forms).
-REQUIRED_OVERRIDES = {
-    "HK": "Hong Kong, China",
-    "MO": "Macao, China",
-    "TW": "Chinese Taipei",
-    "IR": "Iran",
-    "RU": "Russia",
-    "PS": "Palestine",
-    "CD": "DR Congo",
-}
-
 
 def _override_rows():
     with countries.PLACE_OVERRIDES_CSV.open(newline="", encoding="utf-8") as f:
@@ -29,7 +18,7 @@ def _override_rows():
 def test_override_file_is_the_seed_dbt_loads():
     assert countries.PLACE_OVERRIDES_CSV.parts[-3:] == ("seed", "places", "place_overrides.csv")
     assert countries.PLACE_OVERRIDES_CSV.is_file()
-    assert list(_override_rows()[0]) == ["iso2", "display_name", "alt_names", "note"]
+    assert list(_override_rows()[0]) == ["iso2", "display_name", "alt_names", "flag", "note"]
 
 
 def test_override_rows_are_valid_iso_codes_and_unique():
@@ -42,14 +31,21 @@ def test_override_rows_are_valid_iso_codes_and_unique():
 def test_display_overrides_come_from_the_seed_file():
     from_file = {r["iso2"]: r["display_name"] for r in _override_rows() if r["display_name"]}
     assert from_file == countries.DISPLAY_OVERRIDES
-    for code, name in REQUIRED_OVERRIDES.items():
+    # AC-06-12: every override in the file is the name shown, exactly as written there
+    for code, name in from_file.items():
         assert countries.display_name(code) == name
+        assert countries.display_name(code.lower()) == name
+
+
+def test_flag_column_is_empty_or_none():
+    # empty = the flag for the code; "none" = no flag (dim_place.flag_emoji is null, the app shows a location icon)
+    assert {r["flag"] for r in _override_rows()} <= {"", "none"}
 
 
 def test_alt_names_cover_common_search_terms():
     alt = {r["iso2"]: r["alt_names"].split(";") for r in _override_rows() if r["alt_names"]}
     assert "Korea" in alt["KR"]
-    assert "Taiwan" in alt["TW"]
+    assert "Holland" in alt["NL"]
     assert all(a.strip() == a and a for names in alt.values() for a in names)
 
 

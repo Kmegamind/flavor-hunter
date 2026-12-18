@@ -40,7 +40,7 @@ QUERIES: dict[str, str] = {
 }
 # Native-language labels and alt labels (#175, AC-11-07): the item's labels in an official language (P37 -> code
 # P424) of its country of origin or its cuisine's country. Languages are compared by primary subtag, because an
-# official-language code (e.g. zh-tw for Taiwan) and the label tags (zh, zh-hant, zh-hans ...) often differ;
+# official-language code (e.g. zh-tw) and the label tags (zh, zh-hant, zh-hans ...) often differ;
 # ?lang is the label's own tag. match/native.py keeps the labels whose script matches the tag.
 _NATIVE = """SELECT DISTINCT ?item ?lang ?label WHERE {{ {dish}
         ?item (wdt:P495|wdt:P2012/wdt:P17) ?country . ?country wdt:P37 ?language . ?language wdt:P424 ?code .

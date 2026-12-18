@@ -5,7 +5,7 @@ import type { FavouriteAnswer } from "../flow/answers";
  * 3 flavour words. Built on the server (src/server/favourites/) and shared with the step, so no server-only code here.
  */
 
-/** A place mark: flag emoji then the `places` display name. `flag` is null for Chinese Taipei (DESIGN 5.15). */
+/** A place: flag emoji (null when the `places` table gives none) then the `places` display name. */
 export interface FavouritePlace {
   readonly iso2: string;
   readonly displayName: string;

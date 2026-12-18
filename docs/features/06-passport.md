@@ -10,8 +10,8 @@
 
 The Passport is a record of real meals. Every **Eat this** creates a stamp for that dish; stamps are grouped and
 counted by place (country or territory), and the number of places sets the user's level on the identity card.
-Want to try dishes appear as outline stamps. Place names follow one neutral rule (ISO English short names, with
-Olympic usage for Chinese Taipei, Hong Kong, China and Macao, China) so that no region is named disrespectfully.
+Want to try dishes appear as outline stamps. Place names and flags come from one places table (11), so every
+screen names a place the same way.
 
 ## User stories
 
@@ -44,8 +44,8 @@ Olympic usage for Chinese Taipei, Hong Kong, China and Macao, China) so that no 
 
 **Place names and counting**
 
-- AC-06-12: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): ISO 3166 English short name, with these overrides: HK "Hong Kong, China", MO "Macao, China", TW "Chinese Taipei", plus the short forms already in the pipeline (e.g. "Iran", "Russia", "Palestine", "DR Congo"). No screen builds its own place name.
-- AC-06-13: Given counting places, then each ISO code counts once; HK, MO and TW each count as their own place (they have their own codes), matching how they appear in the Passport.
+- AC-06-12: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): the ISO 3166 English short name, or the override kept as data in `data/seed/places/place_overrides.csv`. The mark before it is the table's flag, or the neutral location icon when the table gives the place no flag. No screen builds its own place name or flag.
+- AC-06-13: Given counting places, then each ISO code counts once, as its own place, matching how it appears in the Passport.
 - AC-06-14: Given the user's level, then it is computed from the number of stamped places: Level 1 Homebody (0), 2 Taster (2), 3 Explorer (4), 4 Wanderer (7), 5 Navigator (11), 6 Cartographer (16); the progress caption names the next level and how many places are missing. (Q8)
 - AC-06-15: Given a level-up after Eat this, then the stamp toast is followed by "You're now a {level name}." (one toast at a time; the level toast waits until the stamp toast closes).
 - AC-06-16: Given an account is deleted or Start over is confirmed (09), then all stamps, meal logs and counts for that user are deleted.
@@ -76,6 +76,6 @@ Olympic usage for Chinese Taipei, Hong Kong, China and Macao, China) so that no 
 
 1. **Outline stamps** (Q6): for Curious (prototype) or Want to try (design.md)? *Default: Want to try (follows Q2).*
 2. **Level basis** (Q8): design.md counts "countries and regions explored"; the prototype counts stamped countries with thresholds 0/2/4/7/11/16. *Default: prototype thresholds, counting places.*
-3. **Place-name list** (Q22): decisions.md asks this PRD to confirm "Olympic usage". The IOC list also renames many countries in ways users would not expect (e.g. "Great Britain", "Islamic Republic of Iran", "Republic of Korea"). *Default: ISO English short names everywhere, Olympic usage only for HK, MO and TW, plus the short forms in the pipeline's override list; any other change needs the owner.*
-4. Wording "places" vs "countries" in counts ("7 countries"). *Default: "places", because HK, MO and TW are counted separately and are not all countries.*
+3. **Place-name list** (Q22). *Default: ISO English short names everywhere, plus the overrides file `data/seed/places/place_overrides.csv`; any change to it needs the owner.*
+4. Wording "places" vs "countries" in counts ("7 countries"). *Default: "places", because not every place is a country.*
 5. Multi-country dishes (catalog flag) count for one place only. *Default: the dish's primary country code.*

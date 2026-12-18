@@ -74,7 +74,7 @@ Several agents can work at once when their issues are in the same sprint, in the
 | 1 | B-001 | docs(design): owner reviews and merges the DESIGN.md PR (branch docs/design-md) | docs | S | — | yes |  |
 | 1 | B-002 | chore(web): create the Supabase project and set keys in Vercel and GitHub | web | S | — | yes |  |
 | 1 | B-005 | feat(data): versioned ingredient lexicon shared by pipeline, engine and recipe checker | data | M | — |  |  |
-| 1 | B-009 | feat(data): place marts — stg_places, dim_place with Olympic overrides, region_priors | data | M | — |  |  |
+| 1 | B-009 | feat(data): place marts — stg_places, dim_place with name overrides, region_priors | data | M | — |  |  |
 | 1 | B-010 | chore(data): first live --refresh run and manifest comparison | data | S | — |  |  |
 | 1 | B-011 | feat(model): shared eligibility function — 13 rule statuses, omit-on-request notes, custom dishes | model | L | — |  | yes |
 | 1 | B-012 | research(model): LLM self-consistency study — 100 dishes × 3 runs plus a paraphrase run | model | L | — | yes |  |

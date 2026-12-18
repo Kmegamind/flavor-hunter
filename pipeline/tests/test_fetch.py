@@ -253,7 +253,7 @@ def test_every_category_has_a_query():
 
 
 def test_native_queries_take_labels_and_alt_labels_in_the_language_family_of_the_country():
-    """#175: a Taiwan dish's official language code is zh-tw, but its Chinese labels are tagged zh, zh-hant,
+    """#175: a dish's official language code can be zh-tw while its Chinese labels are tagged zh, zh-hant,
     zh-hans ...: the queries compare the primary language subtag and return each label's own tag."""
     for name, prop in (("native_labels", "rdfs:label"), ("native_altlabels", "skos:altLabel")):
         q = fwd.QUERIES[name]

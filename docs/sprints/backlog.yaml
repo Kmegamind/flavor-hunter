@@ -369,7 +369,7 @@ issues:
 
       Sprint 1, wave 2. Can run at the same time as: B-001, B-002, B-003, B-004, B-006, B-007, B-009, B-010, B-011, B-012. Touch only the files above; shared files (`layout.tsx`, `src/ui/`, `package.json`, `ci.yml`, `cli.py`, `docs/decisions.md`, `docs/build-log.md`, `supabase/README.md`) belong to the issues that list them.
   - id: B-009
-    title: "feat(data): place marts — stg_places, dim_place with Olympic overrides, region_priors"
+    title: "feat(data): place marts — stg_places, dim_place with name overrides, region_priors"
     labels: ["area:data", "type:feature"]
     milestone: "Sprint 1"
     depends_on: []
@@ -379,7 +379,7 @@ issues:
       <!-- backlog-id: B-009 -->
       ## Context
 
-      One place table for the whole app: ISO alpha-2, display name (ISO short name with HK 'Hong Kong, China', MO 'Macao, China', TW 'Chinese Taipei' and the pipeline's short forms), flag, cuisine region, alternative names for search ('Korea' → South Korea). `region_priors` holds mean and SD per region × dimension over mains (and separately snacks/small plates) with dish counts; regions under 10 dishes borrow from the parent region. Covers the `stg_places`, `dim_place` and `region_priors` part of AC-11-04; the web side of AC-06-12 is in onboarding step 1.
+      One place table for the whole app: ISO alpha-2, display name (ISO short name, or the override from `data/seed/places/place_overrides.csv`), flag, cuisine region, alternative names for search ('Korea' → South Korea). `region_priors` holds mean and SD per region × dimension over mains (and separately snacks/small plates) with dish counts; regions under 10 dishes borrow from the parent region. Covers the `stg_places`, `dim_place` and `region_priors` part of AC-11-04; the web side of AC-06-12 is in onboarding step 1.
 
       Feature PRDs: `docs/features/06-passport.md`, `docs/features/11-data-model.md`
       Depends on: none
@@ -388,8 +388,8 @@ issues:
 
       - **AC-11-18**: Given `dim_place`, then each ISO alpha-2 code used anywhere has one display name (ISO short name with the overrides confirmed in 06) and flag; contested or ambiguous source labels stay unmapped and are listed in the report.
       - **AC-11-19**: Given `region_priors`, then for each cuisine region and dimension the mart holds the mean and SD over that region's **mains** (and separately over snacks/small plates), with the dish count; regions with fewer than 10 dishes borrow from their parent region.
-      - **AC-06-12**: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): ISO 3166 English short name, with these overrides: HK "Hong Kong, China", MO "Macao, China", TW "Chinese Taipei", plus the short forms already in the pipeline (e.g. "Iran", "Russia", "Palestine", "DR Congo"). No screen builds its own place name. _(also in B-046)_
-      - **AC-06-13**: Given counting places, then each ISO code counts once; HK, MO and TW each count as their own place (they have their own codes), matching how they appear in the Passport. _(also in B-060)_
+      - **AC-06-12**: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): the ISO 3166 English short name, or the override kept as data in `data/seed/places/place_overrides.csv`. The mark before it is the table's flag, or the neutral location icon when the table gives the place no flag. No screen builds its own place name or flag. _(also in B-046)_
+      - **AC-06-13**: Given counting places, then each ISO code counts once, as its own place, matching how it appears in the Passport. _(also in B-060)_
       - **AC-11-04**: Given layers, then **raw** = files as fetched plus the catalog snapshot; **staging** = typed, cleaned, one row per entity (`stg_catalog_dishes`, `stg_wc_dishes`, `stg_wd_items`, aliases, `stg_places`); **intermediate** = matches and checks (`int_dish_external_matches` with tier, `int_country_conflicts`, `int_course_conflicts`, `int_near_duplicates`); **marts** = what the app loads (`dim_dish`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `dim_place`, `region_priors`, `dq_summary`). _(also in B-014, B-015)_
 
       ## Definition of done
@@ -1806,15 +1806,15 @@ issues:
       ## Acceptance criteria
 
       - **AC-01-05**: Given step 1, when the user types in the search field, then the place list filters by name and common alternative names (e.g. "Korea" finds South Korea), and each row shows flag + name.
-      - **AC-01-06**: Given the place list, when places are shown, then names follow the Passport naming rule (06), e.g. "Chinese Taipei", "Hong Kong, China", "Macao, China".
+      - **AC-01-06**: Given the place list, when places are shown, then each name is the display name from the places table (06, AC-06-12).
       - **AC-01-07**: Given the user selects two or more places, then all are kept as homes, listed in a "Selected" section, each removable.
       - **AC-01-08**: Given step 1, an optional first-name field is shown; when it is left empty, then the app never shows a name (greeting and reveal use neutral wording).
       - **AC-01-09**: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home. You can add one in My Taste."; Continue is disabled until a place is selected.
-      - **AC-06-12**: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): ISO 3166 English short name, with these overrides: HK "Hong Kong, China", MO "Macao, China", TW "Chinese Taipei", plus the short forms already in the pipeline (e.g. "Iran", "Russia", "Palestine", "DR Congo"). No screen builds its own place name. _(also in B-009)_
+      - **AC-06-12**: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): the ISO 3166 English short name, or the override kept as data in `data/seed/places/place_overrides.csv`. The mark before it is the table's flag, or the neutral location icon when the table gives the place no flag. No screen builds its own place name or flag. _(also in B-009)_
 
       ## Definition of done
 
-      - [ ] Playwright `e2e/onboarding-home.spec.ts`: 'Korea' finds South Korea; 'Chinese Taipei' and 'Hong Kong, China' shown; two homes kept; skip note shown
+      - [ ] Playwright `e2e/onboarding-home.spec.ts`: 'Korea' finds South Korea; names shown as the places table gives them; two homes kept; skip note shown
       - [ ] Vitest: boundary test that no component formats a place name outside `placeName()`
       - [ ] Checks: `cd apps/web && npm run lint && npm test && npm run build && npm run test:e2e`
       - [ ] Decisions and new dependencies listed in the PR description (the sprint-close issue copies them to `docs/decisions.md`)
@@ -2375,7 +2375,7 @@ issues:
       - **AC-06-02**: Given the user eats a dish that already has a stamp, then no new stamp appears; the stamp shows a count badge "×{n}".
       - **AC-06-03**: Given the Eat this is undone (toast Undo), then that meal's contribution to the stamp (and the count, level and place totals) is removed; if it was the only meal, the stamp disappears.
       - **AC-06-06**: Given feedback "It was fine" or "Not for me" on an eaten dish, then the stamp stays. _(also in B-077)_
-      - **AC-06-13**: Given counting places, then each ISO code counts once; HK, MO and TW each count as their own place (they have their own codes), matching how they appear in the Passport. _(also in B-009)_
+      - **AC-06-13**: Given counting places, then each ISO code counts once, as its own place, matching how it appears in the Passport. _(also in B-009)_
       - **AC-06-14**: Given the user's level, then it is computed from the number of stamped places: Level 1 Homebody (0), 2 Taster (2), 3 Explorer (4), 4 Wanderer (7), 5 Navigator (11), 6 Cartographer (16); the progress caption names the next level and how many places are missing. (Q8)
 
       ## Definition of done

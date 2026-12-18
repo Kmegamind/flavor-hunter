@@ -1,5 +1,5 @@
 -- The single places table (loaded by the app as `places`): one row per ISO alpha-2 code used anywhere.
--- display_name is what every screen shows (AC-06-12); each code is one place, HK/MO/TW included (AC-06-13).
+-- display_name and flag_emoji are what every screen shows (AC-06-12); each code is one place (AC-06-13).
 with catalog as (
     select country_code as iso2, region, meal_role
     from {{ ref('stg_catalog__dishes') }}
@@ -22,8 +22,11 @@ select
     p.staged_display_name as display_name,
     case when p.override_display_name is not null then 'place_overrides' else 'iso_3166' end
         as display_name_source,
-    -- regional indicator symbols: 'A' (65) -> U+1F1E6 (127462), so code point = ascii + 127397
-    chr(ascii(substr(p.iso2, 1, 1)) + 127397) || chr(ascii(substr(p.iso2, 2, 1)) + 127397) as flag_emoji,
+    -- regional indicator symbols: 'A' (65) -> U+1F1E6 (127462), so code point = ascii + 127397;
+    -- null when the overrides file sets flag = none
+    case when not p.no_flag then
+        chr(ascii(substr(p.iso2, 1, 1)) + 127397) || chr(ascii(substr(p.iso2, 2, 1)) + 127397)
+    end as flag_emoji,
     r.region as cuisine_region,
     p.alt_names,
     coalesce(c.n_catalog_dishes, 0) as n_catalog_dishes,

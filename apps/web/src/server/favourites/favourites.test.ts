@@ -17,7 +17,7 @@ const flavour = (over: Partial<Record<FlavourDimension, number>> = {}): FlavourV
 
 const PLACES = placeIndex([
   { iso2: "PH", display_name: "Philippines", flag_emoji: "PH-flag", alt_names: [] },
-  { iso2: "TW", display_name: "Chinese Taipei", flag_emoji: "TW-flag", alt_names: [] },
+  { iso2: "XT", display_name: "Testland", flag_emoji: null, alt_names: [] },
 ]);
 const ADOBO = {
   dishId: "SEA-PH-001",
@@ -150,12 +150,12 @@ describe("favouriteCardsResponse", () => {
     }
   });
 
-  it("maps Chinese Taipei like every place; the shared PlaceMark hides its flag (DESIGN 5 place marks)", async () => {
+  it("passes on a place the table gives no flag as it is (AC-06-12)", async () => {
     const res = await favouriteCardsResponse(
-      post({ favourites: [{ dishId: "EA-TW-001" }] }),
-      deps({ catalogDishes: async () => [{ ...ADOBO, dishId: "EA-TW-001", countryCode: "TW" }] }),
+      post({ favourites: [{ dishId: "XX-XT-001" }] }),
+      deps({ catalogDishes: async () => [{ ...ADOBO, dishId: "XX-XT-001", countryCode: "XT" }] }),
     );
     const { cards } = (await res.json()) as { cards: { place: unknown }[] };
-    expect(cards[0].place).toEqual({ iso2: "TW", displayName: "Chinese Taipei", flag: "TW-flag" });
+    expect(cards[0].place).toEqual({ iso2: "XT", displayName: "Testland", flag: null });
   });
 });

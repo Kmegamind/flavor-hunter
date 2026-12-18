@@ -7,6 +7,7 @@ import pytest
 
 from flavor_pipeline import cli
 from flavor_pipeline.config import PIPELINE_DIR, load_config
+from flavor_pipeline.countries import display_name
 from flavor_pipeline.run import OUT, run
 
 
@@ -50,7 +51,7 @@ def test_run_end_to_end(repo):
     wd = _read(s / OUT["wd"])
     assert json.loads(wd[1]["country_codes"]) == ["CN"]
     countries = {r["iso2"]: r for r in _read(s / OUT["countries"])}
-    assert countries["TW"]["display_name"] == "Chinese Taipei"
+    assert all(r["display_name"] == display_name(code) for code, r in countries.items())
     labels = {r["raw_label"]: r for r in _read(s / OUT["country_labels"])}
     assert labels["Qing dynasty"]["iso2"] == "CN" and labels["Levant"]["kind"] == "region"
 

@@ -72,7 +72,6 @@ function parseFavourite(value: unknown): FavouriteAnswer | null {
 function placeOf(places: PlaceIndex, code: string | null | undefined): FavouritePlace | null {
   const row = code ? places.byCode.get(code) : undefined;
   if (!row) return null;
-  // Chinese Taipei never shows a flag emoji (DESIGN 5.15); the name stands alone.
   return placeHitOf(row);
 }
 

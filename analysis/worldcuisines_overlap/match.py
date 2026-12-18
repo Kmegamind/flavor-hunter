@@ -86,7 +86,7 @@ SYN = {"Türkiye": "Turkey", "South Korea": "Korea", "North Korea": "Korea", "Cz
        "Côte d’Ivoire": "Côte d'Ivoire", "North Macedonia": "Macedonia", "DR Congo": "Democratic Republic of the Congo",
        "England": "United Kingdom", "Scotland": "United Kingdom", "Wales": "United Kingdom",
        "Guernsey": "United Kingdom", "Timor Leste": "Timor-Leste", "Brunei Darussalam": "Brunei",
-       "Hong Kong": "China", "Macau": "China", "Taiwan": "China"}   # Greater-China treated as one group
+       "Hong Kong": "China", "Macau": "China", "Taiwan": "China"}
 
 
 def canon_country(c: str) -> str:

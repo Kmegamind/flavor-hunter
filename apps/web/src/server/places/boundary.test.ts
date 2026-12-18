@@ -21,8 +21,40 @@ const ROW_MAPPERS = new Set([
   "server/ai/lookup/lookup.ts",
 ]);
 
-/** Place names that have an override (06) or a common other form; none may be written into app code. */
-const HARD_CODED_NAMES = /\b(Taiwan|Chinese Taipei|Hong Kong|Macao|Macau|South Korea|Republic of Korea)\b/;
+/**
+ * Every display-name override and search alias in the places data (data/seed/places/place_overrides.csv); none may
+ * be written into app code. Read from the data, so this test names no place itself.
+ */
+const OVERRIDES_CSV = path.resolve(SRC, "../../../data/seed/places/place_overrides.csv");
+
+function csvFields(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (const ch of line) {
+    if (ch === '"') quoted = !quoted;
+    else if (ch === "," && !quoted) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+function overrideNames(): string[] {
+  const [header, ...rows] = readFileSync(OVERRIDES_CSV, "utf8").trim().split("\n");
+  const cols = csvFields(header);
+  const name = cols.indexOf("display_name");
+  const alts = cols.indexOf("alt_names");
+  return rows.flatMap((r) => {
+    const f = csvFields(r);
+    return [f[name], ...f[alts].split(";")].map((s) => s.trim()).filter((s) => s.length > 3);
+  });
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const HARD_CODED_NAMES = new RegExp(`\\b(${overrideNames().map(escapeRe).join("|")})\\b`);
 
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
@@ -80,8 +112,8 @@ describe("place names (AC-06-12)", () => {
       row: `const name = row.flag_emoji + " " + row.display_name;`,
       intl: `new Intl.DisplayNames(["en"], { type: "region" }).of(code)`,
       flag: `String.fromCodePoint(0x1F1E6 + code.charCodeAt(0) - 65)`,
-      map: `const NAMES = { TW: "Taiwan" };`,
-      literal: `<span>Hong Kong</span>`,
+      map: `const NAMES = { RU: "Russia" };`,
+      literal: `<span>Holland</span>`,
     };
     for (const [kind, code] of Object.entries(bad)) {
       expect(placeNameViolations("features/x.tsx", code), kind).not.toEqual([]);
