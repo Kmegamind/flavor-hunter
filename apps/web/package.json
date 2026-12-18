@@ -11,7 +11,12 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:start": "supabase start --workdir ../..",
+    "db:stop": "supabase stop --workdir ../..",
+    "db:status": "supabase status --workdir ../..",
+    "db:reset": "supabase db reset --local --workdir ../..",
+    "db:env": "supabase status --workdir ../.. -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL --override-name auth.publishable_key=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY --override-name auth.secret_key=SUPABASE_SECRET_KEY --override-name db.url=DATABASE_URL"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -29,6 +34,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
+    "supabase": "3.7.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vitest": "5.1.2"

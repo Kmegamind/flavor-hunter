@@ -16,7 +16,7 @@ jobs:
   web:
     name: web (lint, unit, build, e2e)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # includes pulling the local Supabase images
     defaults:
       run:
         working-directory: apps/web
@@ -32,10 +32,37 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Local Supabase stack (Docker), never the real project: applies supabase/migrations/ and
+      # supabase/seed.sql (test users A and B). Only the services tests need: Postgres, Auth, REST, API gateway.
+      - name: Start local Supabase stack
+        run: npx supabase start --workdir ../.. -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # The stack's built-in local demo URL and keys (the same on every machine, not secrets), as env vars
+      # for the later steps. Only these three names are exported.
+      - name: Expose stack URL and keys to tests
+        shell: bash # -eo pipefail: a failing `db:env` fails the step
+        run: |
+          npm run -s db:env > "$RUNNER_TEMP/stack.env"
+          grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|SUPABASE_SECRET_KEY)=' "$RUNNER_TEMP/stack.env" \
+            | sed -E 's/="(.*)"$/=\1/' > "$RUNNER_TEMP/web.env"
+          test "$(wc -l < "$RUNNER_TEMP/web.env")" -eq 3 || { echo "::error::supabase status did not print all three settings"; exit 1; }
+          cat "$RUNNER_TEMP/web.env" >> "$GITHUB_ENV"
+          echo "FH_REQUIRE_SUPABASE_TESTS=1" >> "$GITHUB_ENV"
+
+      # Every migration file must be recorded in supabase_migrations.schema_migrations, the table
+      # `flavor-pipeline migrate` also reads, so the two tools agree on what has run.
+      - name: Every migration applied by the stack
+        shell: bash
+        run: |
+          db_url=$(grep -E '^DATABASE_URL=' "$RUNNER_TEMP/stack.env" | sed -E 's/^DATABASE_URL="(.*)"$/\1/')
+          diff <(ls ../../supabase/migrations/*.sql | xargs -n1 basename | cut -d_ -f1 | sort) \
+               <(psql "$db_url" -tAc "select version from supabase_migrations.schema_migrations order by 1")
+          echo "All $(ls ../../supabase/migrations/*.sql | wc -l) migration files are recorded by the stack."
+
       - name: Lint
         run: npm run lint
 
-      - name: Unit tests (Vitest)
+      - name: Unit and integration tests (Vitest, incl. local Supabase)
         run: npm test
 
       - name: Build
@@ -71,6 +98,10 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report/
           retention-days: 7
+
+      - name: Stop local Supabase stack
+        if: always()
+        run: npx supabase stop --workdir ../.. --no-backup
 
   pipeline:
     name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)

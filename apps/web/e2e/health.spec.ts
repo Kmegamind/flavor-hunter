@@ -9,7 +9,7 @@ test("hidden /api/health answers with JSON and no secrets", async ({ request }) 
   const body = await res.json();
   expect(Object.keys(body).sort()).toEqual(["status", "supabaseUrl"]);
   expect(body.status).toBe("ok");
-  // CI builds without Supabase variables (null); a deployment shows its project URL.
+  // Null when built without Supabase variables; CI shows the local stack's URL, a deployment its project URL.
   if (body.supabaseUrl !== null) {
     expect(body.supabaseUrl).toMatch(/^https?:\/\//);
   }
