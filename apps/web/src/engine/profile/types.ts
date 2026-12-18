@@ -54,6 +54,9 @@ export interface ProfileInput {
    * judged against the old setting, so chili heat restarts from the new heat seed. Every other signal,
    * and every other dimension, is untouched. The current `heat` is the level set at this moment.
    * Like a signal, the change only counts once `asOf` has reached it.
+   * Limit: only the latest change is known, and `heat` is always the current level. With `asOf` before the
+   * change, earlier chips replay on the current heat seed; callers that need the exact profile behind
+   * shown picks use the snapshot stored at that time.
    */
   readonly heatChangedAt?: string | null;
   /** Dish ids of the onboarding favourites (catalog or custom dishes), applied as strong positives. */
