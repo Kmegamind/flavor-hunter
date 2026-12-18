@@ -135,4 +135,4 @@ def test_wikidata_failure_keeps_other_files_and_resumes(tmp_path):
 
 def test_every_category_has_a_query():
     assert all(f"cat_{c}" in fwd.QUERIES for c in fwd.CATEGORIES)
-    assert len(fwd.QUERIES) == 6 + len(fwd.CATEGORIES) == 48
+    assert len(fwd.QUERIES) == 7 + len(fwd.CATEGORIES) == 49

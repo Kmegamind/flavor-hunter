@@ -19,8 +19,9 @@ def test_thirteen_dietary_rules():
 
 def test_clean_rows_and_rejects(staged):
     raw, _, (clean, rejects, _) = staged
-    assert len(raw) == 8
-    assert [r["dish_id"] for r in clean] == ["T-1/ref", "T-2/ref", "T-3/ref", "T-6/ref", "T-7/ref"]
+    assert len(raw) == 13
+    assert [r["dish_id"] for r in clean] == ["T-1/ref", "T-2/ref", "T-3/ref", "T-6/ref", "T-7/ref", "T-8/ref",
+                                             "T-9/ref", "T-10/ref", "T-11/ref", "T-12/ref"]
     by_id = {r["canonical_name"]: r["errors"] for r in rejects}
     assert by_id == {"Bad heat": ["dim_out_of_range:chili_heat"], "Bad status": ["invalid_status:pork_status"],
                      "Daifuku again": ["duplicate:dish_id"]}

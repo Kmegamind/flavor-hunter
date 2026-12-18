@@ -37,6 +37,11 @@ QUERIES: dict[str, str] = {
     "materials": f"""SELECT ?item ?matLabel WHERE {{ {DISH}
         ?item (wdt:P186|wdt:P527) ?mat . ?mat rdfs:label ?matLabel . FILTER(LANG(?matLabel)="en") }}""",
     "direct_classes": f"""SELECT ?item ?cls WHERE {{ {DISH} ?item (wdt:P31|wdt:P279) ?cls . }}""",
+    # native-language label: the item's label in an official language (P37 -> code P424) of its country of
+    # origin or its cuisine's country (match/native.py keeps non-English labels that differ from the English one)
+    "native_labels": f"""SELECT DISTINCT ?item ?lang ?label WHERE {{ {DISH}
+        ?item (wdt:P495|wdt:P2012/wdt:P17) ?country . ?country wdt:P37 ?language . ?language wdt:P424 ?lang .
+        ?item rdfs:label ?label . FILTER(LANG(?label) = ?lang) }}""",
 }
 
 # Category membership (transitive), used to sort items into course groups. Not limited to dishes (that join
