@@ -1,5 +1,6 @@
 import "server-only";
 
+import { type EventStore, logEvent } from "../events/log-event";
 import type { SignInMethod } from "./callback";
 
 /**
@@ -11,16 +12,6 @@ export type AuthEvent = {
   userId: string;
   props: { method: SignInMethod };
 };
-
-/** Where events go. Seam for issue #31: its `logEvent` helper is installed here once it exists. */
-export type AuthEventSink = (event: AuthEvent) => Promise<void>;
-
-let sink: AuthEventSink | null = null;
-
-/** Installs the sink (or removes it with null). Until #31 wires `logEvent` in, events are not stored. */
-export function setAuthEventSink(next: AuthEventSink | null): void {
-  sink = next;
-}
 
 /** The Supabase user fields this module reads. */
 export type SignedInUser = {
@@ -49,11 +40,13 @@ export function authEventFor(user: SignedInUser, method: SignInMethod): AuthEven
   };
 }
 
-/** Hands the event to the sink. Never throws: a lost event must not block sign-in. */
-export async function recordAuthEvent(event: AuthEvent): Promise<void> {
-  if (!sink) return;
+/**
+ * Writes the event to public.app_events through logEvent (issue #31). Pass supabaseEventStore() of the signed-in
+ * user's client. Never throws: a lost event must not block sign-in.
+ */
+export async function recordAuthEvent(store: EventStore, event: AuthEvent): Promise<void> {
   try {
-    await sink(event);
+    await logEvent(store, { userId: event.userId, eventName: event.name, props: event.props });
   } catch (err) {
     console.error(`auth event ${event.name} was not recorded:`, err instanceof Error ? err.message : err);
   }

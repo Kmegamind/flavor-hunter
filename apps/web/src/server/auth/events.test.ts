@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { type AuthEvent, authEventFor, isFirstSignIn, recordAuthEvent, setAuthEventSink } from "./events";
+import type { AppEventRow, EventStore } from "../events/log-event";
+import { authEventFor, isFirstSignIn, recordAuthEvent } from "./events";
 
 const T = "2026-12-18T10:00:00.000Z";
 const later = (seconds: number) => new Date(Date.parse(T) + seconds * 1000).toISOString();
@@ -48,33 +49,38 @@ describe("authEventFor (feature 09 analytics)", () => {
 });
 
 describe("recordAuthEvent", () => {
-  afterEach(() => setAuthEventSink(null));
+  function memoryStore(fail = false): EventStore & { rows: AppEventRow[] } {
+    const rows: AppEventRow[] = [];
+    return {
+      rows,
+      async lastEvent() {
+        return null;
+      },
+      async insert(row) {
+        if (fail) throw new Error("db down");
+        rows.push(row);
+      },
+    };
+  }
 
-  it("hands the event to the installed sink", async () => {
-    const seen: AuthEvent[] = [];
-    setAuthEventSink(async (e) => {
-      seen.push(e);
+  it("writes the event to app_events through logEvent, with the method and no email", async () => {
+    const store = memoryStore();
+    await recordAuthEvent(store, { name: "sign_up_completed", userId: "u1", props: { method: "google" } });
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({
+      user_id: "u1",
+      event_name: "sign_up_completed",
+      props: { method: "google" },
+      client_ts: null,
     });
-    const e: AuthEvent = { name: "sign_in", userId: "u1", props: { method: "email" } };
-    await recordAuthEvent(e);
-    expect(seen).toEqual([e]);
   });
 
-  it("never fails sign-in when the sink throws", async () => {
-    setAuthEventSink(async () => {
-      throw new Error("db down");
-    });
+  it("never fails sign-in when the event cannot be written", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
-      recordAuthEvent({ name: "sign_in", userId: "u1", props: { method: "email" } }),
+      recordAuthEvent(memoryStore(true), { name: "sign_in", userId: "u1", props: { method: "email" } }),
     ).resolves.toBeUndefined();
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
-  });
-
-  it("does nothing without a sink", async () => {
-    await expect(
-      recordAuthEvent({ name: "sign_in", userId: "u1", props: { method: "email" } }),
-    ).resolves.toBeUndefined();
   });
 });
