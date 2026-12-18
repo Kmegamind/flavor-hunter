@@ -333,12 +333,12 @@ unit_tests:
                  'unlabelled', null, null, 'unlabelled', null, null, 'unlabelled', null
       - input: ref('int_dish_native_name_candidates')
         rows:
-          - {candidate_key: 'A:zh:麻婆豆腐', dish_id: A, qid: Q1, lang: zh, native_name: 麻婆豆腐, match_tier: exact}
-          - {candidate_key: 'A:ja:麻婆豆腐', dish_id: A, qid: Q1, lang: ja, native_name: 麻婆豆腐, match_tier: exact}
+          - {candidate_key: 'A:th:ผัดไทย', dish_id: A, qid: Q1, lang: th, native_name: ผัดไทย, match_tier: exact}
+          - {candidate_key: 'A:lo:ຜັດໄທ', dish_id: A, qid: Q1, lang: lo, native_name: ຜັດໄທ, match_tier: exact}
     expect:
       rows:
         - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,
-           native_name_candidates: '[{"lang": "ja", "name": "麻婆豆腐", "qid": "Q1"}, {"lang": "zh", "name": "麻婆豆腐", "qid": "Q1"}]'}
+           native_name_candidates: '[{"lang": "lo", "name": "ຜັດໄທ", "qid": "Q1"}, {"lang": "th", "name": "ผัดไทย", "qid": "Q1"}]'}
         - {dish_id: B, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 0,
            native_name_candidates: '[]'}
 
