@@ -48,6 +48,14 @@ export interface ProfileInput {
   /** Region prior rows; rows for other regions are ignored. */
   readonly regionPriors: readonly RegionPriorRow[];
   readonly heat: HeatLevel;
+  /**
+   * When the user last changed their heat level in My rules (ISO 8601), or null/absent if never (#148).
+   * Chili-heat `too_much` / `too_little` signals created strictly before it are not replayed: they were
+   * judged against the old setting, so chili heat restarts from the new heat seed. Every other signal,
+   * and every other dimension, is untouched. The current `heat` is the level set at this moment.
+   * Like a signal, the change only counts once `asOf` has reached it.
+   */
+  readonly heatChangedAt?: string | null;
   /** Dish ids of the onboarding favourites (catalog or custom dishes), applied as strong positives. */
   readonly favourites: readonly string[];
   /** The user's signals in any order; replay sorts them by `createdAt`, then `id`. */
@@ -75,7 +83,7 @@ export interface DimensionProfile {
   readonly weight: number;
 }
 
-export type SkipReason = "unknown_dish" | "missing_dimension" | "invalid_timestamp";
+export type SkipReason = "unknown_dish" | "missing_dimension" | "invalid_timestamp" | "superseded_by_heat_change";
 
 export interface ProfileSnapshot {
   /** engine_config version the snapshot was built with (stored with every pick as `engine_version`). */
