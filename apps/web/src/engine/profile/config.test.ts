@@ -10,8 +10,11 @@ import {
   parseEngineConfig,
 } from "./config";
 
-/** The 15 dimensions that passed #21, minus serving_temp and bitter (issue 148). Hardness and elasticity were "coarse only". */
-const VALIDATED_13 = [
+/**
+ * The 15 dimensions that passed #21, minus serving_temp and bitter (issue 148): 13 fine dimensions. Hardness and
+ * elasticity were "coarse only" and rank in coarse bins (issue 152).
+ */
+const FINE_13 = [
   "sweet",
   "salty",
   "sour_citrus",
@@ -27,11 +30,11 @@ const VALIDATED_13 = [
   "funky_ferment",
 ];
 
-describe("DEFAULT_ENGINE_CONFIG (issue 148)", () => {
-  it("weights exactly the validated dimensions, each > 0", () => {
+describe("DEFAULT_ENGINE_CONFIG (issues 148, 152)", () => {
+  it("weights the 13 fine dimensions plus hardness and elasticity: 15 in total, each > 0", () => {
     const weighted = Object.keys(DEFAULT_ENGINE_CONFIG.dimensionWeights).sort();
-    expect(weighted).toEqual([...VALIDATED_13].sort());
-    expect(weighted).toHaveLength(13);
+    expect(weighted).toEqual([...FINE_13, "hardness", "elasticity"].sort());
+    expect(weighted).toHaveLength(15);
     for (const w of Object.values(DEFAULT_ENGINE_CONFIG.dimensionWeights)) expect(w).toBeGreaterThan(0);
   });
 
@@ -39,20 +42,23 @@ describe("DEFAULT_ENGINE_CONFIG (issue 148)", () => {
     for (const dim of EXCLUDED_FROM_WEIGHTS) expect(DEFAULT_ENGINE_CONFIG.dimensionWeights[dim]).toBeUndefined();
   });
 
-  it("keeps hardness and elasticity unweighted but ready in coarse bands of 3–4 bins", () => {
+  it("weights hardness and elasticity at 1, only through coarse bands of 3 bins at [0.35, 0.65]", () => {
     expect(COARSE_ONLY_DIMENSIONS).toEqual(["hardness", "elasticity"]);
     for (const dim of COARSE_ONLY_DIMENSIONS) {
-      expect(DEFAULT_ENGINE_CONFIG.dimensionWeights[dim]).toBeUndefined();
-      const edges = DEFAULT_ENGINE_CONFIG.coarseBins[dim];
-      expect(edges).toBeDefined();
-      expect(edges!.length + 1).toBeGreaterThanOrEqual(3);
-      expect(edges!.length + 1).toBeLessThanOrEqual(4);
+      expect(DEFAULT_ENGINE_CONFIG.dimensionWeights[dim]).toBe(1);
+      expect(DEFAULT_ENGINE_CONFIG.coarseBins[dim]).toEqual([0.35, 0.65]);
     }
+  });
+
+  it("bins no fine dimension", () => {
+    expect(Object.keys(DEFAULT_ENGINE_CONFIG.coarseBins).sort()).toEqual([...COARSE_ONLY_DIMENSIONS].sort());
   });
 
   it("has a new version string, so picks record that ranking changed", () => {
     expect(DEFAULT_ENGINE_CONFIG.version).toMatch(/\S/);
-    expect(DEFAULT_ENGINE_CONFIG.version).not.toBe("profile-heuristic-0.1.0+weights-none");
+    for (const old of ["profile-heuristic-0.1.0+weights-none", "profile-heuristic-0.2.0+weights-llm13-provisional"]) {
+      expect(DEFAULT_ENGINE_CONFIG.version).not.toBe(old);
+    }
   });
 
   it("round-trips through parseEngineConfig unchanged", () => {

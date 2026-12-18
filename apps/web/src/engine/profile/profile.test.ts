@@ -334,13 +334,12 @@ describe("heat change in My rules resets chili-heat chips (issue 148, 05-my-tast
 });
 
 describe("weights come from configuration (AC-11-23)", () => {
-  it("carries the default config's 13 weighted dimensions, and weight 0 elsewhere (issue 148)", () => {
+  it("carries the default config's 15 weighted dimensions, and weight 0 elsewhere (issues 148, 152)", () => {
     const p = buildProfile(baseInput(), cfg);
-    expect(p.weightedDimensions).toHaveLength(13);
+    expect(p.weightedDimensions).toHaveLength(15);
     for (const dim of FLAVOUR_DIMENSIONS) expect(p.dimensions[dim].weight).toBe(cfg.dimensionWeights[dim] ?? 0);
-    for (const dim of ["serving_temp", "bitter", "hardness", "elasticity"] as const) {
-      expect(p.dimensions[dim].weight).toBe(0);
-    }
+    for (const dim of ["serving_temp", "bitter"] as const) expect(p.dimensions[dim].weight).toBe(0);
+    for (const dim of ["hardness", "elasticity"] as const) expect(p.dimensions[dim].weight).toBe(1);
     expect(p.engineVersion).toBe(cfg.version);
   });
 
