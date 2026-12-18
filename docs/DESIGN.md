@@ -475,6 +475,13 @@ and recorded in decisions.md; SF Symbols themselves are licensed for Apple platf
 form; filled variant for selected tabs and toggled states. Inline icons are `1em` of the adjacent text. Emoji only for
 food (image tile) and flags (always followed by the place name in text; G12–G14).
 
+**Place marks (owner decision 2026-12-17).** Every place shows its flag emoji followed by its display name from
+`dim_place`, except Chinese Taipei (`TW`): it shows the neutral location icon (`mappin` style, same size as the flag
+emoji) followed by "Chinese Taipei", never the 🇹🇼 emoji. Hong Kong, China and Macao, China use their regional flag
+emoji. The place mark is one shared component, so the rule lives in one place. A dish whose place is known is always
+shown and counted under that place name; a cuisine region name (e.g. "West Africa") appears only for dishes whose
+country is unknown (AC-06-11).
+
 ## 6. Screens
 
 Each screen lists elements top to bottom, the states it must show (with AC ids), the reference screenshots for content
