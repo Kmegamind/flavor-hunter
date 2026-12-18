@@ -27,10 +27,28 @@ is out of date. The rules below make sure each PR is re-tested on the current `m
      agent to "rebase PR #N". It follows `.claude/skills/rebase-pr/SKILL.md`, and stops and asks you about
      any conflict that is not purely mechanical.
 5. **Wait for the label to disappear and the checks to go green**, then merge.
-6. **Agents never merge.** Merging is always your click.
+6. **Agents never merge into `main`.** Merging a PR is always your click. (The coordinator does merge issue
+   branches into a wave branch; see Wave PRs.)
 
 Once branch protection is on (checklist below), GitHub enforces rules 1 to 3: the merge button stays grey
 until the PR is up to date and green.
+
+## Wave PRs (from Sprint 2 wave 5)
+
+Decided by the owner on 2026-12-18, after a wave of 11 PRs had to be merged one at a time, each followed by an
+update and a fresh CI run.
+
+1. Issue agents work in parallel as before, one branch per issue, but **open no PR**. Each agent reports its
+   branch, its checks and its notes for the owner.
+2. The coordinator creates `wave/<sprint>-<n>` from `main` and merges each issue branch into it in dependency
+   order, resolving conflicts once (with `rebase-pr`'s rules: keep both sides only for append-only files,
+   otherwise stop and ask). Each issue stays a separate commit or commit range, so history shows who did what.
+3. The coordinator runs the full checks on the wave branch. An issue that breaks them is taken out of the wave
+   and goes into the next one; it never holds the others back.
+4. One PR from the wave branch: "Closes #a, #b, …", one section per issue (what was built, evidence, decisions
+   for the owner, known issues). The owner merges it once.
+5. **Not in a wave, own PR:** live database changes (for example the first catalog load) and changes to the
+   eligibility core (`apps/web/src/engine/eligibility/`). These need the owner's full attention.
 
 ## What the `PR status` workflow does
 
