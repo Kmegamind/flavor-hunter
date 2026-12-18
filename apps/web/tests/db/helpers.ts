@@ -230,6 +230,18 @@ export interface UserTableFixture {
 
 /** One sample row per user table, keyed by schema.table. Every discovered user table needs an entry. */
 export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
+  "public.ai_calls": {
+    row: (userId) => ({
+      user_id: userId,
+      kind: "reasons",
+      outcome: "ok",
+      latency_ms: 1200,
+      model: "deepseek-flash",
+      tokens_in: 120,
+      tokens_out: 30,
+    }),
+    patch: { outcome: "timeout", latency_ms: 8000 },
+  },
   "public.app_events": {
     row: (userId) => ({
       user_id: userId,
