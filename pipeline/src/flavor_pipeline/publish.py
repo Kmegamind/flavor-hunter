@@ -29,6 +29,7 @@ MART_OF: dict[str, str] = {
     "dish_dietary": "dish_dietary",
     "dish_ingredients": "dish_ingredients",
     "dish_aliases": "dish_aliases",
+    "dish_search_names": "dish_search_names",
     "dish_external_refs": "dish_external_refs",
 }
 # the published marts, everything upstream of them and every test on those models: the gates for `publish`

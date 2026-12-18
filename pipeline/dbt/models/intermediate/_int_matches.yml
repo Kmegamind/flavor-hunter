@@ -11,6 +11,18 @@ sources:
         description: Candidate pairs dish x external dish (Wikidata, WorldCuisines) with their strongest tier.
       - name: wd_native_labels
         description: Wikidata labels in an official language of the dish's country (CC0), non-English.
+      - name: wd_native_altlabels
+        description: >
+          Wikidata alt labels in an official language of the dish's country (CC0), non-English, script matching
+          the language (#175; supabase/migrations/20261219150000_search_names.sql).
+      - name: native_name_drafts
+        description: >
+          One-time LLM drafts of native names for dishes without a Wikidata one (flavor_pipeline/native_draft.py);
+          rows exist only after the human spot check passed.
+      - name: search_name_forms
+        description: >
+          Every non-English name as written plus its generated variants, with norm() keys and BCP 47 tags
+          (flavor_pipeline/search_names.py); joined to dishes on (name, raw_lang).
 
 models:
   - name: int_dish_external_matches

@@ -14,6 +14,10 @@ dependencies = [
     "pycountry==26.2.16",
     # C-speed string similarity for fuzzy dish-name matching (match/); MIT, no other dependencies
     "rapidfuzz==3.14.7",
+    # #175 search-name variants: Chinese simplified <-> traditional conversion (OpenCC tables; Apache-2.0, wheels)
+    "opencc==1.4.2",
+    # #175 search-name variants: Mandarin pinyin without tones (MIT, pure Python, no dependencies)
+    "pypinyin==0.55.0",
 ]
 
 [project.scripts]

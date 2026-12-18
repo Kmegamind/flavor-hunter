@@ -123,7 +123,7 @@ def _drop_dish(url: str, pick: str) -> None:
 
 def test_publish_covers_every_catalog_mart_in_load_order():
     assert list(pub.MART_OF) == ["places", "region_priors", "dishes", "dish_dietary", "dish_ingredients",
-                                 "dish_aliases", "dish_external_refs"]
+                                 "dish_aliases", "dish_search_names", "dish_external_refs"]
 
 
 def test_publish_copies_every_mart_and_row_counts_match(db):

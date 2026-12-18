@@ -239,6 +239,48 @@ models:
         description: True only for Wikidata (CC0); WorldCuisines names are matching keys and are never shown.
         data_tests: [not_null]
 
+  - name: dish_search_names
+    description: >
+      Every name a dish is found by in search (#175, AC-11-07, AC-01-10): the English name, native names
+      (Wikidata labels and alt labels, approved LLM drafts), aliases (Wikidata, WorldCuisines) and generated
+      variants (simplified <-> traditional Chinese, pinyin, Hepburn, Revised Romanization). One row per dish and
+      normalised name; the stronger kind wins a shared key. The app loads it as `dish_search_names`.
+      Singular tests: tests/marts/assert_search_names_*.sql.
+    data_tests:
+      # name_norm is the key of each search name by contract (#176 reads it), not the dish's own name_norm
+      - catalog_values_unchanged:
+          arguments: {exclude: [name_norm]}
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || name_norm"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: dish_id}
+      - name: name
+        description: The name as written, in any script.
+        data_tests: [not_null]
+      - name: name_norm
+        description: flavor_pipeline.normalize.norm(name), the same rule as the app's search norm().
+        data_tests: [not_null]
+      - name: lang
+        description: >
+          BCP 47 tag, or null when unknown (WorldCuisines names without a language, or whose script does not match
+          the language they are labelled with). A tagged name is written in a script of its language (AC-08-22).
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [english, native, alias, variant]}
+      - name: source
+        description: "`generated` exactly for variants; Wikidata is CC0, WorldCuisines names are search keys only."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [catalog, wikidata, worldcuisines, generated, llm_draft]}
+
   - name: dish_external_refs
     data_tests: [catalog_values_unchanged]
     description: >

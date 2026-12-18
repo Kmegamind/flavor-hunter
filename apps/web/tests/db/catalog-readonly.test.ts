@@ -125,6 +125,7 @@ const EXPECTED_TABLES = [
   "public.dish_dietary",
   "public.dish_external_refs",
   "public.dish_ingredients",
+  "public.dish_search_names",
   "public.dishes",
   "public.engine_config",
   "public.places",
@@ -211,6 +212,14 @@ const FIXTURES: Record<string, CatalogFixture> = {
       external_id: "Q0", match_tier: "exact", licence: "CC0 1.0", is_displayable: true,
     },
     patch: { alias: "Changed by a signed-in user" },
+  },
+  "public.dish_search_names": {
+    key: ["dish_id", DISH],
+    row: {
+      dish_id: DISH, name: "Catalog read-only test dish", name_norm: "catalog read only test dish", lang: "en",
+      kind: "english", source: "catalog",
+    },
+    patch: { name: "Changed by a signed-in user" },
   },
   "public.dish_external_refs": {
     key: ["dish_id", DISH],

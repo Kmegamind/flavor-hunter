@@ -20,7 +20,8 @@ Numbing ingredients come from dim_dish.numbing_ingredients (the shared ingredien
                 'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] -%}
 {%- set driver_dims = ['sour_ferment', 'fracturability', 'sour_citrus'] -%}
 {%- set counted_models = ['stg_catalog__dishes', 'stg_wc__dishes', 'stg_wd__items', 'stg_places',
-                          'dim_dish', 'dish_dietary', 'dish_ingredients', 'dish_aliases', 'dish_external_refs',
+                          'dim_dish', 'dish_dietary', 'dish_ingredients', 'dish_aliases', 'dish_search_names',
+                          'dish_external_refs',
                           'dim_place', 'region_priors'] -%}
 {%- set chili_rx = "\\ychil(e|i|li)(e?s)?\\y|gochujang|gochugaru|sambal|harissa|sriracha|jalape|habanero|"
                    ~ "scotch bonnet|cayenne|bird'?s eye|\\ypiri\\y|berbere|mitmita|guajillo|\\yarbol|chipotle|"

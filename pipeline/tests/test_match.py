@@ -174,6 +174,30 @@ def test_native_labels_keep_non_english_labels_that_differ_from_the_english_name
     assert step.rows_in == 8 and step.rows_out == 2
 
 
+def test_native_labels_keep_only_names_whose_script_matches_the_language_tag():
+    """#175, AC-08-22: a romanised or foreign-script label under a native tag is not a native name."""
+    wd = [{"qid": "Q2", "label": "Dapanji"}, {"qid": "Q7", "label": "Lu rou fan"}]
+    raw = [
+        {"item": "Q2", "lang": "zh", "label": "Big plate chicken"},           # Latin under zh
+        {"item": "Q2", "lang": "zh-hant", "label": "\u5927\u76e4\u96de"},
+        {"item": "Q7", "lang": "ko", "label": "\u6ef7\u8089\u98ef"},          # Han is allowed for Korean
+        {"item": "Q7", "lang": "th", "label": "\u30eb\u30fc\u30ed\u30fc"},    # kana under Thai
+        {"item": "Q7", "lang": "sr-el", "label": "Lu ro fan"},                # sr-el: Serbian in Latin
+    ]
+    rows, step = native.native_labels(raw, wd)
+    assert [(r["qid"], r["lang"]) for r in rows] == [("Q2", "zh-hant"), ("Q7", "ko"), ("Q7", "sr-el")]
+    assert step.dropped == {"script_does_not_match_language": 2}
+
+
+def test_native_alt_labels_use_the_same_rules_and_their_own_step():
+    wd = [{"qid": "Q2", "label": "Dapanji"}]
+    raw = [{"item": "Q2", "lang": "zh-hans", "label": "\u5927\u76d8\u9e21"},
+           {"item": "Q2", "lang": "zh", "label": "Dapanji"}]
+    rows, step = native.native_labels(raw, wd, query_name="native_altlabels")
+    assert [(r["lang"], r["native_name"]) for r in rows] == [("zh-hans", "\u5927\u76d8\u9e21")]
+    assert step.step == "native_altlabels" and step.dropped == {"same_as_english_label": 1}
+
+
 def test_native_labels_query_is_fetched_with_the_other_wikidata_queries():
     from flavor_pipeline.fetch import wikidata as fwd
 
