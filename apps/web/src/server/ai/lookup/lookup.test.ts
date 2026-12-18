@@ -36,7 +36,7 @@ const flavour = Object.fromEntries(FLAVOUR_DIMENSIONS.map((d, i) => [d, (i % 5) 
 
 const LLM_DISH: LlmDish = {
   name: "Lu rou fan",
-  native_name: "滷肉飯",
+  native_name: "\u6ef7\u8089\u98ef" /* lu rou fan, escaped: committed text is English-only */,
   native_language: "zh-Hant",
   country_code: "TW",
   description: "Soy-braised minced pork belly spooned over rice.",
@@ -162,7 +162,7 @@ describe("found (AC-08-08)", () => {
     const input = saved[0];
     expect(input).toEqual({
       name: "Lu rou fan",
-      nativeName: "滷肉飯",
+      nativeName: "\u6ef7\u8089\u98ef",
       nativeLanguage: "zh-Hant",
       countryCode: "TW",
       description: "Soy-braised minced pork belly spooned over rice.",
@@ -181,7 +181,7 @@ describe("found (AC-08-08)", () => {
       customDish: {
         id: CUSTOM_ID,
         name: "Lu rou fan",
-        nativeName: "滷肉飯",
+        nativeName: "\u6ef7\u8089\u98ef",
         nativeLanguage: "zh-Hant",
         countryCode: "TW",
         description: "Soy-braised minced pork belly spooned over rice.",

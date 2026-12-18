@@ -14,7 +14,7 @@ import { customDishAsDish } from "./custom-dish";
 const STORED: CustomDish = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Grandma's lu rou fan",
-  nativeName: "滷肉飯",
+  nativeName: "\u6ef7\u8089\u98ef" /* lu rou fan, escaped: committed text is English-only */,
   nativeLanguage: "zh-Hant",
   countryCode: "TW",
   description: "Braised pork belly over rice.",
