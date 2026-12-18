@@ -1,0 +1,162 @@
+version: 2
+
+# Derived dish attributes (docs/features/11-data-model.md AC-11-16; numbing limits in 07 AC-07-11, Q13).
+# The singular test tests/assert_derived_attributes_provenance.sql checks that every value carries its source.
+
+sources:
+  # Declared here, not in staging/_sources.yml, so this model ships without touching a shared file.
+  - name: lexicon
+    description: Ingredient lexicon (data/seed/ingredient_lexicon.json), loaded by `flavor-pipeline load`.
+    schema: raw
+    tables:
+      - name: ingredient_lexicon
+        description: One row per term; numbing terms have kind = 'numbing_term'.
+
+models:
+  - name: int_dish_derived_attributes
+    description: >
+      One row per catalog dish with attributes derived from (or, later, labelled on top of) the catalog.
+      `numbing_level` comes from the flavour grammar and the lexicon's numbing terms (Sichuan pepper, timur,
+      sansho, jambu and similar), matched with the lexicon's rules (normalise, whole words, plural endings).
+      Each matching ingredient counts 2 (strong) when it is not optional and is a body ingredient or has
+      prominence >= 0.5, otherwise 1 (an optional ingredient counts at most 1, because it can be left out);
+      the dish level is the highest count, 0 when nothing matches. The practicality fields
+      (`make_time_min`, `home_make_difficulty`, `eat_out_us`) are not labelled yet: they are NULL for every
+      dish with source `unlabelled` and no version, so the app uses its documented fallbacks. Labelling fills
+      the value, its source and its version together.
+    config:
+      schema: intermediate
+      materialized: table
+    columns:
+      - name: dish_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_catalog__dishes')
+                field: dish_id
+      - name: numbing_level
+        description: 0 none, 1 a little (or only optional), 2 strongly numbing.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2]
+                quote: false
+      - name: numbing_is_optional
+        description: >
+          True when the dish has numbing ingredients and every one of them is optional, so a user with
+          "No numbing" can be shown "Skip the {ingredient}." instead of losing the dish (07 AC-07-11).
+        data_tests: [not_null]
+      - name: numbing_ingredients
+        description: Grammar ingredients that matched a numbing term, as written in the grammar; empty if none.
+        data_tests: [not_null]
+      - name: numbing_level_source
+        description: How the level was set; `ingredient_lexicon` = derived by the rule above.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ingredient_lexicon]
+      - name: numbing_level_version
+        description: Rule version and lexicon version, e.g. `numbing-rule-1/lexicon-1.0.0`.
+        data_tests: [not_null]
+      - name: make_time_min
+        description: Total minutes to make at home. NULL until labelled.
+        data_tests: [{in_range: {arguments: {min_value: 1, max_value: 1440}}}]
+      - name: make_time_min_source
+        data_tests: [not_null]
+      - name: make_time_min_version
+      - name: home_make_difficulty
+        description: 0 (easy) to 3 (a project). NULL until labelled.
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 3}}}]
+      - name: home_make_difficulty_source
+        data_tests: [not_null]
+      - name: home_make_difficulty_version
+      - name: eat_out_us
+        description: 1 (hard to find in the US) to 5 (everywhere). NULL until labelled.
+        data_tests: [{in_range: {arguments: {min_value: 1, max_value: 5}}}]
+      - name: eat_out_us_source
+        data_tests: [not_null]
+      - name: eat_out_us_version
+
+unit_tests:
+  - name: numbing_level_by_prominence_tier_and_optional_flag
+    description: >
+      D1 Sichuan pepper as a body ingredient -> 2. D2 the same as an optional accent -> 1, optional.
+      D3 no numbing term ("malay" is not "mala") -> 0. D4 a minor, non-optional sansho (accents and plural
+      normalised) -> 1. D5 an optional timur and a prominent mala sauce -> 2, not optional. D6 "hua-jiao oil"
+      at prominence 0.5 -> 2. Only numbing_term rows of the lexicon count (D7 has a rule term only).
+    model: int_dish_derived_attributes
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: D1, flavour_grammar: '{"base": [{"ingredient": "garlic", "prominence": 0.4, "drives": []}], "body": [{"ingredient": "Sichuan pepper", "prominence": 0.8, "drives": []}], "accent": []}'}
+          - {dish_id: D2, flavour_grammar: '{"base": [], "body": [{"ingredient": "tofu", "prominence": 0.9, "drives": []}], "accent": [{"ingredient": "sichuan peppercorns", "prominence": 0.6, "drives": [], "optional": true}]}'}
+          - {dish_id: D3, flavour_grammar: '{"base": [{"ingredient": "Malay curry paste", "prominence": 0.9, "drives": []}], "body": [], "accent": []}'}
+          - {dish_id: D4, flavour_grammar: '{"base": [{"ingredient": "Sanshō peppers", "prominence": 0.3, "drives": []}], "body": [], "accent": []}'}
+          - {dish_id: D5, flavour_grammar: '{"base": [{"ingredient": "mala sauce", "prominence": 0.9, "drives": []}], "body": [], "accent": [{"ingredient": "timur", "prominence": 0.3, "drives": [], "optional": true}]}'}
+          - {dish_id: D6, flavour_grammar: '{"base": [{"ingredient": "hua-jiao oil", "prominence": 0.5, "drives": []}], "body": [], "accent": []}'}
+          - {dish_id: D7, flavour_grammar: '{"base": [{"ingredient": "milk", "prominence": 0.9, "drives": []}], "body": [], "accent": []}'}
+      - input: source('lexicon', 'ingredient_lexicon')
+        rows:
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: sichuan pepper}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: sichuan peppercorn}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: hua jiao}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: mala}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: timur}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: sansho}
+          - {lexicon_version: 1.0.0, kind: term, key: dairy, term: milk}
+    expect:
+      rows:
+        - {dish_id: D1, numbing_level: 2, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D2, numbing_level: 1, numbing_is_optional: true, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D3, numbing_level: 0, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D4, numbing_level: 1, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D5, numbing_level: 2, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D6, numbing_level: 2, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+        - {dish_id: D7, numbing_level: 0, numbing_is_optional: false, numbing_level_source: ingredient_lexicon, numbing_level_version: numbing-rule-1/lexicon-1.0.0}
+
+  - name: numbing_ingredients_lists_the_matching_grammar_ingredients
+    model: int_dish_derived_attributes
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: D1, flavour_grammar: '{"base": [{"ingredient": "mala sauce", "prominence": 0.9, "drives": []}], "body": [], "accent": [{"ingredient": "timur", "prominence": 0.3, "drives": [], "optional": true}]}'}
+          - {dish_id: D2, flavour_grammar: '{"base": [{"ingredient": "garlic", "prominence": 0.9, "drives": []}], "body": [], "accent": []}'}
+      - input: source('lexicon', 'ingredient_lexicon')
+        rows:
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: mala}
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: timur}
+    expect:
+      # sql format (which needs every column): dbt cannot cast a dict/csv value to text[] on Postgres.
+      format: sql
+      rows: |
+        select dish_id, numbing_level::smallint, numbing_is_optional, numbing_ingredients,
+               'ingredient_lexicon'::text as numbing_level_source,
+               'numbing-rule-1/lexicon-1.0.0'::text as numbing_level_version,
+               null::smallint as make_time_min, 'unlabelled'::text as make_time_min_source,
+               null::text as make_time_min_version,
+               null::smallint as home_make_difficulty, 'unlabelled'::text as home_make_difficulty_source,
+               null::text as home_make_difficulty_version,
+               null::smallint as eat_out_us, 'unlabelled'::text as eat_out_us_source,
+               null::text as eat_out_us_version
+        from (values ('D1', 2, false, array['mala sauce', 'timur']::text[]),
+                     ('D2', 0, false, '{}'::text[]))
+             as t(dish_id, numbing_level, numbing_is_optional, numbing_ingredients)
+
+  - name: practicality_fields_stay_empty_until_labelled
+    model: int_dish_derived_attributes
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: D1, flavour_grammar: '{"base": [], "body": [], "accent": []}'}
+      - input: source('lexicon', 'ingredient_lexicon')
+        rows:
+          - {lexicon_version: 1.0.0, kind: numbing_term, key: numbing, term: timur}
+    expect:
+      rows:
+        - {dish_id: D1, make_time_min: null, make_time_min_source: unlabelled, make_time_min_version: null,
+           home_make_difficulty: null, home_make_difficulty_source: unlabelled, home_make_difficulty_version: null,
+           eat_out_us: null, eat_out_us_source: unlabelled, eat_out_us_version: null}
