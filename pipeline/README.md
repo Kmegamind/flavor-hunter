@@ -70,6 +70,15 @@ row count, size, sha256, fetch time and origin (`fetched`, `reused`, or `adopted
 manifest, fetch time taken from the file's modification time). Requests send a generic User-Agent
 (`flavor-hunter-pipeline/0.1 (research project)`).
 
+Wikidata fetches are built to survive a busy query service (issue #129). The large queries (`country`,
+`materials`, `direct_classes`, `native_labels`) run as 10 smaller shards, split by the last digit of the
+item's QID. Queries run one at a time with a pause, and a `Retry-After` from the server is honoured. Rows are
+de-duplicated and sorted before writing, so a file's sha256 changes only when its content does. When a group
+still fails, the run does not stop. If a previous file exists, it is kept and staged, its manifest entry
+keeps its original provenance plus `refresh_failed_at`, and the run exits 0 with a warning. With no previous
+file, the remaining sources are still staged, but `run`/`fetch` exit 1 and `all` stops before the database.
+Either way the data-quality report lists every failed group under "Fetch failures".
+
 ## Outputs (`data/staging/`, git-ignored)
 
 | File | One row per | Notes |

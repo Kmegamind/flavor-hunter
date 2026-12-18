@@ -125,3 +125,70 @@ def test_run_without_native_labels_file_still_matches(repo):
     rep = run(cfg, skip_fetch=True)
     assert _read(cfg.staging_dir / OUT["wd_native_labels"]) == []
     assert {(s.source, s.step): s for s in rep.steps}[("wikidata", "native_labels")].rows_in == 0
+
+
+# ---------------------------------------------------------------- fetch failures (issue #129)
+
+def _all_fail(req, timeout):
+    raise OSError("HTTP 504")
+
+
+@pytest.fixture
+def failing_network(monkeypatch):
+    """Every HTTP request fails; retries and pauses do not really sleep."""
+    import flavor_pipeline.run as run_mod
+
+    monkeypatch.setattr(run_mod, "urllib_transport", _all_fail)
+    monkeypatch.setattr(run_mod.time, "sleep", lambda s: None)
+
+
+def _cli_args(cmd, repo, fixtures, *extra):
+    return [cmd, *extra, "--external-dir", str(repo / "data" / "external"),
+            "--staging-dir", str(repo / "data" / "staging"),
+            "--catalog-csv", str(fixtures / "catalog" / "dishes.csv"),
+            "--catalog-countries", str(fixtures / "catalog" / "fh-data.json")]
+
+
+def _fill_missing_wikidata_files(repo):
+    from flavor_pipeline.fetch.wikidata import QUERIES
+
+    for n in QUERIES:
+        p = repo / "data" / "external" / "wikidata" / f"{n}.json"
+        if not p.exists():
+            p.write_text("[]", encoding="utf-8")
+
+
+def test_failed_groups_do_not_stop_staging_and_are_reported(repo, failing_network):
+    cfg = load_config(env={}, config_file=repo / "pipeline" / "config.toml")
+    rep = run(cfg, refresh=True)
+    for f in OUT.values():
+        assert (cfg.staging_dir / f).exists(), f  # every source staged despite the failures
+    assert len(_read(cfg.staging_dir / OUT["wc"])) > 0
+    fails = {(f["source"], f["group"]): f["fallback"] for f in rep.fetch_failures}
+    assert fails[("worldcuisines", "food_kb")] == "previous_file"
+    assert fails[("wikidata", "materials")] == "previous_file"
+    assert fails[("wikidata", "cat_bread")] == "none"  # not in the fixtures: nothing to fall back to
+    report = json.loads((cfg.staging_dir / "dq_report.json").read_text())
+    assert len(report["fetch_failures"]) == len(rep.fetch_failures)
+    md = (cfg.staging_dir / "dq_report.md").read_text()
+    assert "## Fetch failures" in md and "| wikidata | materials | previous_file |" in md
+    assert rep.incomplete_sources == ["wikidata"]
+
+
+def test_cli_run_exits_1_when_a_failed_group_has_no_fallback(repo, fixtures, failing_network, capsys):
+    assert cli.main(_cli_args("run", repo, fixtures)) == 1
+    err = capsys.readouterr().err
+    assert (repo / "data" / "staging" / OUT["wd"]).exists()  # staging was still written
+    assert "cat_bread" in err and "no previous file" in err
+
+
+def test_cli_run_succeeds_when_every_failed_group_falls_back(repo, fixtures, failing_network, capsys):
+    _fill_missing_wikidata_files(repo)
+    assert cli.main(_cli_args("run", repo, fixtures, "--refresh")) == 0
+    assert "previous file kept" in capsys.readouterr().err
+
+
+def test_cli_all_stops_before_the_database_when_staging_is_incomplete(repo, fixtures, failing_network, capsys):
+    code = cli.main(_cli_args("all", repo, fixtures, "--database-url", "postgresql://nobody@127.0.0.1:1/none"))
+    assert code == 1
+    assert "== 2/4 migrate" not in capsys.readouterr().out

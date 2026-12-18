@@ -3,14 +3,16 @@ data/external/<source>/ (git-ignored) and reuses existing files unless asked to 
 
 import csv
 import json
+import logging
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import USER_AGENT
-from flavor_pipeline.fetch.http import FetchError
 from flavor_pipeline.io import file_entry, read_manifest, sha256_file, utc_now, write_manifest
+
+log = logging.getLogger(__name__)
 
 
 def count_rows(path: Path) -> int | None:
@@ -45,6 +47,10 @@ def sync_source(
     files is missing or refresh is set; fetch_fn must write all of its files into `folder`.
     With offline=True nothing is fetched: missing groups are listed under `groups_missing` instead.
     Returns the run summary: per-file origin (fetched / reused / adopted) and the manifest.
+
+    A failing group never raises: it is listed under `groups_failed_this_run` with `fallback`
+    "previous_file" (its old files stay on disk and keep their manifest entry and provenance, marked
+    `refresh_failed_at`) or "none" (nothing on disk; the caller decides whether that is fatal).
     """
     folder.mkdir(parents=True, exist_ok=True)
     old = read_manifest(folder) or {}
@@ -63,7 +69,13 @@ def sync_source(
             try:
                 fetch_fn()
             except Exception as e:  # keep going so one bad query does not lose the others
-                failed.append({"group": group, "error": str(e)[:500]})
+                failed.append({"group": group, "error": str(e)[:500],
+                               "fallback": "previous_file" if complete else "none"})
+                log.warning("%s/%s failed (%s); %s", source, group, str(e)[:200],
+                            "previous file kept" if complete else "no previous file")
+                if complete:  # fall back to what is on disk, keeping where it came from
+                    entries.extend(_previous_entry(p, old_files.get(p.name), failed_at=utc_now())
+                                   for p in paths)
                 continue
             now = utc_now()
             for p in paths:
@@ -72,16 +84,7 @@ def sync_source(
                 entries.append({**file_entry(p, count_rows(p)), "fetched_at": now, "origin": "fetched"})
             fetched.append(group)
             continue
-        for p in paths:
-            prev = old_files.get(p.name)
-            digest = sha256_file(p)
-            if prev and prev.get("sha256") == digest:
-                entries.append({**prev, "origin": "reused"})
-            else:
-                # File existed before the pipeline managed it (or changed by hand): record it as found.
-                entries.append({**file_entry(p, count_rows(p)), "fetched_at": _mtime_iso(p),
-                                "origin": "adopted",
-                                "note": "found on disk; fetched_at is the file modification time"})
+        entries.extend(_previous_entry(p, old_files.get(p.name)) for p in paths)
     manifest = {
         "source": source,
         "source_url": source_url,
@@ -95,7 +98,22 @@ def sync_source(
         **(extra or {}),
     }
     write_manifest(folder, manifest)
-    if failed:
-        raise FetchError(f"{source}: {len(failed)} group(s) failed: {[f['group'] for f in failed]}; "
-                         "files fetched so far are kept and the manifest lists them; re-run to resume")
     return manifest
+
+
+def _previous_entry(p: Path, prev: dict[str, Any] | None, *, failed_at: str | None = None) -> dict[str, Any]:
+    """Manifest entry for a file already on disk that was not (successfully) fetched this run.
+
+    Same bytes as the last manifest says -> keep that entry and its provenance (`fetched_at`, origin
+    `fetched`/`adopted`): marked `reused`, or left as it was plus `refresh_failed_at` when a refresh failed.
+    Unknown or changed by hand -> recorded as `adopted` with the file modification time.
+    """
+    if prev and prev.get("sha256") == sha256_file(p):
+        if failed_at:
+            return {**prev, "refresh_failed_at": failed_at}
+        entry = {**prev, "origin": "reused"}
+        entry.pop("refresh_failed_at", None)
+        return entry
+    entry = {**file_entry(p, count_rows(p)), "fetched_at": _mtime_iso(p), "origin": "adopted",
+             "note": "found on disk; fetched_at is the file modification time"}
+    return {**entry, "refresh_failed_at": failed_at} if failed_at else entry

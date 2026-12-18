@@ -67,6 +67,35 @@ for _name, _q in CATEGORIES.items():
     )
 
 
+# Large result sets are cut off by WDQS under load (#19: `materials` and `country` truncated in 13 of 14
+# attempts). These queries run as SHARDS smaller queries, one per last digit of the item's QID, merged
+# before writing. Each shard computes the same dish set; only the rows returned are split.
+SHARDS = 10
+SHARDED: tuple[str, ...] = ("country", "materials", "direct_classes", "native_labels")
+
+
+def query_texts(name: str) -> list[str]:
+    """The SPARQL text(s) sent for one query: one per shard for SHARDED queries, else the query itself."""
+    q = QUERIES[name]
+    if name not in SHARDED:
+        return [q]
+    assert q.count(DISH) == 1, name
+    return [q.replace(DISH, f'{DISH} FILTER(STRENDS(STR(?item), "{d}"))') for d in range(SHARDS)]
+
+
+def _qid_num(v: str) -> int:
+    return int(v[1:]) if v[:1] == "Q" and v[1:].isdigit() else -1
+
+
+def canonical(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Drop exact duplicate rows and sort, so the file bytes (and sha256) change only when content does.
+
+    WDQS returns rows in no fixed order and repeats a solution when several property paths reach it.
+    """
+    keyed = {json.dumps(r, ensure_ascii=False, sort_keys=True): r for r in rows}
+    return [keyed[k] for k in sorted(keyed, key=lambda k: (_qid_num(keyed[k].get("item", "")), k))]
+
+
 def simplify(bindings: list[dict[str, Any]]) -> list[dict[str, str]]:
     """SPARQL JSON bindings -> flat {field: value} rows with entity URIs shortened to QIDs."""
     return [{k: v["value"].replace(ENTITY_PREFIX, "") for k, v in b.items()} for b in bindings]
@@ -89,11 +118,18 @@ def fetch(out_dir: Path, *, refresh: bool = False, offline: bool = False, only: 
 
     def make(name: str):
         def run() -> None:
-            rows = run_query(QUERIES[name], transport=transport, sleep=sleep)
-            atomic_write_text(out_dir / f"{name}.json", json.dumps(rows, ensure_ascii=False))
-            sleep(pause)
+            rows: list[dict[str, str]] = []
+            for text in query_texts(name):  # a shard that still fails fails the group; nothing is written
+                rows += run_query(text, transport=transport, sleep=sleep)
+                sleep(pause)  # one query at a time with a pause: well inside WDQS rate limits
+            atomic_write_text(out_dir / f"{name}.json",
+                              json.dumps(canonical(rows), ensure_ascii=False, sort_keys=True))
         return run
 
     return sync_source(out_dir, source=SOURCE, source_url=ENDPOINT, licence=LICENCE,
                        groups=[(n, [f"{n}.json"], make(n)) for n in names], refresh=refresh,
-                       offline=offline, extra={"dish_root": "Q746549", "queries": {n: QUERIES[n] for n in names}})
+                       offline=offline, extra={
+                           "dish_root": "Q746549", "queries": {n: QUERIES[n] for n in names},
+                           "sharded": {"shards": SHARDS, "by": "last digit of the item QID",
+                                       "queries": [n for n in names if n in SHARDED]},
+                           "row_order": "exact duplicate rows dropped; sorted by item QID, then row"})
