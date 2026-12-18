@@ -186,6 +186,28 @@ jobs:
       - name: dbt build on the seed catalog (staging models + tests)
         run: uv run --project pipeline flavor-pipeline dbt build
 
+      # AC-07-22 [safety] (#39): all 8,192 dietary rule sets on the catalog exactly as the marts publish it.
+      # The export is a build artefact in $RUNNER_TEMP, never committed.
+      - name: Export the published catalog (dim_dish + dish_dietary)
+        run: >-
+          uv run --project pipeline flavor-pipeline export-catalog
+          --out "$RUNNER_TEMP/catalog-export.json"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies (for the eligibility engine and Vitest)
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Eligibility on the published catalog, all 8,192 rule sets (AC-07-22)
+        working-directory: apps/web
+        timeout-minutes: 5
+        run: npm run test:catalog -- "$RUNNER_TEMP/catalog-export.json"
+
   secrets:
     name: secrets (gitleaks over full git history)
     runs-on: ubuntu-latest
