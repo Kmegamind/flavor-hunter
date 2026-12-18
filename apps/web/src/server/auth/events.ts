@@ -1,5 +1,6 @@
 import "server-only";
 
+import { type EventStore, logEvent } from "../events/log-event";
 import type { SignInMethod } from "./callback";
 
 /**
@@ -11,16 +12,6 @@ export type AuthEvent = {
   userId: string;
   props: { method: SignInMethod };
 };
-
-/** Where events go. Seam for issue #31: its `logEvent` helper is installed here once it exists. */
-export type AuthEventSink = (event: AuthEvent) => Promise<void>;
-
-let sink: AuthEventSink | null = null;
-
-/** Installs the sink (or removes it with null). Until #31 wires `logEvent` in, events are not stored. */
-export function setAuthEventSink(next: AuthEventSink | null): void {
-  sink = next;
-}
 
 /** The Supabase user fields this module reads. */
 export type SignedInUser = {
@@ -41,19 +32,34 @@ export function isFirstSignIn(user: Omit<SignedInUser, "id">): boolean {
   return Math.abs(signedIn - confirmed) <= FIRST_SIGN_IN_WINDOW_MS;
 }
 
-export function authEventFor(user: SignedInUser, method: SignInMethod): AuthEvent {
+/**
+ * The event for this sign-in. `hasEarlierEvents`: the user already has rows in app_events, so this sign-in did
+ * not create the account, whatever the timestamps say (a second sign-in can follow sign-up within seconds).
+ */
+export function authEventFor(user: SignedInUser, method: SignInMethod, hasEarlierEvents = false): AuthEvent {
   return {
-    name: isFirstSignIn(user) ? "sign_up_completed" : "sign_in",
+    name: !hasEarlierEvents && isFirstSignIn(user) ? "sign_up_completed" : "sign_in",
     userId: user.id,
     props: { method },
   };
 }
 
-/** Hands the event to the sink. Never throws: a lost event must not block sign-in. */
-export async function recordAuthEvent(event: AuthEvent): Promise<void> {
-  if (!sink) return;
+/**
+ * Records this sign-in in public.app_events through logEvent (issue #31): `sign_up_completed` for the sign-in that
+ * created the account, otherwise `sign_in`, with props `{ method }` only. Pass supabaseEventStore() of the signed-in
+ * user's own client, so row level security applies. Never throws: a lost event must not block sign-in.
+ */
+export async function recordSignIn(store: EventStore, user: SignedInUser, method: SignInMethod): Promise<void> {
+  let hasEarlierEvents = false;
   try {
-    await sink(event);
+    hasEarlierEvents = (await store.lastEvent(user.id)) !== null;
+  } catch (err) {
+    // Fall back to the timestamps alone.
+    console.error("reading earlier events before sign-in failed:", err instanceof Error ? err.message : err);
+  }
+  const event = authEventFor(user, method, hasEarlierEvents);
+  try {
+    await logEvent(store, { userId: event.userId, eventName: event.name, props: event.props });
   } catch (err) {
     console.error(`auth event ${event.name} was not recorded:`, err instanceof Error ? err.message : err);
   }

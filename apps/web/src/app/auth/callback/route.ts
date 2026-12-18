@@ -6,8 +6,9 @@ import {
   parseSignInMethod,
   welcomeErrorPath,
 } from "@/server/auth/callback";
-import { authEventFor, recordAuthEvent } from "@/server/auth/events";
+import { recordSignIn } from "@/server/auth/events";
 import { routeAfterSignIn } from "@/server/auth/route-after-sign-in";
+import { supabaseEventStore } from "@/server/events/supabase-store";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 
 /**
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     }
 
     const method = parseSignInMethod(searchParams.get("method"));
-    if (method) await recordAuthEvent(authEventFor(data.user, method));
+    if (method) await recordSignIn(supabaseEventStore(supabase), data.user, method);
 
     // Row level security: the user reads only their own profile row (created at sign-up by a trigger).
     const { data: profile, error: profileError } = await supabase
