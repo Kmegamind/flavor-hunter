@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { fuzzyScore, key, norm, ratio, stripParens, tokenSortRatio, variantsOf } from "./text";
+import { fuzzyScore, key, norm, ratio, startsAtWord, stripParens, tokenSortRatio, variantsOf } from "./text";
 
 describe("norm and key (same as flavor_pipeline.normalize)", () => {
   it.each([
@@ -62,5 +62,21 @@ describe("fuzzy score (same as rapidfuzz in match/tiers.py)", () => {
 
   it("scores two empty strings as identical", () => {
     expect(ratio("", "")).toBe(100);
+  });
+});
+
+describe("startsAtWord (issue #173)", () => {
+  it.each([
+    ["chongqing hot pot", "hotpot", true],
+    ["chongqing hot pot", "hot pot", true],
+    ["chongqing hot pot", "chongqinghot", true],
+    ["lancashire hotpot", "hot pot", true],
+    ["hong kong china", "kongchina", true],
+    ["chongqing hot pot", "otpot", false],
+    ["chongqing hot pot", "ot pot", false],
+    ["\u6ef7\u8089\u98ef", "\u6ef7\u8089", true],
+    ["\u6ef7\u8089\u98ef", "\u8089\u98ef", false],
+  ])("%j starts a word with %j: %s", (s, q, expected) => {
+    expect(startsAtWord(s, q)).toBe(expected);
   });
 });

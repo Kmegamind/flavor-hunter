@@ -44,6 +44,21 @@ export function key(s: string | null | undefined): string {
   return norm(s).replaceAll(" ", "");
 }
 
+/**
+ * Type-ahead test on normalised text (issue 173): does `q` start at the start of `s` or of one of its later words,
+ * with spaces ignored on both sides from that point on? 'hotpot' finds 'chongqing hot pot', 'hot pot' finds
+ * 'lancashire hotpot'; 'otpot' (the middle of a word) finds nothing. Scripts written without spaces (Chinese,
+ * Japanese, Thai) have one word, so they match by prefix.
+ */
+export function startsAtWord(s: string, q: string): boolean {
+  const qKey = q.replaceAll(" ", "");
+  if (qKey === "") return false;
+  for (let i = 0; i < s.length; i++) {
+    if ((i === 0 || s[i - 1] === " ") && s[i] !== " " && s.slice(i).replaceAll(" ", "").startsWith(qKey)) return true;
+  }
+  return false;
+}
+
 /** Remove bracketed parts: 'Manti (Central Asian)' -> 'Manti'. */
 export function stripParens(s: string): string {
   return s.replace(/\([^)]*\)/g, " ").trim();

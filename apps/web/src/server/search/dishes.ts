@@ -10,7 +10,8 @@ import "server-only";
  *               alias from `dish_aliases` (Wikidata labels and native names, WorldCuisines names)
  *   fuzzy_high  fuzzy score >= 90 against a name or alias AND country agreement: the dish's country is one of the
  *               user's homes (Greater China as one, North and South Korea as one); never for Vietnamese dishes
- *   partial     type-ahead only: a name or alias starts with the typed text, from its start or a later word
+ *   partial     type-ahead only: a name or alias starts with the typed text, from its start or a later word,
+ *               spaces ignored from that point on (issue 173: 'hotpot' finds 'Chongqing hot pot')
  * exact, alias and fuzzy_high are confident matches; when none is found the caller offers the LLM lookup (08).
  * A fuzzy match without country agreement (the pipeline's fuzzy_review) is never returned.
  *
@@ -18,7 +19,7 @@ import "server-only";
  * not filtered by dietary rules (a favourite that breaks a rule is kept as a taste signal, AC-01-16; it is never
  * recommended back, 07).
  */
-import { fuzzyScore, key, norm, stripParens, variantsOf } from "./text";
+import { fuzzyScore, key, norm, startsAtWord, stripParens, variantsOf } from "./text";
 
 export const MIN_QUERY_LENGTH = 2;
 export const MAX_DISH_RESULTS = 5;
@@ -109,10 +110,6 @@ export function buildDishIndex(dishes: readonly DishRow[], aliases: readonly Dis
   return { dishes: indexed, byId: new Map(dishes.map((d) => [d.dish_id, d])) };
 }
 
-function startsWithText(s: string, q: string): boolean {
-  return s.startsWith(q) || s.includes(` ${q}`) || s.replaceAll(" ", "").startsWith(q.replaceAll(" ", ""));
-}
-
 /**
  * Search the catalog for typed text. `homes` are the user's home places (ISO 3166-1 alpha-2): the countries a fuzzy
  * match must agree with. Up to MAX_DISH_RESULTS hits, strongest tier first; within a tier, dishes from the user's
@@ -140,7 +137,7 @@ export function searchDishes(index: DishIndex, text: string, { homes }: { homes:
         score = Math.max(0, ...d.fuzzyStrings.map((s) => fuzzyScore(q, s)));
         if (score >= FUZZ_HIGH) tier = "fuzzy_high";
       }
-      if (tier === null && d.prefixStrings.some((s) => startsWithText(s, q))) {
+      if (tier === null && d.prefixStrings.some((s) => startsAtWord(s, q))) {
         tier = "partial";
         score = 0;
       }

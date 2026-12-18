@@ -160,4 +160,34 @@ describe("searchDishes", () => {
     const r = searchDishes(index, "mapo tofu", { homes: ["CN"] });
     expect(r.results.filter((x) => x.dishId === "EA-CN-001")).toEqual([{ dishId: "EA-CN-001", tier: "exact" }]);
   });
+  describe("issue #173: spaces inside a name are ignored from a word start", () => {
+    const pots = buildDishIndex(
+      [
+        dish("EA-CN-101", "Chongqing hot pot", "CN"),
+        dish("EA-CN-102", "Mongolian hot pot", "CN"),
+        dish("EA-CN-103", "Cantonese dim sum", "CN"),
+        dish("EU-GB-101", "Lancashire hotpot", "GB"),
+      ],
+      [{ dish_id: "EA-CN-102", alias: "Little sheep hot pot" }],
+    );
+
+    it("'hotpot' finds names with 'hot pot' at a later word, as partial hits", () => {
+      const r = searchDishes(pots, "hotpot", { homes: [] });
+      expect(ids(r.results).sort()).toEqual(["EA-CN-101", "EA-CN-102", "EU-GB-101"]);
+      expect(r.results.every((x) => x.tier === "partial")).toBe(true);
+      expect(r.confident).toBe(false);
+      expect(ids(searchDishes(pots, "dimsum", { homes: [] }).results)).toEqual(["EA-CN-103"]);
+      expect(ids(searchDishes(pots, "sheephotpot", { homes: [] }).results)).toEqual(["EA-CN-102"]);
+    });
+
+    it("'hot pot' still finds 'Lancashire hotpot'", () => {
+      expect(ids(searchDishes(pots, "hot pot", { homes: [] }).results)).toContain("EU-GB-101");
+    });
+
+    it("never matches from the middle of a word", () => {
+      expect(searchDishes(pots, "otpot", { homes: [] }).results).toEqual([]);
+      expect(searchDishes(pots, "ot pot", { homes: [] }).results).toEqual([]);
+      expect(searchDishes(pots, "imsum", { homes: [] }).results).toEqual([]);
+    });
+  });
 });
