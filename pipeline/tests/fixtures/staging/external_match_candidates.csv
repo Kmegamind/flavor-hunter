@@ -1,0 +1,10 @@
+matcher_version,source,dish_id,external_id,external_name,tier,tier_rank,is_counted,score,via,country_agree,is_best_for_dish,is_best_for_external
+match-v1,wikidata,T-10/ref,Q4,Brownie,fuzzy_high,3,true,93.3,fuzzy,same_country,true,true
+match-v1,wikidata,T-11/ref,Q6,Kibbeh,fuzzy_review,4,false,90.9,fuzzy,unknown,true,true
+match-v1,wikidata,T-12/ref,Q1,Rawon,related_contains,5,false,0.0,word-subset,same_country,true,false
+match-v1,wikidata,T-8/ref,Q1,Rawon,exact,1,true,100.0,name=name,same_country,true,true
+match-v1,wikidata,T-8/ref,Q5,rawon,exact,1,true,100.0,name=name,unknown,false,true
+match-v1,wikidata,T-9/ref,Q2,Dapanji,alias,2,true,100.0,alias:Big plate chicken,same_country,true,true
+match-v1,worldcuisines,T-12/ref,0,Rawon,related_contains,5,false,0.0,word-subset,same_country,true,false
+match-v1,worldcuisines,T-8/ref,0,Rawon,exact,1,true,100.0,name=name,same_country,true,true
+match-v1,worldcuisines,T-8/ref,6,Ra-won,exact,1,true,100.0,name=name,unknown,false,true

@@ -56,6 +56,11 @@ def test_load_fixtures_counts_match(test_db, staging_fixtures):
         assert c.execute("select count(*) from raw.catalog_dishes where shellfish_status = 'unknown'"
                          ).fetchone()[0] == counts["raw.catalog_dishes"]
         assert c.execute("select count(*) from raw.catalog_dishes where country_code is null").fetchone()[0] == 1
+        # matching (issue #15): typed booleans, and the counted flag agrees with the tier
+        assert c.execute("select tier, is_counted from raw.external_match_candidates where source = 'wikidata' "
+                         "and dish_id = 'T-11/ref' and external_id = 'Q6'").fetchone() == ("fuzzy_review", False)
+        assert c.execute("select lang, native_name from raw.wd_native_labels where qid = 'Q2'").fetchall() == [
+            ("zh", "大盘鸡")]
 
 
 def test_reload_replaces_rows(test_db, staging_fixtures):

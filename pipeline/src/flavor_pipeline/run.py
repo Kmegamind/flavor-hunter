@@ -1,5 +1,6 @@
 """Orchestration: fetch (or reuse) raw sources, build staging tables, write the data-quality report."""
 
+import json
 import logging
 from collections import Counter
 from datetime import UTC, datetime
@@ -13,6 +14,8 @@ from flavor_pipeline.fetch import wikidata as wd_fetch
 from flavor_pipeline.fetch import worldcuisines as wc_fetch
 from flavor_pipeline.fetch.http import Transport, urllib_transport
 from flavor_pipeline.io import sha256_file, utc_now, write_csv, write_json
+from flavor_pipeline.match import CANDIDATE_COLUMNS, build_candidates
+from flavor_pipeline.match import native as wd_native
 from flavor_pipeline.quality import QualityReport, Step
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
@@ -31,6 +34,8 @@ OUT = {
     "wd_dropped": "wikidata_dropped.csv",
     "countries": "countries.csv",
     "country_labels": "country_label_map.csv",
+    "match_candidates": "external_match_candidates.csv",
+    "wd_native_labels": "wikidata_native_labels.csv",
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -123,6 +128,17 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     wd_rows, wd_alias, wd_dropped, items = st_wd.stage(st_wd.folder_loader(cfg.wikidata_dir))
     report.add(*items)
 
+    native_file = cfg.wikidata_dir / f"{wd_native.QUERY_NAME}.json"
+    native_raw = json.loads(native_file.read_text(encoding="utf-8")) if native_file.exists() else []
+    native_rows, step = wd_native.native_labels(native_raw, wd_rows)
+    if not native_file.exists():
+        step.notes["missing_file"] = f"{native_file.name}: run `flavor-pipeline fetch` online to add native names"
+    report.add(step)
+
+    # ---- external matching (candidates only; never changes a catalog value)
+    match_rows, step = build_candidates(cat_rows, wd_rows, wc_rows)
+    report.add(step)
+
     dim, lab_map = build_country_tables(cat_rows, wc_rows, wd_rows)
     kinds = Counter(r["kind"] for r in lab_map)
     report.add(Step("places", "map_country_labels", len(lab_map), kinds["country"],
@@ -142,6 +158,8 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["wd_dropped"]: (wd_dropped, st_wd.DROPPED_COLUMNS),
         OUT["countries"]: (dim, COUNTRY_COLUMNS),
         OUT["country_labels"]: (lab_map, LABEL_COLUMNS),
+        OUT["match_candidates"]: (match_rows, CANDIDATE_COLUMNS),
+        OUT["wd_native_labels"]: (native_rows, wd_native.COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)

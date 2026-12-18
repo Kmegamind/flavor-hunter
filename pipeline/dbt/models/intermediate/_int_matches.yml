@@ -1,0 +1,90 @@
+version: 2
+
+sources:
+  - name: raw_match
+    description: >
+      External matching output of pipeline phase 1 (flavor_pipeline/match/), loaded by `flavor-pipeline load`.
+      Tables and constraints: supabase/migrations/20261217150000_raw_match_candidates.sql.
+    schema: raw
+    tables:
+      - name: external_match_candidates
+        description: Candidate pairs dish x external dish (Wikidata, WorldCuisines) with their strongest tier.
+      - name: wd_native_labels
+        description: Wikidata labels in an official language of the dish's country (CC0), non-English.
+
+models:
+  - name: int_dish_external_matches
+    description: >
+      Candidate matches of our dishes to Wikidata (primary) and WorldCuisines (secondary), one row per
+      dish x source x external id. Only exact, alias and fuzzy_high count (is_counted); fuzzy_review and
+      related_contains never do. Never overwrites a catalog value.
+    columns:
+      - name: match_key
+        description: source:dish_id:external_id, unique (one row per dish x source x external id).
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [wikidata, worldcuisines]
+      - name: external_id
+        data_tests: [not_null]
+      - name: tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [exact, alias, fuzzy_high, fuzzy_review, related_contains]
+      - name: is_counted
+        data_tests: [not_null]
+      - name: country_agree
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [same_country, global, unknown, different]
+      - name: score
+        data_tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 0, max_value: 100}
+
+  - name: int_dish_native_name_candidates
+    description: >
+      Native-name + language-tag candidates for feature 08, from Wikidata labels (CC0) of the dish's best counted
+      Wikidata match.
+    columns:
+      - name: candidate_key
+        description: dish_id:lang:native_name, unique.
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: qid
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_wd__items'), field: qid}
+      - name: lang
+        data_tests: [not_null]
+      - name: native_name
+        data_tests: [not_null]
+      - name: match_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [exact, alias, fuzzy_high]
+      - name: licence
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [CC0 1.0]

@@ -12,6 +12,8 @@ dependencies = [
     "psycopg[binary]==3.3.10",
     # ISO 3166 country table, offline (used to map country names to ISO alpha-2 codes)
     "pycountry==26.2.16",
+    # C-speed string similarity for fuzzy dish-name matching (match/); MIT, no other dependencies
+    "rapidfuzz==3.14.7",
 ]
 
 [project.scripts]

@@ -17,6 +17,8 @@ import psycopg
 from psycopg import sql
 
 from flavor_pipeline import lexicon as lx
+from flavor_pipeline.match import CANDIDATE_COLUMNS
+from flavor_pipeline.match import native as wd_native
 from flavor_pipeline.run import COUNTRY_COLUMNS, LABEL_COLUMNS, OUT
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
@@ -49,6 +51,8 @@ TABLES: tuple[Table, ...] = (
     Table("wd_dropped", OUT["wd_dropped"], tuple(st_wd.DROPPED_COLUMNS)),
     Table("countries", OUT["countries"], tuple(COUNTRY_COLUMNS)),
     Table("country_label_map", OUT["country_labels"], tuple(LABEL_COLUMNS)),
+    Table("external_match_candidates", OUT["match_candidates"], tuple(CANDIDATE_COLUMNS)),
+    Table("wd_native_labels", OUT["wd_native_labels"], tuple(wd_native.COLUMNS)),
 )
 LEXICON_TABLE = "ingredient_lexicon"
 LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
