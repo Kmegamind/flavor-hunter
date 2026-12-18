@@ -5,7 +5,7 @@ import "server-only";
  * ("Korea" finds South Korea). Results carry only the table's display name and flag (AC-06-12); alternative names
  * are search keys, never shown. Pure function; src/server/places/places.ts loads the rows.
  */
-import { norm } from "./text";
+import { norm, startsAtWord } from "./text";
 
 /** The `places` columns the search reads. */
 export interface PlaceRow {
@@ -23,13 +23,14 @@ export interface PlaceHit {
 
 /**
  * Rank of a name against the typed text: 0 equal, 1 starts with it, 2 a later word starts with it, null no match.
- * Spacing is ignored for the first two, so "hongkong" finds "Hong Kong, China".
+ * Spacing is ignored, so "hongkong" finds "Hong Kong, China" and "kongchina" finds it from a later word; never
+ * from the middle of a word (issue 173).
  */
 function rankName(name: string, q: string): number | null {
   const n = norm(name);
   if (n === q || n.replaceAll(" ", "") === q.replaceAll(" ", "")) return 0;
   if (n.startsWith(q) || n.replaceAll(" ", "").startsWith(q.replaceAll(" ", ""))) return 1;
-  if (n.includes(` ${q}`)) return 2;
+  if (startsAtWord(n, q)) return 2;
   return null;
 }
 
@@ -39,7 +40,9 @@ const byDisplayName = (a: PlaceRow, b: PlaceRow) => {
   return x < y ? -1 : x > y ? 1 : 0;
 };
 
-const hit = (p: PlaceRow): PlaceHit => ({ iso2: p.iso2, displayName: p.display_name, flag: p.flag_emoji });
+/** A place row as `{ iso2, displayName, flag }`, unchanged; screens show it with the UI kit's PlaceMark. */
+export const placeHitOf = (p: PlaceRow): PlaceHit => ({ iso2: p.iso2, displayName: p.display_name, flag: p.flag_emoji });
+const hit = placeHitOf;
 
 /**
  * Places matching the typed text, best first: an equal name, then a name that starts with the text, then one with

@@ -3,8 +3,10 @@
     value for that dish. Fails with one row per dish and differing column. A column holding an external value
     must therefore use its own name (e.g. wikidata_country_codes), never a catalog column name.
     Not compared: the key and row metadata (dish_id; `source` = which dataset a row came from; loaded_at), and
-    columns whose name matches but whose type differs (give a changed type a new name too). -#}
-{% test catalog_values_unchanged(model) %}
+    columns whose name matches but whose type differs (give a changed type a new name too).
+    `exclude`: further columns that share a catalog name by contract but hold another value on purpose (e.g.
+    dish_search_names.name_norm: the key of each search name, not of the dish's own name). -#}
+{% test catalog_values_unchanged(model, exclude=[]) %}
 {%- set catalog = ref('stg_catalog__dishes') -%}
 {%- set shared = [] -%}
 {%- if execute -%}
@@ -13,7 +15,8 @@
         {%- do catalog_types.update({c.name: c.data_type}) -%}
     {%- endfor -%}
     {%- for c in adapter.get_columns_in_relation(model) -%}
-        {%- if c.name not in ('dish_id', 'source', 'loaded_at') and catalog_types.get(c.name) == c.data_type -%}
+        {%- if c.name not in ('dish_id', 'source', 'loaded_at') and c.name not in exclude
+              and catalog_types.get(c.name) == c.data_type -%}
             {%- do shared.append(c.name) -%}
         {%- endif -%}
     {%- endfor -%}

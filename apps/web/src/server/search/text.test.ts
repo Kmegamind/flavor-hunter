@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { fuzzyScore, key, norm, ratio, stripParens, tokenSortRatio, variantsOf } from "./text";
+import { fuzzyScore, isLatin, key, norm, ratio, startsAtWord, stripParens, tokenSortRatio, variantsOf } from "./text";
 
 describe("norm and key (same as flavor_pipeline.normalize)", () => {
   it.each([
@@ -62,5 +62,44 @@ describe("fuzzy score (same as rapidfuzz in match/tiers.py)", () => {
 
   it("scores two empty strings as identical", () => {
     expect(ratio("", "")).toBe(100);
+  });
+});
+
+describe("every script keeps its letters (issue #176)", () => {
+  // keys produced by flavor_pipeline.normalize.key; Python's norm also splits at Thai and Devanagari vowel signs,
+  // the spacing-free key is the same in both
+  it.each([
+    ["\u6ef7\u8089\u98ef", "\u6ef7\u8089\u98ef"],
+    ["\u5364\u8089\u996d", "\u5364\u8089\u996d"],
+    ["\u0e1c\u0e31\u0e14\u0e44\u0e17\u0e22", "\u0e1c\u0e14\u0e44\u0e17\u0e22"],
+    ["\u092a\u0928\u0940\u0930", "\u092a\u0928\u0930"],
+    ["\u304e\u3087\u3046\u3056", "\u304d\u3087\u3046\u3055"],
+    ["\u30e9\u30fc\u30e1\u30f3", "\u30e9\u30fc\u30e1\u30f3"],
+  ])("%j -> %j", (input, keyed) => {
+    expect(key(input)).toBe(keyed);
+  });
+
+  it("tells Latin-script text from other scripts", () => {
+    expect(isLatin("creme brulee 2")).toBe(true);
+    expect(isLatin(norm("Ph\u1edf B\u00f2"))).toBe(true);
+    expect(isLatin("\u6ef7\u8089\u98ef")).toBe(false);
+    expect(isLatin("pad \u0e44\u0e17\u0e22")).toBe(false);
+    expect(isLatin("")).toBe(false);
+  });
+});
+
+describe("startsAtWord (issue #173)", () => {
+  it.each([
+    ["chongqing hot pot", "hotpot", true],
+    ["chongqing hot pot", "hot pot", true],
+    ["chongqing hot pot", "chongqinghot", true],
+    ["lancashire hotpot", "hot pot", true],
+    ["hong kong china", "kongchina", true],
+    ["chongqing hot pot", "otpot", false],
+    ["chongqing hot pot", "ot pot", false],
+    ["\u6ef7\u8089\u98ef", "\u6ef7\u8089", true],
+    ["\u6ef7\u8089\u98ef", "\u8089\u98ef", false],
+  ])("%j starts a word with %j: %s", (s, q, expected) => {
+    expect(startsAtWord(s, q)).toBe(expected);
   });
 });

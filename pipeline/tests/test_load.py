@@ -61,6 +61,11 @@ def test_load_fixtures_counts_match(test_db, staging_fixtures):
                          "and dish_id = 'T-11/ref' and external_id = 'Q6'").fetchone() == ("fuzzy_review", False)
         assert c.execute("select lang, native_name from raw.wd_native_labels where qid = 'Q2'").fetchall() == [
             ("zh", "\u5927\u76d8\u9e21")]
+        # search names (#175): alt labels, and forms with a null tag for an untagged name
+        assert c.execute("select lang from raw.wd_native_altlabels where qid = 'Q2'").fetchall() == [("zh-hant",)]
+        assert c.execute("select lang from raw.search_name_forms where form = 'fish supper'").fetchone() == (None,)
+        assert c.execute("select form_norm from raw.search_name_forms where method = 'pinyin' "
+                         "and name = '\u5927\u76d8\u9e21'").fetchone() == ("da pan ji",)
 
 
 def test_reload_replaces_rows(test_db, staging_fixtures):

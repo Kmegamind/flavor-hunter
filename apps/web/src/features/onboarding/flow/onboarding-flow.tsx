@@ -41,6 +41,8 @@ export function OnboardingFlow({
   const [answers, setAnswers] = useState<OnboardingAnswers>(initialAnswers);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A one-line note for the step just reached (step 2 after "Skip for now", AC-01-09); cleared on the next move.
+  const [note, setNote] = useState<string | null>(null);
   // When the current step appeared, for onboarding_step_completed.duration_ms.
   const shownAt = useRef(0);
   useEffect(() => {
@@ -50,10 +52,13 @@ export function OnboardingFlow({
   const definition = STEPS[step];
   const { Body } = definition;
   const canContinue = !saving && (definition.canContinue?.(answers) ?? true);
+  const secondary = definition.secondary?.shown(answers) ? definition.secondary : null;
 
-  async function onPrimary() {
+  /** Save this step (primary button, or the step's plain button with the note it leaves on the next step). */
+  async function onPrimary(noteForNext: string | null = null) {
     setSaving(true);
     setFailed(false);
+    setNote(null);
     try {
       const result = await actions.save(stepInput(step, answers), Date.now() - shownAt.current);
       if (!result.ok) {
@@ -70,6 +75,7 @@ export function OnboardingFlow({
         return;
       }
       setStep(result.step);
+      setNote(noteForNext);
     } catch {
       setFailed(true);
     } finally {
@@ -81,6 +87,7 @@ export function OnboardingFlow({
     if (step === 1 || saving) return;
     const from = step;
     setFailed(false);
+    setNote(null);
     setStep((from - 1) as StepNumber);
     // The answers are already saved; this only moves the resume point. A lost call is harmless.
     actions.back(from).catch(() => {});
@@ -119,9 +126,16 @@ export function OnboardingFlow({
       </header>
 
       <h1 className="mt-2 text-large-title text-label">{definition.title}</h1>
+      {note && (
+        <p role="status" className="mt-1 text-subheadline text-label-secondary">
+          {note}
+        </p>
+      )}
 
       <div className="mt-6 flex flex-1 flex-col gap-6">
         <Body answers={answers} onChange={(patch) => setAnswers((a) => ({ ...a, ...patch }))} />
+        {/* The layout leaves room for one button in the bar; the plain button needs one more row. */}
+        {secondary && <div aria-hidden="true" className="h-touch shrink-0" />}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar">
@@ -131,9 +145,14 @@ export function OnboardingFlow({
               {SAVE_FAILED}
             </p>
           )}
-          <Button block disabled={!canContinue} aria-busy={saving || undefined} onClick={onPrimary}>
+          <Button block disabled={!canContinue} aria-busy={saving || undefined} onClick={() => onPrimary()}>
             {definition.primaryLabel}
           </Button>
+          {secondary && (
+            <Button variant="plain" disabled={saving} onClick={() => onPrimary(secondary.note ?? null)}>
+              {secondary.label}
+            </Button>
+          )}
         </div>
       </div>
     </>

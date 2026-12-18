@@ -119,6 +119,28 @@ def test_run_writes_external_match_candidates_and_native_names(repo):
     assert steps[("matching", "external_matches")].notes["counted_dishes"]["wikidata"] == 3
 
 
+def test_run_writes_native_alt_labels_and_search_name_forms(repo):
+    """#175: Wikidata alt labels in the native language, and one form row per name (as written + variants)."""
+    cfg = load_config(env={}, config_file=repo / "pipeline" / "config.toml")
+    rep = run(cfg, skip_fetch=True)
+    alt = _read(cfg.staging_dir / OUT["wd_native_altlabels"])
+    assert [(r["qid"], r["lang"], r["native_name"]) for r in alt] == [("Q2", "zh-hant", "\u5927\u76e4\u96de")]
+    forms = _read(cfg.staging_dir / OUT["search_name_forms"])
+    by_name = {(r["name"], r["form"]): r for r in forms}
+    # the native label (simplified) gets its traditional spelling and pinyin
+    assert by_name[("\u5927\u76d8\u9e21", "\u5927\u76d8\u9e21")]["lang"] == "zh"
+    assert by_name[("\u5927\u76d8\u9e21", "da pan ji")]["method"] == "pinyin"
+    assert by_name[("\u5927\u76d8\u9e21", "\u5927\u76e4\u96de")]["kind"] == "variant"
+    # WorldCuisines aliases are forms too, with a tag only when the script matches the language
+    assert by_name[("chippy tea", "chippy tea")]["lang"] == "en"
+    assert by_name[("fish supper", "fish supper")]["lang"] == ""
+    # no LLM drafts in the fixtures: nothing loads, and the report says why
+    assert _read(cfg.staging_dir / OUT["native_name_drafts"]) == []
+    steps = {(s.source, s.step): s for s in rep.steps}
+    assert steps[("llm_draft", "native_name_draft_gate")].notes["status"] == "no_drafts"
+    assert steps[("search_names", "forms")].rows_out == len(forms)
+
+
 def test_run_without_native_labels_file_still_matches(repo):
     (repo / "data" / "external" / "wikidata" / "native_labels.json").unlink()
     cfg = load_config(env={}, config_file=repo / "pipeline" / "config.toml")

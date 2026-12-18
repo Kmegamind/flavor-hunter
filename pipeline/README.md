@@ -1,7 +1,7 @@
 # pipeline
 
 Data pipeline: Python 3.12 (uv) for fetching, matching, labelling and validation, a dbt project
-(raw → staging → marts, with tests), and later Dagster definitions. It re-runs from scratch with one command.
+(raw → staging → marts, with tests), and Dagster definitions that show every step as an asset graph. It re-runs from scratch with one command.
 
 - **Phase 1: files.** Fetch the external sources, read our catalog, write clean, typed, tested staging CSVs plus a
   data-quality report to `data/staging/`.
@@ -51,6 +51,30 @@ uv run --project pipeline ruff check pipeline
 Database tests create a throwaway database (`fh_test_<random>`) on the server in `DATABASE_URL` (or
 `FH_TEST_DATABASE_URL`) and drop it afterwards; your loaded data is never touched. Without a database they are
 skipped (in CI, `FH_REQUIRE_DB_TESTS=1` makes them fail instead).
+
+## Dagster: the same steps as an asset graph
+
+`pipeline/dagster_defs/` declares every step of `flavor-pipeline all` as a Dagster asset, so the lineage from the raw
+sources to the app catalog is visible in one graph (AC-11-05):
+
+`raw_files` (fetch) → `staging_csvs` (stage) → `raw/<table>` (load, after `migrations`) → one asset per dbt model
+and seed (via dagster-dbt; the dbt tests become asset checks) → `dq_report` + `mart_exports` → `published_catalog`
+(runs the publish gates itself, then publishes) → `run_report`.
+
+Each asset calls the same function as the CLI, and a failed step skips everything after it, so a failed `dbt build`
+never publishes. To see and run the graph (from `pipeline/`, with `DATABASE_URL` set in the environment or the
+repo's `.env`):
+
+```bash
+mkdir -p ~/.dagster && cd pipeline && DAGSTER_HOME=~/.dagster uv run dagster dev
+```
+
+Open http://localhost:3000 → Assets → "View lineage", or Jobs → `full_pipeline` → Materialize all. The settings
+(`offline`, `refresh`, `skip_fetch`, paths) are the `settings` resource in the launchpad. `DAGSTER_HOME` (outside the repo)
+keeps the run history between sessions; without it Dagster keeps its run history in a temporary `.tmp_dagster_home_*` folder that is removed on exit.
+The dbt manifest is written with `dbt parse` when the dbt project changed; nothing to do by hand.
+`dagster dev` is for looking and running by hand: CI and the weekly run keep using `flavor-pipeline all`, and
+`tests/test_dagster_defs.py` materialises every asset on the fixtures.
 
 ## Inputs and configuration
 
@@ -247,6 +271,7 @@ pipeline/
     quality.py io.py          data-quality report, file helpers (atomic writes, sha256, manifests)
     fetch/                    worldcuisines.py, wikidata.py (+ http.py: User-Agent, retries)
     staging/                  catalog.py, worldcuisines.py, wikidata.py (pure functions)
+  dagster_defs/               Dagster assets for every step (assets.py), dbt models as assets (dbt_layer.py)
   dbt/                        dbt project: models/staging (8 views), models/marts (dim_place, region_priors), tests/, macros/
   tests/                      pytest with small fixtures; no network; fixtures/staging = what CI loads
 ```

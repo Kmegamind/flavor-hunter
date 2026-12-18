@@ -14,6 +14,7 @@ any error-severity test failure stops the run (AC-11-08).
 | `dish_dietary` | `dish_dietary` | one row per dish and dietary rule (exactly 13 per dish) | 29,081 |
 | `dish_ingredients` | `dish_ingredients` | one row per flavour-grammar ingredient | 10,385 |
 | `dish_aliases` | `dish_aliases` | one row per dish and normalised alias | 2,636 |
+| `dish_search_names` | `dish_search_names` | one row per dish and normalised search name | 6,813 (with native labels) |
 | `dish_external_refs` | `dish_external_refs` | one row per counted external match (dish × source × external id) | 1,992 |
 | `dim_place` | `places` | one row per ISO 3166 alpha-2 code used anywhere | see `_place_marts.yml` |
 | `region_priors` | `region_priors` | one row per cuisine region × meal group × dimension | see `_place_marts.yml` |
@@ -109,6 +110,81 @@ Names that normalise to the dish's own name are left out; duplicates keep the fi
 | `is_displayable` | boolean | no | True only for Wikidata. WorldCuisines names are search keys and are never shown to users |
 
 Primary key: (`dish_id`, `alias_norm`).
+
+## `dish_search_names`
+
+Every name a dish is found by in search (#175, AC-11-07, AC-01-10): its English name, its native names in their
+own script, its aliases, and generated spellings of the native names. Wikidata and WorldCuisines names come only
+through the dish's **best counted** match per source. When several names share a key, the stronger kind wins:
+`english` (catalog) > `native` (Wikidata label > Wikidata alt label > approved LLM draft) > `alias` (Wikidata
+label and English aliases > WorldCuisines name and aliases) > `variant`.
+
+- **Native names**: Wikidata labels and alt labels in the language family of an official language of the dish's
+  country (CC0), kept only when the script matches the language tag and the name differs from the English one
+  (AC-08-22, `flavor_pipeline/scripts.py`; checked again by `tests/marts/assert_search_names_script_matches_lang.sql`).
+  Dishes with none get a one-time LLM draft (`python -m flavor_pipeline.native_draft draft`), loaded only after a
+  person marks every row of a 100-row spot-check sample (stratified by region, seeded) and none is wrong.
+- **Variants** (`flavor_pipeline/variants.py`, source `generated`): simplified <-> traditional Chinese (OpenCC),
+  Mandarin pinyin without tones (pypinyin), Japanese kana in Hepburn, Korean Hangul in Revised Romanization.
+  Names with kanji are not romanised (that needs a reading dictionary).
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `dish_id` | text | no | References `dishes.dish_id` |
+| `name` | text | no | The name as written, any script |
+| `name_norm` | text | no | `flavor_pipeline.normalize.norm(name)`, the same rule as the app's search `norm()` |
+| `lang` | text | yes | BCP 47 tag (`en`, `zh-Hant`, `ja`, `zh-Latn-pinyin`, `ko-Latn` ...); null when unknown |
+| `kind` | text | no | `english`, `native`, `alias`, `variant` |
+| `source` | text | no | `catalog`, `wikidata`, `worldcuisines`, `generated` (exactly the variants), `llm_draft` |
+
+Primary key: (`dish_id`, `name_norm`).
+
+Coverage, share of catalog dishes with at least one native name, by cuisine region (`flavor-pipeline all` on a
+throwaway database, Wikidata native labels and alt labels fetched 2026-12-18, no LLM drafts yet):
+
+| Cuisine region | Dishes | With a native name | Share |
+|---|---:|---:|---:|
+| **All** | **2,237** | **645** | **28.8 %** |
+| China | 168 | 64 | 38.1 % |
+| India | 156 | 40 | 25.6 % |
+| Italy | 121 | 27 | 22.3 % |
+| United States | 117 | 38 | 32.5 % |
+| Japan | 97 | 72 | 74.2 % |
+| Mexico | 93 | 18 | 19.4 % |
+| Korea | 83 | 25 | 30.1 % |
+| France | 81 | 21 | 25.9 % |
+| Central/Eastern Europe & Balkans | 80 | 36 | 45.0 % |
+| Iberia | 74 | 17 | 23.0 % |
+| Malaysia, Singapore, Indonesia | 73 | 24 | 32.9 % |
+| Brazil & Southern Cone | 67 | 17 | 25.4 % |
+| North Africa | 65 | 22 | 33.8 % |
+| Other South Asia | 64 | 10 | 15.6 % |
+| Thailand | 60 | 26 | 43.3 % |
+| Turkey | 60 | 17 | 28.3 % |
+| West Africa | 59 | 6 | 10.2 % |
+| Vietnam | 55 | 7 | 12.7 % |
+| Andean | 54 | 7 | 13.0 % |
+| German-speaking | 54 | 21 | 38.9 % |
+| Levant | 52 | 13 | 25.0 % |
+| UK & Ireland | 51 | 8 | 15.7 % |
+| Caribbean | 47 | 5 | 10.6 % |
+| East Africa | 41 | 6 | 14.6 % |
+| Greece & Cyprus | 41 | 22 | 53.7 % |
+| Philippines | 41 | 0 | 0.0 % |
+| Iran | 40 | 15 | 37.5 % |
+| Central Asia & Caucasus | 39 | 20 | 51.3 % |
+| Nordic | 34 | 9 | 26.5 % |
+| Southern & Central Africa | 33 | 10 | 30.3 % |
+| Gulf, Iraq, Yemen | 31 | 6 | 19.4 % |
+| Myanmar, Cambodia, Laos | 30 | 10 | 33.3 % |
+| Oceania & Pacific | 28 | 0 | 0.0 % |
+| Central America | 27 | 1 | 3.7 % |
+| Canada | 14 | 4 | 28.6 % |
+| (no place) | 7 | 1 | 14.3 % |
+
+Rows by kind on that run: 2,237 `english`, 1,720 `native` (Wikidata), 2,367 `alias` (1,308 Wikidata, 1,059
+WorldCuisines), 489 `variant`; 6,813 in all. Dishes with no Wikidata match have no native name until the LLM draft
+passes its spot check.
 
 ## `dish_external_refs`
 
