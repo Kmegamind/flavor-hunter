@@ -1,6 +1,6 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, all, export-catalog.
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, publish, all, export-catalog.
 """
 
 import argparse
@@ -35,7 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_mig = sub.add_parser("migrate", help="apply pending supabase/migrations/*.sql to DATABASE_URL")
     p_load = sub.add_parser("load", help="truncate + COPY every staging CSV into its raw.* table (one transaction)")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
-    p_all = sub.add_parser("all", help="end to end: fetch -> stage -> migrate -> load -> dbt build")
+    p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
+                                           "catalog tables (one transaction; nothing written if a test fails)")
+    p_all = sub.add_parser("all", help="end to end: fetch -> stage -> migrate -> load -> dbt build -> "
+                                       "data-quality report -> publish")
     p_exp = sub.add_parser("export-catalog",
                            help="write the published catalog (dim_dish + dish_dietary marts) as JSON for the "
                                 "web app's 8,192 rule-set eligibility test")
@@ -47,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_dbt, p_all, p_exp):
+    for p in (p_mig, p_load, p_dbt, p_pub, p_all, p_exp):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -100,6 +103,15 @@ def _load(url: str, cfg: Config) -> None:
         print(f"  {table:<{w}} {n:>8,}")
 
 
+def _publish(url: str, gates_exit_code: int) -> None:
+    from flavor_pipeline import publish as pub
+
+    counts = pub.publish(url, gates_exit_code=gates_exit_code)
+    print(f"publish: {len(counts)} app tables replaced, {sum(counts.values()):,} rows (counts match the marts)")
+    for line in pub.format_counts(counts):
+        print(line)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -109,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     from flavor_pipeline.database import resolve_database_url
     from flavor_pipeline.load import LoadError
     from flavor_pipeline.migrate import MigrationError
+    from flavor_pipeline.publish import PublishError
 
     try:
         if args.cmd == "config":
@@ -146,20 +159,37 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "dbt":
             return run_dbt(args.dbt_args or ["build"], url)
+        if args.cmd == "publish":
+            from flavor_pipeline.publish import run_gates
+
+            print("== 1/2 gates (dbt test on the published marts and everything upstream)")
+            code = run_gates(url)
+            print("== 2/2 publish")
+            _publish(url, gates_exit_code=code)
+            return 0
         # all
-        print("== 1/4 fetch + stage")
+        from flavor_pipeline.report import write_dq_report
+
+        print("== 1/6 fetch + stage")
         if not _stage(cfg, args, skip_fetch=args.skip_fetch):
             print("stopped before the database: staging is incomplete (see the errors above)")
             return 1
-        print("== 2/4 migrate")
+        print("== 2/6 migrate")
         _migrate(url)
-        print("== 3/4 load")
+        print("== 3/6 load")
         _load(url, cfg)
-        print("== 4/4 dbt build")
+        print("== 4/6 dbt build")
         code = run_dbt(["build"], url)
-        print("all steps passed" if code == 0 else f"dbt build failed (exit {code})")
-        return code
-    except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError) as e:
+        if code != 0:
+            print(f"dbt build failed (exit {code}): stopped before publish, the app tables were not touched")
+            return code
+        print("== 5/6 data-quality report")
+        print(f"report written to {write_dq_report(url, cfg.staging_dir)}")
+        print("== 6/6 publish")
+        _publish(url, gates_exit_code=code)
+        print("all steps passed")
+        return 0
+    except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # e.g. database unreachable: one readable line, not a traceback
