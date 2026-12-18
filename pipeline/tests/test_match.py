@@ -157,18 +157,18 @@ def test_build_candidates_matches_both_sources_from_staging_rows():
 def test_native_labels_keep_non_english_labels_that_differ_from_the_english_name():
     wd = [{"qid": "Q1", "label": "Rawon"}, {"qid": "Q2", "label": "Dapanji"}]
     raw = [
-        {"item": "Q2", "lang": "zh", "label": "大盘鸡"},
-        {"item": "Q2", "lang": "zh", "label": "大盘鸡"},       # duplicate row
+        {"item": "Q2", "lang": "zh", "label": "\u5927\u76d8\u9e21"},
+        {"item": "Q2", "lang": "zh", "label": "\u5927\u76d8\u9e21"},       # duplicate row
         {"item": "Q1", "lang": "id", "label": "Rawon"},        # same as English: adds nothing
         {"item": "Q1", "lang": "jv", "label": "ꦫꦮꦺꦴꦤ꧀"},
         {"item": "Q1", "lang": "en", "label": "Rawon soup"},   # English is never a native name
-        {"item": "Q99", "lang": "ja", "label": "寿司"},         # not a dish we kept
+        {"item": "Q99", "lang": "ja", "label": "\u5bff\u53f8"},         # not a dish we kept
         {"item": "Q2", "lang": "", "label": "x"},              # no language tag
         {"item": "Q2", "lang": "not a tag", "label": "y"},     # not a language code
     ]
     rows, step = native.native_labels(raw, wd)
     assert [(r["qid"], r["lang"], r["native_name"]) for r in rows] == [("Q1", "jv", "ꦫꦮꦺꦴꦤ꧀"),
-                                                                       ("Q2", "zh", "大盘鸡")]
+                                                                       ("Q2", "zh", "\u5927\u76d8\u9e21")]
     assert all(r["source"] == "wikidata" and r["licence"] == "CC0 1.0" for r in rows)
     assert list(rows[0]) == native.COLUMNS
     assert step.rows_in == 8 and step.rows_out == 2

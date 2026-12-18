@@ -114,7 +114,7 @@ def test_run_writes_external_match_candidates_and_native_names(repo):
     assert [r["external_id"] for r in best_rawon] == ["Q1"]  # Q5 "rawon" has the same label, fewer sitelinks
     native_rows = _read(cfg.staging_dir / OUT["wd_native_labels"])
     assert [(r["qid"], r["lang"], r["native_name"]) for r in native_rows] == [
-        ("Q1", "jv", "ꦫꦮꦺꦴꦤ꧀"), ("Q2", "zh", "大盘鸡")]
+        ("Q1", "jv", "ꦫꦮꦺꦴꦤ꧀"), ("Q2", "zh", "\u5927\u76d8\u9e21")]
     steps = {(s.source, s.step): s for s in rep.steps}
     assert steps[("matching", "external_matches")].notes["counted_dishes"]["wikidata"] == 3
 

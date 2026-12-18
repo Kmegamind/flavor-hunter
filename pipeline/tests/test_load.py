@@ -60,7 +60,7 @@ def test_load_fixtures_counts_match(test_db, staging_fixtures):
         assert c.execute("select tier, is_counted from raw.external_match_candidates where source = 'wikidata' "
                          "and dish_id = 'T-11/ref' and external_id = 'Q6'").fetchone() == ("fuzzy_review", False)
         assert c.execute("select lang, native_name from raw.wd_native_labels where qid = 'Q2'").fetchall() == [
-            ("zh", "大盘鸡")]
+            ("zh", "\u5927\u76d8\u9e21")]
 
 
 def test_reload_replaces_rows(test_db, staging_fixtures):
