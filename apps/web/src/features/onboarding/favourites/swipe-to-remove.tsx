@@ -51,16 +51,19 @@ export function SwipeToRemove({ label, onRemove, children }: { label: string; on
 
   return (
     <li className="group/row relative overflow-hidden">
-      <button
-        type="button"
-        aria-hidden="true"
-        tabIndex={-1}
-        data-swipe-action={label}
-        onClick={onRemove}
-        className="absolute inset-y-0 right-0 w-20 bg-destructive text-body text-surface"
-      >
-        Remove
-      </button>
+      {/* Only while swiped, so its colour never shows at the group's rounded corners. */}
+      {offset < 0 && (
+        <button
+          type="button"
+          aria-hidden="true"
+          tabIndex={-1}
+          data-swipe-action={label}
+          onClick={onRemove}
+          className="absolute inset-y-0 right-0 w-20 bg-destructive text-body text-surface"
+        >
+          Remove
+        </button>
+      )}
       <div
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

@@ -123,6 +123,9 @@ describe("FavouritesStep", () => {
     expect(lastFavourites()).toEqual([{ dishId: "D1" }]);
     expect((searchBox() as HTMLInputElement).value).toBe("");
 
+    // The swipe action exists only while a row is swiped (its colour must not show at the group's corners).
+    expect(chosen.querySelectorAll("[data-swipe-action]")).toHaveLength(0);
+
     await click(within(chosen).getByRole("button", { name: "Remove Dish D1" }));
     expect(lastFavourites()).toEqual([]);
   });
