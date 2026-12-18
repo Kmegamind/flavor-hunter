@@ -61,7 +61,14 @@ class QualityReport:
     outputs: dict[str, int] = field(default_factory=dict)  # file -> rows
     # source country labels left unmapped on purpose (contested or ambiguous): {source, raw_label, rows}
     unmapped_places: list[dict[str, Any]] = field(default_factory=list)
+    # fetch groups that failed this run: {source, group, error, fallback: "previous_file" | "none"}
+    fetch_failures: list[dict[str, Any]] = field(default_factory=list)
     finished_at: str | None = None
+
+    @property
+    def incomplete_sources(self) -> list[str]:
+        """Sources with a failed group and no previous file: their staging is missing that group's data."""
+        return sorted({f["source"] for f in self.fetch_failures if f["fallback"] == "none"})
 
     def add(self, *items: Step | Duplicate) -> None:
         for it in items:
@@ -78,6 +85,13 @@ class QualityReport:
                f"Started {self.started_at} · finished {self.finished_at}", "", "## Inputs", ""]
         for name, meta in self.inputs.items():
             out.append(f"- **{name}**: {_fmt_input(meta)}")
+        if self.fetch_failures:
+            out += ["", "## Fetch failures", "",
+                    "previous_file: the last good file was staged instead (see its manifest entry). "
+                    "none: no file to fall back to, so this group's data is missing from staging.", "",
+                    "| Source | Group | Fallback | Error |", "|---|---|---|---|"]
+            out += [f"| {f['source']} | {f['group']} | {f['fallback']} | {_short(f['error'], 160)} |"
+                    for f in self.fetch_failures]
         out += ["", "## Steps (rows in → out)", "",
                 "| Source | Step | In | Out | Dropped | Why dropped |", "|---|---|---:|---:|---:|---|"]
         for s in self.steps:

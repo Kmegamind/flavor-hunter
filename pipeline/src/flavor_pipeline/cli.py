@@ -49,13 +49,31 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> None:
+def _fetch_ok(failures: list[dict]) -> bool:
+    """Print each failed fetch group to stderr. False when a group had no previous file to fall back to."""
+    for f in failures:
+        if f["fallback"] == "previous_file":
+            print(f"warning: {f['source']}/{f['group']} fetch failed; previous file kept: {f['error'][:200]}",
+                  file=sys.stderr)
+        else:
+            print(f"error: {f['source']}/{f['group']} fetch failed and there is no previous file "
+                  f"(its data is missing): {f['error'][:200]}", file=sys.stderr)
+    return all(f["fallback"] == "previous_file" for f in failures)
+
+
+def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
+    """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback."""
     from flavor_pipeline.run import run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch)
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
+    if not _fetch_ok(rep.fetch_failures):
+        print(f"error: staging is incomplete for {rep.incomplete_sources}; re-run to retry the failed groups",
+              file=sys.stderr)
+        return False
+    return True
 
 
 def _migrate(url: str) -> None:
@@ -96,16 +114,15 @@ def main(argv: list[str] | None = None) -> int:
                               "origins": dict(cfg.origins)}, indent=1, ensure_ascii=False))
             return 0
         if args.cmd == "fetch":
-            from flavor_pipeline.run import fetch_sources
+            from flavor_pipeline.run import fetch_failures, fetch_sources
 
             srcs = ("worldcuisines", "wikidata") if args.source == "all" else (args.source,)
-            for name, m in fetch_sources(cfg, refresh=args.refresh, offline=args.offline,
-                                         sources=srcs).items():
+            manifests = fetch_sources(cfg, refresh=args.refresh, offline=args.offline, sources=srcs)
+            for name, m in manifests.items():
                 print(f"{name}: {len(m['files'])} files, fetched this run: {m['groups_fetched_this_run']}")
-            return 0
+            return 0 if _fetch_ok(fetch_failures(manifests)) else 1
         if args.cmd in ("run", "stage"):
-            _stage(cfg, args, skip_fetch=args.cmd == "stage")
-            return 0
+            return 0 if _stage(cfg, args, skip_fetch=args.cmd == "stage") else 1
 
         url = resolve_database_url(args.database_url)
         if args.cmd == "migrate":
@@ -120,7 +137,9 @@ def main(argv: list[str] | None = None) -> int:
             return run_dbt(args.dbt_args or ["build"], url)
         # all
         print("== 1/4 fetch + stage")
-        _stage(cfg, args, skip_fetch=args.skip_fetch)
+        if not _stage(cfg, args, skip_fetch=args.skip_fetch):
+            print("stopped before the database: staging is incomplete (see the errors above)")
+            return 1
         print("== 2/4 migrate")
         _migrate(url)
         print("== 3/4 load")

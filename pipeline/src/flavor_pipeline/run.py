@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from flavor_pipeline.config import Config
 from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
 from flavor_pipeline.fetch import worldcuisines as wc_fetch
-from flavor_pipeline.fetch.http import Transport, urllib_transport
+from flavor_pipeline.fetch.http import Sleep, Transport, urllib_transport
 from flavor_pipeline.io import sha256_file, utc_now, write_csv, write_json
 from flavor_pipeline.match import CANDIDATE_COLUMNS, build_candidates
 from flavor_pipeline.match import native as wd_native
@@ -50,16 +51,27 @@ def _manifest_summary(m: dict[str, Any]) -> dict[str, Any]:
 
 def fetch_sources(cfg: Config, *, refresh: bool = False, offline: bool = False,
                   sources: tuple[str, ...] = ("worldcuisines", "wikidata"),
-                  transport: Transport | None = None) -> dict[str, dict[str, Any]]:
-    """Fetch or reuse raw files. Offline: never touch the network, list what is missing instead."""
+                  transport: Transport | None = None, sleep: Sleep | None = None) -> dict[str, dict[str, Any]]:
+    """Fetch or reuse raw files. Offline: never touch the network, list what is missing instead.
+
+    A failed group does not raise: each manifest lists it under `groups_failed_this_run` (see
+    `fetch_failures`), so the other groups and sources can still be staged.
+    """
     t = transport or urllib_transport
+    s = sleep or time.sleep
     out: dict[str, dict[str, Any]] = {}
     if "worldcuisines" in sources:
         out["worldcuisines"] = wc_fetch.fetch(cfg.worldcuisines_dir, refresh=refresh, offline=offline,
-                                              transport=t)
+                                              transport=t, sleep=s)
     if "wikidata" in sources:
-        out["wikidata"] = wd_fetch.fetch(cfg.wikidata_dir, refresh=refresh, offline=offline, transport=t)
+        out["wikidata"] = wd_fetch.fetch(cfg.wikidata_dir, refresh=refresh, offline=offline, transport=t,
+                                         sleep=s)
     return out
+
+
+def fetch_failures(manifests: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Failed groups across sources: {source, group, error, fallback}."""
+    return [{"source": name, **f} for name, m in manifests.items() for f in m.get("groups_failed_this_run", [])]
 
 
 def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[str, Any]],
@@ -89,15 +101,19 @@ def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[
 
 
 def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch: bool = False,
-        transport: Transport | None = None) -> QualityReport:
+        transport: Transport | None = None, sleep: Sleep | None = None) -> QualityReport:
+    """Fetch (or reuse), stage and report. Failed fetch groups are listed in `report.fetch_failures`
+    and staging continues on the files that exist (callers check `report.incomplete_sources`)."""
     started = datetime.now(UTC)
     report = QualityReport(run_id=started.strftime("%Y%m%dT%H%M%SZ"), started_at=started.isoformat(
         timespec="seconds"))
 
     # ---- raw layer
     if not skip_fetch:
-        for name, m in fetch_sources(cfg, refresh=refresh, offline=offline, transport=transport).items():
+        manifests = fetch_sources(cfg, refresh=refresh, offline=offline, transport=transport, sleep=sleep)
+        for name, m in manifests.items():
             report.inputs[name] = {"folder": str(cfg.external_dir / name), **_manifest_summary(m)}
+        report.fetch_failures = fetch_failures(manifests)
     for p in (cfg.catalog_csv, cfg.catalog_countries_json):
         if not p.exists():
             raise FileNotFoundError(

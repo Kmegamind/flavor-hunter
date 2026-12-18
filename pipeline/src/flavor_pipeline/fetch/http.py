@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -47,5 +48,15 @@ def request_json(
             last = e
             log.warning("request failed (attempt %d/%d): %s", attempt + 1, retries, e)
             if attempt + 1 < retries:
-                sleep(backoff * (attempt + 1))
+                sleep(_retry_after(e) or backoff * (attempt + 1))
     raise FetchError(f"giving up on {url}: {last}") from last
+
+
+def _retry_after(e: Exception, cap: float = 300.0) -> float | None:
+    """Seconds the server asked us to wait (HTTP 429/503 `Retry-After`, as WDQS sends), capped."""
+    if not isinstance(e, urllib.error.HTTPError) or e.code not in (429, 503) or e.headers is None:
+        return None
+    try:
+        return min(float(e.headers.get("Retry-After", "")), cap)
+    except ValueError:
+        return None
