@@ -14,6 +14,10 @@ dependencies = [
     "pycountry==26.2.16",
     # C-speed string similarity for fuzzy dish-name matching (match/); MIT, no other dependencies
     "rapidfuzz==3.14.7",
+    # Orchestration (AC-11-05, open decision 3, default Dagster): every pipeline step as an asset with lineage;
+    # dagster-dbt turns each dbt model, seed and test into assets and checks (pipeline/dagster_defs/)
+    "dagster==1.13.34",
+    "dagster-dbt==0.29.34",
 ]
 
 [project.scripts]
@@ -25,6 +29,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    # `dagster dev`: the local UI that shows the asset graph (not needed to materialise assets)
+    "dagster-webserver==1.13.34",
     "jsonschema==4.26.0",
     "pytest==9.2.0",
     "ruff==0.17.8",
@@ -32,7 +38,14 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `dagster_defs` (pipeline/dagster_defs/) is a top-level package next to src/, imported by its test
+pythonpath = ["."]
 addopts = "-q"
+
+# `cd pipeline && uv run dagster dev` loads the asset graph from pipeline/dagster_defs/
+[tool.dagster]
+module_name = "dagster_defs"
+code_location_name = "flavor_pipeline"
 
 [tool.ruff]
 line-length = 120
