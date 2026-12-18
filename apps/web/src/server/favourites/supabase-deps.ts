@@ -1,0 +1,62 @@
+import "server-only";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { FLAVOUR_DIMENSIONS, type FlavourVector } from "../../engine/types";
+import { logEvent } from "../events/log-event";
+import { supabaseEventStore } from "../events/supabase-store";
+import { getPlaces } from "../places/places";
+import { getCustomDishes } from "../repos/onboarding";
+import { createServerSupabaseClient } from "../supabase/server";
+import type { CatalogFavouriteDish, FavouritesDeps } from "./favourites";
+
+/**
+ * Favourites dependencies on top of a Supabase client acting as the signed-in user: catalog tables are readable by
+ * every signed-in user, and row level security limits custom dishes and events to the caller's own rows.
+ */
+
+const DISH_COLUMNS = ["dish_id", "canonical_name", "variant_label", "country_code", "region", ...FLAVOUR_DIMENSIONS].join(
+  ", ",
+);
+
+type DishRow = { dish_id: string; canonical_name: string; variant_label: string | null; country_code: string | null; region: string } & Record<
+  (typeof FLAVOUR_DIMENSIONS)[number],
+  number
+>;
+
+export function supabaseFavouritesDeps(client: SupabaseClient): FavouritesDeps {
+  const events = supabaseEventStore(client);
+  return {
+    async userId() {
+      try {
+        const { data } = await client.auth.getClaims();
+        return typeof data?.claims?.sub === "string" ? data.claims.sub : null;
+      } catch {
+        return null;
+      }
+    },
+    async catalogDishes(ids) {
+      const { data, error } = await client.from("dishes").select(DISH_COLUMNS).in("dish_id", [...ids]);
+      if (error) throw new Error(`reading dishes failed: ${error.message}`);
+      return ((data ?? []) as unknown as DishRow[]).map(
+        (row): CatalogFavouriteDish => ({
+          dishId: row.dish_id,
+          name: row.canonical_name,
+          variantLabel: row.variant_label,
+          countryCode: row.country_code,
+          region: row.region,
+          flavour: Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, Number(row[d])])) as FlavourVector,
+        }),
+      );
+    },
+    customDishes: (userId, ids) => getCustomDishes(client, userId, ids),
+    places: () => getPlaces(client),
+    async logEvent(userId, eventName, props) {
+      await logEvent(events, { userId, eventName, props });
+    },
+  };
+}
+
+export async function requestFavouritesDeps(): Promise<FavouritesDeps> {
+  return supabaseFavouritesDeps(await createServerSupabaseClient());
+}
