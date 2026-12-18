@@ -1,0 +1,460 @@
+version: 2
+
+# Dish marts: what the app loads (docs/features/11-data-model.md AC-11-04; column contract in README.md here).
+# Built on the staging models and the intermediate models of #15 (matches), #16 (dietary), #17 (derived attributes)
+# and #18 (places). Singular tests for these models live in tests/marts/.
+
+models:
+  - name: dim_dish
+    description: >
+      One row per catalog dish: names, place, meal role, course group, the 17 flavour/texture dimensions (0..1),
+      the flavour grammar, derived attributes (numbing, practicality) and native-name candidates. The app loads it
+      as `dishes`. Dietary statuses are in dish_dietary, ingredients one per row in dish_ingredients.
+    columns:
+      - name: dish_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: concept_id
+        data_tests: [not_null]
+      - name: source
+        description: "`catalog` for every row (the app's own `llm_lookup` dishes never come from the pipeline)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [catalog]}
+      - name: catalog_source
+        description: Name of the catalog release the row came from (staging `source`), for attribution.
+        data_tests: [not_null]
+      - name: canonical_name
+        data_tests: [not_null]
+      - name: name_norm
+        data_tests: [not_null]
+      - name: region
+        data_tests: [not_null]
+      - name: country_code
+        description: ISO 3166 alpha-2, or null for the few dishes with no single country.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_place'), field: iso2}
+      - name: meal_role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [main, snack, dessert, side, small plate, seasonal]
+      - name: course_group
+        description: >
+          Retrieval partition (replaces the untested v2.0.2 course_group migration): `sweet` when meal_role is
+          dessert or sweet >= 0.6 (any role), else `main` for mains, else `savory_other`.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [main, savory_other, sweet]}
+      - name: is_gated
+        data_tests: [not_null]
+      - name: is_eligible_after_consensus
+        data_tests: [not_null]
+      - name: rating_source
+        data_tests: [not_null]
+      - name: label_version
+        data_tests: [not_null]
+      - name: sweet
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: salty
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_citrus
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_ferment
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: umami
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: richness
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: chili_heat
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: warm_earthy_spice
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: herbaceous_green
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: allium_pungent
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: hardness
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: elasticity
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: fracturability
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: adhesiveness_viscosity
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: serving_temp
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: funky_ferment
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: bitter
+        data_tests: [not_null, {in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: flavour_grammar
+        data_tests: [not_null]
+      - name: numbing_level
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [0, 1, 2], quote: false}
+      - name: numbing_is_optional
+        data_tests: [not_null]
+      - name: numbing_level_source
+        data_tests: [not_null]
+      - name: numbing_level_version
+        data_tests: [not_null]
+      - name: make_time_min
+        data_tests: [{in_range: {arguments: {min_value: 1, max_value: 1440}}}]
+      - name: make_time_min_source
+        data_tests: [not_null]
+      - name: home_make_difficulty
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 3}}}]
+      - name: home_make_difficulty_source
+        data_tests: [not_null]
+      - name: eat_out_us
+        data_tests: [{in_range: {arguments: {min_value: 1, max_value: 5}}}]
+      - name: eat_out_us_source
+        data_tests: [not_null]
+      - name: native_name_candidates
+        description: >
+          JSON array of {lang, name, qid} from int_dish_native_name_candidates (Wikidata, CC0), sorted by lang
+          and name; `[]` when none. Candidates only: feature 08 decides what to show.
+        data_tests: [not_null]
+
+  - name: dish_dietary
+    description: >
+      Exactly 13 rows per dish (one per dietary rule): the final status after derivation (#16), where it came from,
+      and the dish's hidden-ingredient-risk note. `unknown` is never treated as compatible.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || rule"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: dish_id}
+      - name: rule
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [vegetarian, vegan, gluten_free, dairy_free, peanut_free, tree_nut_free, sesame_free, fish_free, pork_free, halal, shellfish_free, egg_free, soy_free]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [not_compatible, variant_only, unknown, omit_on_request, compatible]
+      - name: status_source
+        description: "`label` (catalog value), `ingredients` (a required ingredient matches) or `implied` (Q26)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [label, ingredients, implied]}
+      - name: derived_from
+        data_tests: [not_null]
+      - name: labelled_status
+        data_tests: [not_null]
+
+  - name: dish_ingredients
+    description: >
+      One row per flavour-grammar ingredient: tier (base, body, accent), position within the tier (1-based, as
+      in the grammar), prominence, the dimensions it drives and whether it is optional (only an explicit
+      `"optional": true` counts).
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || tier || '|' || position"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: dish_id}
+      - name: tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [base, body, accent]}
+      - name: position
+        data_tests: [not_null]
+      - name: ingredient
+        data_tests: [not_null]
+      - name: ingredient_norm
+        data_tests: [not_null]
+      - name: prominence
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: drives
+        data_tests: [not_null]
+      - name: is_optional
+        data_tests: [not_null]
+
+  - name: dish_aliases
+    description: >
+      Other names a dish is searched by, from its best counted external match per source (exact, alias,
+      fuzzy_high): the Wikidata label, English aliases and native-language labels (CC0), and the WorldCuisines
+      name and aliases (no stated licence: search keys only, never displayed). One row per dish and normalised
+      alias; names equal to the dish's own name are left out.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || alias_norm"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: dish_id}
+      - name: alias
+        data_tests: [not_null]
+      - name: alias_norm
+        data_tests: [not_null]
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [wikidata_label, wikidata_alias, wikidata_native_label, worldcuisines_name, worldcuisines_alias]
+      - name: external_id
+        data_tests: [not_null]
+      - name: match_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [exact, alias, fuzzy_high]}
+      - name: licence
+        data_tests: [not_null]
+      - name: is_displayable
+        description: True only for Wikidata (CC0); WorldCuisines names are matching keys and are never shown.
+        data_tests: [not_null]
+
+  - name: dish_external_refs
+    description: >
+      Counted external matches only (exact, alias, fuzzy_high; AC-11-06), one row per dish x source x external id.
+      Reference only: nothing here changes a catalog value.
+    columns:
+      - name: ref_key
+        description: source:dish_id:external_id.
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: dish_id}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [wikidata, worldcuisines]}
+      - name: external_id
+        data_tests: [not_null]
+      - name: tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [exact, alias, fuzzy_high]}
+      - name: is_best_for_dish
+        data_tests: [not_null]
+      - name: country_agree
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [same_country, global, unknown, different]}
+      - name: licence
+        data_tests: [not_null]
+
+unit_tests:
+  - name: dim_dish_course_group_partition
+    description: >
+      sweet when meal_role is dessert or sweet >= 0.6 (any role); otherwise main for mains, savory_other for the
+      rest. M1 main 0.2 -> main; M2 main 0.6 -> sweet; D1 dessert 0.1 -> sweet; S1 snack 0.3 -> savory_other;
+      S2 side 0.59 -> savory_other; S3 seasonal 0.8 -> sweet.
+    model: dim_dish
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: M1, meal_role: main, sweet: 0.2}
+          - {dish_id: M2, meal_role: main, sweet: 0.6}
+          - {dish_id: D1, meal_role: dessert, sweet: 0.1}
+          - {dish_id: S1, meal_role: snack, sweet: 0.3}
+          - {dish_id: S2, meal_role: side, sweet: 0.59}
+          - {dish_id: S3, meal_role: seasonal, sweet: 0.8}
+      - input: ref('int_dish_derived_attributes')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::smallint as numbing_level, null::boolean as numbing_is_optional,
+                 null::text[] as numbing_ingredients, null::text as numbing_level_source,
+                 null::text as numbing_level_version, null::smallint as make_time_min,
+                 null::text as make_time_min_source, null::text as make_time_min_version,
+                 null::smallint as home_make_difficulty, null::text as home_make_difficulty_source,
+                 null::text as home_make_difficulty_version, null::smallint as eat_out_us,
+                 null::text as eat_out_us_source, null::text as eat_out_us_version
+          where false
+      - input: ref('int_dish_native_name_candidates')
+        rows: []
+    expect:
+      rows:
+        - {dish_id: M1, course_group: main}
+        - {dish_id: M2, course_group: sweet}
+        - {dish_id: D1, course_group: sweet}
+        - {dish_id: S1, course_group: savory_other}
+        - {dish_id: S2, course_group: savory_other}
+        - {dish_id: S3, course_group: sweet}
+
+  - name: dim_dish_joins_attributes_and_native_names
+    description: >
+      A gets its numbing level and two native-name candidates (sorted by lang); B has none (empty array) and
+      source is always `catalog`, with the staging source kept as catalog_source.
+    model: dim_dish
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1}
+          - {dish_id: B, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1}
+      - input: ref('int_dish_derived_attributes')
+        format: sql
+        rows: |
+          select 'A'::text as dish_id, 2::smallint as numbing_level, false as numbing_is_optional,
+                 array['huajiao']::text[] as numbing_ingredients, 'ingredient_lexicon'::text as numbing_level_source,
+                 'numbing-rule-1/lexicon-1.1.0'::text as numbing_level_version, null::smallint as make_time_min,
+                 'unlabelled'::text as make_time_min_source, null::text as make_time_min_version,
+                 null::smallint as home_make_difficulty, 'unlabelled'::text as home_make_difficulty_source,
+                 null::text as home_make_difficulty_version, null::smallint as eat_out_us,
+                 'unlabelled'::text as eat_out_us_source, null::text as eat_out_us_version
+          union all
+          select 'B', 0, false, '{}'::text[], 'ingredient_lexicon', 'numbing-rule-1/lexicon-1.1.0', null,
+                 'unlabelled', null, null, 'unlabelled', null, null, 'unlabelled', null
+      - input: ref('int_dish_native_name_candidates')
+        rows:
+          - {candidate_key: 'A:th:ผัดไทย', dish_id: A, qid: Q1, lang: th, native_name: ผัดไทย, match_tier: exact}
+          - {candidate_key: 'A:lo:ຜັດໄທ', dish_id: A, qid: Q1, lang: lo, native_name: ຜັດໄທ, match_tier: exact}
+    expect:
+      rows:
+        - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,
+           native_name_candidates: '[{"lang": "lo", "name": "ຜັດໄທ", "qid": "Q1"}, {"lang": "th", "name": "ผัดไทย", "qid": "Q1"}]'}
+        - {dish_id: B, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 0,
+           native_name_candidates: '[]'}
+
+  - name: dish_dietary_passes_derived_statuses_through
+    description: Status, its source and the hidden-risk note come through unchanged, one row per dish and rule.
+    model: dish_dietary
+    given:
+      - input: ref('int_dietary_derived')
+        format: sql
+        rows: |
+          select 'A'::text as dish_id, 'shellfish_free'::text as rule,
+                 'not_compatible'::public.dietary_status as status, 'ingredients'::text as source,
+                 'shrimp paste'::text as derived_from, 'unknown'::public.dietary_status as labelled_status,
+                 null::text as implied_from, false as is_implied_blocked, true as is_structure_known,
+                 'shrimp paste'::text as required_hits, true as has_any_lexicon_hit
+          union all
+          select 'A', 'vegan', 'unknown', 'label', 'vegan_status', 'unknown', null, false, true, null, false
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, hidden_ingredient_risks: 'curry paste may contain shrimp'}
+    expect:
+      format: sql
+      rows: |
+        select 'A'::text as dish_id, 'shellfish_free'::text as rule,
+               'not_compatible'::public.dietary_status as status, 'ingredients'::text as status_source,
+               'shrimp paste'::text as derived_from, 'unknown'::public.dietary_status as labelled_status,
+               'curry paste may contain shrimp'::text as hidden_ingredient_risks
+        union all
+        select 'A', 'vegan', 'unknown', 'label', 'vegan_status', 'unknown', 'curry paste may contain shrimp'
+
+  - name: dish_ingredients_one_row_per_grammar_item
+    description: >
+      Items keep their tier and 1-based position; only an explicit `"optional": true` is optional (a string
+      "true" is not); a missing prominence stays null; an empty tier adds no rows.
+    model: dish_ingredients
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, flavour_grammar: '{"base": [{"ingredient": "Garlic", "prominence": 0.4, "drives": ["allium_pungent"]}, {"ingredient": "soy sauce", "prominence": 0.3, "drives": [], "optional": "true"}], "body": [{"ingredient": "Pork belly", "prominence": 0.9, "drives": ["richness", "umami"]}], "accent": []}'}
+          - {dish_id: B, flavour_grammar: '{"base": [], "body": [{"ingredient": "tofu", "drives": []}], "accent": [{"ingredient": "Crème fraîche", "prominence": 0.2, "drives": [], "optional": true}]}'}
+    expect:
+      format: sql
+      rows: |
+        select 'A'::text as dish_id, 'base'::text as tier, 1::bigint as position, 'Garlic'::text as ingredient,
+               'garlic'::text as ingredient_norm, 0.4::float8 as prominence,
+               array['allium_pungent']::text[] as drives, false as is_optional
+        union all select 'A', 'base', 2, 'soy sauce', 'soy sauce', 0.3, '{}'::text[], false
+        union all select 'A', 'body', 1, 'Pork belly', 'pork belly', 0.9, array['richness', 'umami'], false
+        union all select 'B', 'body', 1, 'tofu', 'tofu', null, '{}'::text[], false
+        union all select 'B', 'accent', 1, 'Crème fraîche', 'creme fraiche', 0.2, '{}'::text[], true
+
+  - name: dish_external_refs_counted_tiers_only
+    description: >
+      exact, alias and fuzzy_high rows are kept (best or not); fuzzy_review and related_contains never are.
+      Wikidata rows get the item URL, English Wikipedia URL and sitelink count; WorldCuisines rows get none.
+    model: dish_external_refs
+    given:
+      - input: ref('int_dish_external_matches')
+        rows:
+          - {match_key: 'wikidata:A:Q1', dish_id: A, source: wikidata, external_id: Q1, external_name: Rawon, tier: exact, tier_rank: 1, is_counted: true, score: 100, via: name=name, country_agree: same_country, is_best_for_dish: true, is_best_for_external: true, matcher_version: match-v1}
+          - {match_key: 'wikidata:A:Q5', dish_id: A, source: wikidata, external_id: Q5, external_name: rawon, tier: fuzzy_high, tier_rank: 3, is_counted: true, score: 92, via: fuzzy, country_agree: unknown, is_best_for_dish: false, is_best_for_external: true, matcher_version: match-v1}
+          - {match_key: 'wikidata:B:Q6', dish_id: B, source: wikidata, external_id: Q6, external_name: Kibbeh, tier: fuzzy_review, tier_rank: 4, is_counted: false, score: 90, via: fuzzy, country_agree: unknown, is_best_for_dish: true, is_best_for_external: true, matcher_version: match-v1}
+          - {match_key: 'worldcuisines:B:7', dish_id: B, source: worldcuisines, external_id: '7', external_name: Kibbe, tier: related_contains, tier_rank: 5, is_counted: false, score: 0, via: word-subset, country_agree: unknown, is_best_for_dish: true, is_best_for_external: false, matcher_version: match-v1}
+          - {match_key: 'worldcuisines:A:0', dish_id: A, source: worldcuisines, external_id: '0', external_name: Rawon, tier: alias, tier_rank: 2, is_counted: true, score: 100, via: 'alias:rawon', country_agree: global, is_best_for_dish: true, is_best_for_external: true, matcher_version: match-v1}
+      - input: ref('stg_wd__items')
+        format: sql
+        rows: |
+          select 'Q1'::text as qid, 'wikidata'::text as source, 'Rawon'::text as label, 'rawon'::text as name_norm,
+                 'rawon'::text as name_key, 12::integer as sitelinks,
+                 'https://en.wikipedia.org/wiki/Rawon'::text as enwiki_url, true as is_well_known,
+                 '{}'::text[] as aliases, 0::integer as alias_count, '{}'::text[] as countries_raw,
+                 '{}'::text[] as country_codes, '{}'::text[] as country_names,
+                 '{}'::text[] as country_region_hints, '{}'::text[] as countries_unmapped,
+                 '{}'::text[] as cuisines, '{}'::text[] as materials, '{}'::text[] as categories,
+                 'main_like'::text as course_group, now() as loaded_at
+    expect:
+      rows:
+        - {ref_key: 'wikidata:A:Q1', dish_id: A, tier: exact, is_best_for_dish: true, external_url: 'https://www.wikidata.org/wiki/Q1', enwiki_url: 'https://en.wikipedia.org/wiki/Rawon', wd_sitelinks: 12, licence: CC0 1.0}
+        - {ref_key: 'wikidata:A:Q5', dish_id: A, tier: fuzzy_high, is_best_for_dish: false, external_url: 'https://www.wikidata.org/wiki/Q5', enwiki_url: null, wd_sitelinks: null, licence: CC0 1.0}
+        - {ref_key: 'worldcuisines:A:0', dish_id: A, tier: alias, is_best_for_dish: true, external_url: null, enwiki_url: null, wd_sitelinks: null, licence: unstated}
+
+  - name: dish_aliases_from_best_counted_matches
+    description: >
+      Dish A ("Rawon"): best counted Wikidata match Q1 gives its aliases and native label; its label equals the
+      dish name and is left out; "Black soup" and "black-soup" normalise to one alias, and the Wikidata row wins
+      over the same WorldCuisines alias; the WorldCuisines name "Rawon Jawa" and alias "Nasi rawon" are kept but
+      not displayable. A's second, not-best counted match Q5 adds nothing. Dish B's only match is fuzzy_review
+      (not counted), so B has no aliases.
+    model: dish_aliases
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, canonical_name: Rawon}
+          - {dish_id: B, canonical_name: Kibbeh}
+      - input: ref('int_dish_external_matches')
+        rows:
+          - {dish_id: A, source: wikidata, external_id: Q1, external_name: Rawon, tier: exact, is_counted: true, is_best_for_dish: true}
+          - {dish_id: A, source: wikidata, external_id: Q5, external_name: Rawon (dish), tier: fuzzy_high, is_counted: true, is_best_for_dish: false}
+          - {dish_id: A, source: worldcuisines, external_id: '0', external_name: Rawon Jawa, tier: alias, is_counted: true, is_best_for_dish: true}
+          - {dish_id: B, source: wikidata, external_id: Q6, external_name: Kibbe, tier: fuzzy_review, is_counted: false, is_best_for_dish: true}
+      - input: ref('stg_wd__aliases')
+        rows:
+          - {qid: Q1, source: wikidata, alias: Black soup}
+          - {qid: Q1, source: wikidata, alias: black-soup}
+          - {qid: Q5, source: wikidata, alias: Something else}
+          - {qid: Q6, source: wikidata, alias: Kubba}
+      - input: ref('stg_wc__aliases')
+        rows:
+          - {row_idx: 0, source: worldcuisines, alias: Black Soup, language: English}
+          - {row_idx: 0, source: worldcuisines, alias: Nasi rawon, language: Indonesian}
+      - input: ref('int_dish_native_name_candidates')
+        rows:
+          - {candidate_key: 'A:jv:ꦫꦮꦺꦴꦤ꧀', dish_id: A, qid: Q1, lang: jv, native_name: ꦫꦮꦺꦴꦤ꧀, match_tier: exact}
+    expect:
+      rows:
+        - {dish_id: A, alias: Black soup, alias_norm: black soup, language: en, source: wikidata_alias, external_id: Q1, match_tier: exact, licence: CC0 1.0, is_displayable: true}
+        - {dish_id: A, alias: ꦫꦮꦺꦴꦤ꧀, alias_norm: ꦫꦮꦺꦴꦤ꧀, language: jv, source: wikidata_native_label, external_id: Q1, match_tier: exact, licence: CC0 1.0, is_displayable: true}
+        - {dish_id: A, alias: Rawon Jawa, alias_norm: rawon jawa, language: null, source: worldcuisines_name, external_id: '0', match_tier: alias, licence: unstated, is_displayable: false}
+        - {dish_id: A, alias: Nasi rawon, alias_norm: nasi rawon, language: Indonesian, source: worldcuisines_alias, external_id: '0', match_tier: alias, licence: unstated, is_displayable: false}
