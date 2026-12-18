@@ -6,6 +6,7 @@ version: 2
 
 models:
   - name: dim_dish
+    data_tests: [catalog_values_unchanged]
     description: >
       One row per catalog dish: names, place, meal role, course group, the 17 flavour/texture dimensions (0..1),
       the flavour grammar, derived attributes (numbing, practicality) and native-name candidates. The app loads it
@@ -131,6 +132,7 @@ models:
       Exactly 13 rows per dish (one per dietary rule): the final status after derivation (#16), where it came from,
       and the dish's hidden-ingredient-risk note. `unknown` is never treated as compatible.
     data_tests:
+      - catalog_values_unchanged
       - unique:
           arguments:
             column_name: "dish_id || '|' || rule"
@@ -169,6 +171,7 @@ models:
       in the grammar), prominence, the dimensions it drives and whether it is optional (only an explicit
       `"optional": true` counts).
     data_tests:
+      - catalog_values_unchanged
       - unique:
           arguments:
             column_name: "dish_id || '|' || tier || '|' || position"
@@ -203,6 +206,7 @@ models:
       name and aliases (no stated licence: search keys only, never displayed). One row per dish and normalised
       alias; names equal to the dish's own name are left out.
     data_tests:
+      - catalog_values_unchanged
       - unique:
           arguments:
             column_name: "dish_id || '|' || alias_norm"
@@ -236,6 +240,7 @@ models:
         data_tests: [not_null]
 
   - name: dish_external_refs
+    data_tests: [catalog_values_unchanged]
     description: >
       Counted external matches only (exact, alias, fuzzy_high; AC-11-06), one row per dish x source x external id.
       Reference only: nothing here changes a catalog value.
