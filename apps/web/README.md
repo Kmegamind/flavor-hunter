@@ -3,8 +3,8 @@
 Next.js (App Router) + TypeScript web app, mobile layout with an iOS-native look. Deployed on Vercel (not yet).
 Design rules: `docs/DESIGN.md` (Step 4).
 
-Right now it is a skeleton: one "Flavor Hunter" hello page, one unit test, one end-to-end test.
-No Supabase and no Anthropic SDK yet.
+Right now it is a skeleton: one "Flavor Hunter" hello page, Supabase clients and env checks, and a
+local Supabase stack for development and CI (below). No Anthropic SDK yet.
 
 ## Requirements
 - Node 24 and npm 11 (pnpm is not used).
@@ -27,7 +27,50 @@ npx playwright install chromium      # one-time browser download (goes to the us
 | `npm run test:e2e` | Playwright end-to-end tests in `e2e/` at a 390×844 phone viewport. Builds the app and starts it on port 3100 automatically (in CI it reuses the build from the previous step) |
 
 Before opening a PR, run: `npm run lint && npm test && npm run build && npm run test:e2e`.
-CI runs the same steps (`.github/workflows/ci.yml`, job `web`).
+CI runs the same steps (`.github/workflows/ci.yml`, job `web`), with the local Supabase stack running.
+
+## Local Supabase (database + login on your own computer)
+
+Sign-in and row-level security need the real Supabase services. The Supabase CLI runs them on your
+computer in Docker, separate from the real project: nothing you do here touches real users or data.
+The CLI is pinned in `package.json` (`supabase` 3.7.0), so `npm ci` installs it; no global install.
+
+**Once:** install Docker Desktop or OrbStack and start it. The first start downloads the images (a few minutes).
+
+| Command (from `apps/web`) | What it does |
+|---|---|
+| `npm run db:start` | Starts the stack, applies every file in `supabase/migrations/`, then `supabase/seed.sql` (first start only). Prints the URLs and keys |
+| `npm run db:status` | Shows whether it runs, plus the URLs and keys |
+| `npm run db:env` | The same settings as `KEY="value"` lines, under this app's variable names |
+| `npm run db:reset` | Wipes the local database and rebuilds it: all migrations, then the seed. Use after adding a migration or when data got messy |
+| `npm run db:stop` | Stops the stack and keeps its data for next time (`npx supabase stop --workdir ../.. --no-backup` also deletes the data) |
+
+The stack's keys are the CLI's built-in local demo keys: the same on every machine and useless
+anywhere else. Still, never paste them into Vercel or commit them; the real keys stay in Vercel.
+
+**Use it from the app or tests.** Load the settings into your terminal, then run commands as usual:
+```bash
+set -a; eval "$(npm run -s db:env)"; set +a    # this terminal only
+npm run dev                                    # app now talks to the local stack
+npm test                                       # also runs src/server/supabase/local-stack.test.ts
+```
+Without those variables, the local-stack tests are skipped. CI sets `FH_REQUIRE_SUPABASE_TESTS=1`,
+which turns a missing stack into a failure.
+
+**Test users** (from `supabase/seed.sql`, local only, no real people):
+
+| User | Email | Password |
+|---|---|---|
+| A | `user-a@flavor-hunter.test` | `local-test-user-a` |
+| B | `user-b@flavor-hunter.test` | `local-test-user-b` |
+
+Local web pages: API `http://127.0.0.1:54321`, Studio (database browser) `http://127.0.0.1:54323`,
+Mailpit (catches emails the stack would send) `http://127.0.0.1:54324`.
+
+**Migrations.** The stack records applied migrations in `supabase_migrations.schema_migrations`, the same
+table `flavor-pipeline migrate` uses, so the pipeline sees them as done
+(`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres uv run --project pipeline flavor-pipeline migrate`
+applies 0 after a fresh start). Never run `supabase link`, `db push` or `login` from here: this setup is local only.
 
 ## Layout
 ```
