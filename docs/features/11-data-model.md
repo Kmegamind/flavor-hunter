@@ -32,7 +32,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 - AC-11-04: Given layers, then **raw** = files as fetched plus the catalog snapshot; **staging** = typed, cleaned, one row per entity (`stg_catalog_dishes`, `stg_wc_dishes`, `stg_wd_items`, aliases, `stg_places`); **intermediate** = matches and checks (`int_dish_external_matches` with tier, `int_country_conflicts`, `int_course_conflicts`, `int_near_duplicates`); **marts** = what the app loads (`dim_dish`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `dim_place`, `region_priors`, `dq_summary`).
 - AC-11-05: Given phase 2, then staging and marts are dbt models on Postgres (local Postgres first, then Supabase), orchestrated by Dagster (default; open decision) and run by GitHub Actions weekly and on pipeline PRs.
 - AC-11-06: Given external matches, then only tiers `exact`, `alias` and `fuzzy_high` count as matches; `fuzzy_review` and `related_contains` never do. External values never overwrite catalog values; disagreements go to a review queue.
-- AC-11-07: Given Wikidata matches, then native-language labels (CC0) are loaded as `native_name` + language tag candidates for 08; WorldCuisines description text is never stored or shown.
+- AC-11-07: Given Wikidata matches, then labels in the languages of the dish's country of origin (CC0) are loaded as `native_name` + language tag candidates for 08 and for search; dishes still without a native name get a one-time LLM draft with a spot-check gate in the pipeline; search names include generated script variants (simplified/traditional Chinese, romanisation), each with its `source`; WorldCuisines description text is never stored or shown.
 
 **Quality gates and dbt tests**
 

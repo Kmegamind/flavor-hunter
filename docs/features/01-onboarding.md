@@ -40,7 +40,7 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 
 **Step 2 · Your top 3 dishes**
 
-- AC-01-10: Given the user types 2 or more characters, then up to 5 catalog suggestions show (name, flag + place), matched on name and aliases, plus a "Find this dish" row with the typed text when there is no exact match.
+- AC-01-10: Given the user types 2 or more characters, then up to 5 catalog suggestions show (name, flag + place), matched on the English name, native names in any script (with simplified/traditional Chinese and romanised variants) and aliases (#175, #176), plus a "Find this dish" row with the typed text when there is no exact match.
 - AC-01-11: Given the user taps a suggestion, then the dish is added as a row (image tile, name, place, up to 3 plain flavour words) with a remove control and swipe-to-delete.
 - AC-01-12: Given the user taps "Find this dish", then a pending row shows "Looking it up…" and the AI lookup in 08 runs; the user can keep adding other dishes meanwhile.
 - AC-01-13: Given the lookup returns several candidates, then the row shows "Which one?" with one button per candidate; tapping one resolves the row.
