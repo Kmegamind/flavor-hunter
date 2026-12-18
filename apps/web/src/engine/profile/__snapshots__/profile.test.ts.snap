@@ -83,7 +83,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.2828,
       "sweetSpot": 0.6085,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "fracturability": {
       "confidence": 0.7895,
@@ -107,7 +107,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "low": 0.5391,
       "sweetSpot": 0.5391,
       "uncertain": false,
-      "weight": 0,
+      "weight": 1,
     },
     "herbaceous_green": {
       "confidence": 0.7895,
@@ -182,7 +182,7 @@ exports[`snapshot > is deterministic for a seed 1`] = `
       "weight": 1,
     },
   },
-  "engineVersion": "profile-heuristic-0.2.0+weights-llm13-provisional",
+  "engineVersion": "profile-heuristic-0.3.0+weights-llm13-coarse2-provisional",
   "priorFallbackDimensions": [],
   "skipped": [],
   "weightedDimensions": [
@@ -196,6 +196,8 @@ exports[`snapshot > is deterministic for a seed 1`] = `
     "warm_earthy_spice",
     "herbaceous_green",
     "allium_pungent",
+    "hardness",
+    "elasticity",
     "fracturability",
     "adhesiveness_viscosity",
     "funky_ferment",
