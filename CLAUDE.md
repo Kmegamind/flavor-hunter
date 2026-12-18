@@ -98,8 +98,14 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 
 ## Workflow
 - Steps 1–6 of the rebuild run in order; stop after each step for the owner's confirmation.
-- From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`) → one PR.
-  Never commit to `main` directly once the remote exists. Agents never merge.
+- From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`).
+  Never commit to `main` directly once the remote exists. Only the owner merges into `main`.
+- **Wave PRs** (from Sprint 2 wave 5, decision 2026-12-18): the issues worked on in parallel in one wave ship as
+  one PR. Issue agents push their branches but open no PR; the coordinator merges those branches into
+  `wave/<sprint>-<n>`, resolves conflicts once, keeps one commit (or commit range) per issue, runs the full
+  checks and opens one PR that closes every issue in it. A branch that fails is dropped from the wave and
+  retried later. **Own PR instead:** live database changes, and changes to the eligibility (dietary safety)
+  core. Procedure: `docs/process/merging.md`.
 - UI PRs follow the visual PR gate in `docs/DESIGN.md` §10 (screenshots light + dark, token check output).
 - Write the failing test first; run the checks and read the output before claiming anything is done.
 - Log every decision in `docs/decisions.md` (date, decision, why).
