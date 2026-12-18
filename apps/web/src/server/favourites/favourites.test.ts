@@ -150,12 +150,12 @@ describe("favouriteCardsResponse", () => {
     }
   });
 
-  it("shows Chinese Taipei without a flag emoji (DESIGN 5.15 place marks)", async () => {
+  it("maps Chinese Taipei like every place; the shared PlaceMark hides its flag (DESIGN 5 place marks)", async () => {
     const res = await favouriteCardsResponse(
       post({ favourites: [{ dishId: "EA-TW-001" }] }),
       deps({ catalogDishes: async () => [{ ...ADOBO, dishId: "EA-TW-001", countryCode: "TW" }] }),
     );
     const { cards } = (await res.json()) as { cards: { place: unknown }[] };
-    expect(cards[0].place).toEqual({ iso2: "TW", displayName: "Chinese Taipei", flag: null });
+    expect(cards[0].place).toEqual({ iso2: "TW", displayName: "Chinese Taipei", flag: "TW-flag" });
   });
 });

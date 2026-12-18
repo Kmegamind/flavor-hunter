@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { Button, Icon, ListRow, PlaceholderCard } from "../../../ui";
+import { Button, Icon, ListRow, PlaceholderCard, PlaceMark } from "../../../ui";
 import type { FavouriteAnswer } from "../flow/answers";
 import type { StepBodyProps } from "../flow/steps";
 import { httpFavouritesApi, suggestionCard, type FavouritesApi, type SearchAnswer, type Suggestion } from "./api";
@@ -370,7 +370,11 @@ function PlaceLine({ place, variant }: { place: FavouritePlace | null; variant: 
   if (!place && !variant) return null;
   return (
     <span className="text-footnote text-label-secondary">
-      {place?.flag && <span aria-hidden="true">{place.flag} </span>}
+      {place && (
+        <>
+          <PlaceMark iso2={place.iso2} flag={place.flag} />{" "}
+        </>
+      )}
       {place?.displayName}
       {place && variant ? " · " : ""}
       {variant}

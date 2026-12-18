@@ -4,6 +4,7 @@
  */
 export { Button, buttonClasses, type ButtonProps, type ButtonVariant } from "./button";
 export { Icon, type IconName } from "./icons";
+export { PlaceMark } from "./place-mark";
 export { ListRow, ListSection, type ListRowSelection, type ListRowTrailing } from "./list";
 export { MARKER_TEXT, SegmentedControl, type Segment } from "./segmented-control";
 export { Sheet, type SheetDetent } from "./sheet";

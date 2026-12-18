@@ -108,7 +108,9 @@ test.describe("onboarding step 1: Where's home?", () => {
     // AC-01-06, AC-06-12: the list shows the places table's names, each row flag + name.
     const taipei = places(page).getByRole("checkbox", { name: "Chinese Taipei" });
     await expect(taipei).toBeVisible();
-    await expect(taipei).toContainText("\u{1F1F9}\u{1F1FC}");
+    // DESIGN 5 place marks: the location icon, never the flag emoji.
+    await expect(taipei).not.toContainText("\u{1F1F9}\u{1F1FC}");
+    await expect(taipei.locator("svg")).toBeVisible();
     await expect(places(page).getByRole("checkbox", { name: "Hong Kong, China" })).toBeVisible();
     await expect(places(page).getByRole("checkbox", { name: "Taiwan" })).toHaveCount(0);
 

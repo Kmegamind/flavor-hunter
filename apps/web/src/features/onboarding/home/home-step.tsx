@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Button, ErrorState, Icon, ListRow, ListSection, PlaceholderCard } from "../../../ui";
+import { Button, ErrorState, Icon, ListRow, ListSection, PlaceholderCard, PlaceMark } from "../../../ui";
 import type { OnboardingAnswers } from "../flow/answers";
 import type { StepBodyProps } from "../flow/steps";
 import { fetchPlaces, type PlaceOption, type PlaceSearch } from "./place-search";
@@ -21,14 +21,6 @@ export const SEARCH_DELAY_MS = 150;
 /** Continue needs at least one home; without one the user can only skip (AC-01-09). */
 export function homeStepCanContinue(answers: OnboardingAnswers): boolean {
   return answers.homes.length > 0;
-}
-
-function Flag({ flag }: { flag: string }) {
-  return (
-    <span aria-hidden="true" className="text-title-3">
-      {flag}
-    </span>
-  );
 }
 
 export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyProps & { search?: PlaceSearch }) {
@@ -163,7 +155,7 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
           {selected.map((p) => (
             <ListRow
               key={p.iso2}
-              leading={<Flag flag={p.flag} />}
+              leading={<PlaceMark iso2={p.iso2} flag={p.flag} className="text-title-3" />}
               title={p.displayName}
               trailing={
                 <button
@@ -194,7 +186,7 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
           {shown.map((p) => (
             <ListRow
               key={p.iso2}
-              leading={<Flag flag={p.flag} />}
+              leading={<PlaceMark iso2={p.iso2} flag={p.flag} className="text-title-3" />}
               title={p.displayName}
               selection={{ kind: "checkbox", checked: chosen.has(p.iso2), onCheckedChange: (on) => setHome(p.iso2, on) }}
             />

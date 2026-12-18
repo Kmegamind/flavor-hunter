@@ -6,6 +6,7 @@ import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
 import { Pepper } from "@phosphor-icons/react/dist/ssr/Pepper";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+import { MapPin } from "@phosphor-icons/react/dist/ssr/MapPin";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
@@ -27,6 +28,7 @@ const PHOSPHOR: Record<IconName, typeof Check> = {
   plus: Plus,
   pepper: Pepper,
   magnifyingglass: MagnifyingGlass,
+  mappin: MapPin,
   xmark: X,
 };
 

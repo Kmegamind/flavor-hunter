@@ -52,10 +52,13 @@ const findInPlaces = async (name: string) =>
 const homes = () => screen.getByTestId("homes").textContent;
 
 describe("HomeStep", () => {
-  it("lists every place as flag + name, with the table's names (AC-01-05, AC-01-06, AC-06-12)", async () => {
+  it("lists every place as place mark + name, with the table's names (AC-01-05, AC-01-06, AC-06-12)", async () => {
     render(<Harness search={fakeSearch()} />);
     const row = await findInPlaces("Chinese Taipei");
-    expect(row.textContent).toContain(TW.flag);
+    // DESIGN 5 place marks: Chinese Taipei shows the location icon, never its flag emoji.
+    expect(row.textContent).not.toContain(TW.flag);
+    expect(row.querySelector("svg")).toBeTruthy();
+    expect(within(placeList()).getByRole("checkbox", { name: "Mexico" }).textContent).toContain(MX.flag);
     expect(within(placeList()).getByRole("checkbox", { name: "Hong Kong, China" })).toBeTruthy();
     expect(within(placeList()).getAllByRole("checkbox")).toHaveLength(4);
   });

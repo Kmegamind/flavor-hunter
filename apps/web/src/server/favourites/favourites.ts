@@ -4,6 +4,7 @@ import type { FlavourVector } from "../../engine/types";
 import type { FavouriteAnswer } from "../../features/onboarding/flow/answers";
 import { tileHue, tileSeed, type FavouriteCard, type FavouritePlace } from "../../features/onboarding/favourites/card";
 import type { PlaceIndex } from "../places/places";
+import { placeHitOf } from "../search/places";
 import type { CustomDish } from "../repos/onboarding";
 import { flavourWords } from "./flavour-words";
 
@@ -72,7 +73,7 @@ function placeOf(places: PlaceIndex, code: string | null | undefined): Favourite
   const row = code ? places.byCode.get(code) : undefined;
   if (!row) return null;
   // Chinese Taipei never shows a flag emoji (DESIGN 5.15); the name stands alone.
-  return { iso2: row.iso2, displayName: row.display_name, flag: row.iso2 === "TW" ? null : row.flag_emoji };
+  return placeHitOf(row);
 }
 
 /** The rows for `favourites`, in order; null where the dish cannot be found. */

@@ -40,7 +40,9 @@ const byDisplayName = (a: PlaceRow, b: PlaceRow) => {
   return x < y ? -1 : x > y ? 1 : 0;
 };
 
-const hit = (p: PlaceRow): PlaceHit => ({ iso2: p.iso2, displayName: p.display_name, flag: p.flag_emoji });
+/** A place row as `{ iso2, displayName, flag }`, unchanged; screens show it with the UI kit's PlaceMark. */
+export const placeHitOf = (p: PlaceRow): PlaceHit => ({ iso2: p.iso2, displayName: p.display_name, flag: p.flag_emoji });
+const hit = placeHitOf;
 
 /**
  * Places matching the typed text, best first: an equal name, then a name that starts with the text, then one with
