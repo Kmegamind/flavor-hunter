@@ -7,3 +7,6 @@ Statistics scripts and notebooks. Write-ups go to `docs/research/`.
   the hand-checked `precision_sample.csv`, `precision_summary.csv` and `stats.json` are kept.
   `match.py` reads the catalog from `data/seed/catalog/`; only `near_duplicates_v2.csv` still comes from the
   backup folder outside the repo (see `docs/known-issues.md`).
+- `llm_consistency/`: LLM self-consistency study of the 17 dimensions (issue #21; report:
+  `docs/research/2026-12-18-llm-self-consistency.md`). `run.py` calls the DeepSeek API (resumable; raw replies go to
+  git-ignored `data/llm_consistency/`), `analyse.py` writes the tables in `outputs/`.
