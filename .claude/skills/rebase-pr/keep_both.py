@@ -6,7 +6,10 @@ It only acts when ALL of these hold, and otherwise exits non-zero and leaves the
   - the file is on APPEND_ONLY below;
   - the file is in conflict, with a common ancestor (not add/add);
   - every conflict hunk is a pure insertion: both sides added lines at the same spot and neither changed or
-    removed an existing line (the ancestor part of each hunk is empty).
+    removed an existing line (the ancestor part of each hunk is empty);
+  - for code files (not .md), the union has the same net bracket depth as the ancestor. Git leaves a context
+    line that both sides share (such as a closing `  },`) outside the conflict, so a union that loses it
+    would not compile (#165).
 Then it writes the union of both sides and stages the file. Standard library only (Python 3.9+).
 """
 
@@ -63,6 +66,11 @@ def only_insertions(diff3_text):
     return True
 
 
+def bracket_depth(text):
+    """Net open-minus-close count for each bracket pair, as a tuple."""
+    return tuple(text.count(o) - text.count(c) for o, c in ("()", "[]", "{}"))
+
+
 def resolve(path):
     if path not in APPEND_ONLY:
         return f"{path}: not on the append-only list; resolve it by hand or ask the owner"
@@ -74,9 +82,18 @@ def resolve(path):
 
     files = {n: blob_file(sha) for n, sha in found.items()}
     try:
-        if not only_insertions(merge_file("--diff3", files[2], files[1], files[3])):
+        diff3 = merge_file("--diff3", files[2], files[1], files[3])
+        if not only_insertions(diff3):
             return f"{path}: not append-only (a hunk changes or removes existing lines); resolve it by hand"
         merged = merge_file("--union", files[2], files[1], files[3])
+        if not path.endswith(".md"):
+            with open(files[1], errors="replace") as f:
+                base_depth = bracket_depth(f.read())
+            if bracket_depth(merged.decode(errors="replace")) != base_depth:
+                return (
+                    f"{path}: the merged file would have unbalanced brackets (git left a line both sides share, "
+                    "such as a closing `},`, outside the conflict); resolve it by hand"
+                )
     finally:
         for name in files.values():
             os.remove(name)

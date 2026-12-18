@@ -25,12 +25,14 @@ who merges from the web UI. **You never merge, and you never guess a conflict.**
 3. **For each conflicted file** (`git diff --name-only --diff-filter=U`):
    - On the append-only list below → `python3 .claude/skills/rebase-pr/keep_both.py <file>`. It keeps
      main's lines, then the PR's, and stages the file. It refuses (non-zero exit, file untouched) when a hunk
-     changes or removes an existing line.
+     changes or removes an existing line, or when an inserted block would leave unbalanced brackets.
    - Anything else, or `keep_both.py` refused → **stop.** `git rebase --abort`, then report to the owner
      (format below). Do not pick a side, do not merge the two by hand, do not push.
    - Then `GIT_EDITOR=true git rebase --continue`; repeat for each commit that conflicts.
 4. **Check the result.** `git diff origin/main --stat` must list only the PR's own files, and
-   `git grep -n '^<<<<<<<\|^>>>>>>>'` must find nothing.
+   `git grep -n '^<<<<<<<\|^>>>>>>>'` must find nothing. Then type-check or parse every resolved file before
+   continuing (`cd apps/web && npx tsc --noEmit` for `.ts`; `node --check` for `.mjs`; `python3 -m py_compile`
+   for `.py`). A merge can exit 0 and still not compile (#165). If it fails, `git rebase --abort` and report.
 5. **Re-run the checks for the files changed** (`git diff origin/main --name-only`), table below. Read the
    output; a red check means stop and report, not push.
 6. **Push.** `git push --force-with-lease origin <branch>`. Never a plain `--force`; never push to `main`.
