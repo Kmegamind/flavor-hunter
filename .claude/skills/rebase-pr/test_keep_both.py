@@ -100,6 +100,34 @@ class KeepBothTest(unittest.TestCase):
         self.assertIn("not on the append-only list", result.stderr)
         self.assertIn("<<<<<<<", read(self.repo, path))
 
+    def test_refuses_when_inserted_blocks_lose_a_shared_closing_line(self):
+        """#165: both sides add whole entries in the middle of an object; git leaves the shared `  },` outside
+        the conflict, so a plain union would drop closing lines. Refuse, or produce balanced output."""
+        base = "export const F = {\n  a: {\n    v: 1,\n  },\n  z: {\n    v: 9,\n  },\n};\n"
+
+        def entry(name):
+            return f"  {name}: {{\n    v: 5,\n  }},\n"
+
+        main_text = base.replace("  z: {", entry("b") + "  z: {")
+        pr_text = base.replace("  z: {", entry("c") + "  z: {")
+        self.conflict(HELPERS, base, main_text, pr_text)
+        result = self.keep_both(HELPERS)
+        text = read(self.repo, HELPERS)
+        if result.returncode == 0:
+            self.assertEqual(text.count("{"), text.count("}"), text)
+            self.assertIn("b: {", text)
+            self.assertIn("c: {", text)
+        else:
+            self.assertIn("<<<<<<<", text)  # untouched, still conflicted
+
+    def test_refuses_an_unbalanced_block_in_a_code_file(self):
+        base = "const F = {\n  a: 1,\n};\n"
+        self.conflict(HELPERS, base, "const F = {\n  a: 1,\n  m: {\n};\n", "const F = {\n  a: 1,\n  p: 2,\n};\n")
+        result = self.keep_both(HELPERS)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unbalanced", result.stderr)
+        self.assertIn("<<<<<<<", read(self.repo, HELPERS))
+
     def test_refuses_a_file_that_is_not_conflicted(self):
         write(self.repo, ".env.example", "A=\n")
         git(self.repo, "add", "-A")

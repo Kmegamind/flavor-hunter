@@ -1,0 +1,163 @@
+/**
+ * Issue #52, AC-08-07 (and AC-01-10): catalog dish search. Tiers follow the pipeline matcher
+ * (pipeline/src/flavor_pipeline/match/tiers.py): exact, alias, fuzzy_high (score >= 90 AND country agreement, never
+ * for Vietnamese dishes); `partial` is the type-ahead tier for a name that starts with the typed text and is never a
+ * confident match.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+// `server-only` throws outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import { buildDishIndex, MAX_DISH_RESULTS, MIN_QUERY_LENGTH, searchDishes, type DishAliasRow, type DishRow } from "./dishes";
+
+const dish = (dish_id: string, canonical_name: string, country_code: string | null, variant_label?: string): DishRow => ({
+  dish_id,
+  canonical_name,
+  variant_label: variant_label ?? null,
+  country_code,
+});
+
+const DISHES: DishRow[] = [
+  dish("EA-KR-001", "Bibimbap", "KR"),
+  dish("EA-KR-002", "Kimchi jjigae", "KR"),
+  dish("SEA-TH-001", "Pad thai", "TH"),
+  dish("SEA-VN-001", "Bun cha", "VN"),
+  dish("SEA-VN-002", "Bun bo Hue", "VN"),
+  dish("EA-CN-001", "Mapo tofu", "CN"),
+  dish("EA-CN-002", "Xiao long bao (soup dumplings)", "CN"),
+  dish("EA-TW-001", "Beef noodle soup", "TW"),
+  dish("SEA-SG-001", "Kaya toast / roti kaya", "SG"),
+  dish("EA-JP-001", "Ramen", "JP", "Tonkotsu"),
+  dish("EA-JP-002", "Ramen", "JP", "Shoyu"),
+  dish("XX-000-001", "Mystery stew", null),
+];
+
+const ALIASES: DishAliasRow[] = [
+  { dish_id: "EA-KR-001", alias: "비빔밥" },
+  { dish_id: "EA-CN-001", alias: "Mapo doufu" },
+  { dish_id: "EA-KR-002", alias: "Kimchi stew" },
+];
+
+const index = buildDishIndex(DISHES, ALIASES);
+const ids = (r: { dishId: string }[]) => r.map((x) => x.dishId);
+
+describe("searchDishes", () => {
+  it(`needs at least ${MIN_QUERY_LENGTH} characters`, () => {
+    expect(MIN_QUERY_LENGTH).toBe(2);
+    expect(searchDishes(index, "b", { homes: [] })).toEqual({ results: [], confident: false });
+    expect(searchDishes(index, "  b  ", { homes: [] })).toEqual({ results: [], confident: false });
+    expect(searchDishes(index, "!!", { homes: [] })).toEqual({ results: [], confident: false });
+    expect(searchDishes(index, "bi", { homes: [] }).results.length).toBeGreaterThan(0);
+  });
+
+  it("finds an exact name, ignoring case, accents, spacing and punctuation", () => {
+    const r = searchDishes(index, "  MAPO-TOFU ", { homes: [] });
+    expect(r.results[0]).toEqual({ dishId: "EA-CN-001", tier: "exact" });
+    expect(r.confident).toBe(true);
+    expect(searchDishes(index, "mapotofu", { homes: [] }).results[0].tier).toBe("exact");
+  });
+
+  it("finds a dish by an alias from the catalog's alias table, in any script", () => {
+    expect(searchDishes(index, "mapo doufu", { homes: [] }).results[0]).toEqual({ dishId: "EA-CN-001", tier: "alias" });
+    expect(searchDishes(index, "비빔밥", { homes: [] }).results[0]).toEqual({ dishId: "EA-KR-001", tier: "alias" });
+    expect(searchDishes(index, "kimchi stew", { homes: [] }).confident).toBe(true);
+  });
+
+  it("finds a dish by one of its own alternative names (bracket-stripped or a '/' part)", () => {
+    expect(searchDishes(index, "xiao long bao", { homes: [] }).results[0]).toEqual({
+      dishId: "EA-CN-002",
+      tier: "alias",
+    });
+    expect(searchDishes(index, "roti kaya", { homes: [] }).results[0]).toEqual({ dishId: "SEA-SG-001", tier: "alias" });
+  });
+
+  it("finds a dish by name plus variant label", () => {
+    expect(searchDishes(index, "ramen shoyu", { homes: [] }).results[0]).toEqual({ dishId: "EA-JP-002", tier: "alias" });
+  });
+
+  it("lists every variant of an exact name", () => {
+    const r = searchDishes(index, "ramen", { homes: [] });
+    expect(ids(r.results).sort()).toEqual(["EA-JP-001", "EA-JP-002"]);
+    expect(r.results.every((x) => x.tier === "exact")).toBe(true);
+  });
+
+  describe("fuzzy requires country agreement", () => {
+    it("matches a misspelling when the dish's country is one of the user's homes", () => {
+      const r = searchDishes(index, "phad thai", { homes: ["TH"] });
+      expect(r.results[0]).toEqual({ dishId: "SEA-TH-001", tier: "fuzzy_high" });
+      expect(r.confident).toBe(true);
+    });
+
+    it("does not match the same misspelling without agreement", () => {
+      expect(searchDishes(index, "phad thai", { homes: ["JP"] })).toEqual({ results: [], confident: false });
+      expect(searchDishes(index, "phad thai", { homes: [] })).toEqual({ results: [], confident: false });
+    });
+
+    it("treats Greater China (HK, MO, TW) as one, and North and South Korea as one", () => {
+      expect(searchDishes(index, "mapo tofuu", { homes: ["TW"] }).results[0]).toEqual({
+        dishId: "EA-CN-001",
+        tier: "fuzzy_high",
+      });
+      expect(searchDishes(index, "beef noodle soupp", { homes: ["CN"] }).results[0].tier).toBe("fuzzy_high");
+      expect(searchDishes(index, "kimchi jigae", { homes: ["KP"] }).results[0]).toEqual({
+        dishId: "EA-KR-002",
+        tier: "fuzzy_high",
+      });
+    });
+
+    it("needs a score of at least 90", () => {
+      // bibimbap vs bibimbop scores 87.5
+      expect(searchDishes(index, "bibimbop", { homes: ["KR"] }).results).toEqual([]);
+    });
+
+    it("never fuzzy-matches a Vietnamese dish (bun names one letter apart differ)", () => {
+      expect(searchDishes(index, "bun chaa", { homes: ["VN"] }).results).toEqual([]);
+      expect(searchDishes(index, "bun cha", { homes: ["VN"] }).results[0]).toEqual({
+        dishId: "SEA-VN-001",
+        tier: "exact",
+      });
+    });
+
+    it("never fuzzy-matches a dish with no country", () => {
+      expect(searchDishes(index, "mystery stew", { homes: ["US"] }).results[0].tier).toBe("exact");
+      expect(searchDishes(index, "mystery steww", { homes: ["US"] }).results).toEqual([]);
+    });
+  });
+
+  it("suggests names that start with the typed text, but never as a confident match", () => {
+    const r = searchDishes(index, "bun", { homes: [] });
+    expect(ids(r.results).sort()).toEqual(["SEA-VN-001", "SEA-VN-002"]);
+    expect(r.results.every((x) => x.tier === "partial")).toBe(true);
+    expect(r.confident).toBe(false);
+    // a later word of the name, and an alias, also count
+    expect(ids(searchDishes(index, "thai", { homes: [] }).results)).toEqual(["SEA-TH-001"]);
+    expect(ids(searchDishes(index, "doufu", { homes: [] }).results)).toEqual(["EA-CN-001"]);
+  });
+
+  it("ranks exact before partial and returns at most 5 results", () => {
+    const many = buildDishIndex(
+      [
+        dish("A-1", "Curry", "IN"),
+        ...Array.from({ length: 8 }, (_, i) => dish(`A-${i + 2}`, `Curry laksa ${i}`, "MY")),
+      ],
+      [],
+    );
+    const r = searchDishes(many, "curry", { homes: [] });
+    expect(MAX_DISH_RESULTS).toBe(5);
+    expect(r.results).toHaveLength(5);
+    expect(r.results[0]).toEqual({ dishId: "A-1", tier: "exact" });
+    expect(r.results.slice(1).every((x) => x.tier === "partial")).toBe(true);
+  });
+
+  it("puts dishes from the user's homes first within a tier", () => {
+    const twoCurries = buildDishIndex([dish("A-1", "Curry", "IN"), dish("A-2", "Curry", "JP")], []);
+    expect(ids(searchDishes(twoCurries, "curry", { homes: ["JP"] }).results)).toEqual(["A-2", "A-1"]);
+    expect(ids(searchDishes(twoCurries, "curry", { homes: [] }).results)).toEqual(["A-1", "A-2"]);
+  });
+
+  it("lists each dish once, under its strongest tier", () => {
+    const r = searchDishes(index, "mapo tofu", { homes: ["CN"] });
+    expect(r.results.filter((x) => x.dishId === "EA-CN-001")).toEqual([{ dishId: "EA-CN-001", tier: "exact" }]);
+  });
+});
