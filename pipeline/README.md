@@ -16,7 +16,9 @@ From the repo root, with `DATABASE_URL` set (see [Database](#database-local-post
 uv run --project pipeline flavor-pipeline all
 ```
 
-It runs fetch → stage → migrate → load → `dbt build` → data-quality report → publish, and stops at the first
+It runs fetch → stage → migrate → load → `dbt build` → data-quality report and mart exports
+(`data/staging/marts/*.csv`, byte-identical for the same inputs) → publish → run report (`data/staging/run_report.md`
+and `.json`: input manifests, output hashes, dbt exit code, publish counts, one fingerprint). It stops at the first
 failure (a failed build never publishes). Flags: `--offline` (never
 touch the network), `--refresh` (re-download raw files), `--skip-fetch` (build staging from raw files on disk).
 
