@@ -48,8 +48,8 @@ models:
                 values: [main, snack, dessert, side, small plate, seasonal]
       - name: course_group
         description: >
-          Retrieval partition (replaces the untested v2.0.2 course_group migration): `sweet` when meal_role is
-          dessert or sweet >= 0.6 (any role), else `main` for mains, else `savory_other`.
+          Retrieval partition (replaces the untested v2.0.2 course_group migration): `main` for every main
+          however sweet (#141), `sweet` for desserts and for other roles with sweet >= 0.6, else `savory_other`.
         data_tests:
           - not_null
           - accepted_values:
@@ -278,15 +278,17 @@ models:
 unit_tests:
   - name: dim_dish_course_group_partition
     description: >
-      sweet when meal_role is dessert or sweet >= 0.6 (any role); otherwise main for mains, savory_other for the
-      rest. M1 main 0.2 -> main; M2 main 0.6 -> sweet; D1 dessert 0.1 -> sweet; S1 snack 0.3 -> savory_other;
-      S2 side 0.59 -> savory_other; S3 seasonal 0.8 -> sweet.
+      Mains are always main, however sweet (owner decision 2026-12-18, #141); desserts are sweet; other roles
+      are sweet when sweet >= 0.6, else savory_other. M1 main 0.2 -> main; M2 main 0.6 -> main; M3 main 0.75 ->
+      main; D1 dessert 0.1 -> sweet; S1 snack 0.3 -> savory_other; S2 side 0.59 -> savory_other; S3 seasonal
+      0.8 -> sweet.
     model: dim_dish
     given:
       - input: ref('stg_catalog__dishes')
         rows:
           - {dish_id: M1, meal_role: main, sweet: 0.2}
           - {dish_id: M2, meal_role: main, sweet: 0.6}
+          - {dish_id: M3, meal_role: main, sweet: 0.75}
           - {dish_id: D1, meal_role: dessert, sweet: 0.1}
           - {dish_id: S1, meal_role: snack, sweet: 0.3}
           - {dish_id: S2, meal_role: side, sweet: 0.59}
@@ -307,7 +309,8 @@ unit_tests:
     expect:
       rows:
         - {dish_id: M1, course_group: main}
-        - {dish_id: M2, course_group: sweet}
+        - {dish_id: M2, course_group: main}
+        - {dish_id: M3, course_group: main}
         - {dish_id: D1, course_group: sweet}
         - {dish_id: S1, course_group: savory_other}
         - {dish_id: S2, course_group: savory_other}

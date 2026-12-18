@@ -4,7 +4,9 @@
 --
 -- course_group re-derives the v2.0.2 migration `derive_course_group` (never run on a live database) as a tested
 -- model: sweet food is compared only with sweet food, so the sweet-vs-savoury gap does not swamp every other
--- flavour difference. `sweet` = dessert, or sweet >= 0.6 in any role; `main` = other mains; `savory_other` = the rest.
+-- flavour difference. `main` = every main, however sweet (owner decision 2026-12-18, #141: sweet-leaning savoury
+-- mains such as char siu stay with mains; sweetness is carried by the `sweet` dimension); `sweet` = dessert, or
+-- sweet >= 0.6 in any other role; `savory_other` = the rest.
 {%- set sweet_threshold = 0.6 %}
 with native as (
     select
@@ -30,8 +32,8 @@ select
     c.country_code,
     c.meal_role,
     case
-        when c.meal_role = 'dessert' or c.sweet >= {{ sweet_threshold }} then 'sweet'
         when c.meal_role = 'main' then 'main'
+        when c.meal_role = 'dessert' or c.sweet >= {{ sweet_threshold }} then 'sweet'
         else 'savory_other'
     end as course_group,
     c.is_gated,
