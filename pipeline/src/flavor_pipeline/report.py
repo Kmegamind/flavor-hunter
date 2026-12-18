@@ -1,4 +1,11 @@
-"""Data-quality report of the database layer (#26, AC-11-10, AC-11-12): renders the `marts.dq_summary` mart.
+"""Reports of a pipeline run.
+
+Run report (#58, AC-11-02, AC-11-03): `write_run_report` writes run_report.json/.md into the staging folder with the
+catalog path + sha256, each source's manifest.json, the sha256 of every staging CSV and mart export, and one
+fingerprint over those hashes (two runs on the same inputs give the same fingerprint). `export_marts` writes every
+relation in the `marts` schema as CSV with rows in a fixed order, so the exports can be compared byte for byte.
+
+Data-quality report of the database layer (#26, AC-11-10, AC-11-12): renders the `marts.dq_summary` mart.
 
 Sections: "Dietary coverage" (per rule the share of each status for mains, with the `unknown` share in bold,
 and the `unknown` share per meal role), "Warnings (do not block)" (the warn checks with their failing items) and
@@ -9,11 +16,16 @@ Writes dq_summary.md and dq_summary.json next to the staging report (data/stagin
 """
 
 import argparse
+import hashlib
+import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from flavor_pipeline.io import atomic_write_text, utc_now, write_json
+from flavor_pipeline.io import atomic_write_bytes, atomic_write_text, read_manifest, sha256_file, utc_now, write_json
+
+if TYPE_CHECKING:
+    from flavor_pipeline.config import Config
 
 STATUSES = ("not_compatible", "variant_only", "unknown", "omit_on_request", "compatible")
 STATUS_LABELS = ("Not compatible", "Variant only", "Unknown", "Omit on request", "Compatible")
@@ -148,6 +160,144 @@ def write_dq_report(url: str, out_dir: Path) -> Path:
     atomic_write_text(md, render_dq_markdown(rows, run_label=f"generated {generated}"))
     write_json(out_dir / "dq_summary.json", {"generated_at": generated, "rows": rows})
     return md
+
+
+# ---------------------------------------------------------------- mart exports + run report (#58)
+
+MARTS_SCHEMA = "marts"
+MART_EXPORT_DIR = "marts"  # inside the staging folder
+SOURCES = ("worldcuisines", "wikidata")
+# Session settings that change how values are printed; pinned so the exports do not depend on server defaults.
+EXPORT_SESSION = ("set datestyle = 'ISO, YMD'", "set timezone = 'UTC'", "set intervalstyle = 'postgres'",
+                  "set extra_float_digits = 1", "set bytea_output = 'hex'")
+
+
+def export_marts(url: str, out_dir: Path) -> dict[str, dict[str, Any]]:
+    """Write every table and view in the marts schema to out_dir/<name>.csv (header, then rows sorted by their whole
+    text in byte order). CSVs of marts that no longer exist are removed. Returns {name: {rows, sha256}}."""
+    import psycopg
+    from psycopg import sql
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict[str, dict[str, Any]] = {}
+    with psycopg.connect(url) as c:
+        for stmt in EXPORT_SESSION:
+            c.execute(stmt)
+        names = [r[0] for r in c.execute(
+            "select table_name from information_schema.tables where table_schema = %s "
+            "order by table_name collate \"C\"", (MARTS_SCHEMA,)).fetchall()]
+        for name in names:
+            rel = sql.Identifier(MARTS_SCHEMA, name)
+            count = c.execute(sql.SQL("select count(*) from {}").format(rel)).fetchone()
+            q = sql.SQL("copy (select * from {} as t order by t::text collate \"C\") "
+                        "to stdout with (format csv, header)").format(rel)
+            buf = bytearray()
+            with c.cursor().copy(q) as cp:
+                for chunk in cp:
+                    buf += chunk
+            path = out_dir / f"{name}.csv"
+            atomic_write_bytes(path, bytes(buf))
+            result[name] = {"rows": count[0] if count else 0, "sha256": sha256_file(path)}
+    for old in out_dir.glob("*.csv"):
+        if old.stem not in result:
+            old.unlink()
+    return result
+
+
+def outputs_fingerprint(staging: dict[str, dict[str, Any]], marts: dict[str, dict[str, Any]] | None) -> str:
+    """sha256 over the output hashes only (no paths, no times): equal fingerprints = byte-identical outputs."""
+    key = {"staging": {k: v["sha256"] for k, v in sorted(staging.items())},
+           "marts": {k: v["sha256"] for k, v in sorted((marts or {}).items())}}
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None = None,
+                     dbt_build_exit_code: int | None = None,
+                     published: dict[str, int] | None = None) -> dict[str, Any]:
+    """Assemble the run report from what is on disk (the staging report dq_report.json, the source manifests, the
+    staging CSVs) plus the database results passed in (None when the run stopped before the database)."""
+    from flavor_pipeline.run import OUT
+
+    dq_path = cfg.staging_dir / "dq_report.json"
+    if not dq_path.exists():
+        raise FileNotFoundError(f"{dq_path} missing: build staging first (`flavor-pipeline stage`)")
+    dq = json.loads(dq_path.read_text(encoding="utf-8"))
+    staging = {}
+    for f in OUT.values():
+        p = cfg.staging_dir / f
+        staging[f] = {"rows": dq["outputs"].get(f), "sha256": sha256_file(p) if p.exists() else None}
+    return {
+        "run_id": dq["run_id"], "started_at": dq["started_at"], "finished_at": utc_now(),
+        "catalog": {"csv": dq["inputs"].get("catalog_csv"),
+                    "countries_json": dq["inputs"].get("catalog_countries_json")},
+        "sources": {name: read_manifest(cfg.external_dir / name) for name in SOURCES},
+        "fetch_failures": dq.get("fetch_failures", []),
+        "staging": staging,
+        "marts": marts,
+        "dbt_build_exit_code": dbt_build_exit_code,
+        "published": published,
+        "outputs_sha256": outputs_fingerprint(staging, marts),
+    }
+
+
+def _hash_table(title: str, files: dict[str, dict[str, Any]]) -> list[str]:
+    out = [f"## {title}", "", "| File | Rows | sha256 |", "|---|---:|---|"]
+    for name, m in files.items():
+        rows = "" if m["rows"] is None else f"{m['rows']:,}"
+        out.append(f"| {name} | {rows} | `{m['sha256']}` |")
+    return [*out, ""]
+
+
+def render_run_report_markdown(rep: dict[str, Any]) -> str:
+    out = [f"# Run report · run {rep['run_id']}", "",
+           f"Started {rep['started_at']} · finished {rep['finished_at']}", "",
+           f"Outputs fingerprint: `{rep['outputs_sha256']}` (sha256 over the staging and mart hashes; two runs on "
+           "the same inputs give the same value)", "", "## Catalog", ""]
+    for key, label in (("csv", "Catalog CSV"), ("countries_json", "Catalog country codes")):
+        m = rep["catalog"][key] or {}
+        rows = f" · {m['rows']:,} rows" if m.get("rows") is not None else ""
+        out.append(f"- **{label}**: `{m.get('path')}` ({m.get('origin')}{rows}) · sha256 `{m.get('sha256')}`")
+    out += ["", "## Sources", ""]
+    for name, m in rep["sources"].items():
+        out += [f"### {name}", ""]
+        if m is None:
+            out += ["Its folder has no manifest.json: the raw files were not fetched by the pipeline.", ""]
+            continue
+        out += [f"- URL: {m.get('source_url')}", f"- Licence: {m.get('licence')}",
+                f"- Manifest written: {m.get('manifest_written_at')}", "",
+                "| File | Rows | sha256 | Fetched | Origin |", "|---|---:|---|---|---|"]
+        for f in m.get("files", []):
+            rows = "" if f.get("rows") is None else f"{f['rows']:,}"
+            out.append(f"| {f['name']} | {rows} | `{f['sha256']}` | {f.get('fetched_at')} | {f.get('origin')} |")
+        out.append("")
+    if rep["fetch_failures"]:
+        out += ["## Fetch failures", "", "| Source | Group | Fallback |", "|---|---|---|"]
+        out += [f"| {f['source']} | {f['group']} | {f['fallback']} |" for f in rep["fetch_failures"]]
+        out.append("")
+    out += _hash_table("Staging outputs", rep["staging"])
+    if rep["marts"] is None:
+        out += ["## Mart exports", "", "Not built in this run (it stopped before the database).", ""]
+    else:
+        out += _hash_table(f"Mart exports ({MART_EXPORT_DIR}/)", rep["marts"])
+    out += ["## Database", "", f"- dbt build exit code: {rep['dbt_build_exit_code']}"]
+    if rep["published"]:
+        out.append(f"- Published: {len(rep['published'])} app tables, {sum(rep['published'].values()):,} rows")
+    else:
+        out.append("- Published: no")
+    return "\n".join(out) + "\n"
+
+
+def write_run_report(cfg: "Config", **results: Any) -> Path:
+    """Write run_report.json + run_report.md into the staging folder (and a copy under reports/). Returns the .md
+    path. Keyword arguments are the database results taken by `build_run_report`."""
+    rep = build_run_report(cfg, **results)
+    md = render_run_report_markdown(rep)
+    s = cfg.staging_dir
+    write_json(s / "run_report.json", rep)
+    atomic_write_text(s / "run_report.md", md)
+    write_json(s / "reports" / f"run_{rep['run_id']}.json", rep)
+    atomic_write_text(s / "reports" / f"run_{rep['run_id']}.md", md)
+    return s / "run_report.md"
 
 
 def main(argv: list[str] | None = None) -> int:
