@@ -65,8 +65,17 @@ describe("two-user isolation", () => {
       const from = (client: SupabaseClient) => client.schema(schema).from(name);
 
       // Fresh rows for A and B before every test, written as the database owner (bypasses RLS).
+      // A child table's fixture first resets the parent rows it points at (deleting them also deletes its rows).
       beforeEach(async () => {
         await deleteTestUserRows(db, table);
+        for (const user of [A, B]) {
+          for (const parent of fixture.parents?.(user) ?? []) {
+            const [pSchema, pName] = parent.table.split(".");
+            const pTable: UserTable = { schema: pSchema, name: pName, qualified: parent.table };
+            await deleteTestUserRows(db, pTable, [user]);
+            await insertAsOwner(db, pTable, parent.row);
+          }
+        }
         await insertAsOwner(db, table, fixture.row(A));
         await insertAsOwner(db, table, fixture.row(B));
       });
