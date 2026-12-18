@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
                                            "catalog tables (one transaction; nothing written if a test fails)")
     p_all = sub.add_parser("all", help="end to end: fetch -> stage -> migrate -> load -> dbt build -> "
-                                       "data-quality report -> publish")
+                                       "data-quality report + mart exports -> publish -> run report")
     p_exp = sub.add_parser("export-catalog",
                            help="write the published catalog (dim_dish + dish_dietary marts) as JSON for the "
                                 "web app's 8,192 rule-set eligibility test")
@@ -70,12 +70,14 @@ def _fetch_ok(failures: list[dict]) -> bool:
 
 def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback."""
+    from flavor_pipeline.report import write_run_report
     from flavor_pipeline.run import run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch)
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
+    print(f"run report written to {write_run_report(cfg)}")
     if not _fetch_ok(rep.fetch_failures):
         print(f"error: staging is incomplete for {rep.incomplete_sources}; re-run to retry the failed groups",
               file=sys.stderr)
@@ -103,13 +105,14 @@ def _load(url: str, cfg: Config) -> None:
         print(f"  {table:<{w}} {n:>8,}")
 
 
-def _publish(url: str, gates_exit_code: int) -> None:
+def _publish(url: str, gates_exit_code: int) -> dict[str, int]:
     from flavor_pipeline import publish as pub
 
     counts = pub.publish(url, gates_exit_code=gates_exit_code)
     print(f"publish: {len(counts)} app tables replaced, {sum(counts.values()):,} rows (counts match the marts)")
     for line in pub.format_counts(counts):
         print(line)
+    return counts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -167,8 +170,8 @@ def main(argv: list[str] | None = None) -> int:
             print("== 2/2 publish")
             _publish(url, gates_exit_code=code)
             return 0
-        # all
-        from flavor_pipeline.report import write_dq_report
+        # all: every layer, every dbt test, both reports, the mart exports and publish; no manual step (AC-11-01)
+        from flavor_pipeline import report as rpt
 
         print("== 1/6 fetch + stage")
         if not _stage(cfg, args, skip_fetch=args.skip_fetch):
@@ -182,11 +185,16 @@ def main(argv: list[str] | None = None) -> int:
         code = run_dbt(["build"], url)
         if code != 0:
             print(f"dbt build failed (exit {code}): stopped before publish, the app tables were not touched")
+            print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code)}")
             return code
-        print("== 5/6 data-quality report")
-        print(f"report written to {write_dq_report(url, cfg.staging_dir)}")
+        print("== 5/6 data-quality report + mart exports")
+        print(f"report written to {rpt.write_dq_report(url, cfg.staging_dir)}")
+        marts = rpt.export_marts(url, cfg.staging_dir / rpt.MART_EXPORT_DIR)
+        print(f"{len(marts)} marts exported to {cfg.staging_dir / rpt.MART_EXPORT_DIR} (rows sorted, byte-stable)")
         print("== 6/6 publish")
-        _publish(url, gates_exit_code=code)
+        published = _publish(url, gates_exit_code=code)
+        print(f"run report written to "
+              f"{rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published)}")
         print("all steps passed")
         return 0
     except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError) as e:

@@ -110,7 +110,7 @@ export const TODAY_CONSTANTS = {
   minHomeCountryDishes: 3,
 } as const;
 
-const ALLOWED_ROLES: Readonly<Record<Hunger, ReadonlySet<MealRole>>> = {
+export const ALLOWED_ROLES: Readonly<Record<Hunger, ReadonlySet<MealRole>>> = {
   peckish: new Set<MealRole>(["main", "snack", "small plate"]),
   hungry: new Set<MealRole>(["main"]),
   starving: new Set<MealRole>(["main"]),
@@ -145,7 +145,7 @@ function better(segment: Segment) {
 }
 
 /** Home countries, plus the cuisine regions of homes whose country has too few catalog dishes. */
-function homeMatcher(homes: readonly TodayHome[], catalog: readonly Dish[]): (dish: Dish) => boolean {
+export function homeMatcher(homes: readonly TodayHome[], catalog: readonly Dish[]): (dish: Dish) => boolean {
   const countries = new Set(homes.map((h) => h.countryCode));
   const perCountry = new Map<string, number>();
   for (const d of catalog) {

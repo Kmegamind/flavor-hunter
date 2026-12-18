@@ -65,7 +65,7 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 | `apps/web` | `npm run dev` | Dev server at http://localhost:3000 |
 | `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI) |
 | repo root | `uv run --project pipeline flavor-pipeline run` | Fetch (or reuse) raw sources and write staging + data-quality report to `data/staging/` (`--offline`, `--refresh`) |
-| repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` → data-quality report → publish to the app catalog tables and engine config (`--offline`, `--refresh`, `--skip-fetch`); needs `DATABASE_URL` |
+| repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` → data-quality report and mart exports → publish to the app catalog tables and engine config → run report in `data/staging/` (`--offline`, `--refresh`, `--skip-fetch`); needs `DATABASE_URL` |
 | repo root | `uv run --project pipeline flavor-pipeline migrate` · `load` · `dbt build` · `publish` | The database steps one at a time |
 | repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |

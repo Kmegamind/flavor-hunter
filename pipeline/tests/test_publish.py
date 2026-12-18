@@ -226,6 +226,10 @@ def steps(monkeypatch):
     monkeypatch.setattr(cli, "_load", lambda url, cfg: calls.append("load"))
     monkeypatch.setattr("flavor_pipeline.report.write_dq_report",
                         lambda url, out: calls.append("report") or out / "dq_summary.md")
+    monkeypatch.setattr("flavor_pipeline.report.export_marts", lambda url, out: calls.append("export marts") or {})
+    monkeypatch.setattr("flavor_pipeline.report.write_run_report",
+                        lambda cfg, **kw: calls.append(f"run report(dbt={kw['dbt_build_exit_code']})")
+                        or cfg.staging_dir / "run_report.md")
 
     def fake_publish(url, gates_exit_code):
         calls.append(f"publish({gates_exit_code})")
@@ -238,10 +242,11 @@ def steps(monkeypatch):
 def test_all_ends_with_the_report_and_publish(steps, monkeypatch):
     monkeypatch.setattr("flavor_pipeline.dbt.run_dbt", lambda args, url: steps.append("dbt " + " ".join(args)) or 0)
     assert cli.main(["all", "--skip-fetch", "--database-url", "postgresql://u@h/d"]) == 0
-    assert steps == ["stage", "migrate", "load", "dbt build", "report", "publish(0)"]
+    assert steps == ["stage", "migrate", "load", "dbt build", "report", "export marts", "publish(0)",
+                     "run report(dbt=0)"]
 
 
 def test_all_does_not_publish_after_a_failed_build(steps, monkeypatch):
     monkeypatch.setattr("flavor_pipeline.dbt.run_dbt", lambda args, url: steps.append("dbt " + " ".join(args)) or 1)
     assert cli.main(["all", "--skip-fetch", "--database-url", "postgresql://u@h/d"]) == 1
-    assert steps == ["stage", "migrate", "load", "dbt build"]
+    assert steps == ["stage", "migrate", "load", "dbt build", "run report(dbt=1)"]
