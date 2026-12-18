@@ -1,0 +1,154 @@
+{
+  "runs": {
+    "paraphrase": {
+      "records": 100,
+      "ok_dishes": 100,
+      "failed_records": 0,
+      "parse_retries": 0,
+      "null_values": 0,
+      "models_returned": [
+        "deepseek-flash"
+      ],
+      "system_fingerprints": [
+        "73542ed2c8053d571c85d712aa4ac397"
+      ],
+      "prompt_hashes": [
+        "bbb5bea79413bda68ab3dc86307bc740cee5ebdfd7efa057e05230c559007950"
+      ],
+      "params": {
+        "temperature": 1.0,
+        "max_tokens": 800,
+        "response_format": {
+          "type": "json_object"
+        },
+        "thinking": {
+          "type": "disabled"
+        },
+        "stream": false
+      },
+      "usage": {
+        "prompt_tokens": 153449,
+        "completion_tokens": 18134,
+        "total_tokens": 171583,
+        "prompt_cache_hit_tokens": 118144,
+        "prompt_cache_miss_tokens": 35305
+      },
+      "cost_usd_peak_upper_bound": 0.0331,
+      "first_timestamp": "2026-12-18T05:31:16.878983+00:00",
+      "last_timestamp": "2026-12-18T05:31:36.923250+00:00"
+    },
+    "run1": {
+      "records": 100,
+      "ok_dishes": 100,
+      "failed_records": 0,
+      "parse_retries": 0,
+      "null_values": 0,
+      "models_returned": [
+        "deepseek-flash"
+      ],
+      "system_fingerprints": [
+        "73542ed2c8053d571c85d712aa4ac397"
+      ],
+      "prompt_hashes": [
+        "c976954f8a227284bf8a809a9a697d7e629663b4de5c4c13426de6889d609b75"
+      ],
+      "params": {
+        "temperature": 1.0,
+        "max_tokens": 800,
+        "response_format": {
+          "type": "json_object"
+        },
+        "thinking": {
+          "type": "disabled"
+        },
+        "stream": false
+      },
+      "usage": {
+        "prompt_tokens": 145249,
+        "completion_tokens": 17903,
+        "total_tokens": 163152,
+        "prompt_cache_hit_tokens": 128000,
+        "prompt_cache_miss_tokens": 17249
+      },
+      "cost_usd_peak_upper_bound": 0.0274,
+      "first_timestamp": "2026-12-18T05:30:23.105938+00:00",
+      "last_timestamp": "2026-12-18T05:30:40.685319+00:00"
+    },
+    "run2": {
+      "records": 100,
+      "ok_dishes": 100,
+      "failed_records": 0,
+      "parse_retries": 0,
+      "null_values": 0,
+      "models_returned": [
+        "deepseek-flash"
+      ],
+      "system_fingerprints": [
+        "73542ed2c8053d571c85d712aa4ac397"
+      ],
+      "prompt_hashes": [
+        "c976954f8a227284bf8a809a9a697d7e629663b4de5c4c13426de6889d609b75"
+      ],
+      "params": {
+        "temperature": 1.0,
+        "max_tokens": 800,
+        "response_format": {
+          "type": "json_object"
+        },
+        "thinking": {
+          "type": "disabled"
+        },
+        "stream": false
+      },
+      "usage": {
+        "prompt_tokens": 145249,
+        "completion_tokens": 17870,
+        "total_tokens": 163119,
+        "prompt_cache_hit_tokens": 128000,
+        "prompt_cache_miss_tokens": 17249
+      },
+      "cost_usd_peak_upper_bound": 0.0274,
+      "first_timestamp": "2026-12-18T05:30:41.656210+00:00",
+      "last_timestamp": "2026-12-18T05:30:57.599661+00:00"
+    },
+    "run3": {
+      "records": 100,
+      "ok_dishes": 100,
+      "failed_records": 0,
+      "parse_retries": 0,
+      "null_values": 0,
+      "models_returned": [
+        "deepseek-flash"
+      ],
+      "system_fingerprints": [
+        "73542ed2c8053d571c85d712aa4ac397"
+      ],
+      "prompt_hashes": [
+        "c976954f8a227284bf8a809a9a697d7e629663b4de5c4c13426de6889d609b75"
+      ],
+      "params": {
+        "temperature": 1.0,
+        "max_tokens": 800,
+        "response_format": {
+          "type": "json_object"
+        },
+        "thinking": {
+          "type": "disabled"
+        },
+        "stream": false
+      },
+      "usage": {
+        "prompt_tokens": 145249,
+        "completion_tokens": 17936,
+        "total_tokens": 163185,
+        "prompt_cache_hit_tokens": 128000,
+        "prompt_cache_miss_tokens": 17249
+      },
+      "cost_usd_peak_upper_bound": 0.0275,
+      "first_timestamp": "2026-12-18T05:30:58.654406+00:00",
+      "last_timestamp": "2026-12-18T05:31:15.904425+00:00"
+    }
+  },
+  "n_boot": 2000,
+  "seed": 20261218
+}

@@ -65,3 +65,6 @@ analysis/wikidata_overlap/wd_items_clean.csv
 
 # --- Pipeline staging outputs and data-quality reports (regenerable; contain external names) ---
 data/staging/
+
+# --- LLM self-consistency study raw outputs (model replies; regenerable with analysis/llm_consistency/run.py) ---
+data/llm_consistency/
