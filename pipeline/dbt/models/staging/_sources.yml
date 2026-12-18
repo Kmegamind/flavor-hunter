@@ -25,3 +25,7 @@ sources:
         description: ISO 3166 alpha-2 codes used by any source, with display names.
       - name: country_label_map
         description: How each raw country label was mapped.
+      - name: ingredient_lexicon
+        description: >
+          Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
+          may-contain terms, exceptions, skip synonyms, numbing terms. Matching rules: the file's `matching` field.

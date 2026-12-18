@@ -1,0 +1,191 @@
+version: 2
+
+# Derived dietary statuses (#16; docs/features/07-dietary-safety.md AC-07-08/09, 11-data-model.md AC-11-13/14).
+# Safety stance: derivation only fills `unknown`. Ingredient evidence can only set `not_compatible`; `compatible`
+# comes only from a definition (implied, Q26) and only when the dish's ingredient structure is fully known and no
+# ingredient or hidden-risk note matches the rule's lexicon at all (term, hidden form or may-contain, optional or
+# not). A labelled status other than `unknown` is never changed here: conflicts are listed in
+# int_dietary_contradictions for the owner to review.
+# Invariants: pipeline/dbt/tests/dietary/. Parity with the Python matcher on the full catalog:
+# pipeline/tests/test_dietary_derived.py.
+
+models:
+  - name: int_dietary_ingredient_hits
+    description: >
+      Lexicon matches per dish: one row per grammar ingredient (origin `grammar`) or hidden-ingredient-risk note
+      (origin `risks`) and rule whose lexicon matches it. `match_class` = `definite` when a term or hidden form
+      matches, else `may_contain`. Exceptions (e.g. `oyster mushroom`) shield the terms inside them.
+    columns:
+      - name: dish_id
+        data_tests: [not_null]
+      - name: origin
+        data_tests:
+          - accepted_values:
+              arguments: {values: [grammar, risks]}
+      - name: rule_key
+        description: Lexicon rule key (veg, vegan, gluten, dairy, ..., shellfish, egg, soy).
+        data_tests: [not_null]
+      - name: ingredient
+        description: Ingredient text as written in the grammar (or the risk note).
+      - name: is_optional
+        description: 'True only when the grammar item has `"optional": true`; anything else counts as required.'
+      - name: match_class
+        data_tests:
+          - accepted_values:
+              arguments: {values: [definite, may_contain]}
+      - name: matched_terms
+        description: Lexicon terms that matched, sorted.
+
+  - name: int_dietary_derived
+    description: >
+      Final dietary status per dish and rule (13 rows per dish) before LLM labelling of shellfish, egg and soy.
+      `source`: `label` (catalog value, unchanged), `ingredients` (a required grammar ingredient matches the
+      rule's lexicon: `not_compatible`, shellfish/egg/soy only), `implied` (follows from a definition:
+      vegan compatible => dairy, egg, shellfish compatible; vegetarian compatible => shellfish compatible; legacy
+      fish compatible, which meant no fish and no shellfish => shellfish compatible). The fish rule keeps the
+      legacy fish status (Q11).
+    columns:
+      - name: dish_id
+        data_tests: [not_null]
+      - name: rule
+        data_tests: [not_null]
+      - name: status
+        data_tests: [not_null]
+      - name: source
+        data_tests:
+          - accepted_values:
+              arguments: {values: [label, ingredients, implied]}
+      - name: derived_from
+        description: >
+          label: the catalog column; ingredients: the matching ingredients; implied: the rule(s) it follows from,
+          comma-separated (e.g. `fish_free, vegan`).
+        data_tests: [not_null]
+      - name: labelled_status
+        description: The catalog status before derivation.
+      - name: implied_from
+        description: Rules whose `compatible` would imply this one, whether or not it was applied.
+      - name: is_implied_blocked
+        description: An implication existed but was not applied (a lexicon match, or the structure is unknown).
+      - name: is_structure_known
+        description: The grammar lists at least one ingredient and every item names one.
+
+  - name: int_dietary_contradictions
+    description: >
+      Catalog labels that disagree with ingredient evidence or with a definition, for owner review (never
+      corrected automatically). kind: `label_vs_ingredient` (labelled compatible, but a required grammar
+      ingredient matches the rule's lexicon), `implied_vs_label` (a definition implies compatible, the label says
+      otherwise), `implied_vs_ingredient` (a definition implies compatible, a required ingredient says not),
+      `implied_blocked` (a definition implies compatible, but an optional / may-contain ingredient or a risk note
+      matches, so the status stays unknown).
+    columns:
+      - name: kind
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [label_vs_ingredient, implied_vs_label, implied_vs_ingredient, implied_blocked]
+
+  - name: int_dietary_derived_report
+    description: Counts per rule before (catalog label) and after derivation, by source; feeds the run report.
+    columns:
+      - name: rule
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: hits_shrimp_paste_exceptions_and_plurals
+    description: >
+      shrimp paste is a definite shellfish match; oyster mushroom is shielded by its exception; rice noodles are
+      shielded from egg's may-contain `noodle`; egg noodles are definite egg; Tofu (firm) is soy after
+      normalisation; an accented, plural term matches; risk notes are matched too.
+    model: int_dietary_ingredient_hits
+    given:
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, hidden_ingredient_risks: null,
+             flavour_grammar: '{"base": [{"ingredient": "Shrimp paste"}], "body": [{"ingredient": "oyster mushroom"}], "accent": [{"ingredient": "Rice noodles"}]}'}
+          - {dish_id: B, hidden_ingredient_risks: 'may contain Crevettes séchées',
+             flavour_grammar: '{"base": [{"ingredient": "egg noodles", "optional": true}], "body": [{"ingredient": "Tofu (firm)"}], "accent": [{"ingredient": "Crème"}]}'}
+      - input: source('raw', 'ingredient_lexicon')
+        rows:
+          - {kind: term, key: shellfish, term: shrimp}
+          - {kind: hidden_form, key: shellfish, term: shrimp paste}
+          - {kind: term, key: shellfish, term: oyster}
+          - {kind: exception, key: shellfish, term: oyster mushroom}
+          - {kind: term, key: shellfish, term: crevette}
+          - {kind: term, key: egg, term: egg}
+          - {kind: may_contain, key: egg, term: noodle}
+          - {kind: exception, key: egg, term: rice noodle}
+          - {kind: term, key: soy, term: tofu}
+          - {kind: term, key: dairy, term: creme}
+          - {kind: skip_synonym, key: shrimp, term: prawn}
+    expect:
+      rows:
+        - {dish_id: A, origin: grammar, ingredient: Shrimp paste, rule_key: shellfish, is_optional: false, match_class: definite}
+        - {dish_id: B, origin: grammar, ingredient: egg noodles, rule_key: egg, is_optional: true, match_class: definite}
+        - {dish_id: B, origin: grammar, ingredient: Tofu (firm), rule_key: soy, is_optional: false, match_class: definite}
+        - {dish_id: B, origin: grammar, ingredient: Crème, rule_key: dairy, is_optional: false, match_class: definite}
+        - {dish_id: B, origin: risks, ingredient: may contain Crevettes séchées, rule_key: shellfish, is_optional: false, match_class: definite}
+
+  - name: derived_ingredients_implied_and_legacy_fish
+    description: >
+      A: shrimp paste => shellfish not_compatible (ingredients). B: vegan compatible => dairy, egg, shellfish
+      compatible (implied, from vegan); soy has no implication and stays unknown. C: legacy fish compatible =>
+      shellfish compatible (implied, from fish_free); fish keeps the legacy status. D: vegan compatible but a
+      required egg => egg not_compatible; dairy labelled not_compatible stays. E: vegetarian compatible but an
+      optional shrimp => shellfish stays unknown. F: fish compatible but no ingredient structure => unknown.
+    model: int_dietary_derived
+    given:
+      - input: ref('stg_catalog__dietary')
+        # status is the enum public.dietary_status, which dict rows cannot cast
+        format: sql
+        rows: |
+          select 'A'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+          union all select 'A'::text as dish_id, 'soy_free'::text as rule, 'unknown'::public.dietary_status as status, 'soy_status'::text as source_column
+          union all select 'B'::text as dish_id, 'vegan'::text as rule, 'compatible'::public.dietary_status as status, 'vegan_status'::text as source_column
+          union all select 'B'::text as dish_id, 'dairy_free'::text as rule, 'unknown'::public.dietary_status as status, 'dairy_status'::text as source_column
+          union all select 'B'::text as dish_id, 'egg_free'::text as rule, 'unknown'::public.dietary_status as status, 'egg_status'::text as source_column
+          union all select 'B'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+          union all select 'B'::text as dish_id, 'soy_free'::text as rule, 'unknown'::public.dietary_status as status, 'soy_status'::text as source_column
+          union all select 'C'::text as dish_id, 'fish_free'::text as rule, 'compatible'::public.dietary_status as status, 'fish_status'::text as source_column
+          union all select 'C'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+          union all select 'D'::text as dish_id, 'vegan'::text as rule, 'compatible'::public.dietary_status as status, 'vegan_status'::text as source_column
+          union all select 'D'::text as dish_id, 'dairy_free'::text as rule, 'not_compatible'::public.dietary_status as status, 'dairy_status'::text as source_column
+          union all select 'D'::text as dish_id, 'egg_free'::text as rule, 'unknown'::public.dietary_status as status, 'egg_status'::text as source_column
+          union all select 'E'::text as dish_id, 'vegetarian'::text as rule, 'compatible'::public.dietary_status as status, 'veg_status'::text as source_column
+          union all select 'E'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+          union all select 'F'::text as dish_id, 'fish_free'::text as rule, 'compatible'::public.dietary_status as status, 'fish_status'::text as source_column
+          union all select 'F'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: A, flavour_grammar: '{"base": [{"ingredient": "shrimp paste"}]}'}
+          - {dish_id: B, flavour_grammar: '{"base": [{"ingredient": "rice"}], "body": [], "accent": [{"ingredient": "lime"}]}'}
+          - {dish_id: C, flavour_grammar: '{"base": [{"ingredient": "beef"}]}'}
+          - {dish_id: D, flavour_grammar: '{"base": [{"ingredient": "egg"}]}'}
+          - {dish_id: E, flavour_grammar: '{"base": [{"ingredient": "rice"}], "accent": [{"ingredient": "dried shrimp", "optional": true}]}'}
+          - {dish_id: F, flavour_grammar: null}
+      - input: ref('int_dietary_ingredient_hits')
+        # matched_terms is text[], which dict rows cannot cast
+        format: sql
+        rows: |
+          select 'A'::text as dish_id, 'grammar'::text as origin, 'base'::text as grammar_part, 1::bigint as position, 'shrimp paste'::text as ingredient, false as is_optional, 'shellfish'::text as rule_key, 'definite'::text as match_class, array['shrimp', 'shrimp paste']::text[] as matched_terms
+          union all select 'D', 'grammar', 'base', 1, 'egg', false, 'egg', 'definite', array['egg']::text[]
+          union all select 'E', 'grammar', 'accent', 1, 'dried shrimp', true, 'shellfish', 'definite', array['shrimp']::text[]
+    expect:
+      # status is the enum public.dietary_status, which dict rows cannot cast; sql rows need every column
+      format: sql
+      rows: |
+        select 'A'::text as dish_id, 'shellfish_free'::text as rule, 'not_compatible'::public.dietary_status as status, 'ingredients'::text as source, 'shrimp paste'::text as derived_from, 'unknown'::public.dietary_status as labelled_status, null::text as implied_from, false as is_implied_blocked, true as is_structure_known, 'shrimp paste'::text as required_hits, true as has_any_lexicon_hit
+        union all select 'A', 'soy_free', 'unknown', 'label', 'soy_status', 'unknown', null, false, true, null, false
+        union all select 'B', 'vegan', 'compatible', 'label', 'vegan_status', 'compatible', null, false, true, null, false
+        union all select 'B', 'dairy_free', 'compatible', 'implied', 'vegan', 'unknown', 'vegan', false, true, null, false
+        union all select 'B', 'egg_free', 'compatible', 'implied', 'vegan', 'unknown', 'vegan', false, true, null, false
+        union all select 'B', 'shellfish_free', 'compatible', 'implied', 'vegan', 'unknown', 'vegan', false, true, null, false
+        union all select 'B', 'soy_free', 'unknown', 'label', 'soy_status', 'unknown', null, false, true, null, false
+        union all select 'C', 'fish_free', 'compatible', 'label', 'fish_status', 'compatible', null, false, true, null, false
+        union all select 'C', 'shellfish_free', 'compatible', 'implied', 'fish_free', 'unknown', 'fish_free', false, true, null, false
+        union all select 'D', 'vegan', 'compatible', 'label', 'vegan_status', 'compatible', null, false, true, null, false
+        union all select 'D', 'dairy_free', 'not_compatible', 'label', 'dairy_status', 'not_compatible', 'vegan', false, true, null, false
+        union all select 'D', 'egg_free', 'not_compatible', 'ingredients', 'egg', 'unknown', 'vegan', true, true, 'egg', true
+        union all select 'E', 'vegetarian', 'compatible', 'label', 'veg_status', 'compatible', null, false, true, null, false
+        union all select 'E', 'shellfish_free', 'unknown', 'label', 'shellfish_status', 'unknown', 'vegetarian', true, true, null, true
+        union all select 'F', 'fish_free', 'compatible', 'label', 'fish_status', 'compatible', null, false, false, null, false
+        union all select 'F', 'shellfish_free', 'unknown', 'label', 'shellfish_status', 'unknown', 'fish_free', true, false, null, false
