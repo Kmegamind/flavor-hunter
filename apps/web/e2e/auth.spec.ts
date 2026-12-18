@@ -140,6 +140,17 @@ test.describe("email link against the local stack", () => {
     });
     expect(profile).toEqual([{ onboarding_completed_at: null }]);
 
+    // The callback logged sign_up_completed (feature 09 analytics) with the method and nothing personal.
+    const events = await withDb(async (db) => {
+      const { rows } = await db.query(
+        `select e.event_name, e.props from public.app_events e join auth.users u on u.id = e.user_id
+          where u.email = $1 order by e.server_ts`,
+        [email],
+      );
+      return rows;
+    });
+    expect(events).toEqual([{ event_name: "sign_up_completed", props: { method: "email" } }]);
+
     // Signed in: the welcome screen sends the user on; signed-out pages are not shown again.
     await page.goto("/welcome");
     await expect(page).toHaveURL(/\/onboarding$/);
@@ -160,6 +171,15 @@ test.describe("email link against the local stack", () => {
     await requestLink(page, email);
     await page.goto(await linkFromMail(email));
     await expect(page).toHaveURL(/\/today$/);
+    const names = await withDb(async (db) => {
+      const { rows } = await db.query<{ event_name: string }>(
+        `select e.event_name from public.app_events e join auth.users u on u.id = e.user_id
+          where u.email = $1 order by e.server_ts`,
+        [email],
+      );
+      return rows.map((r) => r.event_name);
+    });
+    expect(names).toEqual(["sign_up_completed", "sign_in"]);
   });
 
   test("an expired link shows 'That link has expired. Send a new one.' and the user can retry (AC-09-02, AC-09-04)", async ({

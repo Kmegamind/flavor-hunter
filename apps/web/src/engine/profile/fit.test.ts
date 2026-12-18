@@ -59,14 +59,33 @@ describe("tasteFit", () => {
     expect(near).toBeGreaterThan(far);
   });
 
-  it.each(["hardness", "elasticity", "serving_temp", "bitter"] as const)(
-    "ignores %s under the default config (no weight)",
-    (dim) => {
-      const a = tasteFit(profile, flavour({ [dim]: 0 }), DEFAULT_ENGINE_CONFIG);
-      const b = tasteFit(profile, flavour({ [dim]: 1 }), DEFAULT_ENGINE_CONFIG);
-      expect(a).toBe(b);
-    },
-  );
+  it.each(["serving_temp", "bitter"] as const)("ignores %s under the default config (no weight)", (dim) => {
+    const a = tasteFit(profile, flavour({ [dim]: 0 }), DEFAULT_ENGINE_CONFIG);
+    const b = tasteFit(profile, flavour({ [dim]: 1 }), DEFAULT_ENGINE_CONFIG);
+    expect(a).toBe(b);
+  });
+
+  describe.each(["hardness", "elasticity"] as const)("%s under the default config (issue 152)", (dim) => {
+    it("is binned: it ranks by bin centre, never by fine value", () => {
+      expect(rankingValue(dim, 0.2, DEFAULT_ENGINE_CONFIG)).toBeCloseTo(0.175, 10);
+      expect(rankingValue(dim, 0.5, DEFAULT_ENGINE_CONFIG)).toBeCloseTo(0.5, 10);
+      expect(rankingValue(dim, 0.9, DEFAULT_ENGINE_CONFIG)).toBeCloseTo(0.825, 10);
+    });
+
+    it("does not separate two dishes in the same bin", () => {
+      for (const [a, b] of [[0.36, 0.64], [0.0, 0.34], [0.65, 1]]) {
+        expect(tasteFit(profile, flavour({ [dim]: a }), DEFAULT_ENGINE_CONFIG)).toBe(
+          tasteFit(profile, flavour({ [dim]: b }), DEFAULT_ENGINE_CONFIG),
+        );
+      }
+    });
+
+    it("does separate two dishes in different bins", () => {
+      const a = tasteFit(profile, flavour({ [dim]: 0.5 }), DEFAULT_ENGINE_CONFIG)!;
+      const b = tasteFit(profile, flavour({ [dim]: 0.9 }), DEFAULT_ENGINE_CONFIG)!;
+      expect(a).not.toBe(b);
+    });
+  });
 
   it("stays between 0 and 1", () => {
     for (const x of [0, 0.25, 0.5, 0.75, 1]) {

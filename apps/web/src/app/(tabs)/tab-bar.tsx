@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { TabIcon } from "./tab-icons";
+import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
+
+/**
+ * The tab bar (DESIGN 5.1, UITabBar): fixed to the bottom, `--color-bar` with backdrop blur and a top hairline,
+ * three equal items (icon above a caption-2 label). The selected tab is tint with a filled icon and
+ * `aria-current="page"`; the others are secondary with outline icons. Items are centred in the readable width.
+ *
+ * A tab in `badged` shows the badge: an 8 px Mango dot at the icon's top-trailing corner, no number, and the tab's
+ * accessible name gains ", new" (set as aria-label: hidden text in a separate element would read "My Taste , new").
+ */
+export function TabBar({ badged = [] }: { badged?: readonly TabId[] }) {
+  const pathname = usePathname();
+  return (
+    <nav
+      aria-label="Tabs"
+      className="fixed inset-x-0 bottom-0 z-10 border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar"
+    >
+      <ul className="mx-auto flex h-tabbar max-w-readable">
+        {TABS.map((tab) => {
+          const selected = isTabSelected(pathname, tab.href);
+          const badge = badged.includes(tab.id);
+          return (
+            <li key={tab.id} className="flex flex-1">
+              <Link
+                href={tab.href}
+                aria-current={selected ? "page" : undefined}
+                aria-label={badge ? tabAccessibleName(tab.label, true) : undefined}
+                className={`relative flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 ${
+                  selected ? "text-tint" : "text-label-secondary"
+                }`}
+              >
+                <TabIcon id={tab.id} filled={selected} className="size-icon" />
+                <span className="text-caption-2 font-medium">{tab.label}</span>
+                {badge && (
+                  <span
+                    data-testid="tab-badge"
+                    aria-hidden="true"
+                    className="absolute top-1/2 left-1/2 ml-2 -mt-5 size-2 rounded-capsule bg-mango"
+                  />
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

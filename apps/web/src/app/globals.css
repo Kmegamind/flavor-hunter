@@ -1,13 +1,15 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
-/* Global base styles. Values come only from tokens.css (docs/DESIGN.md section 4). */
+/*
+ * Global base styles. Values come only from tokens.css (docs/DESIGN.md section 4). Light and dark both come from
+ * the tokens, which follow prefers-color-scheme. Safe-area insets are not padded here: the shells own them
+ * (DESIGN 5.1): the tab shell in app/(tabs)/layout.tsx, the sign-in screens in app/(auth)/layout.tsx.
+ */
 body {
   background: var(--color-bg);
   color: var(--color-label);
   font-family: var(--font-sans);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 :focus-visible {

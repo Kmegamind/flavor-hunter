@@ -1,0 +1,13 @@
+import type { Metadata } from "next";
+
+import { pageTitle } from "@/lib/site";
+
+export const metadata: Metadata = { title: pageTitle("Swipe") };
+
+/**
+ * Swipe tab (feature 03). A stub so the app shell has its three screens; the screen itself is built in issue 73.
+ * Large title on its own row below the navigation bar row (DESIGN 5.1).
+ */
+export default function SwipePage() {
+  return <h1 className="mt-2 pt-navbar text-large-title text-label">Swipe</h1>;
+}
