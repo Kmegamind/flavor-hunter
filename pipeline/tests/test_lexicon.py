@@ -1,0 +1,240 @@
+"""Ingredient lexicon (data/seed/ingredient_lexicon.json): schema, content rules, matching, raw load."""
+
+import copy
+import json
+import re
+
+import psycopg
+import pytest
+from jsonschema import Draft202012Validator
+
+from flavor_pipeline import lexicon as lx
+from flavor_pipeline import load as ld
+from flavor_pipeline.migrate import migrate
+from flavor_pipeline.normalize import norm
+from flavor_pipeline.staging import catalog as st_catalog
+
+LISTS = ("terms", "hidden_forms", "may_contain")
+
+
+@pytest.fixture(scope="module")
+def lex() -> dict:
+    return lx.load_lexicon()
+
+
+def _raw() -> dict:
+    return json.loads(lx.LEXICON_PATH.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- file and schema
+
+def test_lexicon_file_is_valid_against_its_json_schema():
+    schema = json.loads(lx.SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    errors = sorted(Draft202012Validator(schema).iter_errors(_raw()), key=str)
+    assert errors == [], [e.message for e in errors]
+
+
+def test_lexicon_has_a_semantic_version(lex):
+    assert re.fullmatch(r"\d+\.\d+\.\d+", lex["version"])
+    assert lex["source"]
+
+
+def test_rules_are_exactly_the_13_catalog_status_columns(lex):
+    catalog_rules = [c.removesuffix("_status") for c in st_catalog.EXISTING_STATUSES + st_catalog.NEW_STATUSES]
+    assert list(lx.RULES) == catalog_rules
+    assert set(lex["rules"]) == set(catalog_rules)
+    for rule, entry in lex["rules"].items():
+        assert entry["status_column"] == f"{rule}_status"
+
+
+def test_every_rule_has_terms(lex):
+    for rule, entry in lex["rules"].items():
+        assert entry["terms"], rule
+
+
+@pytest.mark.parametrize(("hidden", "rule"), [
+    ("fish sauce", "fish"), ("shrimp paste", "shellfish"), ("lard", "pork"), ("ghee", "dairy"),
+    ("whey", "dairy"), ("casein", "dairy"), ("tahini", "sesame"), ("miso", "soy"), ("tamari", "soy"),
+    ("seitan", "gluten"), ("peanut oil", "peanut"),
+])
+def test_required_hidden_forms_are_listed_and_match(lex, hidden, rule):
+    assert hidden in lex["rules"][rule]["hidden_forms"]
+    assert rule in lx.match_rules(hidden, lex)
+
+
+def test_terms_are_lower_case_normalised_and_unique(lex):
+    def check(items, where):
+        for t in items:
+            assert t == norm(t), f"{where}: {t!r} is not normalised (expected {norm(t)!r})"
+        dup = sorted({t for t in items if items.count(t) > 1})
+        assert not dup, f"{where}: duplicate terms {dup}"
+
+    for rule, entry in lex["rules"].items():
+        for key in (*LISTS, "exceptions"):
+            check(entry.get(key, []), f"{rule}.{key}")
+        check([t for key in LISTS for t in entry.get(key, [])], f"{rule} (a term sits in two lists)")
+    check(lex["numbing_terms"], "numbing_terms")
+    check([t for k, syns in lex["skip_synonyms"].items() for t in [k, *syns]],
+          "skip_synonyms (a term sits in two groups)")
+
+
+@pytest.mark.parametrize(("wider", "narrower"), [
+    ("vegan", "veg"), ("vegan", "dairy"), ("vegan", "egg"),
+    ("veg", "fish"), ("veg", "shellfish"), ("veg", "pork"),
+    ("halal", "pork"),
+])
+def test_wider_rules_cover_every_term_of_the_rules_they_imply(lex, wider, narrower):
+    """Definitions (AC-11-09): vegan excludes everything vegetarian, dairy and egg exclude; etc."""
+    w, n = lex["rules"][wider], lex["rules"][narrower]
+    w_definite = set(w["terms"]) | set(w["hidden_forms"])
+    missing = (set(n["terms"]) | set(n["hidden_forms"])) - w_definite
+    assert not missing, f"{wider} lacks definite terms of {narrower}: {sorted(missing)}"
+    missing = set(n.get("may_contain", [])) - w_definite - set(w.get("may_contain", []))
+    assert not missing, f"{wider} lacks may-contain terms of {narrower}: {sorted(missing)}"
+
+
+def test_each_exception_hides_exactly_one_term_of_its_rule(lex):
+    """`oyster mushroom` may switch off `oyster`; an exception that swallows two terms
+    (`goat cheese` under vegan) would hide a real match, so it is not allowed."""
+    for rule, entry in lex["rules"].items():
+        for exc in entry.get("exceptions", []):
+            hits = lx.term_hits(exc, [t for key in LISTS for t in entry.get(key, [])])
+            assert len(hits) == 1, f"{rule}: exception {exc!r} contains {len(hits)} terms {hits}"
+
+
+# ---------------------------------------------------------------- matching
+
+@pytest.mark.parametrize(("ingredient", "must", "must_not"), [
+    ("Fish sauce", {"fish", "veg", "vegan"}, {"shellfish"}),
+    ("anchovies", {"fish"}, set()),
+    ("Crème fraîche", {"dairy", "vegan"}, set()),
+    ("peanut butter", {"peanut"}, {"dairy", "vegan"}),
+    ("coconut milk", set(), {"dairy", "vegan", "treenut"}),
+    ("butter and peanut butter", {"dairy", "peanut"}, set()),
+    ("oyster mushroom", set(), {"shellfish", "veg"}),
+    ("oyster sauce", {"shellfish", "veg"}, set()),
+    ("red kidney beans", set(), {"veg"}),
+    ("glutinous rice mochi", set(), {"gluten"}),
+    ("grated nutmeg", set(), {"treenut", "peanut"}),
+    ("eggplant", set(), {"egg"}),
+    ("egg noodles", {"egg"}, set()),
+    ("water chestnut", set(), {"treenut"}),
+    ("roasted chestnuts", {"treenut"}, set()),
+    ("pork belly", {"pork", "halal", "veg", "vegan"}, set()),
+    ("bacon lardons", {"pork"}, set()),
+    ("tofu", {"soy"}, {"veg", "vegan"}),
+    ("light soy sauce", {"soy", "gluten"}, set()),
+    ("toasted sesame oil", {"sesame"}, set()),
+    ("Shaoxing rice wine", {"halal"}, {"veg"}),
+    ("red wine vinegar", set(), {"halal"}),
+    ("chicken stock", {"veg", "vegan"}, {"pork"}),
+    ("honey", {"vegan"}, {"veg"}),
+    ("prawns", {"shellfish", "veg"}, {"fish"}),
+    # false positives found by running the lexicon over the seed catalog's grammar ingredients
+    ("wood-oven roasted milk-fed lamb", {"veg"}, {"dairy"}),
+    ("goat trotters", {"veg"}, {"pork", "halal"}),
+    ("pressed fried guinea pig", {"veg"}, {"pork", "halal"}),
+    ("thin rice-flour crepe", set(), {"gluten"}),
+    ("mashed beans thickened with manioc flour", set(), {"gluten"}),
+    ("vegetarian oyster sauce", set(), {"shellfish", "veg", "vegan"}),
+    ("silky steamed egg custard", {"egg"}, {"dairy"}),
+    ("chilled soybean milk broth", set(), {"dairy", "vegan"}),
+])
+def test_match_rules(lex, ingredient, must, must_not):
+    got = lx.match_rules(ingredient, lex)
+    assert must <= got, f"{ingredient!r}: expected {sorted(must)} in {sorted(got)}"
+    assert not (must_not & got), f"{ingredient!r}: unexpected {sorted(must_not & got)}"
+
+
+def test_may_contain_is_reported_separately_from_definite_matches(lex):
+    assert "pork" not in lx.match_rules("beef sausage", lex)
+    assert "pork" in lx.may_contain_rules("beef sausage", lex)
+    assert "pork" not in lx.may_contain_rules("pork sausage", lex)  # already definite
+    assert lx.may_contain_rules("plain rice", lex) == set()
+
+
+@pytest.mark.parametrize(("ingredient", "skip", "expected"), [
+    ("fresh coriander leaves", "cilantro", True),
+    ("cilantro", "Coriander leaf", True),
+    ("chopped cilantro", "cilantro", True),
+    ("ground coriander seed", "cilantro", False),
+    ("durian paste", "durian", True),
+    ("aubergine", "eggplant", True),
+    ("spring onions", "scallion", True),
+    ("onion", "scallion", False),
+])
+def test_matches_skip_uses_synonyms(lex, ingredient, skip, expected):
+    assert lx.matches_skip(ingredient, skip, lex) is expected
+
+
+@pytest.mark.parametrize(("ingredient", "expected"), [
+    ("Sichuan peppercorns", True), ("ground szechuan pepper", True), ("timur", True), ("sansho", True),
+    ("huajiao oil", True), ("black pepper", False), ("white peppercorns", False),
+])
+def test_is_numbing(lex, ingredient, expected):
+    assert lx.is_numbing(ingredient, lex) is expected
+
+
+# ---------------------------------------------------------------- validation of a broken file
+
+@pytest.mark.parametrize(("mutate", "message"), [
+    (lambda d: d["rules"].pop("soy"), "soy"),
+    (lambda d: d["rules"]["fish"]["terms"].append("Tuna Steak"), "normalised"),
+    (lambda d: d["rules"]["fish"]["terms"].append("tuna"), "duplicate"),
+    (lambda d: d["rules"]["egg"].update(terms=[]), "no terms"),
+    (lambda d: d["skip_synonyms"].update(coriander=["cilantro"]), "two skip groups"),
+    (lambda d: d.pop("version"), "version"),
+])
+def test_validate_rejects_broken_lexicons(mutate, message):
+    data = copy.deepcopy(_raw())
+    mutate(data)
+    errors = lx.validate(data)
+    assert any(message in e for e in errors), errors
+
+
+def test_load_lexicon_raises_on_an_invalid_file(tmp_path):
+    p = tmp_path / "lex.json"
+    p.write_text(json.dumps({"version": "1.0.0"}), encoding="utf-8")
+    with pytest.raises(lx.LexiconError):
+        lx.load_lexicon(p)
+
+
+# ---------------------------------------------------------------- rows for raw.ingredient_lexicon
+
+def test_rows_flatten_every_list(lex):
+    rows = lx.rows(lex)
+    expected = (sum(len(e.get(k, [])) for e in lex["rules"].values() for k in (*LISTS, "exceptions"))
+                + sum(1 + len(s) for s in lex["skip_synonyms"].values()) + len(lex["numbing_terms"]))
+    assert len(rows) == expected
+    assert {r.kind for r in rows} == set(lx.ROW_KINDS)
+    assert {r.version for r in rows} == {lex["version"]}
+    assert len({(r.kind, r.key, r.term) for r in rows}) == len(rows)
+    assert lx.Row(lex["version"], "hidden_form", "fish", "fish sauce", lex["source"]) in rows
+
+
+def test_load_rejects_an_invalid_lexicon_before_touching_the_database(tmp_path, staging_fixtures):
+    p = tmp_path / "lex.json"
+    p.write_text("{}", encoding="utf-8")
+    with pytest.raises(ld.LoadError, match="lexicon"):
+        ld.load("postgresql://nobody@invalid.invalid:1/none", staging_fixtures, lexicon_path=p)
+
+
+def test_load_fills_raw_ingredient_lexicon(test_db, staging_fixtures, lex):
+    migrate(test_db)
+    counts = ld.load(test_db, staging_fixtures)
+    n = len(lx.rows(lex))
+    assert counts["raw.ingredient_lexicon"] == n
+    with psycopg.connect(test_db) as c:
+        assert c.execute("select count(*), min(lexicon_version), max(lexicon_version) "
+                         "from raw.ingredient_lexicon").fetchone() == (n, lex["version"], lex["version"])
+        assert c.execute("select kind from raw.ingredient_lexicon where key = 'dairy' and term = 'ghee'"
+                         ).fetchone() == ("hidden_form",)
+    assert ld.load(test_db, staging_fixtures) == counts  # reload replaces, never appends
+
+
+def test_raw_ingredient_lexicon_rejects_unknown_kind(test_db):
+    migrate(test_db)
+    with psycopg.connect(test_db) as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("insert into raw.ingredient_lexicon (lexicon_version, kind, key, term, source) "
+                  "values ('1.0.0', 'maybe', 'fish', 'tuna', 'test')")

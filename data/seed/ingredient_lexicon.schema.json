@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Kmegamind/flavor-hunter/data/seed/ingredient_lexicon.schema.json",
+  "title": "Flavor Hunter ingredient lexicon",
+  "description": "Rule -> ingredient terms (with hidden forms and may-contain terms), skip-term synonyms and numbing terms. Semantic rules the schema cannot express (normalised terms, no term in two lists, wider rules cover narrower ones) are checked by pipeline/tests/test_lexicon.py and flavor_pipeline.lexicon.validate.",
+  "type": "object",
+  "required": ["version", "source", "matching", "rules", "skip_synonyms", "numbing_terms"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "Semantic version; bump on every change."},
+    "source": {"type": "string", "minLength": 1, "description": "Recorded on every imported row."},
+    "description": {"type": "string"},
+    "matching": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "How consumers must match terms."},
+    "rules": {
+      "type": "object",
+      "propertyNames": {"enum": ["veg", "vegan", "gluten", "dairy", "peanut", "treenut", "sesame", "fish", "pork", "halal", "shellfish", "egg", "soy"]},
+      "required": ["veg", "vegan", "gluten", "dairy", "peanut", "treenut", "sesame", "fish", "pork", "halal", "shellfish", "egg", "soy"],
+      "additionalProperties": {"$ref": "#/$defs/rule"}
+    },
+    "skip_synonyms": {
+      "type": "object",
+      "description": "Canonical skip term -> synonyms. A skip on any member of a group matches every member.",
+      "propertyNames": {"$ref": "#/$defs/term"},
+      "additionalProperties": {"$ref": "#/$defs/terms"}
+    },
+    "numbing_terms": {"$ref": "#/$defs/nonEmptyTerms"}
+  },
+  "$defs": {
+    "term": {"type": "string", "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"},
+    "terms": {"type": "array", "items": {"$ref": "#/$defs/term"}, "uniqueItems": true},
+    "nonEmptyTerms": {"$ref": "#/$defs/terms", "minItems": 1},
+    "rule": {
+      "type": "object",
+      "required": ["label", "status_column", "terms", "hidden_forms", "may_contain", "exceptions"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {"type": "string", "minLength": 1},
+        "status_column": {"type": "string", "pattern": "^[a-z]+_status$"},
+        "note": {"type": "string"},
+        "terms": {"$ref": "#/$defs/nonEmptyTerms", "description": "Definite: names that say what the rule excludes."},
+        "hidden_forms": {"$ref": "#/$defs/terms", "description": "Definite: names that hide it (fish sauce, ghee, seitan)."},
+        "may_contain": {"$ref": "#/$defs/terms", "description": "Often contains it: 'Check the label'; never evidence of compatible."},
+        "exceptions": {"$ref": "#/$defs/terms", "description": "Phrases in which one of the rule's terms does not count (oyster mushroom)."}
+      }
+    }
+  }
+}

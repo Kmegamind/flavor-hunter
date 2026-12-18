@@ -3,6 +3,9 @@
 Before touching the database every file is checked (present, header = expected columns) and its data rows are
 counted. After each COPY the table is counted again; any difference aborts the whole load, so the raw schema
 always holds one complete, consistent run (or the previous one).
+
+The ingredient lexicon (data/seed/ingredient_lexicon.json) is validated first as well and loaded into
+`raw.ingredient_lexicon` in the same transaction, with the same row-count check.
 """
 
 import csv
@@ -13,6 +16,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
+from flavor_pipeline import lexicon as lx
 from flavor_pipeline.run import COUNTRY_COLUMNS, LABEL_COLUMNS, OUT
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
@@ -46,6 +50,8 @@ TABLES: tuple[Table, ...] = (
     Table("countries", OUT["countries"], tuple(COUNTRY_COLUMNS)),
     Table("country_label_map", OUT["country_labels"], tuple(LABEL_COLUMNS)),
 )
+LEXICON_TABLE = "ingredient_lexicon"
+LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
 
 
 class LoadError(RuntimeError):
@@ -77,9 +83,15 @@ def check_staging(staging_dir: Path) -> dict[str, int]:
     return counts
 
 
-def load(url: str, staging_dir: Path) -> dict[str, int]:
-    """Replace the contents of every raw table with its staging CSV. Returns rows per table."""
+def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH) -> dict[str, int]:
+    """Replace the contents of every raw table with its staging CSV, and raw.ingredient_lexicon with the
+    lexicon file. Returns rows per table."""
     expected = check_staging(staging_dir)
+    try:
+        lex_rows = lx.rows(lx.load_lexicon(lexicon_path))
+    except lx.LexiconError as e:
+        raise LoadError(str(e)) from e
+    lex_table = f"{SCHEMA}.{LEXICON_TABLE}"
     loaded: dict[str, int] = {}
     with psycopg.connect(url) as conn:  # one transaction: commit on success, rollback on any error
         step = "truncate raw tables"
@@ -101,6 +113,20 @@ def load(url: str, staging_dir: Path) -> dict[str, int]:
                                     f"{expected[t.qualified]} data rows, table has {n}. Nothing was loaded.")
                 loaded[t.qualified] = n
                 log.debug("loaded %s: %d rows", t.qualified, n)
+            step = f"{lex_table} from {lexicon_path}"
+            conn.execute(sql.SQL("truncate {}").format(sql.Identifier(SCHEMA, LEXICON_TABLE)))
+            with conn.cursor() as cur:
+                with cur.copy(sql.SQL("copy {} ({}) from stdin").format(
+                        sql.Identifier(SCHEMA, LEXICON_TABLE),
+                        sql.SQL(", ").join(map(sql.Identifier, LEXICON_COLUMNS)))) as cp:
+                    for r in lex_rows:
+                        cp.write_row((r.version, r.kind, r.key, r.term, r.source))
+                n = cur.execute(sql.SQL("select count(*) from {}").format(
+                    sql.Identifier(SCHEMA, LEXICON_TABLE))).fetchone()[0]  # type: ignore[index]
+            if n != len(lex_rows):
+                raise LoadError(f"row count mismatch for {lex_table}: lexicon has {len(lex_rows)} terms, "
+                                f"table has {n}. Nothing was loaded.")
+            loaded[lex_table] = n
         except psycopg.Error as e:
             raise LoadError(f"load failed and was rolled back ({step}): {e}") from e
     return loaded
