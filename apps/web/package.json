@@ -21,6 +21,7 @@
     "db:env": "supabase status --workdir ../.. -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL --override-name auth.publishable_key=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY --override-name auth.secret_key=SUPABASE_SECRET_KEY --override-name db.url=DATABASE_URL"
   },
   "dependencies": {
+    "@phosphor-icons/react": "2.1.10",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.1",
     "ajv": "8.20.0",

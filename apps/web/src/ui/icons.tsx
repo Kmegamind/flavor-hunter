@@ -1,7 +1,17 @@
+import type { IconWeight } from "@phosphor-icons/react";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
+import { Check } from "@phosphor-icons/react/dist/ssr/Check";
+import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
+import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
+import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
+import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
+
 /**
- * UI kit icons in the SF Symbols style (DESIGN 5.15), drawn inline on a 24-unit grid until an open-source icon set
- * is chosen (see the #35 notes for sprint close). Names follow SF Symbols so a later swap is a mechanical rename.
- * Icons take the text colour (currentColor) and are `1em` unless the caller passes a size class.
+ * UI kit icons (DESIGN 5.15) from Phosphor (owner decision 2026-12-18, issue 171). Callers use SF Symbols-style names;
+ * each maps to one Phosphor icon. Icons come from the package's SSR entry, one file per icon, so they render in
+ * Server and Client Components alike (no React context), need no icon font or runtime fetch, and only the icons
+ * listed here reach the bundle. They take the text colour (currentColor) and are `1em` unless the caller passes a
+ * size class.
  */
 export type IconName =
   | "chevron.right"
@@ -11,47 +21,36 @@ export type IconName =
   | "tray"
   | "plus";
 
-const PATHS: Record<IconName, React.ReactNode> = {
-  "chevron.right": <path d="M9 5l7 7-7 7" />,
-  checkmark: <path d="M5 12.5l4.5 4.5L19 7" />,
-  "exclamationmark.triangle": (
-    <>
-      <path d="M10.3 4.2L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z" />
-      <path d="M12 9.5v4.5M12 17.5v.01" />
-    </>
-  ),
-  "fork.knife": (
-    <>
-      <path d="M5 3v5.5a3 3 0 0 0 6 0V3M8 3v6M8 11.5V21" />
-      <path d="M18 21V3c-2.2 1.2-3.6 4.2-3.6 8 0 1.8.9 3 2.2 3H18" />
-    </>
-  ),
-  tray: (
-    <>
-      <path d="M3 13l2.5-8h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
-      <path d="M3 13h5l1.5 2.5h5L16 13h5" />
-    </>
-  ),
-  plus: <path d="M12 5v14M5 12h14" />,
+const ICONS: Record<IconName, typeof Check> = {
+  "chevron.right": CaretRight,
+  checkmark: Check,
+  "exclamationmark.triangle": Warning,
+  "fork.knife": ForkKnife,
+  tray: Tray,
+  plus: Plus,
 };
 
+/**
+ * Phosphor draws strokes by weight, not by width. On a 24-unit grid its light weight is about 1.1 units, regular
+ * 1.5 and bold 2.25, so a caller's stroke width picks the nearest weight; the default (1.8) is regular.
+ */
+function weightFor(strokeWidth: number): IconWeight {
+  if (strokeWidth < 1.5) return "light";
+  if (strokeWidth > 2) return "bold";
+  return "regular";
+}
+
 export function Icon({ name, className = "", strokeWidth = 1.8 }: { name: IconName; className?: string; strokeWidth?: number }) {
+  const Phosphor = ICONS[name];
   return (
-    <svg
-      viewBox="0 0 24 24"
+    <Phosphor
       // 1em by default (the adjacent text size); a size class from the caller wins over these attributes.
-      width="1em"
-      height="1em"
+      size="1em"
+      color="currentColor"
+      weight={weightFor(strokeWidth)}
       aria-hidden="true"
       focusable="false"
       className={`shrink-0 ${className}`.trim()}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {PATHS[name]}
-    </svg>
+    />
   );
 }
