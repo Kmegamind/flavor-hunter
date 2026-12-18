@@ -12,6 +12,7 @@ from dagster import AssetKey, Definitions
 
 from dagster_defs import defs
 from dagster_defs.dbt_layer import DBT_MANIFEST, dbt_models
+from flavor_pipeline.config import CONFIG_ENV, SETTINGS
 from flavor_pipeline.load import LEXICON_TABLE, TABLES
 from flavor_pipeline.publish import MART_OF
 
@@ -68,8 +69,13 @@ def test_lineage_runs_fetch_to_publish():
     assert {AssetKey("published_catalog"), AssetKey("mart_exports")} <= parents("run_report")
 
 
-def test_full_pipeline_job_materialises_every_asset_on_fixtures(test_db, repo):
+def test_full_pipeline_job_materialises_every_asset_on_fixtures(test_db, repo, monkeypatch):
     """The `full_pipeline` job as `dagster dev` launches it, with the settings given at launch."""
+    # Path env vars (CI sets FH_STAGING_DIR) would beat the throwaway repo's config.toml and send the
+    # outputs, run report included, somewhere else.
+    for _section, _key, var in SETTINGS.values():
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv(CONFIG_ENV, raising=False)
     settings = {"config_file": str(repo / "pipeline" / "config.toml"), "offline": True, "database_url": test_db}
     result = defs.resolve_job_def("full_pipeline").execute_in_process(
         run_config={"resources": {"settings": {"config": settings}}})
