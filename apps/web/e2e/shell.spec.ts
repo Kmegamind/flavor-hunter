@@ -128,8 +128,9 @@ test.describe("tab bar", () => {
 
 test.describe("My Taste badge (DESIGN 5.1, AC-05-24)", () => {
   test.skip(!hasStack && !required, "local Supabase stack not configured");
+  test.use({ deviceScaleFactor: 1 });
 
-  test("shows a dot and adds ', new' to the tab's name when the badge flag is on", async ({ page }) => {
+  test("shows a dot and adds ', new' to the tab's name when the badge flag is on", async ({ page }, testInfo) => {
     const email = await signIn(page);
     await page.goto("/today");
     await expect(tabs(page).getByRole("link", { name: "My Taste", exact: true })).toBeVisible();
@@ -150,6 +151,7 @@ test.describe("My Taste badge (DESIGN 5.1, AC-05-24)", () => {
     expect(Math.round(box.width)).toBe(8);
     expect(Math.round(box.height)).toBe(8);
     expect(await dot.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 182, 39)");
+    await page.screenshot({ path: testInfo.outputPath("today-badge-light.png") });
   });
 });
 
