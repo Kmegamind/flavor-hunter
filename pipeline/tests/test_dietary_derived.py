@@ -197,3 +197,14 @@ def test_report_lists_implied_counts_per_rule(seed_db):
     counts = {r: sum(1 for (_, rr), v in want.items() if rr == r and v[1] == "implied")
               for r in ("dairy_free", "egg_free", "shellfish_free")}
     assert dict(rows) == counts
+
+
+def test_seed_catalog_has_no_label_contradicting_its_ingredients(seed_db):
+    """#128: on the published catalog the build gate (assert_no_dietary_label_contradictions) finds nothing.
+    Before the fix it listed 12 rows: 9 label_vs_ingredient and 3 implied_vs_ingredient (legacy fish-free dishes
+    whose required "seafood" broke the shellfish compatibility they implied)."""
+    rows = _query(seed_db, """
+        select dish_id, rule, kind, detail from intermediate.int_dietary_contradictions
+        where kind <> 'implied_blocked' order by 1, 2""")
+    assert rows == []
+    assert run_dbt(["test", "--select", "assert_no_dietary_label_contradictions"], seed_db) == 0

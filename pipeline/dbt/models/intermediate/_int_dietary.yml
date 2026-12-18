@@ -71,8 +71,9 @@ models:
 
   - name: int_dietary_contradictions
     description: >
-      Catalog labels that disagree with ingredient evidence or with a definition, for owner review (never
-      corrected automatically). kind: `label_vs_ingredient` (labelled compatible, but a required grammar
+      Catalog labels that disagree with ingredient evidence or with a definition (never corrected
+      automatically). Every kind except `implied_blocked` fails `dbt build`
+      (tests/dietary/assert_no_dietary_label_contradictions.sql, #128); `implied_blocked` is for review only. kind: `label_vs_ingredient` (labelled compatible, but a required grammar
       ingredient matches the rule's lexicon), `implied_vs_label` (a definition implies compatible, the label says
       otherwise), `implied_vs_ingredient` (a definition implies compatible, a required ingredient says not),
       `implied_blocked` (a definition implies compatible, but an optional / may-contain ingredient or a risk note

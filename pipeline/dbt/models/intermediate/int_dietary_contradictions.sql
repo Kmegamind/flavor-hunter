@@ -1,6 +1,7 @@
 {{ config(schema='intermediate', materialized='view') }}
--- Catalog labels that disagree with ingredient evidence or with a definition (#16). For owner review only:
--- int_dietary_derived never corrects a label (see the kinds in _int_dietary.yml).
+-- Catalog labels that disagree with ingredient evidence or with a definition (#16). int_dietary_derived never
+-- corrects a label (see the kinds in _int_dietary.yml). Every kind except `implied_blocked` fails `dbt build`
+-- (tests/dietary/assert_no_dietary_label_contradictions.sql, #128): fix the label in the catalog instead.
 with d as (
     select x.*, c.canonical_name
     from {{ ref('int_dietary_derived') }} as x
