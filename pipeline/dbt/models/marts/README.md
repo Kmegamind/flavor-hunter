@@ -39,7 +39,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `subregion` | text | yes | Finer origin, e.g. `Hong Kong` |
 | `country_code` | text | yes | ISO 3166 alpha-2, references `places.iso2`; null when the dish has no single country |
 | `meal_role` | text | no | `main`, `snack`, `dessert`, `side`, `small plate`, `seasonal` |
-| `course_group` | text | no | `sweet` (dessert, or `sweet` ≥ 0.6 in any role), `main` (other mains), `savory_other` (the rest). Retrieval partition; replaces the untested v2.0.2 `course_group` migration |
+| `course_group` | text | no | `main` (every main, however sweet; #141), `sweet` (dessert, or `sweet` ≥ 0.6 in any other role), `savory_other` (the rest). Retrieval partition; replaces the untested v2.0.2 `course_group` migration |
 | `is_gated` | boolean | no | Acquired-taste dish, shown only after the user signals openness |
 | `is_eligible_after_consensus` | boolean | no | Catalog flag carried over |
 | `rating_source` | text | no | How the labels were made (`llm_draft` today) |
