@@ -1,0 +1,33 @@
+{#- External values never overwrite catalog values (#23, AC-11-06). Model-level test for any model with a dish_id:
+    every column that has the same name and data type as a column of stg_catalog__dishes must hold the catalog's
+    value for that dish. Fails with one row per dish and differing column. A column holding an external value
+    must therefore use its own name (e.g. wikidata_country_codes), never a catalog column name.
+    Not compared: the key and row metadata (dish_id; `source` = which dataset a row came from; loaded_at), and
+    columns whose name matches but whose type differs (give a changed type a new name too). -#}
+{% test catalog_values_unchanged(model) %}
+{%- set catalog = ref('stg_catalog__dishes') -%}
+{%- set shared = [] -%}
+{%- if execute -%}
+    {%- set catalog_types = {} -%}
+    {%- for c in adapter.get_columns_in_relation(catalog) -%}
+        {%- do catalog_types.update({c.name: c.data_type}) -%}
+    {%- endfor -%}
+    {%- for c in adapter.get_columns_in_relation(model) -%}
+        {%- if c.name not in ('dish_id', 'source', 'loaded_at') and catalog_types.get(c.name) == c.data_type -%}
+            {%- do shared.append(c.name) -%}
+        {%- endif -%}
+    {%- endfor -%}
+{%- endif -%}
+{%- if shared %}
+{%- for col in shared %}
+select m.dish_id, '{{ col }}' as column_name, m.{{ adapter.quote(col) }}::text as model_value,
+       c.{{ adapter.quote(col) }}::text as catalog_value
+from {{ model }} as m
+left join {{ catalog }} as c on c.dish_id = m.dish_id
+where m.{{ adapter.quote(col) }} is distinct from c.{{ adapter.quote(col) }}
+{% if not loop.last %}union all{% endif %}
+{%- endfor %}
+{%- else %}
+select cast(null as text) as dish_id, cast(null as text) as column_name where false
+{%- endif %}
+{% endtest %}

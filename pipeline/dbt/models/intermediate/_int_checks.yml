@@ -1,0 +1,137 @@
+version: 2
+
+# Intermediate checks (#23, AC-11-04, AC-11-06): disagreements between a counted external match (exact, alias,
+# fuzzy_high) and our catalog, and candidate duplicates, collected in review_queue for a human. External values
+# never overwrite catalog values: catalog_values_unchanged checks that every column named like a catalog column
+# still holds the catalog's value.
+
+models:
+  - name: int_country_conflicts
+    description: >
+      One row per dish and source whose best counted external match names only other countries. The catalog
+      country (country_code) is unchanged; external_country_codes is the other opinion.
+    data_tests: [catalog_values_unchanged]
+    columns:
+      - name: conflict_key
+        description: source:dish_id, unique.
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [wikidata, worldcuisines]}
+      - name: external_id
+        data_tests: [not_null]
+      - name: match_tier
+        description: Counted tiers only.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [exact, alias, fuzzy_high]}
+      - name: country_code
+        description: Our catalog country, unchanged. Never null here (no country means no disagreement).
+        data_tests: [not_null]
+      - name: external_country_codes
+        description: ISO codes of the external dish; none of them is our country (Greater China counts as one).
+        data_tests: [not_null]
+
+  - name: int_course_conflicts
+    description: >
+      One row per dish and source where our meal_role and the course of the best counted external match fall on
+      different sides of the main / not-main boundary. The catalog meal_role is unchanged.
+    data_tests: [catalog_values_unchanged]
+    columns:
+      - name: conflict_key
+        description: source:dish_id, unique.
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [wikidata, worldcuisines]}
+      - name: match_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [exact, alias, fuzzy_high]}
+      - name: meal_role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [main, dessert, side, snack]}
+      - name: external_course
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [main_like, sweet, bread_pastry, side_snack, drink_sauce, other]}
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [catalog_main_external_not_main, catalog_not_main_external_main]}
+
+  - name: int_near_duplicates
+    description: >
+      Candidate duplicate pairs inside our catalog: same normalised name, or the same best counted external match.
+      Variants of one concept are never listed.
+    columns:
+      - name: pair_key
+        description: dish_id_a|dish_id_b|reason, unique.
+        data_tests: [unique, not_null]
+      - name: dish_id_a
+        description: The smaller dish_id of the pair.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: dish_id_b
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: reason
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [same_name_key, shared_external_match]}
+      - name: evidence
+        data_tests: [not_null]
+
+  - name: review_queue
+    description: >
+      Everything for a human to review before the catalog changes: country and course conflicts with a counted
+      external match, and near-duplicate pairs. Reference only: nothing reads it back into the catalog.
+    columns:
+      - name: queue_key
+        description: check_name:key of the source row, unique.
+        data_tests: [unique, not_null]
+      - name: check_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [country_conflict, course_conflict, near_duplicate]}
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: other_dish_id
+        description: The other dish of a near-duplicate pair; null for conflicts.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: match_tier
+        description: Counted tiers only; null for near-duplicates.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [exact, alias, fuzzy_high]}
