@@ -1,0 +1,141 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { Button, Icon } from "../../../ui";
+
+import { STEP_COUNT, stepInput, type OnboardingAnswers, type StepInput, type StepNumber } from "./answers";
+import { STEPS } from "./steps";
+
+/** AC-01-22: the one message for any failed save; the answers stay on screen. */
+export const SAVE_FAILED = "We couldn't save your answers. Try again.";
+
+/** What the flow asks the server to do (server actions in the app, fakes in tests). */
+export interface OnboardingFlowActions {
+  /** Save one step's answers; on success, the step to show next. */
+  save(input: StepInput, durationMs: number): Promise<{ ok: true; step: StepNumber } | { ok: false; errorCode: string }>;
+  /** Back from step `from` (the server remembers the step for resume). */
+  back(from: StepNumber): Promise<void>;
+  /** After step 4 is saved: finish onboarding (#62 builds the profile and the reveal here). */
+  finish(): Promise<{ ok: boolean }>;
+  /** Called once onboarding is finished (the app goes to Today). */
+  onFinished(): void;
+}
+
+/**
+ * The onboarding shell (issue #54, DESIGN 6.2): no tab bar; a navigation bar with Back from step 2 and a progress bar
+ * (Step n of 4, AC-01-01); a large title per step; the step's body; a bottom action bar with the primary button.
+ * Answers live here across steps, so Back shows them again (AC-01-02); Continue saves the step's own answers on the
+ * server before moving on (AC-01-03); a failed save shows the error and keeps everything (AC-01-22).
+ */
+export function OnboardingFlow({
+  initialStep,
+  initialAnswers,
+  actions,
+}: {
+  initialStep: StepNumber;
+  initialAnswers: OnboardingAnswers;
+  actions: OnboardingFlowActions;
+}) {
+  const [step, setStep] = useState<StepNumber>(initialStep);
+  const [answers, setAnswers] = useState<OnboardingAnswers>(initialAnswers);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // When the current step appeared, for onboarding_step_completed.duration_ms.
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [step]);
+
+  const definition = STEPS[step];
+  const { Body } = definition;
+  const canContinue = !saving && (definition.canContinue?.(answers) ?? true);
+
+  async function onPrimary() {
+    setSaving(true);
+    setFailed(false);
+    try {
+      const result = await actions.save(stepInput(step, answers), Date.now() - shownAt.current);
+      if (!result.ok) {
+        setFailed(true);
+        return;
+      }
+      if (step === STEP_COUNT) {
+        const finished = await actions.finish();
+        if (!finished.ok) {
+          setFailed(true);
+          return;
+        }
+        actions.onFinished();
+        return;
+      }
+      setStep(result.step);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onBack() {
+    if (step === 1 || saving) return;
+    const from = step;
+    setFailed(false);
+    setStep((from - 1) as StepNumber);
+    // The answers are already saved; this only moves the resume point. A lost call is harmless.
+    actions.back(from).catch(() => {});
+  }
+
+  const percent = (step / STEP_COUNT) * 100;
+
+  return (
+    <>
+      <header className="flex flex-col gap-2">
+        <div className="flex h-navbar items-center">
+          {step > 1 && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="-ml-2 flex min-h-touch min-w-touch items-center gap-1 text-body text-tint"
+            >
+              <Icon name="chevron.right" className="size-5 rotate-180" />
+              Back
+            </button>
+          )}
+        </div>
+        <div
+          role="progressbar"
+          aria-label={`Step ${step} of ${STEP_COUNT}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="h-track w-full overflow-hidden rounded-capsule bg-fill"
+        >
+          <div
+            className="h-full rounded-capsule bg-tint transition-[width] duration-(--duration-fast)"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </header>
+
+      <h1 className="mt-2 text-large-title text-label">{definition.title}</h1>
+
+      <div className="mt-6 flex flex-1 flex-col gap-6">
+        <Body answers={answers} onChange={(patch) => setAnswers((a) => ({ ...a, ...patch }))} />
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-10 border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar">
+        <div className="mx-auto flex max-w-readable flex-col gap-1 px-4 py-2">
+          {failed && (
+            <p role="alert" className="text-center text-footnote text-destructive">
+              {SAVE_FAILED}
+            </p>
+          )}
+          <Button block disabled={!canContinue} aria-busy={saving || undefined} onClick={onPrimary}>
+            {definition.primaryLabel}
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
