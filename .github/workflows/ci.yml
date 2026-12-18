@@ -40,11 +40,17 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          # Fake canary values (not real keys). Server code reads them only at request time, so the
+          # build ignores them; if code ever pulled them into client JS, the next step would find them.
+          SUPABASE_SECRET_KEY: sb_secret_FAKEfakeCIcanary000000000
+          ANTHROPIC_API_KEY: sk-ant-FAKEfakeCIcanaryCIcanary0000
 
       # Fails if an Anthropic key or a Supabase secret key ends up in what the browser downloads.
       # Patterns need key-length tails, so a bare prefix in code (e.g. a startsWith check) is not a hit.
       - name: No secret keys in the client bundle
         run: |
+          test -d .next/static || { echo "::error::.next/static is missing; did the build run?"; exit 1; }
           pattern='sk-ant-[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{16,}'
           if grep -rlE "$pattern" .next/static; then
             echo "::error::A secret key pattern was found in the client bundle (files above). Keys belong in server-only code."

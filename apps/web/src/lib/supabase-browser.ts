@@ -40,12 +40,30 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
-export function isPublishableKey(value: string): boolean {
-  return value.startsWith(PUBLISHABLE_PREFIX);
+/** The `role` claim of a legacy Supabase JWT key ("anon" or "service_role"), or undefined. */
+function legacyJwtRole(value: string): string | undefined {
+  const parts = value.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload: unknown = JSON.parse(atob(base64));
+    if (payload && typeof payload === "object" && "role" in payload) {
+      return typeof payload.role === "string" ? payload.role : undefined;
+    }
+  } catch {
+    // Not a JWT: fall through.
+  }
+  return undefined;
 }
 
+/** A new publishable key, or a legacy anon JWT. */
+export function isPublishableKey(value: string): boolean {
+  return value.startsWith(PUBLISHABLE_PREFIX) || legacyJwtRole(value) === "anon";
+}
+
+/** A new secret key, or a legacy service_role JWT. Either bypasses row-level security. */
 export function isSecretKey(value: string): boolean {
-  return value.startsWith(SECRET_PREFIX);
+  return value.startsWith(SECRET_PREFIX) || legacyJwtRole(value) === "service_role";
 }
 
 /** Throws one EnvError that lists every missing variable, then every invalid one. */

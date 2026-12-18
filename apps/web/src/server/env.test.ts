@@ -74,6 +74,44 @@ describe("getServerEnv", () => {
   });
 });
 
+// Legacy Supabase keys are JWTs; only the `role` claim matters here. Unsigned fakes.
+function fakeLegacyJwt(role: string): string {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${part({ alg: "HS256", typ: "JWT" })}.${part({ iss: "supabase", role })}.FAKEsignature`;
+}
+
+describe("legacy JWT keys", () => {
+  it("rejects a legacy service_role key in the public slot", () => {
+    expect(() =>
+      getPublicEnv({
+        ...fullEnv,
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: fakeLegacyJwt("service_role"),
+      }),
+    ).toThrow(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.*secret/);
+  });
+
+  it("accepts a legacy anon key in the public slot", () => {
+    const anon = fakeLegacyJwt("anon");
+    expect(
+      getPublicEnv({ ...fullEnv, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anon })
+        .supabasePublishableKey,
+    ).toBe(anon);
+  });
+
+  it("rejects a legacy anon key in the secret slot", () => {
+    expect(() =>
+      getServerEnv({ ...fullEnv, SUPABASE_SECRET_KEY: fakeLegacyJwt("anon") }),
+    ).toThrow(/SUPABASE_SECRET_KEY.*publishable/);
+  });
+
+  it("accepts a legacy service_role key in the secret slot", () => {
+    const serviceRole = fakeLegacyJwt("service_role");
+    expect(
+      getServerEnv({ ...fullEnv, SUPABASE_SECRET_KEY: serviceRole }).supabaseSecretKey,
+    ).toBe(serviceRole);
+  });
+});
+
 describe("getPublicEnv", () => {
   it("returns the URL and the publishable key, and nothing secret", () => {
     const env = getPublicEnv(fullEnv);
