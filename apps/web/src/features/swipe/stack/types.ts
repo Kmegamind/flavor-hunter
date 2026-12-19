@@ -32,11 +32,15 @@ export interface SwipeBatchView {
   /** Cards with a live action; the next card is `swiped + 1`. */
   readonly swiped: number;
   readonly canUndo: boolean;
+  /** The user's first ever batch, nothing swiped yet: the one-time tip may show (AC-03-21). */
+  readonly firstVisit: boolean;
 }
 
 export type SwipeView =
   | ({ readonly kind: "batch" } & SwipeBatchView)
   | { readonly kind: "applied"; readonly steady: boolean }
   | { readonly kind: "out_of_cards" }
+  /** The user's rules leave no eligible dish (AC-07-16): the rules empty state, never a dish. */
+  | { readonly kind: "rules_empty" }
   /** The server could not load Swipe (no Supabase settings, or a failed read). */
   | { readonly kind: "unavailable" };

@@ -9,27 +9,9 @@ import type { SwipeDeckCard } from "./types";
 
 /**
  * Stub slots of the Swipe screen (issue #73). Each part below is built by its own issue and replaces the stub here:
- * the 10-segment progress bar, the Undo bar button and the states (#74), the detail sheet with "I'm eating this now"
- * (#81) and the Picks Refreshed moment (feature 03 AC-03-17, -18). Until then these show the part's place and words.
+ * the detail sheet with "I'm eating this now" (#81) and the Picks Refreshed moment (feature 03 AC-03-17, -18). Until
+ * then these show the part's place and words. Progress, Undo and the states live in ../progress and ../states (#74).
  */
-
-/** The caption under the title (AC-03-12); the segments come with #74. */
-export function ProgressStub({ swiped, total }: { swiped: number; total: number }) {
-  return (
-    <p data-slot="progress" className="text-center text-footnote text-label-secondary">
-      {swiped} of {total} · Your picks refresh at {total}
-    </p>
-  );
-}
-
-/** The navigation bar's trailing Undo (AC-03-13), disabled when there is nothing to undo. */
-export function UndoStub({ canUndo, onUndo }: { canUndo: boolean; onUndo: () => void }) {
-  return (
-    <Button variant="plain" disabled={!canUndo} onClick={onUndo} data-slot="undo">
-      Undo
-    </Button>
-  );
-}
 
 /** The dish detail sheet (AC-03-15); its "What goes in" and actions come with #81. */
 export function DetailSheetStub({ card, onClose }: { card: SwipeDeckCard | null; onClose: () => void }) {
@@ -67,17 +49,6 @@ export function PicksRefreshedStub({ steady, onKeepSwiping }: { steady: boolean;
         </Button>
       </div>
     </section>
-  );
-}
-
-/** Out of cards (AC-03-20). */
-export function OutOfCardsStub({ onBack }: { onBack: () => void }) {
-  return (
-    <ContentUnavailable
-      title="You've seen everything for now."
-      message="New dishes arrive tomorrow."
-      action={{ label: "Back to Today", onClick: onBack }}
-    />
   );
 }
 

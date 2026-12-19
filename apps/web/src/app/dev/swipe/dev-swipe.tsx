@@ -1,18 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import type { DietDisplayInput } from "../../../features/diet-tags/model";
 import type { DishCardModel } from "../../../features/dish-card/dish-card";
 import { SwipeScreen, type SwipeApi, type SwipeApiState } from "../../../features/swipe/stack/swipe-screen";
-import type { SwipeDeckCard } from "../../../features/swipe/stack/types";
+import type { SwipeDeckCard, SwipeView } from "../../../features/swipe/stack/types";
 
 /**
  * Made-up cards and an in-memory Swipe API for /dev/swipe (issue #73). Place names and flags stand in for places-table
  * rows (JP and NL as in the e2e places seed, and the made-up "Testland" with no flag). Every action the API receives
  * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. Each card's diet
  * input stands in for the eligibility result for a made-up user with No pork and No dairy (AC-07-14, AC-07-15).
+ *
+ * `?state=` picks a state for the e2e state tests (issue #74): `first-visit` (the one-time tip), `save-fails` (the
+ * first save fails, AC-03-23), `out-of-cards` (AC-03-20) and `rules-empty` (AC-07-16). It is read in the browser, so
+ * the page stays static; the log's `data-scenario` says when it has been read.
  */
+
+const noSubscribe = () => () => {};
+const readScenario = () => new URLSearchParams(window.location.search).get("state") ?? "";
 
 const card = (over: Partial<DishCardModel> & Pick<DishCardModel, "name">): DishCardModel => ({
   nativeName: null,
@@ -70,9 +77,15 @@ const DIETS: readonly DietDisplayInput[] = [
 ];
 
 export function DevSwipe() {
+  // null on the server and during hydration; then the `state` query parameter ("" when there is none).
+  const scenario = useSyncExternalStore(noSubscribe, readScenario, () => null);
+  const saveFails = scenario === "save-fails";
+  // The view the scenario starts from; the plain batch keeps one `initial` object from the server render on.
+  const view = scenario === "out-of-cards" || scenario === "rules-empty" || scenario === "first-visit" ? scenario : "batch";
   const [log, setLog] = useState<string[]>([]);
   const api = useMemo<SwipeApi>(() => {
     const actions: (string | null)[] = CARDS.map(() => null);
+    const fail = { next: saveFails };
     const state = (): SwipeApiState => {
       const swiped = actions.filter((a) => a !== null).length;
       if (swiped === CARDS.length) return { kind: "applied", refresh: { steady: true } };
@@ -86,6 +99,11 @@ export function DevSwipe() {
     };
     return {
       async act({ position, action, input }) {
+        if (fail.next) {
+          fail.next = false;
+          setLog((l) => [...l, `${position} ${action} ${input} failed`]);
+          return { ok: false, stale: false };
+        }
         actions[position - 1] = action;
         setLog((l) => [...l, `${position} ${action} ${input}`]);
         return { ok: true, state: state() };
@@ -98,21 +116,27 @@ export function DevSwipe() {
         return { ok: true, state: state() };
       },
     };
-  }, []);
+  }, [saveFails]);
 
-  const initial = {
-    kind: "batch" as const,
-    batchId: "dev",
-    cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i] })),
-    total: CARDS.length,
-    swiped: 0,
-    canUndo: false,
-  };
+  // One object per scenario: the screen takes a new `initial` as a new view from the server.
+  const initial = useMemo((): SwipeView => {
+    if (view === "out-of-cards") return { kind: "out_of_cards" };
+    if (view === "rules-empty") return { kind: "rules_empty" };
+    return {
+      kind: "batch",
+      batchId: "dev",
+      cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i]! })),
+      total: CARDS.length,
+      swiped: 0,
+      canUndo: false,
+      firstVisit: view === "first-visit",
+    };
+  }, [view]);
 
   return (
     <>
       <SwipeScreen initial={initial} api={api} />
-      <ol data-testid="swipe-log" aria-label="Recorded swipes" className="sr-only">
+      <ol data-testid="swipe-log" data-scenario={scenario ?? undefined} aria-label="Recorded swipes" className="sr-only">
         {log.map((entry, i) => (
           <li key={i}>{entry}</li>
         ))}

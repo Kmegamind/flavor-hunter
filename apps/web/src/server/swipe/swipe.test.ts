@@ -152,12 +152,13 @@ function setup(
 ) {
   const dishes = options.dishes ?? fullCatalog();
   const mem = memoryStore(options);
+  const rules = { current: options.rules ?? makeRules() };
   const events: AppEventRow[] = [];
   const catalog = snapshotOf(dishes);
   const deps: SwipeDeps = {
     eligibility: {
       sessionUserId: async () => (options.signedIn === false ? null : USER),
-      userRules: async () => options.rules ?? makeRules(),
+      userRules: async () => rules.current,
       catalog: async () => catalog,
       events: { lastEvent: async () => null, insert: async (r) => void events.push(r) },
       warn: () => {},
@@ -169,7 +170,10 @@ function setup(
     warn: () => {},
   };
   const named = (name: string) => events.filter((e) => e.event_name === name);
-  return { deps, mem, events, named };
+  const setRules = (next: UserRules) => {
+    rules.current = next;
+  };
+  return { deps, mem, events, named, setRules };
 }
 
 async function swipeAll(deps: SwipeDeps, kinds: readonly ("nope" | "curious" | "want" | "eat")[]) {
@@ -223,15 +227,67 @@ describe("starting a batch (AC-03-01, AC-03-02)", () => {
     expect(ids).not.toContain(stamped[0]);
   });
 
-  it("shows out of cards when nothing eligible is left (AC-03-04)", async () => {
-    const { deps, named } = setup({ dishes: [dish(0, "main", { dietary: { pork_free: "unknown" } })], rules: makeRules(["pork_free"]) });
+  it("shows out of cards when every eligible dish is already seen or listed (AC-03-04, AC-03-20)", async () => {
+    const only = dish(0);
+    const { deps, named } = setup({ dishes: [only], ledger: [only.dishId] });
     expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
     expect(named("swipe_out_of_cards")).toHaveLength(1);
+    expect(named("rules_empty_state")).toHaveLength(0);
+  });
+
+  it("[safety] shows the rules empty state, never a dish, when the rules leave no eligible dish (AC-07-16)", async () => {
+    const dishes = [
+      dish(0, "main", { dietary: { pork_free: "unknown" } }),
+      dish(1, "main", { dietary: { pork_free: "not_compatible" } }),
+      dish(2, "dessert", { dietary: { dairy_free: "not_compatible" } }),
+    ];
+    const { deps, mem, named } = setup({ dishes, rules: makeRules(["pork_free", "dairy_free"]) });
+    expect(await getSwipeState(deps)).toEqual({ kind: "rules_empty" });
+    expect(mem.batches).toHaveLength(0);
+    expect(named("rules_empty_state").map((e) => e.props)).toEqual([{ surface: "swipe", n_rules: 2 }]);
+    expect(named("swipe_out_of_cards")).toHaveLength(0);
+  });
+
+  it("[safety] shows the rules empty state when a new rule removes every card left in the batch (AC-07-16, AC-03-24)", async () => {
+    const { deps, mem, named, setRules } = setup();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    // The user's rules now leave no dish in the catalog (every one marked Not for me).
+    const all = (await deps.catalog()).dishes.map((d) => d.dishId);
+    setRules({ ...makeRules(), notForMe: all });
+    expect(await getSwipeState(deps)).toEqual({ kind: "rules_empty" });
+    expect(mem.batches).toHaveLength(0);
+    expect(named("rules_empty_state")).toHaveLength(1);
   });
 
   it("refuses a signed-out user", async () => {
     const { deps } = setup({ signedIn: false });
     await expect(getSwipeState(deps)).rejects.toMatchObject({ code: "signed_out" });
+  });
+});
+
+describe("the first-visit tip (AC-03-21)", () => {
+  it("marks the first batch as a first visit until its first swipe, and never again after", async () => {
+    const { deps } = setup();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    expect(first.firstVisit).toBe(true);
+    // Resumed before any swipe: still the first visit.
+    const again = await getSwipeState(deps);
+    expect(again.kind === "batch" && again.firstVisit).toBe(true);
+
+    const swiped = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "nope", input: "button" });
+    expect(swiped.kind === "batch" && swiped.firstVisit).toBe(false);
+  });
+
+  it("is not a first visit from the second batch on", async () => {
+    const extra = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((i) => dish(i));
+    const { deps } = setup({ dishes: fullCatalog(extra) });
+    await swipeAll(deps, ["nope"]);
+    const second = await getSwipeState(deps);
+    if (second.kind !== "batch") throw new Error(`expected a second batch, got ${second.kind}`);
+    expect(second.swiped).toBe(0);
+    expect(second.firstVisit).toBe(false);
   });
 });
 

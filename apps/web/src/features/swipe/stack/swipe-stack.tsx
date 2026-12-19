@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 
 import { DishCard } from "../../dish-card/dish-card";
@@ -116,6 +117,7 @@ export function SwipeStack({
   onOpenDetail,
   onUndo,
   keyboard = true,
+  tip = null,
 }: {
   /** The cards still to swipe, top first. */
   cards: readonly SwipeDeckCard[];
@@ -124,6 +126,8 @@ export function SwipeStack({
   onUndo: () => void;
   /** False while a sheet or dialog is open, so the keys belong to it. */
   keyboard?: boolean;
+  /** The first-visit tip (AC-03-21), floated over the bottom of the deck, just above the action row. */
+  tip?: ReactNode;
 }) {
   const reduced = usePrefersReducedMotion();
   const top = cards[0] ?? null;
@@ -349,6 +353,7 @@ export function SwipeStack({
             </span>
           )}
         </div>
+        {tip && <div className="absolute inset-x-4 bottom-4 z-10">{tip}</div>}
       </div>
       <SwipeButtons onChoose={(direction) => void leave(direction, "button")} />
     </>
