@@ -96,7 +96,7 @@ describe("Swipe screen: rules empty state (AC-07-16)", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByRole("group", { name: "Swipe actions" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Review my rules" }));
-    expect(push).toHaveBeenCalledWith("/my-taste");
+    expect(push).toHaveBeenCalledWith("/my-taste/rules");
   });
 });
 

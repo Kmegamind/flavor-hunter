@@ -14,7 +14,9 @@ import { buttonClasses, ContentUnavailable, ErrorState } from "../../../ui";
  */
 
 /** The My rules screen (feature 05, AC-05-14), pushed under the My Taste tab. */
-export const MY_RULES_HREF = "/my-taste/rules";
+import { MY_RULES_HREF } from "../../../lib/routes";
+
+export { MY_RULES_HREF };
 
 /**
  * Nothing fits the user's rules (AC-02-30, AC-07-16): replaces the mode toggle and the cards. Never a dish that

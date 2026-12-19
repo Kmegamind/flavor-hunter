@@ -22,8 +22,9 @@ import { shareDish, sharePayload } from "./share";
  * this issue.
  */
 
-/** My rules (DESIGN 6 "Pushed screens", under My Taste). */
-export const MY_RULES_HREF = "/my-taste/rules";
+import { MY_RULES_HREF } from "../../lib/routes";
+
+export { MY_RULES_HREF };
 
 /** What the menu may change on the Today screen: the card in its own slot (Not for me and its Undo). */
 export interface TodayBoard {

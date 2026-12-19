@@ -8,6 +8,7 @@ import type { CatalogSnapshot } from "../catalog/snapshot";
 import { recheckBatchCards } from "../eligibility/recheck";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent } from "../events/log-event";
+import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
 import type { SignalInput } from "../signals/signals";
 
@@ -339,7 +340,7 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
       deps,
       ctx.userId,
       "rules_empty_state",
-      { surface: "swipe", n_rules: eligibleDishes.rules.dietary.length },
+      { surface: "swipe", n_rules: countRules(eligibleDishes.rules) },
       eligibleDishes.engineVersion,
     );
     return { kind: "rules_empty" };

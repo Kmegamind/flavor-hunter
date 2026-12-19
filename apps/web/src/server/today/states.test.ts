@@ -114,7 +114,7 @@ describe("Today empty state on the server (AC-02-30, AC-07-16) [safety]", () => 
 
     expect(named(events, "today_empty").map((e) => e.props)).toEqual([{ reason: "no_eligible_dish" }]);
     const empty = named(events, "rules_empty_state");
-    expect(empty.map((e) => e.props)).toEqual([{ surface: "today", n_rules: 3 }]);
+    expect(empty.map((e) => e.props)).toEqual([{ surface: "today", n_rules: 2 }]);
     expect(empty[0].engine_version).toBe("test-v1");
     expect(JSON.stringify(events.rows)).not.toMatch(/peanut|vegan|cilantro/);
   });
@@ -178,8 +178,8 @@ describe("Today error state on the server (AC-02-31)", () => {
 });
 
 describe("countRules", () => {
-  it("counts dietary rules and skip terms; heat and numbing are levels, not rules", () => {
+  it("counts dietary rules only, as onboarding and Swipe do; skip terms, heat and numbing are not counted", () => {
     expect(countRules(makeRules())).toBe(0);
-    expect(countRules({ ...makeRules(["halal"]), skipTerms: ["mint", "olives"], heat: "not_spicy" })).toBe(3);
+    expect(countRules({ ...makeRules(["halal"]), skipTerms: ["mint", "olives"], heat: "not_spicy" })).toBe(1);
   });
 });

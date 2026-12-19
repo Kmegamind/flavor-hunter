@@ -17,10 +17,9 @@ export const TODAY_EMPTY_REASON = "no_eligible_dish";
 /** `today_error.error_code` when the picks could not be built (the route answers 503). */
 export const TODAY_ERROR_PICKS_UNAVAILABLE = "picks_unavailable";
 
-/** `rules_empty_state.n_rules`: dietary rules plus skip terms. Heat and numbing are levels every user has. */
-export function countRules(rules: UserRules): number {
-  return rules.dietary.length + rules.skipTerms.length;
-}
+import { countRules } from "../events/rule-count";
+
+export { countRules };
 
 type Warn = (message: string) => void;
 

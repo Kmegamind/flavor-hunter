@@ -60,11 +60,10 @@ export const fetchSwipeApi: SwipeApi = {
 
 export const SAVE_FAILED = "Couldn't save that swipe. Try again.";
 
-/**
- * Where "Review my rules" goes (AC-07-16). The My rules screen (feature 05, AC-05-13) is pushed from My Taste and is
- * not built yet, so this opens My Taste; point it at the My rules route once it exists.
- */
-export const MY_RULES_HREF = "/my-taste";
+/** Where "Review my rules" goes (AC-07-16): the one My rules route Today and the card menu use too. */
+import { MY_RULES_HREF } from "../../../lib/routes";
+
+export { MY_RULES_HREF };
 
 export function SwipeScreen({ initial, api = fetchSwipeApi }: { initial: SwipeView; api?: SwipeApi }) {
   return (
