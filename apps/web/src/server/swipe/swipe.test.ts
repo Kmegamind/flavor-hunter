@@ -1,0 +1,385 @@
+/**
+ * Issue #72: the Swipe batch service (src/server/swipe/swipe.ts) with in-memory fakes for the store, the catalog,
+ * the user's rules and the event store. tests/db/swipe.test.ts runs the Supabase store against the local stack
+ * (resume, undo only within an unapplied batch, atomic apply).
+ */
+import { describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
+import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
+import type { ProfileSnapshot } from "../../engine/profile/types";
+import type { Dish, MealRole, UserRules } from "../../engine/types";
+import type { CatalogSnapshot } from "../catalog/snapshot";
+import type { AppEventRow } from "../events/log-event";
+import type { ProfileStore } from "../profile/profile-service";
+import type { SignalInput } from "../signals/signals";
+import {
+  getSwipeState,
+  recordSwipe,
+  SwipeError,
+  undoLastSwipe,
+  type StoredAction,
+  type SwipeDeps,
+  type SwipeStore,
+} from "./swipe";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+
+function dish(i: number, mealRole: MealRole = "main", extra: Parameters<typeof makeDish>[0] = {}): Dish {
+  // A made-up two-letter code per dish, so no two cards share a country.
+  const code = `X${String.fromCharCode(65 + i)}`;
+  return makeDish({ dishId: `T-${i}/ref`, conceptId: `T-${i}`, countryCode: code, mealRole, ...extra });
+}
+
+/** 6 mains, 2 small plates, 2 desserts and a few spares: enough for a full batch. */
+function fullCatalog(extra: Dish[] = []): Dish[] {
+  const roles: MealRole[] = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert"];
+  return [...roles.map((r, i) => dish(i, r)), dish(10), dish(11), dish(12), ...extra];
+}
+
+function snapshotOf(dishes: readonly Dish[]): CatalogSnapshot {
+  return {
+    engineVersion: "test-v1",
+    engineConfig: DEFAULT_ENGINE_CONFIG,
+    dishes,
+    dishById: new Map(dishes.map((d) => [d.dishId, d])),
+    regionPriors: [],
+    loadMs: 1,
+  };
+}
+
+interface ApplyCall {
+  batchId: string;
+  signals: (SignalInput & { id: string; createdAt: string })[];
+  snapshot: ProfileSnapshot;
+}
+
+/** An in-memory SwipeStore with the same rules as the tables: one open batch, one live action per position. */
+function memoryStore(seed: { ledger?: string[]; stamped?: string[] } = {}) {
+  const batches: { id: string; dishIds: string[]; startedAt: string; completedAt: string | null; order: number }[] = [];
+  const actions: (StoredAction & { undoneAt: string | null })[] = [];
+  const applied: ApplyCall[] = [];
+  let failApply = false;
+  let clock = Date.UTC(2026, 11, 18, 12, 0, 0);
+  const tick = () => new Date((clock += 1000)).toISOString();
+  let n = 0;
+  const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+  const live = (batchId: string) =>
+    actions.filter((a) => a.batchId === batchId && a.undoneAt === null).sort((a, b) => a.position - b.position);
+
+  const store: SwipeStore = {
+    async openBatch() {
+      const b = batches.find((x) => x.completedAt === null);
+      return b ? { id: b.id, dishIds: b.dishIds, startedAt: b.startedAt, completedAt: null } : null;
+    },
+    async history() {
+      const done = batches.filter((b) => b.completedAt !== null);
+      return {
+        batchCount: batches.length,
+        seenDishIds: batches.flatMap((b) => b.dishIds),
+        curiousCount: done.flatMap((b) => live(b.id)).filter((a) => a.action === "curious").length,
+      };
+    },
+    ledgerDishIds: async () => seed.ledger ?? [],
+    stampedDishIds: async () => seed.stamped ?? [],
+    async createBatch(dishIds) {
+      if (batches.some((b) => b.completedAt === null)) return null;
+      const b = { id: id(), dishIds: [...dishIds], startedAt: tick(), completedAt: null, order: batches.length };
+      batches.push(b);
+      return { id: b.id, dishIds: b.dishIds, startedAt: b.startedAt, completedAt: null };
+    },
+    liveActions: async (batchId) =>
+      live(batchId).map((a) => ({ id: a.id, batchId: a.batchId, position: a.position, dishId: a.dishId, action: a.action, input: a.input, createdAt: a.createdAt })),
+    async insertAction(batchId, a) {
+      const b = batches.find((x) => x.id === batchId);
+      if (!b || b.completedAt !== null) return null;
+      if (live(batchId).some((x) => x.position === a.position)) return null;
+      const row = { id: id(), batchId, ...a, createdAt: tick(), undoneAt: null };
+      actions.push(row);
+      return { id: row.id, batchId, ...a, createdAt: row.createdAt };
+    },
+    async undoAction(actionId) {
+      const a = actions.find((x) => x.id === actionId && x.undoneAt === null);
+      const b = a && batches.find((x) => x.id === a.batchId);
+      if (!a || !b || b.completedAt !== null) return false;
+      a.undoneAt = tick();
+      return true;
+    },
+    async apply(batchId, signals, snapshot) {
+      if (failApply) throw new Error("database down");
+      const b = batches.find((x) => x.id === batchId);
+      if (!b || b.completedAt !== null) return null;
+      if (live(batchId).length !== b.dishIds.length) throw new Error("not every card is swiped");
+      b.completedAt = tick();
+      applied.push({ batchId, signals: [...signals], snapshot });
+      return `snap-${applied.length}`;
+    },
+  };
+  return {
+    store,
+    batches,
+    actions,
+    applied,
+    failApply: (v: boolean) => {
+      failApply = v;
+    },
+  };
+}
+
+const emptyProfileStore: ProfileStore = {
+  loadUserData: async () => ({ homeRegions: [], favourites: [], customFlavours: new Map(), heat: null, signals: [] }),
+  latestSnapshots: async () => [],
+  saveSnapshot: async () => {
+    throw new Error("the swipe service stores its snapshot through apply(), in the same transaction");
+  },
+};
+
+function setup(
+  options: { dishes?: Dish[]; rules?: UserRules; ledger?: string[]; stamped?: string[]; signedIn?: boolean } = {},
+) {
+  const dishes = options.dishes ?? fullCatalog();
+  const mem = memoryStore(options);
+  const events: AppEventRow[] = [];
+  const catalog = snapshotOf(dishes);
+  const deps: SwipeDeps = {
+    eligibility: {
+      sessionUserId: async () => (options.signedIn === false ? null : USER),
+      userRules: async () => options.rules ?? makeRules(),
+      catalog: async () => catalog,
+      events: { lastEvent: async () => null, insert: async (r) => void events.push(r) },
+      warn: () => {},
+    },
+    catalog: async () => catalog,
+    store: () => mem.store,
+    profileStore: () => emptyProfileStore,
+    newSeed: () => "seed",
+    warn: () => {},
+  };
+  const named = (name: string) => events.filter((e) => e.event_name === name);
+  return { deps, mem, events, named };
+}
+
+async function swipeAll(deps: SwipeDeps, kinds: readonly ("nope" | "curious" | "want" | "eat")[]) {
+  let state = await getSwipeState(deps);
+  if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+  const batchId = state.batchId;
+  let last;
+  for (let i = 0; i < state.total; i += 1) {
+    last = await recordSwipe(deps, { batchId, position: i + 1, action: kinds[i % kinds.length], input: "button" });
+  }
+  state = await getSwipeState(deps);
+  return { batchId, last: last!, after: state };
+}
+
+describe("starting a batch (AC-03-01, AC-03-02)", () => {
+  it("builds a batch of 10 from eligible dishes and logs swipe_batch_started", async () => {
+    const { deps, named } = setup();
+    const state = await getSwipeState(deps);
+    expect(state.kind).toBe("batch");
+    if (state.kind !== "batch") return;
+    expect(state.total).toBe(10);
+    expect(state.swiped).toBe(0);
+    expect(state.canUndo).toBe(false);
+    expect(state.cards.map((c) => c.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(named("swipe_batch_started")).toHaveLength(1);
+    expect(named("swipe_batch_started")[0]?.props).toEqual({ batch_id: state.batchId, n_cards: 10, batch_index: 1 });
+    expect(named("eligibility_summary")[0]?.props).toMatchObject({ surface: "swipe" });
+  });
+
+  it("[safety] never puts a dish that breaks a rule, or with unknown composition for it, in a batch", async () => {
+    const breaks = dish(20, "main", { dietary: { pork_free: "not_compatible" } });
+    const unknown = dish(21, "main", { dietary: { pork_free: "unknown" } });
+    const { deps } = setup({ dishes: [breaks, unknown, ...fullCatalog()], rules: makeRules(["pork_free"]) });
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    const ids = state.cards.map((c) => c.dishId);
+    expect(ids).not.toContain(breaks.dishId);
+    expect(ids).not.toContain(unknown.dishId);
+    expect(ids).toHaveLength(10);
+  });
+
+  it("leaves out dishes in a ledger list or stamped (AC-03-02)", async () => {
+    const all = fullCatalog();
+    const ledger = [all[0]!.dishId];
+    const stamped = [all[1]!.dishId];
+    const { deps } = setup({ dishes: all, ledger, stamped });
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    const ids = state.cards.map((c) => c.dishId);
+    expect(ids).not.toContain(ledger[0]);
+    expect(ids).not.toContain(stamped[0]);
+  });
+
+  it("shows out of cards when nothing eligible is left (AC-03-04)", async () => {
+    const { deps, named } = setup({ dishes: [dish(0, "main", { dietary: { pork_free: "unknown" } })], rules: makeRules(["pork_free"]) });
+    expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
+    expect(named("swipe_out_of_cards")).toHaveLength(1);
+  });
+
+  it("refuses a signed-out user", async () => {
+    const { deps } = setup({ signedIn: false });
+    await expect(getSwipeState(deps)).rejects.toMatchObject({ code: "signed_out" });
+  });
+});
+
+describe("resume and pending actions (AC-03-05, AC-03-11)", () => {
+  it("stores a swipe as pending, advances progress, and resumes the same batch at the same card", async () => {
+    const { deps, mem, named } = setup();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    const s1 = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "want", input: "gesture" });
+    const s2 = await recordSwipe(deps, { batchId: first.batchId, position: 2, action: "curious", input: "keyboard" });
+    expect(s2.kind === "batch" && s2.swiped).toBe(2);
+    expect(s1.kind === "batch" && s1.canUndo).toBe(true);
+
+    // Nothing is applied before the last card.
+    expect(mem.applied).toEqual([]);
+
+    const resumed = await getSwipeState(deps);
+    expect(resumed.kind === "batch" && resumed.batchId).toBe(first.batchId);
+    expect(resumed.kind === "batch" && resumed.swiped).toBe(2);
+    if (resumed.kind !== "batch") return;
+    expect(resumed.cards.map((c) => c.action)).toEqual(["want", "curious", null, null, null, null, null, null, null, null]);
+    expect(resumed.cards.map((c) => c.dishId)).toEqual(first.cards.map((c) => c.dishId));
+    expect(named("swipe_batch_started")).toHaveLength(1);
+
+    const action = named("swipe_action")[0];
+    expect(action?.props).toEqual({
+      batch_id: first.batchId,
+      position: 1,
+      dish_id: first.cards[0]!.dishId,
+      action: "want",
+      input: "gesture",
+      meal_role: expect.any(String),
+    });
+  });
+
+  it("refuses a swipe for a card that is not next, or for another batch", async () => {
+    const { deps } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await expect(recordSwipe(deps, { batchId: state.batchId, position: 2, action: "nope", input: "button" })).rejects.toMatchObject({
+      code: "stale",
+    });
+    await expect(
+      recordSwipe(deps, { batchId: "00000000-0000-4000-8000-0000000000ff", position: 1, action: "nope", input: "button" }),
+    ).rejects.toMatchObject({ code: "stale" });
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" });
+    // A double tap of the same card is refused, not stored twice.
+    await expect(recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" })).rejects.toBeInstanceOf(
+      SwipeError,
+    );
+  });
+});
+
+describe("undo (AC-03-13, AC-03-14)", () => {
+  it("removes the last action, steps progress back, and logs swipe_undone", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" });
+    await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "want", input: "button" });
+
+    const after = await undoLastSwipe(deps, { batchId: state.batchId });
+    expect(after.kind === "batch" && after.swiped).toBe(1);
+    expect(after.kind === "batch" && after.cards[1]?.action).toBeNull();
+    expect(named("swipe_undone").map((e) => e.props)).toEqual([{ batch_id: state.batchId, position: 2 }]);
+    // Undo keeps the row and marks it undone.
+    expect(mem.actions.filter((a) => a.undoneAt !== null).map((a) => a.position)).toEqual([2]);
+
+    // The card can be swiped again.
+    const redo = await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "curious", input: "button" });
+    expect(redo.kind === "batch" && redo.cards[1]?.action).toBe("curious");
+  });
+
+  it("has nothing to undo before the first swipe", async () => {
+    const { deps } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await expect(undoLastSwipe(deps, { batchId: state.batchId })).rejects.toMatchObject({ code: "nothing_to_undo" });
+  });
+
+  it("cannot reach into an applied batch", async () => {
+    const { deps, mem } = setup();
+    const { batchId } = await swipeAll(deps, ["want"]);
+    expect(mem.applied).toHaveLength(1);
+    await expect(undoLastSwipe(deps, { batchId })).rejects.toMatchObject({ code: "stale" });
+    expect(mem.actions.every((a) => a.undoneAt === null)).toBe(true);
+  });
+});
+
+describe("apply at the last card (AC-03-17)", () => {
+  it("applies the pending actions in one update and returns what changed", async () => {
+    const { deps, mem, named } = setup();
+    const { batchId, last, after } = await swipeAll(deps, ["nope", "want", "curious", "eat"]);
+
+    expect(last.kind).toBe("applied");
+    if (last.kind !== "applied") return;
+    expect(last.batchId).toBe(batchId);
+    expect(last.refresh.snapshotId).toBe("snap-1");
+    expect(typeof last.refresh.steady).toBe("boolean");
+    expect(Array.isArray(last.refresh.changedDims)).toBe(true);
+
+    expect(mem.applied).toHaveLength(1);
+    const call = mem.applied[0]!;
+    // Positions 1..10 cycle nope, want, curious, eat: 3 nope, 3 want (positions 2, 6, 10), 2 curious, 2 eat.
+    expect(call.signals.map((s) => [s.kind, s.source])).toEqual([
+      ["negative", "swipe"],
+      ["positive", "swipe"],
+      ["positive", "card"],
+      ["negative", "swipe"],
+      ["positive", "swipe"],
+      ["positive", "card"],
+      ["negative", "swipe"],
+      ["positive", "swipe"],
+    ]);
+    // The snapshot refers to the signals by the ids they are stored under.
+    expect(call.snapshot.appliedSignalIds).toEqual(call.signals.map((s) => s.id));
+    expect(call.snapshot.engineVersion).toBe(DEFAULT_ENGINE_CONFIG.version);
+
+    const completed = named("swipe_batch_completed");
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.props).toMatchObject({ batch_id: batchId, counts: { nope: 3, want: 3, curious: 2, eat: 2 } });
+    expect(typeof completed[0]?.props.duration_ms).toBe("number");
+
+    // The next visit starts a new batch with none of the seen dishes.
+    expect(after.kind).toBe("batch");
+  });
+
+  it("keeps the batch open when apply fails, and applies it on the next visit", async () => {
+    const { deps, mem } = setup();
+    mem.failApply(true);
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    for (let p = 1; p < 10; p += 1) {
+      await recordSwipe(deps, { batchId: state.batchId, position: p, action: "want", input: "button" });
+    }
+    await expect(recordSwipe(deps, { batchId: state.batchId, position: 10, action: "want", input: "button" })).rejects.toThrow(
+      "database down",
+    );
+    expect(mem.applied).toEqual([]);
+    expect(mem.batches[0]?.completedAt).toBeNull();
+
+    mem.failApply(false);
+    const retried = await getSwipeState(deps);
+    expect(retried.kind).toBe("applied");
+    expect(mem.applied).toHaveLength(1);
+  });
+
+  it("counts Curious swipes from applied batches toward the gated unlock (AC-03-03)", async () => {
+    const gated = [20, 21, 22].map((i) => dish(i, "main", { isGated: true }));
+    const many = Array.from({ length: 20 }, (_, i) => dish(30 + i, (["main", "snack", "dessert"] as const)[i % 3]));
+    const { deps } = setup({ dishes: [...gated, ...many] });
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    expect(first.cards.some((c) => gated.some((g) => g.dishId === c.dishId))).toBe(false);
+    await swipeAll(deps, ["curious"]);
+    const second = await getSwipeState(deps);
+    if (second.kind !== "batch") throw new Error("expected a batch");
+    expect(second.cards.some((c) => gated.some((g) => g.dishId === c.dishId))).toBe(true);
+    expect(second.cards.some((c) => first.cards.some((f) => f.dishId === c.dishId))).toBe(false);
+  });
+});

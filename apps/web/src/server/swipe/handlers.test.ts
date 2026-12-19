@@ -1,0 +1,68 @@
+/**
+ * Issue #72: the HTTP side of Swipe (GET /api/swipe, POST /api/swipe/actions, POST /api/swipe/undo): request
+ * checking and how service errors map to status codes. The service itself is tested in ./swipe.test.ts.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const service = vi.hoisted(() => ({
+  getSwipeState: vi.fn(),
+  recordSwipe: vi.fn(),
+  undoLastSwipe: vi.fn(),
+}));
+vi.mock("./swipe", async (importOriginal) => ({ ...(await importOriginal<typeof import("./swipe")>()), ...service }));
+
+import { swipeActionResponse, swipeStateResponse, swipeUndoResponse } from "./handlers";
+import { SwipeError, type SwipeDeps } from "./swipe";
+
+const deps = {} as SwipeDeps;
+const BATCH = "00000000-0000-4000-8000-000000000001";
+const post = (body: unknown) =>
+  new Request("http://localhost/api/swipe/actions", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+
+describe("swipe handlers", () => {
+  it("GET returns the state, never cached", async () => {
+    service.getSwipeState.mockResolvedValueOnce({ kind: "out_of_cards" });
+    const res = await swipeStateResponse(deps);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ kind: "out_of_cards" });
+  });
+
+  it("maps service errors: signed out 401, stale 409, nothing to undo 409", async () => {
+    service.getSwipeState.mockRejectedValueOnce(new SwipeError("signed_out", "x"));
+    expect((await swipeStateResponse(deps)).status).toBe(401);
+    service.recordSwipe.mockRejectedValueOnce(new SwipeError("stale", "x"));
+    expect((await swipeActionResponse(post({ batchId: BATCH, position: 1, action: "nope", input: "button" }), deps)).status).toBe(409);
+    service.undoLastSwipe.mockRejectedValueOnce(new SwipeError("nothing_to_undo", "x"));
+    expect((await swipeUndoResponse(post({ batchId: BATCH }), deps)).status).toBe(409);
+  });
+
+  it("passes a valid swipe to the service", async () => {
+    service.recordSwipe.mockResolvedValueOnce({ kind: "out_of_cards" });
+    const res = await swipeActionResponse(post({ batchId: BATCH, position: 3, action: "eat", input: "sheet" }), deps);
+    expect(res.status).toBe(200);
+    expect(service.recordSwipe).toHaveBeenLastCalledWith(deps, { batchId: BATCH, position: 3, action: "eat", input: "sheet" });
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["no batch id", { position: 1, action: "nope", input: "button" }],
+    ["a batch id that is not a uuid", { batchId: "b1", position: 1, action: "nope", input: "button" }],
+    ["position 0", { batchId: BATCH, position: 0, action: "nope", input: "button" }],
+    ["position 11", { batchId: BATCH, position: 11, action: "nope", input: "button" }],
+    ["a fractional position", { batchId: BATCH, position: 1.5, action: "nope", input: "button" }],
+    ["an unknown action", { batchId: BATCH, position: 1, action: "like", input: "button" }],
+    ["an unknown input", { batchId: BATCH, position: 1, action: "nope", input: "voice" }],
+  ])("refuses a swipe with %s (400)", async (_label, body) => {
+    service.recordSwipe.mockClear();
+    const res = await swipeActionResponse(post(body), deps);
+    expect(res.status).toBe(400);
+    expect(service.recordSwipe).not.toHaveBeenCalled();
+  });
+
+  it("refuses an undo without a batch id (400)", async () => {
+    expect((await swipeUndoResponse(post({}), deps)).status).toBe(400);
+  });
+});
