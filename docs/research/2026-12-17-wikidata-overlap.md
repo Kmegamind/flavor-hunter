@@ -157,7 +157,7 @@ python3 -I analysis/wikidata_overlap/fetch_wd.py data/external/wikidata
 ```
 
 ```bash
-analysis/.venv/bin/python -I analysis/wikidata_overlap/match_wd.py
+uv run --project analysis --with rapidfuzz==3.14.7 python -I analysis/wikidata_overlap/match_wd.py
 ```
 
 ```bash
@@ -165,3 +165,21 @@ analysis/.venv/bin/python -I analysis/wikidata_overlap/record_precision.py
 ```
 
 Caveats: Wikidata changes daily, so a re-fetch will shift counts slightly; the course groups come from Wikidata's own category tree, which has errors (e.g. *Arancini* sits under confectionery); precision figures come from 50–60-row samples.
+
+## Revision 2026-12-18: country comparison
+
+The country check now compares each place as the sources name it: one historic-state label was removed from
+`WD_SYN` in `match_wd.py`, and the companion WorldCuisines matcher it reuses dropped its place grouping (see that
+report's revision). The Wikidata query service has changed since 2026-12-17, so a re-run no longer reproduces the
+committed `stats.json` exactly; the effect of this change alone was measured by running the old and the new code
+on the same current Wikidata files:
+
+| | Old code | New code |
+|---|---|---|
+| Candidate pairs and tiers, best pair per dish and per item | | identical |
+| Best `exact` / `alias` / `fuzzy_high` pairs for our dishes | 1,038 / 161 / 74 | 1,038 / 161 / 74 |
+| Pairs whose country label changed | – | 1 (`fuzzy_review`, same country → different; not counted as overlap) |
+| Changed pairs inside the hand-checked precision sample | – | 0 |
+
+No figure in this report changes. The committed outputs (`stats.json`, `precision_*.csv`) stay those of the
+2026-12-17 snapshot the report describes.

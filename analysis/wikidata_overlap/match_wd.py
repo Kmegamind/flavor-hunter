@@ -1,7 +1,7 @@
 """Match our dish catalog against Wikidata dish items, with a focus on MAIN dishes.
 
 Run from flavor-hunter/:
-    analysis/.venv/bin/python -I analysis/wikidata_overlap/match_wd.py
+    uv run --project analysis --with rapidfuzz==3.14.7 python -I analysis/wikidata_overlap/match_wd.py
 
 Reuses the normalisation and tier rules of analysis/worldcuisines_overlap/match.py:
     1 exact, 2 alias (Wikidata English aliases), 3 fuzzy_high (>=90 + same country),
@@ -47,7 +47,7 @@ GROUPS = [  # first group that matches wins
 
 # Wikidata uses historic states / official names / sub-national regions for "country of origin"
 WD_SYN = {"People's Republic of China": "China", "Qing dynasty": "China", "Ming dynasty": "China",
-          "Republic of China": "China", "Xinjiang": "China", "Republic of Ireland": "Ireland",
+          "Xinjiang": "China", "Republic of Ireland": "Ireland",
           "Korean Empire": "Korea", "Joseon": "Korea", "Fourth Republic of South Korea": "Korea",
           "Russian Empire": "Russia", "Soviet Union": "Russia", "Ancient Egypt": "Egypt",
           "Hawaii": "United States", "New England": "United States", "Kingdom of Hungary": "Hungary",
