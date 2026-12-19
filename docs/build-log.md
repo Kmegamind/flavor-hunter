@@ -1025,3 +1025,194 @@ Delivered recommendation rankers, a safety-tested eligibility entry point, four 
 Dagster pipeline in 3 wave PRs, and published the catalog live.
 
 **Evidence:** [`sprints/sprint-3-retro.md`](sprints/sprint-3-retro.md), PRs #169, #172, #174, #178–#181.
+
+## 31 · 2026-12-19 · Can the catalog refresh itself every week without touching the live schema?
+Area: data engineering, platform
+
+**Q: What was the situation?**
+`flavor-pipeline all` rebuilt and published the catalog, but only when someone ran it by hand, and CI ran `dbt build`
+without checking that every layer actually ran.
+
+**Q: What problems did it raise?**
+A scheduled job that writes to production must never overlap with itself, never run on forks, never print the
+connection secret, and skip cleanly when the secret is absent. The repository secret `DATABASE_URL` already existed, so
+the first scheduled run after merge would also have applied any pending migration from `main` to the live database:
+merging a PR would quietly change the live schema.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A GitHub Actions workflow (Monday 05:17 UTC plus manual trigger, one run at a time, never cancelled midway, reports
+uploaded as an artifact). The owner chose "data refresh only": the weekly run uses `flavor-pipeline all --no-migrate`,
+which checks read-only that every migration is applied and, if any is pending, lists them, writes nothing and exits 1.
+Migrations reach live only through an owner-approved manual run. In CI, a step fails unless every staging,
+intermediate and marts model ran and succeeded.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Scheduled catalog refresh | none | weekly workflow, `all --no-migrate` |
+| CI check that every dbt layer ran | none | 8 staging / 11 intermediate / 9 marts models must succeed |
+| Seed-catalog `dbt build` | PASS=409 | PASS=412, ERROR=0 |
+| Workflow tests | 0 | 8 (`pipeline/tests/test_workflows.py`, written first); 17 after PR #189 |
+
+**Q: How would I describe it in one line?**
+Scheduled a weekly production data refresh in GitHub Actions that refuses to run against a database with pending
+schema migrations, separating data refreshes from owner-approved schema changes.
+
+**Evidence:** PR #184 (#61); `.github/workflows/pipeline-weekly.yml`, `pipeline/src/flavor_pipeline/cli.py`,
+`pipeline/tests/test_workflows.py`.
+
+## 32 · 2026-12-19 · Can AI calls be capped and cached per user?
+Area: platform
+
+**Q: What was the situation?**
+Every AI feature calls DeepSeek through one module (`runAiCall`), but nothing limited how often one user could call it,
+and repeating a lookup paid for the same answer again.
+
+**Q: What problems did it raise?**
+Limits must be checked before the paid call and must fail closed when the count cannot be read; a cache shared by all
+users must hold nothing personal; per-user answers (reasons, recipes) must follow the user-table rules.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Per-user limits over a rolling 24 h window plus a per-minute cap; a cache keyed by sha-256, read before the limit, so a
+hit costs nothing and is logged `cached=true`. The shared `ai_cache` is server-only (`fh:server_only`: RLS on, no
+policies); `ai_user_cache` is a normal user table.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Per-user limits | none | 60 reason batches, 20 recipes, 10 lookups per rolling 24 h; 10 calls per minute |
+| Repeated identical request | a new paid call | a cache hit, no SDK call |
+| Server-only tables guarded by a test | 0 | `ai_cache` (`server-only-tables.test.ts`) |
+
+Still open: users can delete their own `ai_calls` rows, which resets their count (see `known-issues.md`).
+
+**Q: How would I describe it in one line?**
+Added fail-closed per-user rate limits and a content-addressed response cache in front of a paid LLM API.
+
+**Evidence:** PR #184 (#76); `apps/web/src/server/ai/`, `supabase/migrations/20261219170000_ai_cache.sql`.
+
+## 33 · 2026-12-19 · Does the core loop work end to end?
+Area: product
+
+**Q: What was the situation?**
+The rankers, the eligibility entry point and onboarding existed, but no screen showed a recommendation: there was no
+Today picks API, no dish card, no Swipe screen and no way to log a meal.
+
+**Q: What problems did it raise?**
+Fourteen issues (#62–#75) touched the same few screens; every dish shown had to come from `getEligibleDishes` and carry its
+diet tags and safety notes; a meal must never be counted twice (Swipe's "I'm eating this now" vs Eat this); a 10-card
+Swipe batch must apply all or nothing.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One server module per stored thing (`server/today/` for picks, `server/swipe/` for batches, `server/passport/` as the
+only writer of meal logs, guarded by a boundary test); the batch applies through one security-invoker database
+function, so RLS still holds; Eat this writes the meal log and no signal, Swipe's eat action writes one signal and no
+meal log. Built in three waves, with the coordinator wiring diet tags into the Today and Swipe cards and aligning the
+three "nothing fits your rules" states before each wave PR.
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint 3 end | Sprint 4 end |
+|---|---|---|
+| Screens a user can use after onboarding | an empty Today shell | Today (picks, toggle, Eat this, card menu, states) and Swipe (stack, progress, Undo, states) |
+| Web unit tests | 1,315 | 1,839 (PR #188) |
+| DB tests (local stack) | 264 | 330 (largest count recorded on a Sprint 4 branch) |
+| e2e tests | 31 | 65 (full runs on the #67 and #74 branches) |
+
+**Q: How would I describe it in one line?**
+Shipped the end-to-end recommendation loop (picks API, dish cards, swipe stack with atomic batch apply, meal logging
+with Undo) in three wave PRs, with dietary safety tested on every surface.
+
+**Evidence:** PRs #184, #187, #188; `apps/web/src/server/today/`, `apps/web/src/server/swipe/`,
+`apps/web/src/server/passport/`, `apps/web/src/features/`.
+
+## 34 · 2026-12-19 · Does a new dietary rule apply to dishes already shown?
+Area: data science, product
+
+**Q: What was the situation?**
+Today picks and Swipe batches are stored, so a reload shows the same dishes. A rule added after they were stored
+would not reach them: a user who adds Peanuts could still see a peanut dish in the open batch.
+
+**Q: What problems did it raise?**
+Every read path must re-check, not only the build path; a dropped pick must be refilled without breaking the 3 + 3
+layout or the Taste of home guarantee; a batch with fewer cards must still finish.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Re-check on every read through `getEligibleDishes` (no change to the eligibility core): the Today store needs the
+re-check as an argument, so picks cannot be read unchecked; unswiped cards that broke a rule are removed and a batch
+emptied before any swipe is rebuilt. Kept as its own PR, reviewed apart from the waves, because it is safety code.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Stored picks and cards re-checked on read | no | yes, on every read |
+| Tests | 0 | 14 unit (11 fail with the drops turned off) + 4 DB tests |
+| Today after a pick is dropped | n/a | still 3 + 3, home dish first when the home pick was dropped |
+
+**Q: How would I describe it in one line?**
+Closed a stale-data safety gap by re-validating stored recommendations against current dietary rules on every read,
+proven by mutation testing.
+
+**Evidence:** PR #186 (#75); `apps/web/src/server/eligibility/recheck.ts`, `apps/web/tests/db/recheck.test.ts`.
+
+## 35 · 2026-12-19 · Is the rating study ready, and who rates first?
+Area: data science
+
+**Q: What was the situation?**
+The evaluation plan compares the taste model with a simpler ranker on ratings from 20–30 people (AC-11-21). The study
+needed its own data, consent and withdraw flow, separate from app accounts.
+
+**Q: What problems did it raise?**
+Raters have no app account, so study rows cannot use the user-table rules; nothing may be stored before consent;
+withdraw must delete everything; the 30 rated dishes must still respect the rater's dietary rules.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A new table class `fh:study` (RLS on, no client policies, service role only, no `user_id`, every row cascades from the
+participant), a consent screen that stores nothing before "I agree", and a sample of 10 home, 10 widely known and 10
+random main dishes drawn through `getEligibleDishes(studyId, "study")`. The owner then decided to rate alone first
+(owner pilot): with one rater the results are descriptive only, with no confidence interval and no verdict.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Study tables | 0 | 5 (`study_participants`, `study_ratings`, `study_annotations`, `study_events`, `study_profiles`) |
+| Study flow | none | consent → onboarding answers → 30-dish rating with resume → withdraw |
+| Raters | 0 | 0 (owner pilot next; the study migrations are not live yet) |
+
+**Q: How would I describe it in one line?**
+Built a consent-first human rating study with a separate, server-only data class and full withdrawal, then staged it
+as an owner pilot before recruiting.
+
+**Evidence:** PRs #184 (#77), #187 (#78), #191; `docs/research/model-evaluation-plan.md` §6.
+
+## 36 · 2026-12-19 · Sprint 4 closed: Today and Swipe
+Area: platform, product, data science
+
+**Q: What was the situation?**
+Sprint 4 planned 20 issues: the Today and Swipe screens with their APIs, Eat this and the Passport server, AI limits,
+the weekly pipeline and the rating study.
+
+**Q: What problems did it raise?**
+Seven parallel agents in the first wave hit both the GitHub API limit and the usage limit; safety elements built in
+one issue were not shown by the screens built in another; issue-branch pushes hit Vercel's daily deployment limit; the
+five new migrations are not on the live database.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+See [`sprints/sprint-4-retro.md`](sprints/sprint-4-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 20 | 18 of 20 (#79 is an owner pilot; this close is the 20th) |
+| PRs merged | — | 3 wave PRs + 1 own PR + 3 owner-decision PRs |
+| Web unit tests | 1,315 | 1,839 |
+| DB tests | 264 | 330 |
+| e2e tests | 31 | 65 |
+| pytest (collected) | 602 | 620 |
+| dbt nodes passing (local seed) | 409 | 412 |
+| Migrations in the repo | 14 | 19 (5 not yet applied to live) |
+
+**Q: How would I describe it in one line?**
+Delivered the end-to-end Today and Swipe loop, per-user AI limits, a weekly data refresh and a consent-first rating
+study in 3 wave PRs, with dietary safety re-checked on every read.
+
+**Evidence:** [`sprints/sprint-4-retro.md`](sprints/sprint-4-retro.md), PRs #184–#189, #191.
