@@ -13,9 +13,6 @@ from flavor_pipeline import countries
     ("People's Republic of China", "CN"), ("Qing dynasty", "CN"), ("Russian Empire", "RU"),
     ("Soviet Union", "RU"), ("Korean Empire", "KR"), ("Joseon", "KR"), ("Empire of Japan", "JP"),
     ("Ottoman Empire", None), ("Hawaii", "US"), ("Bavaria", "DE"), ("Yucatán", "MX"), ("Sicily", "IT"),
-    # places with their own ISO codes
-    ("Hong Kong", "HK"), ("British Hong Kong", "HK"), ("Macau", "MO"), ("Macao", "MO"),
-    ("Portuguese Macau", "MO"), ("Taiwan", "TW"), ("Tainan", "TW"),
     # not countries
     ("Levant", None), ("Global", None), ("nan", None), ("", None), (None, None), ("Kosovo", None),
 ])
@@ -62,3 +59,18 @@ def test_synonyms_point_at_real_codes():
     for name, code in countries.SYNONYMS.items():
         assert pycountry.countries.get(alpha_2=code) is not None, name
         assert name == name.casefold()
+
+
+def test_every_label_in_the_label_map_resolves_to_its_code():
+    # The mapping itself is data (data/seed/places/place_labels.csv); the code holds none for any particular place.
+    import csv
+
+    with countries.PLACE_LABELS_CSV.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert rows and list(rows[0]) == ["label", "iso2"]
+    labels = [r["label"] for r in rows]
+    assert len(labels) == len(set(labels))
+    for r in rows:
+        assert pycountry.countries.get(alpha_2=r["iso2"]) is not None, r
+        assert countries.to_iso(r["label"]) == r["iso2"]
+
