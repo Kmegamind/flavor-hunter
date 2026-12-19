@@ -1,0 +1,93 @@
+# Weekly pipeline run (AC-11-05, #61): `flavor-pipeline all` (fetch -> stage -> migrate -> load -> dbt build ->
+# reports -> publish -> run report) on the published seed catalog (data/seed/catalog/, the config default), against
+# the database in the `DATABASE_URL` repository secret. It runs the same steps as the Dagster `full_pipeline` job;
+# Dagster is for viewing the asset graph and running by hand (decision 2026-12-19).
+#
+# This writes to the LIVE database: it applies pending migrations from main and replaces the app catalog tables
+# (publish runs only after every error-severity dbt test passed). Guard rails:
+# - schedule + manual trigger only; never on a fork (forks have no secret, and must not try);
+# - without the `DATABASE_URL` secret every step after the check is skipped and the run ends green with a notice;
+# - one run at a time, and a running one is never cancelled halfway through publish;
+# - the secret reaches scripts only through `env` (GitHub masks it in logs); nothing echoes it;
+# - the run report and data-quality report are uploaded as an artifact, also when a step failed.
+# Each run fetches WorldCuisines and Wikidata fresh (data/external/ is git-ignored and not cached here): a fetch
+# group that fails has no previous file to fall back to, so the run stops before the database.
+name: Pipeline weekly
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-weekly
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    name: weekly (flavor-pipeline all on the seed catalog)
+    if: github.repository == 'Kmegamind/flavor-hunter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # the Wikidata fetch pauses between queries
+    steps:
+      - name: Check the DATABASE_URL secret
+        id: secret
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::DATABASE_URL secret is not set: the weekly pipeline run was skipped. Add it under Settings > Secrets and variables > Actions to enable the run."
+            echo "Skipped: the \`DATABASE_URL\` repository secret is not set." >> "$GITHUB_STEP_SUMMARY"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.secret.outputs.configured == 'true'
+
+      # setup-uv publishes no moving major tag, so the exact release is pinned (same as ci.yml).
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.secret.outputs.configured == 'true'
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pipeline/uv.lock
+
+      - name: Install dependencies
+        if: steps.secret.outputs.configured == 'true'
+        run: uv sync --project pipeline --locked
+
+      # Config defaults: fetch (network), seed catalog, data/staging/. The CLI prints the database URL redacted.
+      - name: Run flavor-pipeline all
+        if: steps.secret.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: uv run --project pipeline flavor-pipeline all
+
+      - name: Run report in the job summary
+        if: always() && steps.secret.outputs.configured == 'true'
+        run: |
+          if [ -f data/staging/run_report.md ]; then
+            cat data/staging/run_report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No run report: the run stopped before the end (see the flavor-pipeline step's log)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Reports only: the staging CSVs and mart exports hold catalog and external data and are not uploaded.
+      - name: Upload run report
+        if: always() && steps.secret.outputs.configured == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pipeline-run-report-${{ github.run_id }}
+          path: |
+            data/staging/run_report.md
+            data/staging/run_report.json
+            data/staging/dq_report.md
+            data/staging/dq_report.json
+            data/staging/dq_summary.md
+          if-no-files-found: warn
+          retention-days: 90
