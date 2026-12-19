@@ -20,7 +20,13 @@ It runs fetch → stage → migrate → load → `dbt build` → data-quality re
 (`data/staging/marts/*.csv`, byte-identical for the same inputs) → publish → run report (`data/staging/run_report.md`
 and `.json`: input manifests, output hashes, dbt exit code, publish counts, one fingerprint). It stops at the first
 failure (a failed build never publishes). Flags: `--offline` (never
-touch the network), `--refresh` (re-download raw files), `--skip-fetch` (build staging from raw files on disk).
+touch the network), `--refresh` (re-download raw files), `--skip-fetch` (build staging from raw files on disk),
+`--no-migrate` (never change the schema: before any step, stop and write nothing if a file in
+`supabase/migrations/` is not yet applied to the database, listing the pending files).
+
+The weekly GitHub Actions run (`.github/workflows/pipeline-weekly.yml`, cron + manual trigger) runs
+`flavor-pipeline all --no-migrate` against the `DATABASE_URL` repository secret: it refreshes data only, and
+migrations reach that database only through an owner-approved manual run.
 
 The steps one by one:
 

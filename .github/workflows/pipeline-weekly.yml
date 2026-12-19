@@ -1,10 +1,10 @@
-# Weekly pipeline run (AC-11-05, #61): `flavor-pipeline all` (fetch -> stage -> migrate -> load -> dbt build ->
+# Weekly pipeline run (AC-11-05, #61): `flavor-pipeline all` (fetch -> stage -> load -> dbt build ->
 # reports -> publish -> run report) on the published seed catalog (data/seed/catalog/, the config default), against
-# the database in the `DATABASE_URL` repository secret. It runs the same steps as the Dagster `full_pipeline` job;
-# Dagster is for viewing the asset graph and running by hand (decision 2026-12-19).
+# the database in the `DATABASE_URL` repository secret. The Dagster `full_pipeline` job is for viewing the asset
+# graph and running by hand (decision 2026-12-19).
 #
-# This writes to the LIVE database: it applies pending migrations from main and replaces the app catalog tables
-# (publish runs only after every error-severity dbt test passed). Guard rails:
+# This writes to the LIVE database: it replaces the raw tables, dbt models and app catalog tables (publish runs only
+# after every error-severity dbt test passed). It never applies migrations (`--no-migrate`). Guard rails:
 # - schedule + manual trigger only; never on a fork (forks have no secret, and must not try);
 # - without the `DATABASE_URL` secret every step after the check is skipped and the run ends green with a notice;
 # - one run at a time, and a running one is never cancelled halfway through publish;
@@ -62,16 +62,27 @@ jobs:
         run: uv sync --project pipeline --locked
 
       # Config defaults: fetch (network), seed catalog, data/staging/. The CLI prints the database URL redacted.
-      - name: Run flavor-pipeline all
+      # --no-migrate (owner decision 2026-12-19): this run refreshes data only and never changes the schema. If a
+      # migration file is not yet applied to the database it stops before any write, lists the pending files and
+      # exits non-zero; migrations are applied only by an owner-started run.
+      - name: Run flavor-pipeline all (no schema changes)
         if: steps.secret.outputs.configured == 'true'
+        shell: bash
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: uv run --project pipeline flavor-pipeline all
+        run: uv run --project pipeline flavor-pipeline all --no-migrate 2>&1 | tee "$RUNNER_TEMP/pipeline.log"
 
       - name: Run report in the job summary
         if: always() && steps.secret.outputs.configured == 'true'
         run: |
-          if [ -f data/staging/run_report.md ]; then
+          if grep -q "pending on the database" "$RUNNER_TEMP/pipeline.log" 2>/dev/null; then
+            echo "::error::Stopped before any database write: migrations are pending. Apply them with an owner-approved manual run."
+            {
+              echo "**Stopped before any database write: migrations are pending.**"
+              echo
+              grep "pending on the database" "$RUNNER_TEMP/pipeline.log"
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f data/staging/run_report.md ]; then
             cat data/staging/run_report.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo "No run report: the run stopped before the end (see the flavor-pipeline step's log)." >> "$GITHUB_STEP_SUMMARY"
