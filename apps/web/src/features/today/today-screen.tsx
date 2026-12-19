@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
-import { Button } from "../../ui";
+import { Button, ToastProvider } from "../../ui";
+import { EatThisProvider } from "../eat-this/eat-this-state";
 import { ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
 
 import { requestTodayPicks } from "./api";
@@ -94,7 +95,8 @@ export function TodayScreen({
 
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
 
-  return (
+  // Toasts and the Eat this state (issue #70) are shared by every card on the screen.
+  const content = (
     <div className="flex flex-col pb-8">
       <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
       <p className="min-h-5 text-footnote text-label-secondary">{dayTime}</p>
@@ -140,5 +142,10 @@ export function TodayScreen({
         </section>
       )}
     </div>
+  );
+  return (
+    <ToastProvider>
+      <EatThisProvider>{content}</EatThisProvider>
+    </ToastProvider>
   );
 }

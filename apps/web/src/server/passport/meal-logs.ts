@@ -35,6 +35,8 @@ export interface MealLogStore {
   /** Sets undone_at on a meal log that is not undone yet; null when there is none with that id for this user. */
   undo(userId: string, mealLogId: string): Promise<{ id: string; dishId: string } | null>;
   stamps(userId: string): Promise<StampRow[]>;
+  /** The meal logs eaten at or after `sinceIso` that are not undone, oldest first (issue #70). */
+  since(userId: string, sinceIso: string): Promise<MealLog[]>;
 }
 
 const iso = (value: string) => new Date(value).toISOString();
@@ -61,6 +63,21 @@ export function supabaseMealLogStore(client: SupabaseClient): MealLogStore {
       if (error) throw new Error(`undoing the meal log failed: ${error.message}`);
       const row = data?.[0];
       return row ? { id: row.id as string, dishId: row.dish_id as string } : null;
+    },
+    async since(userId, sinceIso) {
+      const { data, error } = await client
+        .from("meal_logs")
+        .select("id, dish_id, eaten_at")
+        .eq("user_id", userId)
+        .is("undone_at", null)
+        .gte("eaten_at", sinceIso)
+        .order("eaten_at", { ascending: true });
+      if (error) throw new Error(`reading today's meal logs failed: ${error.message}`);
+      return (data ?? []).map((r) => ({
+        id: r.id as string,
+        dishId: r.dish_id as string,
+        eatenAt: iso(r.eaten_at as string),
+      }));
     },
     async stamps(userId) {
       const { data, error } = await client

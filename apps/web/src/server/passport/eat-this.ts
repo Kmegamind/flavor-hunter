@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { Segment } from "../../engine/today/rank-today";
+import { CONTEXT_TAGS, type ContextTag } from "../../engine/today/tags";
 import type { PlaceIndex } from "../places/places";
 import type { PlaceHit } from "../search/places";
 import { MEAL_SOURCES, type MealLogStore, type MealSource } from "./meal-logs";
@@ -20,12 +22,16 @@ import {
  *
  *   POST /api/eat-this        `{ dishId, source }`  log a meal; source is today / recipe / swipe / want_to_try
  *   POST /api/eat-this/undo   `{ mealLogId }`       the toast's Undo (AC-06-03)
+ *   GET  /api/eat-this?since= the user's meals since the start of their local day (the button stays "Eating this"
+ *                             for the rest of the day, AC-02-23; issue #70)
  *
  * The dish must be eligible for the user on the `eat_this` surface (getEligibleDishes, AC-07-17): a dish the user's
  * rules exclude, or that is not in the catalog, is refused and nothing is written.
  *
- * Events (written through logEvent; a lost event never fails the meal): `stamp_created` on every Eat this,
- * `stamp_removed` on every Undo, `level_up` when the stamped places reach the next level.
+ * Events (written through logEvent; a lost event never fails the meal): `eat_this` (02 Analytics, with the Today
+ * card's context when tapped on Today) and `stamp_created` on every Eat this, `eat_this_undone` and `stamp_removed`
+ * on every Undo, `level_up` when the stamped places reach the next level. A new stamp also turns on the My Taste tab
+ * badge (AC-06-05, issue #70); a failed badge write never fails the meal either.
  * Dependencies are passed in, so this is tested without a database (eat-this.test.ts).
  */
 
@@ -45,6 +51,29 @@ export interface EatThisDeps {
   places(): Promise<PlaceIndex>;
   mealLogs: MealLogStore;
   logEvent(userId: string, eventName: string, props: Record<string, unknown>): Promise<void>;
+  /** Whether the user has applied at least one Swipe batch (`eat_this.after_first_batch`). */
+  afterFirstBatch(userId: string): Promise<boolean>;
+  /** Turn on the My Taste tab badge (AC-06-05). */
+  setMyTasteBadge(userId: string): Promise<void>;
+}
+
+/** Where on Today the dish was eaten from, for the `eat_this` event (02 Analytics). */
+export interface EatThisTodayContext {
+  readonly segment: Segment;
+  readonly slot: number;
+  readonly isHomePick: boolean;
+  readonly tag: ContextTag | null;
+  /** Whether the pick came from a swap; null when the card does not know. */
+  readonly swapped: boolean | null;
+  /** Whole seconds between opening Today and tapping Eat this; null when unknown. */
+  readonly secondsSinceTodayOpen: number | null;
+}
+
+/** One live meal of today (GET /api/eat-this). */
+export interface TodaysMeal {
+  readonly mealLogId: string;
+  readonly dishId: string;
+  readonly eatenAt: string;
 }
 
 export interface EatThisResult {
@@ -104,11 +133,19 @@ async function emit(deps: EatThisDeps, userId: string, eventName: string, props:
   }
 }
 
+async function afterFirstBatchOrNull(deps: EatThisDeps, userId: string): Promise<boolean | null> {
+  try {
+    return await deps.afterFirstBatch(userId);
+  } catch {
+    return null;
+  }
+}
+
 /** Log one meal of `dishId` (AC-06-01) and report what it changed in the Passport. */
 export async function eatThis(
   deps: EatThisDeps,
   userId: string,
-  input: { dishId: string; source: MealSource },
+  input: { dishId: string; source: MealSource; today?: EatThisTodayContext | null },
 ): Promise<Outcome<EatThisResult, "not_eligible">> {
   const dish = await deps.eligibleDish(userId, input.dishId);
   if (!dish) return { ok: false, error: "not_eligible" };
@@ -124,6 +161,18 @@ export async function eatThis(
     place !== null && !before.groups.some((g) => g.kind === "place" && g.place.iso2 === place.iso2);
   const levelUp = after.level.level > before.level.level ? { level: after.level.level, name: after.level.name } : null;
 
+  const today = input.today ?? null;
+  await emit(deps, userId, "eat_this", {
+    dish_id: dish.dishId,
+    source: input.source,
+    segment: today?.segment ?? null,
+    slot: today?.slot ?? null,
+    is_home_pick: today?.isHomePick ?? null,
+    tag: today?.tag ?? null,
+    swapped: today?.swapped ?? null,
+    seconds_since_today_open: today?.secondsSinceTodayOpen ?? null,
+    after_first_batch: await afterFirstBatchOrNull(deps, userId),
+  });
   await emit(deps, userId, "stamp_created", {
     dish_id: dish.dishId,
     place_code: place?.iso2 ?? null,
@@ -132,6 +181,13 @@ export async function eatThis(
     source: input.source,
   });
   if (levelUp) await emit(deps, userId, "level_up", { level: levelUp.level });
+  if (count === 1) {
+    try {
+      await deps.setMyTasteBadge(userId);
+    } catch (err) {
+      console.error("setting the My Taste badge failed", err instanceof Error ? err.name : "unknown");
+    }
+  }
 
   return {
     ok: true,
@@ -160,6 +216,7 @@ export async function undoEatThis(
   const undone = await deps.mealLogs.undo(userId, mealLogId);
   if (!undone) return { ok: false, error: "not_found" };
   const passport = await getPassport(deps, userId);
+  await emit(deps, userId, "eat_this_undone", { dish_id: undone.dishId });
   await emit(deps, userId, "stamp_removed", { dish_id: undone.dishId, reason: "undo" });
   return {
     ok: true,
@@ -172,12 +229,51 @@ export async function undoEatThis(
   };
 }
 
+/** The user's meals since `since` (the start of their local day), undone ones left out (AC-02-23). */
+export async function todaysMeals(deps: EatThisDeps, userId: string, since: Date): Promise<TodaysMeal[]> {
+  const logs = await deps.mealLogs.since(userId, since.toISOString());
+  return logs.map((l) => ({ mealLogId: l.id, dishId: l.dishId, eatenAt: l.eatenAt }));
+}
+
 // ------------------------------------------------------------------ route handlers
 
 // Same shapes as the dish ids and uuids elsewhere (src/server/favourites/favourites.ts).
 const DISH_ID = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,99}$/;
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const SOURCE_SET: ReadonlySet<string> = new Set(MEAL_SOURCES);
+const TAG_SET: ReadonlySet<string> = new Set(CONTEXT_TAGS);
+/** Today shows at most 3 + 3 picks. */
+const MAX_SLOT = 6;
+/** A day, in seconds: a longer time since opening Today is not one visit. */
+const MAX_SECONDS = 24 * 60 * 60;
+
+/** The `today` field of POST /api/eat-this: undefined when absent, null when malformed. */
+function parseTodayContext(value: unknown): EatThisTodayContext | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const { segment, slot, isHomePick, tag = null, swapped = null, secondsSinceTodayOpen = null } = v;
+  if (segment !== "cook" && segment !== "eat") return null;
+  if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > MAX_SLOT) return null;
+  if (typeof isHomePick !== "boolean") return null;
+  if (tag !== null && (typeof tag !== "string" || !TAG_SET.has(tag))) return null;
+  if (swapped !== null && typeof swapped !== "boolean") return null;
+  if (
+    secondsSinceTodayOpen !== null &&
+    (typeof secondsSinceTodayOpen !== "number" || !Number.isFinite(secondsSinceTodayOpen) || secondsSinceTodayOpen < 0)
+  ) {
+    return null;
+  }
+  return {
+    segment,
+    slot,
+    isHomePick,
+    tag: tag as ContextTag | null,
+    swapped: swapped as boolean | null,
+    secondsSinceTodayOpen:
+      secondsSinceTodayOpen === null ? null : Math.min(MAX_SECONDS, Math.round(secondsSinceTodayOpen as number)),
+  };
+}
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -197,18 +293,25 @@ function unavailable(err: unknown): Response {
   return json({ error: "eat_this_unavailable" }, 503);
 }
 
-/** POST /api/eat-this with `{ dishId, source }`. */
+/** POST /api/eat-this with `{ dishId, source, today? }`. */
 export async function eatThisResponse(request: Request, deps: EatThisDeps): Promise<Response> {
   const userId = await deps.userId();
   if (!userId) return json({ error: "unauthorized" }, 401);
   const body = await readBody(request);
   const dishId = body?.dishId;
   const source = body?.source;
-  if (typeof dishId !== "string" || !DISH_ID.test(dishId) || typeof source !== "string" || !SOURCE_SET.has(source)) {
+  const today = parseTodayContext(body?.today);
+  if (
+    typeof dishId !== "string" ||
+    !DISH_ID.test(dishId) ||
+    typeof source !== "string" ||
+    !SOURCE_SET.has(source) ||
+    today === null
+  ) {
     return json({ error: "bad_request" }, 400);
   }
   try {
-    const outcome = await eatThis(deps, userId, { dishId, source: source as MealSource });
+    const outcome = await eatThis(deps, userId, { dishId, source: source as MealSource, today });
     return outcome.ok ? json({ result: outcome.result }) : json({ error: outcome.error }, 409);
   } catch (err) {
     return unavailable(err);
@@ -225,6 +328,20 @@ export async function undoEatThisResponse(request: Request, deps: EatThisDeps): 
   try {
     const outcome = await undoEatThis(deps, userId, mealLogId);
     return outcome.ok ? json({ result: outcome.result }) : json({ error: outcome.error }, 404);
+  } catch (err) {
+    return unavailable(err);
+  }
+}
+
+/** GET /api/eat-this?since=<ISO 8601 start of the local day>. */
+export async function todaysMealsResponse(request: Request, deps: EatThisDeps): Promise<Response> {
+  const userId = await deps.userId();
+  if (!userId) return json({ error: "unauthorized" }, 401);
+  const raw = new URL(request.url).searchParams.get("since");
+  const since = raw ? new Date(raw) : null;
+  if (!since || Number.isNaN(since.getTime())) return json({ error: "bad_request" }, 400);
+  try {
+    return json({ meals: await todaysMeals(deps, userId, since) });
   } catch (err) {
     return unavailable(err);
   }
