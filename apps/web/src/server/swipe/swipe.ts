@@ -8,6 +8,7 @@ import type { CatalogSnapshot } from "../catalog/snapshot";
 import { recheckBatchCards } from "../eligibility/recheck";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent } from "../events/log-event";
+import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
 import type { SignalInput } from "../signals/signals";
 
@@ -145,11 +146,21 @@ export type SwipeState =
       /** Cards with a live action; the next card is `swiped + 1`. */
       readonly swiped: number;
       readonly canUndo: boolean;
+      /**
+       * The user's first ever batch with nothing swiped yet: the one-time tip shows (AC-03-21). The client also
+       * remembers a seen tip, so an undo back to card 1 does not bring it back.
+       */
+      readonly firstVisit: boolean;
     }
   /** The batch was just applied: show Picks Refreshed. The next read starts a new batch. */
   | { readonly kind: "applied"; readonly batchId: string; readonly refresh: PicksRefresh }
   /** No eligible unseen dish is left (AC-03-20). */
-  | { readonly kind: "out_of_cards" };
+  | { readonly kind: "out_of_cards" }
+  /**
+   * The user's rules leave no eligible dish at all (AC-07-16): the empty state "Nothing fits all your rules right now",
+   * never a dish that breaks a rule to fill the space.
+   */
+  | { readonly kind: "rules_empty" };
 
 export type SwipeErrorCode = "signed_out" | "stale" | "nothing_to_undo";
 
@@ -223,7 +234,7 @@ async function readOpenBatch(deps: SwipeDeps, ctx: Context, attempt = 0): Promis
   return readOpenBatch(deps, ctx, attempt + 1);
 }
 
-function batchState(open: OpenBatch, catalog: CatalogSnapshot): SwipeState {
+function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstVisit = false): SwipeState {
   const byPosition = new Map(open.actions.map((a) => [a.position, a.action]));
   const cards = open.batch.dishIds.map(
     (dishId, i): SwipeCard => ({
@@ -240,6 +251,7 @@ function batchState(open: OpenBatch, catalog: CatalogSnapshot): SwipeState {
     total: cards.length,
     swiped: open.actions.length,
     canUndo: open.actions.length > 0,
+    firstVisit: firstVisit && open.actions.length === 0,
   };
 }
 
@@ -321,6 +333,18 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
     ctx.store.ledgerDishIds(),
     ctx.store.stampedDishIds(),
   ]);
+  if (eligibleDishes.dishes.length === 0) {
+    // Nothing passes the rules: the empty state, never a dish that breaks a rule (AC-07-16). The event carries the
+    // rule count only, never which rules (docs/features/07-dietary-safety.md, analytics).
+    await track(
+      deps,
+      ctx.userId,
+      "rules_empty_state",
+      { surface: "swipe", n_rules: countRules(eligibleDishes.rules) },
+      eligibleDishes.engineVersion,
+    );
+    return { kind: "rules_empty" };
+  }
   const built = buildBatch(
     {
       rules: eligibleDishes.rules,
@@ -342,7 +366,7 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
     // Another request opened a batch first: resume that one.
     const open = await readOpenBatch(deps, ctx);
     if (open === null) throw new Error("no batch could be started");
-    return batchState(open, catalog);
+    return batchState(open, catalog, history.batchCount === 0);
   }
   await track(
     deps,
@@ -351,7 +375,7 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
     { batch_id: created.id, n_cards: created.dishIds.length, batch_index: history.batchCount + 1 },
     eligibleDishes.engineVersion,
   );
-  return batchState({ batch: created, actions: [] }, catalog);
+  return batchState({ batch: created, actions: [] }, catalog, history.batchCount === 0);
 }
 
 /** The batch to show: the one in progress, else a new one. A fully swiped batch that was not applied is applied now. */
@@ -360,7 +384,10 @@ export async function getSwipeState(deps: SwipeDeps): Promise<SwipeState> {
   const open = await readOpenBatch(deps, ctx);
   if (open === null) return startBatch(deps, ctx);
   if (isComplete(open)) return applyOpenBatch(deps, ctx, open);
-  return batchState(open, await deps.catalog());
+  if (open.actions.length > 0) return batchState(open, await deps.catalog());
+  // Before the first swipe of a batch: the tip shows when this is the user's first batch ever (AC-03-21).
+  const [catalog, history] = await Promise.all([deps.catalog(), ctx.store.history()]);
+  return batchState(open, catalog, history.batchCount === 1);
 }
 
 async function openBatchFor(deps: SwipeDeps, ctx: Context, batchId: string): Promise<OpenBatch> {

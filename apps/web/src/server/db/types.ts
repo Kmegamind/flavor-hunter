@@ -265,14 +265,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"display_name": string | null,"my_taste_badge": boolean,"onboarding_completed_at": string | null,"onboarding_step": number,"user_id": string
+                    "created_at": string,"display_name": string | null,"my_taste_badge": boolean,"onboarding_completed_at": string | null,"onboarding_step": number,"today_mode": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"user_id": string
+                    "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"today_mode"?: string | null,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"user_id"?: string
+                    "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"today_mode"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     

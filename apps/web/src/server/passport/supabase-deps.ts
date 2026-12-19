@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { setMyTasteBadge } from "../badge/my-taste-badge";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
@@ -48,6 +49,17 @@ export function supabaseEatThisDeps(
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });
     },
+    async afterFirstBatch(userId) {
+      const { data, error } = await client
+        .from("swipe_batches")
+        .select("id")
+        .eq("user_id", userId)
+        .not("completed_at", "is", null)
+        .limit(1);
+      if (error) throw new Error(`reading swipe batches failed: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
+    setMyTasteBadge: (userId) => setMyTasteBadge(client, userId),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   eatThis,
   eatThisResponse,
   getPassport,
+  todaysMealsResponse,
   undoEatThis,
   undoEatThisResponse,
   type DishPlace,
@@ -61,6 +62,11 @@ function fakeMealLogs(): MealLogStore & { logs: Log[] } {
       log.undone = true;
       return { id: log.id, dishId: log.dishId };
     },
+    async since(_userId, sinceIso) {
+      return logs
+        .filter((l) => !l.undone && l.eatenAt >= sinceIso)
+        .map((l) => ({ id: l.id, dishId: l.dishId, eatenAt: l.eatenAt }));
+    },
     async stamps(): Promise<StampRow[]> {
       const by = new Map<string, StampRow>();
       for (const l of logs.filter((x) => !x.undone)) {
@@ -81,11 +87,13 @@ let mealLogs: ReturnType<typeof fakeMealLogs>;
 let events: { name: string; props: Record<string, unknown> }[];
 let deps: EatThisDeps;
 let eligibleCalls: string[];
+let badgeSets: string[];
 
 beforeEach(() => {
   mealLogs = fakeMealLogs();
   events = [];
   eligibleCalls = [];
+  badgeSets = [];
   deps = {
     userId: async () => USER,
     async eligibleDish(userId, dishId) {
@@ -101,8 +109,15 @@ beforeEach(() => {
     async logEvent(_userId, name, props) {
       events.push({ name, props });
     },
+    afterFirstBatch: async () => true,
+    async setMyTasteBadge(userId) {
+      badgeSets.push(userId);
+    },
   };
 });
+
+/** Events other than the Today analytics pair (eat_this, eat_this_undone), for the Passport tests. */
+const passportEvents = () => events.filter((e) => !e.name.startsWith("eat_this"));
 
 const eat = (dishId: string, source: "today" | "recipe" | "swipe" | "want_to_try" = "today") =>
   eatThis(deps, USER, { dishId, source });
@@ -125,7 +140,7 @@ describe("eatThis (AC-06-01, AC-06-02)", () => {
       place: { iso2: "JP", displayName: "Japan" },
       levelUp: null,
     });
-    expect(events).toEqual([
+    expect(passportEvents()).toEqual([
       {
         name: "stamp_created",
         props: { dish_id: "EA-JP-001/ref", place_code: "JP", first_for_place: true, count_after: 1, source: "today" },
@@ -152,7 +167,7 @@ describe("eatThis (AC-06-01, AC-06-02)", () => {
   it("a dish with unknown country is stamped but counts no place (AC-06-11)", async () => {
     const r = await eat("WA-00-001/ref");
     expect(r.ok && r.result).toMatchObject({ newStamp: true, firstForPlace: false, place: null });
-    expect(events[0].props).toMatchObject({ place_code: null, first_for_place: false });
+    expect(passportEvents()[0].props).toMatchObject({ place_code: null, first_for_place: false });
     const passport = await getPassport(deps, USER);
     expect(passport.nPlaces).toBe(0);
     expect(passport.groups).toEqual([{ kind: "region", region: "West Africa", count: 1, dishIds: ["WA-00-001/ref"] }]);
@@ -162,7 +177,7 @@ describe("eatThis (AC-06-01, AC-06-02)", () => {
     await eat("EA-JP-001/ref");
     const r = await eat("WE-NL-001/ref");
     expect(r.ok && r.result).toMatchObject({ levelUp: { level: 2, name: "Taster" }, level: { level: 2 } });
-    expect(events.map((e) => e.name)).toEqual(["stamp_created", "stamp_created", "level_up"]);
+    expect(passportEvents().map((e) => e.name)).toEqual(["stamp_created", "stamp_created", "level_up"]);
     expect(events.at(-1)?.props).toEqual({ level: 2 });
   });
 
@@ -203,7 +218,7 @@ describe("undoEatThis (AC-06-03)", () => {
     expect(passport.stamps.map((s) => s.dishId)).toEqual(["EA-JP-001/ref"]);
     expect(passport.nPlaces).toBe(1);
     expect(passport.level.level).toBe(1);
-    expect(events).toEqual([{ name: "stamp_removed", props: { dish_id: "WE-NL-001/ref", reason: "undo" } }]);
+    expect(passportEvents()).toEqual([{ name: "stamp_removed", props: { dish_id: "WE-NL-001/ref", reason: "undo" } }]);
   });
 
   it("undoing a repeat meal lowers the count and keeps the stamp", async () => {
@@ -265,5 +280,115 @@ describe("route handlers", () => {
     expect(ok.status).toBe(200);
     expect((await ok.json()).result).toMatchObject({ dishId: "EA-JP-001/ref", count: 0, passport: { nDishes: 0 } });
     expect((await undo({ mealLogId: r.result.mealLogId })).status).toBe(404);
+  });
+});
+
+describe("Eat this on Today: events, badge and today's meals (issue #70)", () => {
+  const TODAY = {
+    segment: "cook",
+    slot: 2,
+    isHomePick: true,
+    tag: "taste_of_home",
+    swapped: null,
+    secondsSinceTodayOpen: 42,
+  } as const;
+
+  it("logs eat_this with the Today card's context and after_first_batch (02 Analytics)", async () => {
+    await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", today: TODAY });
+    expect(events.find((e) => e.name === "eat_this")?.props).toEqual({
+      dish_id: "EA-JP-001/ref",
+      source: "today",
+      segment: "cook",
+      slot: 2,
+      is_home_pick: true,
+      tag: "taste_of_home",
+      swapped: null,
+      seconds_since_today_open: 42,
+      after_first_batch: true,
+    });
+  });
+
+  it("logs eat_this with null card fields outside Today", async () => {
+    await eat("EA-JP-001/ref", "recipe");
+    expect(events.find((e) => e.name === "eat_this")?.props).toMatchObject({
+      dish_id: "EA-JP-001/ref",
+      source: "recipe",
+      segment: null,
+      slot: null,
+      seconds_since_today_open: null,
+    });
+  });
+
+  it("logs eat_this_undone with the dish id on Undo", async () => {
+    const r = await eat("EA-JP-001/ref");
+    if (!r.ok) throw new Error("eat failed");
+    await undoEatThis(deps, USER, r.result.mealLogId);
+    expect(events.filter((e) => e.name === "eat_this_undone")).toEqual([
+      { name: "eat_this_undone", props: { dish_id: "EA-JP-001/ref" } },
+    ]);
+  });
+
+  it("sets the My Taste badge for a new stamp only (AC-06-05)", async () => {
+    await eat("EA-JP-001/ref");
+    expect(badgeSets).toEqual([USER]);
+    await eat("EA-JP-001/ref");
+    expect(badgeSets).toEqual([USER]);
+  });
+
+  it("a failed badge write never fails the meal", async () => {
+    deps.setMyTasteBadge = async () => {
+      throw new Error("down");
+    };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await eat("EA-JP-001/ref")).ok).toBe(true);
+    err.mockRestore();
+  });
+
+  it("an ineligible dish writes no event and sets no badge", async () => {
+    await eat("WE-NL-BAD/ref");
+    expect(events).toEqual([]);
+    expect(badgeSets).toEqual([]);
+  });
+
+  const post = (body: unknown) =>
+    new Request("http://localhost/api/eat-this", { method: "POST", body: JSON.stringify(body) });
+
+  it("POST accepts a Today context and refuses a malformed one", async () => {
+    expect((await eatThisResponse(post({ dishId: "EA-JP-001/ref", source: "today", today: TODAY }), deps)).status).toBe(200);
+    for (const bad of [
+      { ...TODAY, segment: "out" },
+      { ...TODAY, slot: 9 },
+      { ...TODAY, tag: "house special" },
+      { ...TODAY, secondsSinceTodayOpen: -1 },
+      { ...TODAY, isHomePick: "yes" },
+      "today",
+    ]) {
+      expect((await eatThisResponse(post({ dishId: "EA-JP-002/ref", source: "today", today: bad }), deps)).status).toBe(400);
+    }
+    expect(mealLogs.logs.map((l) => l.dishId)).toEqual(["EA-JP-001/ref"]);
+  });
+
+  const get = (query: string) => new Request(`http://localhost/api/eat-this${query}`);
+
+  it("GET /api/eat-this?since= lists the meals since the local day started, without undone ones (AC-02-23)", async () => {
+    const a = await eat("EA-JP-001/ref");
+    const b = await eat("WE-NL-001/ref");
+    if (!a.ok || !b.ok) throw new Error("eat failed");
+    await undoEatThis(deps, USER, b.result.mealLogId);
+    const res = await todaysMealsResponse(get(`?since=${encodeURIComponent("2026-12-18T00:00:00.000Z")}`), deps);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({
+      meals: [{ mealLogId: a.result.mealLogId, dishId: "EA-JP-001/ref", eatenAt: a.result.eatenAt }],
+    });
+    const later = await todaysMealsResponse(get(`?since=${encodeURIComponent("2026-12-19T00:00:00.000Z")}`), deps);
+    expect(await later.json()).toEqual({ meals: [] });
+  });
+
+  it("GET refuses signed-out users and a missing or bad since", async () => {
+    const signedOut = { ...deps, userId: async () => null };
+    expect((await todaysMealsResponse(get("?since=2026-12-18T00:00:00.000Z"), signedOut)).status).toBe(401);
+    expect((await todaysMealsResponse(get(""), deps)).status).toBe(400);
+    expect((await todaysMealsResponse(get("?since=yesterday"), deps)).status).toBe(400);
   });
 });

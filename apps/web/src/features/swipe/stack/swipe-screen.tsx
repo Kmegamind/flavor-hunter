@@ -5,7 +5,10 @@ import { useCallback, useState } from "react";
 
 import { ToastProvider, useToast } from "../../../ui";
 import type { SwipeChoice } from "../gesture";
-import { DetailSheetStub, OutOfCardsStub, PicksRefreshedStub, ProgressStub, UnavailableStub, UndoStub } from "./slots";
+import { SwipeProgress, UndoButton } from "../progress/progress";
+import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "../states/swipe-states";
+import { useSwipeTip } from "../states/tip";
+import { DetailSheetStub, PicksRefreshedStub, UnavailableStub } from "./slots";
 import { SwipeStack, type StackInput } from "./swipe-stack";
 import type { SwipeDeckCard, SwipeView } from "./types";
 
@@ -57,6 +60,11 @@ export const fetchSwipeApi: SwipeApi = {
 
 export const SAVE_FAILED = "Couldn't save that swipe. Try again.";
 
+/** Where "Review my rules" goes (AC-07-16): the one My rules route Today and the card menu use too. */
+import { MY_RULES_HREF } from "../../../lib/routes";
+
+export { MY_RULES_HREF };
+
 export function SwipeScreen({ initial, api = fetchSwipeApi }: { initial: SwipeView; api?: SwipeApi }) {
   return (
     <ToastProvider>
@@ -70,6 +78,14 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
   const toast = useToast();
   const [view, setView] = useState<SwipeView>(initial);
   const [detail, setDetail] = useState<SwipeDeckCard | null>(null);
+  // A new view from the server (a reload, or card text that AI enrichment improved) replaces the current one in place:
+  // cards keep their keys, so the top card updates without a loader or a remount (AC-03-22).
+  const [shown, setShown] = useState(initial);
+  if (initial !== shown) {
+    setShown(initial);
+    setView(initial);
+  }
+  const tip = useSwipeTip(view.kind === "batch" && view.firstVisit && view.swiped === 0);
 
   const reload = useCallback(() => router.refresh(), [router]);
 
@@ -108,9 +124,12 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
       if (!batch) return false;
       const top = batch.cards.find((c) => c.position > batch.swiped);
       if (!top) return false;
-      return take(await api.act({ batchId: batch.batchId, position: top.position, action, input }));
+      const saved = take(await api.act({ batchId: batch.batchId, position: top.position, action, input }));
+      // The tip goes away after the first action and never comes back (AC-03-21).
+      if (saved && tip.show) tip.dismiss();
+      return saved;
     },
-    [api, batch, take],
+    [api, batch, take, tip],
   );
 
   const onUndo = useCallback(async () => {
@@ -124,13 +143,13 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
         <span />
         <h1 className="text-center text-headline text-label">Swipe</h1>
         <div className="flex justify-end">
-          {batch && <UndoStub canUndo={batch.canUndo} onUndo={() => void onUndo()} />}
+          {batch && <UndoButton canUndo={batch.canUndo} onUndo={() => void onUndo()} />}
         </div>
       </div>
 
       {batch && remaining.length > 0 && (
         <>
-          <ProgressStub swiped={batch.swiped} total={batch.total} />
+          <SwipeProgress swiped={batch.swiped} total={batch.total} />
           <div className="mt-4 flex min-h-0 flex-1 flex-col">
             <SwipeStack
               cards={remaining}
@@ -138,6 +157,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
               onOpenDetail={setDetail}
               onUndo={() => void onUndo()}
               keyboard={detail === null}
+              tip={tip.show ? <SwipeTip onDismiss={tip.dismiss} /> : null}
             />
           </div>
           <DetailSheetStub card={detail} onClose={() => setDetail(null)} />
@@ -145,8 +165,9 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
       )}
       {view.kind === "applied" && <PicksRefreshedStub steady={view.steady} onKeepSwiping={reload} />}
       {(view.kind === "out_of_cards" || (batch && remaining.length === 0)) && (
-        <OutOfCardsStub onBack={() => router.push("/today")} />
+        <SwipeOutOfCards onBack={() => router.push("/today")} />
       )}
+      {view.kind === "rules_empty" && <SwipeRulesEmpty onReview={() => router.push(MY_RULES_HREF)} />}
       {view.kind === "unavailable" && <UnavailableStub onRetry={reload} />}
     </div>
   );

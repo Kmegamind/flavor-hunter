@@ -13,7 +13,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("server-only", () => ({}));
 
 import { placeIndex } from "../../src/server/places/places";
-import { eatThis, getPassport, undoEatThis, type DishPlace, type EatThisDeps } from "../../src/server/passport/eat-this";
+import {
+  eatThis,
+  getPassport,
+  todaysMeals,
+  undoEatThis,
+  type DishPlace,
+  type EatThisDeps,
+} from "../../src/server/passport/eat-this";
 import { supabaseEatThisDeps } from "../../src/server/passport/supabase-deps";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
@@ -84,7 +91,7 @@ describe("Eat this and the Passport", () => {
       expect(rows[0]).toMatchObject({ id: r.result.mealLogId, dish_id: "FHTEST-PP-JP1", source: "swipe", undone_at: null });
       expect(new Date(rows[0].eaten_at).toISOString()).toBe(r.result.eatenAt);
       expect(r.result).toMatchObject({ count: 1, newStamp: true, firstStamp: true, firstForPlace: true });
-      expect(await events(A)).toEqual([
+      expect((await events(A)).filter((e) => e.event_name === "stamp_created")).toEqual([
         {
           event_name: "stamp_created",
           props: { dish_id: "FHTEST-PP-JP1", place_code: "JP", first_for_place: true, count_after: 1, source: "swipe" },
@@ -119,7 +126,15 @@ describe("Eat this and the Passport", () => {
       expect(rows[0].undone_at).not.toBeNull();
       // Events written in the same millisecond have no fixed order, so compare them as a set.
       const logged = await events(A);
-      expect(logged.map((e) => e.event_name).sort()).toEqual(["level_up", "stamp_created", "stamp_created", "stamp_removed"]);
+      expect(logged.map((e) => e.event_name).sort()).toEqual([
+        "eat_this",
+        "eat_this",
+        "eat_this_undone",
+        "level_up",
+        "stamp_created",
+        "stamp_created",
+        "stamp_removed",
+      ]);
       expect(logged.find((e) => e.event_name === "stamp_removed")?.props).toEqual({ dish_id: "FHTEST-PP-NL1", reason: "undo" });
       expect(logged.find((e) => e.event_name === "level_up")?.props).toEqual({ level: 2 });
       expect(await undoEatThis(asA, A, nl.result.mealLogId)).toEqual({ ok: false, error: "not_found" });
@@ -156,6 +171,32 @@ describe("Eat this and the Passport", () => {
         count: 1,
         dishIds: ["FHTEST-PP-WA1"],
       });
+    });
+
+    it("today's meals: since the local day started, undone ones left out, own rows only (issue #70, AC-02-23)", async () => {
+      const kept = await eatThis(asA, A, { dishId: "FHTEST-PP-JP1", source: "today" });
+      const undone = await eatThis(asA, A, { dishId: "FHTEST-PP-NL1", source: "today" });
+      if (!kept.ok || !undone.ok) throw new Error("eat failed");
+      await undoEatThis(asA, A, undone.result.mealLogId);
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      expect(await todaysMeals(asA, A, hourAgo)).toEqual([
+        { mealLogId: kept.result.mealLogId, dishId: "FHTEST-PP-JP1", eatenAt: kept.result.eatenAt },
+      ]);
+      expect(await todaysMeals(asA, A, new Date(Date.now() + 60 * 1000))).toEqual([]);
+      expect(await todaysMeals(asB, A, hourAgo)).toEqual([]);
+    });
+
+    it("eat_this carries after_first_batch; a new stamp turns the My Taste badge on (AC-06-05)", async () => {
+      await db.query(
+        `insert into public.profiles (user_id, my_taste_badge) values ($1, false)
+         on conflict (user_id) do update set my_taste_badge = false`,
+        [A],
+      );
+      await eatThis(asA, A, { dishId: "FHTEST-PP-JP1", source: "today" });
+      const eat = (await events(A)).find((e) => e.event_name === "eat_this");
+      expect(eat?.props).toMatchObject({ dish_id: "FHTEST-PP-JP1", source: "today", after_first_batch: false });
+      const { rows } = await db.query("select my_taste_badge from public.profiles where user_id = $1", [A]);
+      expect(rows).toEqual([{ my_taste_badge: true }]);
     });
 
     it("a user cannot undo, or see the stamps of, another user's meal", async () => {

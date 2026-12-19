@@ -114,6 +114,7 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
 /** The Swipe screen's first view from the service's state (src/server/swipe/swipe.ts getSwipeState). */
 export function swipeView(state: SwipeState, eligibility: SwipeEligibility, places: PlaceIndex): SwipeView {
   if (state.kind === "out_of_cards") return { kind: "out_of_cards" };
+  if (state.kind === "rules_empty") return { kind: "rules_empty" };
   if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
   return {
     kind: "batch",
@@ -122,5 +123,6 @@ export function swipeView(state: SwipeState, eligibility: SwipeEligibility, plac
     total: state.total,
     swiped: state.swiped,
     canUndo: state.canUndo,
+    firstVisit: state.firstVisit,
   };
 }

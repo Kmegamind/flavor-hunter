@@ -1,0 +1,160 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { useToast } from "../../ui";
+import { hideTabBadge, showTabBadge } from "../../lib/tab-badge";
+
+import { eatThisApi, type EatThisApi, type EatThisSource, type TodayCardContext } from "./api";
+import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } from "./stamp-toast";
+
+/**
+ * Eat this state for one screen (issue #70; 02-today.md AC-02-23 to AC-02-25, 06-passport.md AC-06-04, AC-06-05,
+ * AC-06-15). `EatThisProvider` keeps, per dish, whether it is eaten today; `useEatThis` gives a button its state
+ * and its action.
+ *
+ * - Tap: the button turns into a disabled "Eating this" at once (well inside the 1 s of AC-02-23), then the meal is
+ *   saved. Only a saved meal shows a stamp: the stamp toast with Undo for 5 s, a light haptic and the My Taste badge
+ *   for a new stamp (AC-06-05), then "You're now a {level}." when the stamp toast closes (AC-06-15).
+ * - Network failure: the button returns to "Eat this" and the toast says "Couldn't save. Try again." (AC-02-25).
+ * - Undo: the meal log is undone on the server, which takes the stamp and the feedback prompt with it (both read only
+ *   meals that are not undone); the button returns to "Eat this" and the level toast is dropped (AC-02-24).
+ * - The rest of the local day: on mount the provider reads the meals eaten since local midnight, so a dish eaten
+ *   earlier today stays "Eating this" after a reload.
+ */
+
+type Status = "saving" | "eaten" | "undoing";
+type Entry = { readonly status: Status; readonly mealLogId?: string };
+
+interface EatThisContextValue {
+  readonly entries: ReadonlyMap<string, Entry>;
+  eat(dish: EatThisDish, source: EatThisSource, today?: TodayCardContext): void;
+}
+
+export interface EatThisDish {
+  readonly dishId: string;
+  /** The shared English name, for the toast. */
+  readonly name: string;
+}
+
+const EatThisContext = createContext<EatThisContextValue | null>(null);
+
+/** A light tap where the device supports it (AC-06-05); silently nothing elsewhere. */
+function lightHaptic() {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(10);
+  } catch {
+    // No haptics here.
+  }
+}
+
+function localMidnight(now: Date): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+export function EatThisProvider({
+  children,
+  api = eatThisApi,
+  now = () => new Date(),
+}: {
+  children: ReactNode;
+  /** Stand-in for the Eat this routes in tests. */
+  api?: EatThisApi;
+  /** Stand-in for the device clock in tests. */
+  now?: () => Date;
+}) {
+  const toast = useToast();
+  const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
+  const entriesRef = useRef(entries);
+  // When this screen opened, for `seconds_since_today_open`.
+  const openedAt = useRef<number | null>(null);
+
+  const put = useCallback((dishId: string, entry: Entry | null) => {
+    const next = new Map(entriesRef.current);
+    if (entry) next.set(dishId, entry);
+    else next.delete(dishId);
+    entriesRef.current = next;
+    setEntries(next);
+  }, []);
+
+  useEffect(() => {
+    openedAt.current = Date.now();
+    let live = true;
+    api.todaysMeals(localMidnight(now())).then(
+      (meals: unknown) => {
+        // Anything but a list of meals counts as none: the buttons start as "Eat this" and nothing throws.
+        if (!live || !Array.isArray(meals)) return;
+        for (const m of meals as unknown[]) {
+          const meal = m as { dishId?: unknown; mealLogId?: unknown } | null;
+          if (typeof meal?.dishId !== "string" || typeof meal.mealLogId !== "string") continue;
+          if (!entriesRef.current.has(meal.dishId)) put(meal.dishId, { status: "eaten", mealLogId: meal.mealLogId });
+        }
+      },
+      () => {
+        // Unknown today: every button starts as "Eat this"; the server still logs each tap.
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // Once per screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const undo = useCallback(
+    async (dishId: string, mealLogId: string, newStamp: boolean, levelToast: number | null) => {
+      if (levelToast !== null) toast.dismiss(levelToast);
+      put(dishId, { status: "undoing", mealLogId });
+      try {
+        await api.undo(mealLogId);
+        put(dishId, null);
+        if (newStamp) hideTabBadge("my-taste");
+      } catch {
+        put(dishId, { status: "eaten", mealLogId });
+        toast.show({ message: COULDNT_UNDO });
+      }
+    },
+    [api, put, toast],
+  );
+
+  const eat = useCallback(
+    (dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) => {
+      if (entriesRef.current.has(dish.dishId)) return;
+      put(dish.dishId, { status: "saving" });
+      const seconds = openedAt.current === null ? 0 : Math.max(0, Math.round((Date.now() - openedAt.current) / 1000));
+      api
+        .eat({ dishId: dish.dishId, source, ...(today ? { today: { ...today, secondsSinceTodayOpen: seconds } } : {}) })
+        .then(
+          (r) => {
+            put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId });
+            if (r.newStamp) {
+              lightHaptic();
+              showTabBadge("my-taste");
+            }
+            let levelToast: number | null = null;
+            toast.show({
+              message: stampToastMessage(r, dish.name),
+              onUndo: () => void undo(dish.dishId, r.mealLogId, r.newStamp, levelToast),
+            });
+            if (r.levelUp) levelToast = toast.show({ message: levelUpToastMessage(r.levelUp.name) });
+          },
+          () => {
+            put(dish.dishId, null);
+            toast.show({ message: COULDNT_SAVE });
+          },
+        );
+    },
+    [api, put, toast, undo],
+  );
+
+  const value = useMemo(() => ({ entries, eat }), [entries, eat]);
+  return <EatThisContext.Provider value={value}>{children}</EatThisContext.Provider>;
+}
+
+/** The button state of one dish: `eating` is true while saving, once eaten today, and while an undo runs. */
+export function useEatThis(dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) {
+  const ctx = useContext(EatThisContext);
+  if (!ctx) throw new Error("useEatThis() must be used inside an <EatThisProvider>.");
+  const entry = ctx.entries.get(dish.dishId);
+  return { eating: entry !== undefined, eat: () => ctx.eat(dish, source, today) };
+}

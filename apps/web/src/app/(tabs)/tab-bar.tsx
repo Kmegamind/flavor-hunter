@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+
+import { hideTabBadge, useLiveTabBadges } from "../../lib/tab-badge";
 
 import { TabIcon } from "./tab-icons";
 import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
@@ -14,8 +17,14 @@ import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
  * A tab in `badged` shows the badge: an 8 px Mango dot at the icon's top-trailing corner, no number, and the tab's
  * accessible name gains ", new" (set as aria-label: hidden text in a separate element would read "My Taste , new").
  */
-export function TabBar({ badged = [] }: { badged?: readonly TabId[] }) {
+export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
   const pathname = usePathname();
+  // Badges turned on in this browser since the shell rendered (a new stamp, AC-06-05); opening the tab clears them.
+  const live = useLiveTabBadges();
+  useEffect(() => {
+    for (const tab of TABS) if (isTabSelected(pathname, tab.href)) hideTabBadge(tab.id);
+  }, [pathname, live]);
+  const badged = [...stored, ...live.filter((id) => !TABS.some((t) => t.id === id && isTabSelected(pathname, t.href)))];
   return (
     <nav
       aria-label="Tabs"
