@@ -1,6 +1,6 @@
 /**
  * Issue #95 (AC-11-34): annotation mode on the local Supabase stack. `study_annotation_dishes`
- * (supabase/migrations/20261219213000_study_annotation_dishes.sql) is server-only like every `fh:study` table
+ * (supabase/migrations/20261219225000_study_annotation_dishes.sql) is server-only like every `fh:study` table
  * (rls-coverage.test.ts checks the rules); the annotation store saves one dish's values and its per-dish answers,
  * replaces them when the dish is saved again, keeps their shape, and everything goes with the participant on withdraw.
  */
