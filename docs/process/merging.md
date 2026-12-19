@@ -14,24 +14,26 @@ is out of date. The rules below make sure each PR is re-tested on the current `m
 
 ## The merge rules, in plain language
 
-1. **Only merge a PR whose checks are green on the current `main`.** All four required checks (`web`,
-   `pipeline`, `secrets`, `docs`) must show a green tick.
-2. **A PR with the `needs-rebase` label is not ready.** The label means `main` has moved since the PR was
-   tested, or the PR conflicts with `main`. Do not merge it, even if its checks are green.
-3. **Merge one PR at a time.** After each merge, the other open PRs fall behind and get the `needs-rebase`
-   label within a minute or two. Each one must be brought up to date and re-tested before it is merged.
-4. **How to bring a PR up to date:**
-   - **No conflicts** (the PR page says "This branch is out-of-date with the base branch"): you can click
-     **Update branch** on the PR page yourself, choosing **Update with rebase**. This starts the checks again.
-   - **Conflicts** (the PR page says "This branch has conflicts that must be resolved"): ask the coordinator
-     agent to "rebase PR #N". It follows `.claude/skills/rebase-pr/SKILL.md`, and stops and asks you about
-     any conflict that is not purely mechanical.
-5. **Wait for the label to disappear and the checks to go green**, then merge.
-6. **Agents never merge into `main`.** Merging a PR is always your click. (The coordinator does merge issue
-   branches into a wave branch; see Wave PRs.)
+Changed by the owner on 2026-12-19 to cut waiting: most of the time went into re-running 12-17 minute checks
+after every merge and into waiting for a merge click.
 
-Once branch protection is on (checklist below), GitHub enforces rules 1 to 3: the merge button stays grey
-until the PR is up to date and green.
+1. **Auto-merge.** The coordinator turns on auto-merge when it opens a PR (`gh pr merge N --auto --merge`). GitHub
+   merges it by itself once all four required checks (`web`, `pipeline`, `secrets`, `docs`) are green. The owner
+   reads the PR in the meantime and can turn auto-merge off on the PR page to stop it.
+2. **Not auto-merged** (the owner clicks merge after reading): PRs that change the eligibility (dietary safety)
+   core, and PRs whose merge itself changes the live database. Applying a migration to the live database always needs the
+   owner's explicit approval, auto-merge or not.
+3. **No "up to date with main" requirement.** A PR merges when its checks were green, even if `main` moved since.
+   Every push to `main` runs all checks again, so a rare clash of two green PRs (as with #138 + #139) shows up on
+   `main` within one run; the coordinator fixes it at once with a small PR.
+4. **Docs-only PRs are fast.** When every changed file is Markdown (except `docs/DESIGN.md`, which the token
+   check reads), the `web` and `pipeline` jobs are skipped and report success; `secrets` and `docs` still run.
+5. **Small changes ride along.** Copy fixes, doc updates and decision rows go into the next wave PR or the sprint
+   close instead of a PR of their own.
+6. **Conflicts** (the PR page says "This branch has conflicts that must be resolved"): the coordinator follows
+   `.claude/skills/rebase-pr/SKILL.md` and stops and asks the owner about any conflict that is not mechanical.
+7. **Agents other than the coordinator never merge into `main` or turn on auto-merge.** Issue agents push
+   branches only.
 
 ## Wave PRs (from Sprint 2 wave 5)
 
@@ -89,8 +91,8 @@ the GitHub web UI.
   - [ ] **Require approvals**: off. You are the only human reviewer, and GitHub does not let an author
         approve their own PR.
 - [ ] **Require status checks to pass before merging**: on.
-  - [ ] **Require branches to be up to date before merging**: on. This is the setting that would have stopped
-        #138 + #139 and #147.
+  - [ ] **Require branches to be up to date before merging**: off since 2026-12-19 (it was on from 2026-12-18;
+        see rule 3).
   - [ ] **Status checks that are required**: type each name in the search box and select it. They are the job
         names in `.github/workflows/ci.yml` as of 2026-12-18:
     - `web (lint, unit, build, e2e)`
@@ -106,4 +108,4 @@ If a job in `ci.yml` is ever renamed, its old name stays required and every PR w
 comes. When that happens, update the list under **Status checks that are required** in the same week.
 
 **After applying,** with protection on and auto-merge allowed, you can click **Enable auto-merge** on a PR:
-GitHub merges it by itself once it is up to date and all four checks are green.
+GitHub merges it by itself once all four checks are green.
