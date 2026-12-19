@@ -26,6 +26,12 @@ describe("identity tag phrase list", () => {
     }
   });
 
+  it("says \"Sweet tooth\" for a sweet lean and uses US spelling (owner, 2026-12-19)", () => {
+    expect(IDENTITY_TAG_PHRASES.sweet!.high).toBe("Sweet tooth");
+    expect(IDENTITY_TAG_PHRASES.funky_ferment!.low).toBe("Clean flavors");
+    for (const p of Object.values(IDENTITY_TAG_PHRASES)) expect(`${p!.high} ${p!.low}`).not.toMatch(/flavour/i);
+  });
+
   it("never repeats a phrase", () => {
     const all = [...Object.values(IDENTITY_TAG_PHRASES).flatMap((p) => [p.high, p.low]), OPEN_TO_ANYTHING];
     expect(new Set(all.map((t) => t.toLowerCase())).size).toBe(all.length);

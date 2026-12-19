@@ -23,7 +23,7 @@ export const TAG_DIMENSIONS: readonly TagDimension[] = FLAVOUR_DIMENSIONS.filter
 
 /** `high`: the sweet spot sits well above the reference; `low`: well below it. */
 export const IDENTITY_TAG_PHRASES: Readonly<Record<TagDimension, { readonly high: string; readonly low: string }>> = {
-  sweet: { high: "Sweet-savory balance", low: "Savory over sweet" },
+  sweet: { high: "Sweet tooth", low: "Savory over sweet" },
   salty: { high: "Salt-and-savory", low: "Light on salt" },
   sour_citrus: { high: "Bright & sour", low: "Mellow, not sharp" },
   sour_ferment: { high: "Pickle & tang", low: "Fresh over pickled" },
@@ -35,7 +35,7 @@ export const IDENTITY_TAG_PHRASES: Readonly<Record<TagDimension, { readonly high
   allium_pungent: { high: "Garlic first", low: "Easy on garlic" },
   fracturability: { high: "Crunch seeker", low: "Soft & tender" },
   adhesiveness_viscosity: { high: "Saucy & spoonable", low: "Dry over saucy" },
-  funky_ferment: { high: "Funk-curious", low: "Clean flavours" },
+  funky_ferment: { high: "Funk-curious", low: "Clean flavors" },
 };
 
 /** The single tag when no dimension stands out (AC-05-02). */

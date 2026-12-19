@@ -39,7 +39,7 @@ Raw replies are in git-ignored `data/llm_consistency/raw/*.jsonl` (one line per 
 | paraphrase | 100 | 153,449 (118,144 / 35,305) | 18,134 | US$0.0331 |
 | **Total** | **405** | **596,451** | **72,753** | **US$0.119** |
 
-Prices: deepseek-flash peak rates per 1M tokens, US$0.006 cache hit, US$0.30 cache miss, US$1.20 output. All calls ran between 05:30 and 05:32 UTC on a Friday, which is off-peak (peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays). Off-peak is half price, so the expected bill is about **US$0.06**. The DeepSeek billing page has the exact figure. The pilot projected US$0.26 for the full run; prompt caching made it cheaper.
+Prices: deepseek-flash peak rates per 1M tokens, US$0.006 cache hit, US$0.30 cache miss, US$1.20 output. All calls ran between 05:30 and 05:32 UTC on a Friday, which is off-peak (peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays). Off-peak is half price, so the expected bill is about **US$0.06**. The DeepSeek billing page has the exact figure. **Actual charge (DeepSeek billing page, checked by the owner on 2026-12-19): CNY 0.39, about US$0.054.** The pilot projected US$0.26 for the full run; prompt caching made it cheaper.
 
 ## 4. Results
 

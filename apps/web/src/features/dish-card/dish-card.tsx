@@ -83,7 +83,7 @@ function Tile({ emoji, hue }: { emoji: string | null; hue: number }) {
 
 function FlavourRows({ rows }: { rows: readonly FlavourRowModel[] }) {
   return (
-    <ul data-part="flavour" aria-label="Flavour" className="flex flex-col rounded-control bg-surface-inset px-3 py-2">
+    <ul data-part="flavour" aria-label="Flavor" className="flex flex-col rounded-control bg-surface-inset px-3 py-2">
       {rows.slice(0, MAX_FLAVOUR_ROWS).map((row) => {
         const spoken = `${row.label}: ${LEVEL_WORDS[row.level]}${row.note ? `, ${NOTE_WORDS[row.note]}` : ""}`;
         return (
