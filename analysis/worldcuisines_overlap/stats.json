@@ -29,8 +29,8 @@
   "exact": {
    "different": 13,
    "global": 2,
-   "same_country": 475,
-   "same_region": 3,
+   "same_country": 472,
+   "same_region": 6,
    "unknown": 4
   },
   "fuzzy_high": {
@@ -43,8 +43,8 @@
   "fuzzy_review": {
    "different": 70,
    "global": 7,
-   "same_country": 51,
-   "same_region": 10,
+   "same_country": 49,
+   "same_region": 12,
    "unknown": 1
   },
   "related_contains": {
@@ -595,8 +595,8 @@
   "Mexico": 50,
   "Italy": 49,
   "Spain": 44,
-  "England": 42,
   "India": 42,
+  "England": 42,
   "Germany": 37,
   "Russia": 27,
   "Turkey": 26,
@@ -606,14 +606,14 @@
   "Iran": 20,
   "Austria": 17,
   "Netherlands": 15,
+  "Israel": 14,
+  "Switzerland": 14,
   "Australia": 14,
   "Romania": 14,
-  "Switzerland": 14,
-  "Israel": 14,
-  "Poland": 13,
   "Myanmar": 13,
-  "Croatia": 12,
-  "Canada": 12
+  "Poland": 13,
+  "Nigeria": 12,
+  "Sweden": 12
  },
  "wc_unmatched_main_like_top_countries": {
   "Indonesia": 47,
@@ -622,14 +622,14 @@
   "China": 34,
   "Philippines": 31,
   "Spain": 25,
-  "Italy": 19,
   "India": 19,
+  "Italy": 19,
   "France": 17,
   "Global": 16,
   "United Kingdom": 16,
   "Mexico": 14,
-  "Myanmar": 12,
   "Korea": 12,
+  "Myanmar": 12,
   "Portugal": 9,
   "Iran": 9,
   "Nigeria": 8,
