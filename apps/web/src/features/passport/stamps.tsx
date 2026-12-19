@@ -1,0 +1,88 @@
+import type { ReactNode } from "react";
+
+import { PlaceMark } from "../../ui";
+
+import { emptySlots, stampLabel, type StampView } from "./model";
+
+/**
+ * Passport stamps (DESIGN 5.14; AC-06-07, AC-06-10). A 4-column grid, gap 12 across and 16 down, cells centred.
+ *
+ * - Stamp: a `--spacing-stamp` circle on `--color-surface` with a 3 px Mango ring and the place's flag (or the
+ *   PlaceMark fallback); the name under it, at most 2 lines; a "×n" badge from 2 meals. One `img` with the spoken label
+ *   "{dish}, {place}, eaten 3 times".
+ * - Outline stamp (Want to try): the same circle with a 2 px dashed Mango border, no fill, the flag at 50 %; a button.
+ * - Empty slot: a faint dashed circle, hidden from screen readers.
+ */
+
+const CELL = "flex min-w-0 flex-col items-center gap-1";
+const NAME = "line-clamp-2 text-center text-caption-2 font-semibold text-label";
+
+/** The grid; without a label it holds only empty slots and is hidden from screen readers. */
+export function StampGrid({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <ul aria-label={label} aria-hidden={label ? undefined : true} className="grid grid-cols-4 gap-x-3 gap-y-4">
+      {children}
+    </ul>
+  );
+}
+
+export function Stamp({ stamp }: { stamp: StampView }) {
+  return (
+    <li className={CELL}>
+      <div role="img" aria-label={stampLabel(stamp)} className={CELL}>
+        <span
+          data-part="stamp"
+          className="relative flex size-stamp items-center justify-center rounded-capsule border-3 border-mango bg-surface text-title-1"
+        >
+          <PlaceMark flag={stamp.place.flag} />
+          {stamp.count >= 2 && (
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-capsule bg-tint px-1 text-caption-2 font-bold text-on-tint">
+              ×{stamp.count}
+            </span>
+          )}
+        </span>
+        <span aria-hidden="true" className={NAME}>
+          {stamp.name}
+        </span>
+      </div>
+    </li>
+  );
+}
+
+export function OutlineStamp({
+  name,
+  place,
+  onOpen,
+}: {
+  name: string;
+  place: { readonly name: string; readonly flag: string | null };
+  onOpen: () => void;
+}) {
+  return (
+    <li className={CELL}>
+      <button
+        type="button"
+        data-variant="outline"
+        aria-label={`${name}, ${place.name}, want to try`}
+        onClick={onOpen}
+        className={`${CELL} min-h-touch`}
+      >
+        <span className="flex size-stamp items-center justify-center rounded-capsule border-2 border-dashed border-mango text-title-1">
+          <PlaceMark flag={place.flag} className="opacity-50" />
+        </span>
+        <span aria-hidden="true" className={NAME}>
+          {name}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Faint empty slots after `stamps` stamps: one row with none, else the rest of the last row (at most one row). */
+export function EmptySlots({ stamps }: { stamps: number }) {
+  return Array.from({ length: emptySlots(stamps) }, (_, i) => (
+    <li key={`empty-${i}`} aria-hidden="true" className={CELL}>
+      <span data-part="empty-slot" className="size-stamp rounded-capsule border border-dashed border-separator" />
+    </li>
+  ));
+}
