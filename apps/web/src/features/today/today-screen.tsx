@@ -139,7 +139,8 @@ export function TodayScreen({
               {result && <TodayHomeNote home={result.home} />}
               <ul className="flex flex-col gap-4">
                 {slots.map((pick, i) => (
-                  <li key={pick ? `${result?.sessionId}-${pick.slot}` : `placeholder-${i}`}>
+                  // The dish is part of the key, so a swap or a Not for me replacement cross-fades in (AC-02-21).
+                  <li key={pick ? `${result?.sessionId}-${pick.slot}-${pick.dish.dishId}` : `placeholder-${i}`}>
                     {pick ? <TodayCard pick={pick} places={places} board={board} /> : <TodayCardPlaceholder />}
                   </li>
                 ))}
