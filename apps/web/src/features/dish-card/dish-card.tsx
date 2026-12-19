@@ -1,0 +1,167 @@
+import { useId, type CSSProperties, type ReactNode } from "react";
+
+import { CONTEXT_TAG_LABELS, type ContextTag } from "../../engine/today/tags";
+import { Icon, PlaceMark } from "../../ui";
+
+import type { MetaLine } from "./meta";
+import { ActionsStub, MenuStub, SwapsStub, WhyThisStub } from "./slots";
+
+/**
+ * The shared dish card body (issue #64; docs/features/02-today.md AC-02-14, DESIGN 5.7) used by Today, Swipe and
+ * dish detail. It only shows what it is given: the caller builds the model from an eligible dish (dishes come only
+ * from getEligibleDishes) and the places table (place name and flag; a place may have no flag). The card never
+ * decides a place name, a tag or a reason itself.
+ *
+ * Order (AC-02-14): image tile, flag + place, at most one context tag, dish name, native-script name with `lang`,
+ * description, meta line, Why this, up to 3 flavour rows, diet tags, safety notes, Eat this / Recipe / ⋯, swaps.
+ * No distance, price or open status (AC-02-16). Each `data-part` marks one part for tests.
+ */
+
+/** One flavour row (DESIGN 5.7 item 6): level 0-5 is drawn as five dots and read as a word. */
+export interface FlavourRowModel {
+  readonly label: string;
+  readonly level: 0 | 1 | 2 | 3 | 4 | 5;
+  /** "just right" (inside the user's comfort zone) or "bolder than usual"; null for no note. */
+  readonly note: "just_right" | "bolder" | null;
+}
+
+export interface DishCardModel {
+  /** Shared English name. */
+  readonly name: string;
+  /** Native-script name and its BCP 47 language, when the catalog knows it. */
+  readonly nativeName: { readonly text: string; readonly lang: string } | null;
+  readonly description: string;
+  /** Food emoji for the image tile; null shows a neutral fork and knife. */
+  readonly emoji: string | null;
+  /** 0-360, from the dish's cuisine region (DESIGN 4.6). */
+  readonly tileHue: number;
+  /** From the places table: display name, and the flag (null when the table gives none). */
+  readonly place: { readonly name: string; readonly flag: string | null };
+  readonly tag: ContextTag | null;
+  /** From metaLine(); null omits the line. */
+  readonly meta: MetaLine | null;
+  /** The template (or AI) reason shown after "Why this". */
+  readonly reason: string;
+  readonly flavourRows: readonly FlavourRowModel[];
+}
+
+/** Parts filled by later issues. Missing slots fall back to the stubs in ./slots (diet tags and notes: nothing). */
+export interface DishCardSlots {
+  readonly reason: ReactNode;
+  readonly dietTags: ReactNode;
+  readonly safetyNotes: ReactNode;
+  readonly actions: ReactNode;
+  /** The ⋯ button inside the default actions row. */
+  readonly menu: ReactNode;
+  readonly swaps: ReactNode;
+}
+
+export const MAX_FLAVOUR_ROWS = 3;
+
+const LEVEL_WORDS = ["none", "light", "mild", "medium", "strong", "very strong"] as const;
+const NOTE_WORDS = { just_right: "just right", bolder: "bolder than usual" } as const;
+
+const TAG_LOOK: Readonly<Record<ContextTag, string>> = {
+  taste_of_home: "bg-mango text-on-mango",
+  you_loved_this: "bg-tint-soft text-tint",
+  new_for_you: "bg-pea-soft text-pea-text",
+};
+
+/** Image tile (DESIGN 4.6): the dish's emoji on a tint from its cuisine region, until real photos exist. */
+function Tile({ emoji, hue }: { emoji: string | null; hue: number }) {
+  return (
+    <div
+      data-part="tile"
+      aria-hidden="true"
+      className="flex size-tile-md shrink-0 items-center justify-center rounded-control text-large-title text-label-secondary"
+      style={{ "--tile-hue": hue, background: "hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))" } as CSSProperties}
+    >
+      {emoji ?? <Icon name="fork.knife" className="size-6" />}
+    </div>
+  );
+}
+
+function FlavourRows({ rows }: { rows: readonly FlavourRowModel[] }) {
+  return (
+    <ul data-part="flavour" aria-label="Flavour" className="flex flex-col rounded-control bg-surface-inset px-3 py-2">
+      {rows.slice(0, MAX_FLAVOUR_ROWS).map((row) => {
+        const spoken = `${row.label}: ${LEVEL_WORDS[row.level]}${row.note ? `, ${NOTE_WORDS[row.note]}` : ""}`;
+        return (
+          <li key={row.label} aria-label={spoken} className="flex h-7 items-center gap-3">
+            <span className="w-28 shrink-0 text-subheadline text-label">{row.label}</span>
+            <span aria-hidden="true" className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <span key={i} className={`size-2 rounded-capsule ${i <= row.level ? "bg-tint" : "bg-fill"}`} />
+              ))}
+            </span>
+            {row.note && (
+              <span className="inline-flex items-center gap-1 text-caption-1 font-semibold text-tint">
+                {NOTE_WORDS[row.note]}
+                {row.note === "just_right" && <Icon name="checkmark" />}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function DishCard({ card, slots = {} }: { card: DishCardModel; slots?: Partial<DishCardSlots> }) {
+  const nameId = useId();
+  const menu = slots.menu ?? <MenuStub dishName={card.name} />;
+  return (
+    <article aria-labelledby={nameId} className="flex flex-col gap-3 rounded-card bg-surface p-4">
+      <div className="flex items-start gap-3">
+        <Tile emoji={card.emoji} hue={card.tileHue} />
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <p data-part="origin" className="text-footnote text-label-secondary">
+            <span className="sr-only">Origin: </span>
+            <PlaceMark flag={card.place.flag} /> {card.place.name}
+          </p>
+          {card.tag && (
+            <span
+              data-part="tag"
+              className={`inline-flex h-6 items-center rounded-capsule px-2 text-caption-1 font-semibold ${TAG_LOOK[card.tag]}`}
+            >
+              {CONTEXT_TAG_LABELS[card.tag]}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-0.5">
+        <h3 id={nameId} data-part="name" className="text-title-2 text-label">
+          {card.name}
+        </h3>
+        {card.nativeName && (
+          <p data-part="native-name" lang={card.nativeName.lang} className="text-subheadline text-label-secondary">
+            {card.nativeName.text}
+          </p>
+        )}
+      </div>
+
+      <p data-part="description" className="line-clamp-3 text-body text-label">
+        {card.description}
+      </p>
+
+      {card.meta && (
+        <p data-part="meta" className="flex items-center gap-1 text-footnote text-label-secondary">
+          {card.meta.icon === "fork" && <Icon name="fork.knife" />}
+          {card.meta.text}
+        </p>
+      )}
+
+      <div data-part="reason">{slots.reason ?? <WhyThisStub reason={card.reason} />}</div>
+
+      {card.flavourRows.length > 0 && <FlavourRows rows={card.flavourRows} />}
+
+      {slots.dietTags != null && <div data-part="diet-tags">{slots.dietTags}</div>}
+      {slots.safetyNotes != null && <div data-part="safety-notes">{slots.safetyNotes}</div>}
+
+      <div data-part="actions">{slots.actions ?? <ActionsStub menu={menu} />}</div>
+
+      <div data-part="swaps">{slots.swaps ?? <SwapsStub />}</div>
+    </article>
+  );
+}
