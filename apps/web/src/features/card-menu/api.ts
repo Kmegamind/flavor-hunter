@@ -1,0 +1,34 @@
+import type { CardSignalRequest, CardSignalResult } from "../../server/signals/card-signals";
+
+/**
+ * POST /api/signals and /api/signals/undo (issue #71) from the browser. Both throw on a network failure or a non-2xx
+ * answer; the menu then says "Couldn't save. Try again." and changes nothing on the card.
+ */
+export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId"> & {
+  readonly slot?: number;
+  readonly sessionId?: string;
+};
+
+export interface CardSignalApi {
+  send(body: CardSignalBody): Promise<CardSignalResult>;
+  undo(signalId: string): Promise<void>;
+}
+
+async function post(url: string, body: unknown): Promise<Response> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return response;
+}
+
+export const cardSignalApi: CardSignalApi = {
+  async send(body) {
+    return (await (await post("/api/signals", body)).json()) as CardSignalResult;
+  },
+  async undo(signalId) {
+    await post("/api/signals/undo", { signalId });
+  },
+};
