@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { TodayPickView, TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
@@ -148,6 +149,41 @@ describe("Today screen", () => {
     await act(async () => calls[1].resolve(result([1, 2, 3].map((s) => pick(s, `New ${s}`)))));
     await act(async () => calls[0].resolve(result([1, 2, 3].map((s) => pick(s, `Old ${s}`)))));
     expect(cardNames()).toEqual(["New 1", "New 2", "New 3"]);
+  });
+
+  it("arriving from the onboarding reveal: starts loading at once with Hungry, then shows the picks (AC-01-23, AC-02-03)", async () => {
+    const { load, calls } = deferredLoader();
+    window.history.replaceState(null, "", "/today?start=1");
+    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} startOnOpen />);
+
+    expect(load).toHaveBeenCalledTimes(1);
+    // The flag is read once: a reload opens Today as usual.
+    expect(window.location.pathname + window.location.search).toBe("/today");
+    expect(calls[0].request).toMatchObject({ hunger: "hungry", mode: "cook", isRefresh: false });
+    expect(screen.getByRole("radio", { name: "Hungry" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getAllByText("Loading")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Show my picks" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh picks" })).toBeTruthy();
+
+    await act(async () => calls[0].resolve(result([1, 2, 3, 4, 5, 6].map((s) => pick(s, `Dish ${s}`)))));
+    expect(cardNames()).toEqual(["Dish 1", "Dish 2", "Dish 3"]);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for picks only once when React runs the start effect twice (Strict Mode)", () => {
+    const { load } = deferredLoader();
+    render(
+      <StrictMode>
+        <TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} startOnOpen />
+      </StrictMode>,
+    );
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not load anything on a plain open", () => {
+    const { load } = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} />);
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("shows each card's diet tags and safety notes from the pick (AC-07-14, AC-07-15)", async () => {

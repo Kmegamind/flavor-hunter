@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
@@ -10,6 +10,7 @@ import { ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
 import { requestTodayPicks } from "./api";
 import { segmentSlots, type TodayPlace } from "./card-model";
 import { dayTimeLine } from "./day-time";
+import { TODAY_START_PARAM } from "./start";
 import { DEFAULT_HUNGER } from "./hunger/hunger";
 import { HungerControl } from "./hunger/hunger-control";
 import { TodayEmptyState, TodayErrorState, TodayHomeNote } from "./states/today-states";
@@ -24,6 +25,9 @@ import { TodayCard, TodayCardPlaceholder } from "./TodayCard";
  * picks". Each pick replaces its placeholder in place; a slot the answer leaves empty keeps its placeholder
  * (partial results). Changing the hunger level afterwards changes nothing until Refresh picks (AC-02-08).
  *
+ * Arriving from the onboarding reveal (`startOnOpen`, AC-01-23): the screen asks for picks at once with the default
+ * Hungry level, exactly as if "Show my picks" were tapped, and takes `?start=1` out of the address.
+ *
  * The mode toggle, card slots and states are stubs in their own folders (today-mode/, reasons/, eat-this/,
  * card-menu/, swaps/, today/states/), so the issues that build them never edit this file.
  */
@@ -37,11 +41,18 @@ export interface TodayScreenProps {
   readonly loadPicks?: (request: TodayPicksRequest) => Promise<TodayPicksResult>;
   /** Stand-in for the device clock in tests. */
   readonly now?: () => Date;
+  /** Load picks at once, as "Show my picks" would (arriving from the onboarding reveal, AC-01-23). */
+  readonly startOnOpen?: boolean;
 }
 
 const subscribeNever = () => () => {};
 
-export function TodayScreen({ places, loadPicks = requestTodayPicks, now = () => new Date() }: TodayScreenProps) {
+export function TodayScreen({
+  places,
+  loadPicks = requestTodayPicks,
+  now = () => new Date(),
+  startOnOpen = false,
+}: TodayScreenProps) {
   const [hunger, setHunger] = useState<Hunger>(DEFAULT_HUNGER);
   const [mode, setMode] = useTodayMode();
   const [status, setStatus] = useState<Status>("idle");
@@ -65,6 +76,21 @@ export function TodayScreen({ places, loadPicks = requestTodayPicks, now = () =>
       setStatus("error");
     }
   }
+
+  // Once per screen, even when React runs effects twice (Strict Mode).
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startOnOpen || started.current) return;
+    started.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(TODAY_START_PARAM)) {
+      url.searchParams.delete(TODAY_START_PARAM);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    void showPicks();
+    // Only the first render's request starts this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
 

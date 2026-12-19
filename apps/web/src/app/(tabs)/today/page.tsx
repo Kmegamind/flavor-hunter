@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import type { TodayPlace } from "@/features/today/card-model";
+import { isTodayStart, TODAY_START_PARAM } from "@/features/today/start";
 import { TodayScreen } from "@/features/today/today-screen";
 import { pageTitle } from "@/lib/site";
 import { supabaseEventStore } from "@/server/events/supabase-store";
@@ -18,9 +19,10 @@ export const metadata: Metadata = { title: pageTitle("Today") };
 /**
  * Today tab (feature 02, issue #66). The screen itself is a client component (src/features/today/today-screen.tsx);
  * this page reads, per request, what it needs from the server: the places table for the cards' place names and
- * flags (AC-06-12), and logs today_opened.
+ * flags (AC-06-12), and logs today_opened. `?start=1` (from the onboarding reveal, AC-01-23) makes the screen load
+ * picks at once.
  */
-export default function TodayPage() {
+export default function TodayPage({ searchParams }: PageProps<"/today">) {
   return (
     <Suspense
       fallback={
@@ -32,12 +34,12 @@ export default function TodayPage() {
         </>
       }
     >
-      <OpenedToday />
+      <OpenedToday searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function OpenedToday() {
+async function OpenedToday({ searchParams }: Pick<PageProps<"/today">, "searchParams">) {
   await connection(); // per request, whatever the build-time environment
   const supabase = await createServerSupabaseClient();
   const { data } = await supabase.auth.getClaims();
@@ -56,5 +58,6 @@ async function OpenedToday() {
     recordTodayOpened(supabaseEventStore(supabase), userId, { hasPicks: false }),
   ]);
 
-  return <TodayScreen places={places} />;
+  const startOnOpen = isTodayStart((await searchParams)[TODAY_START_PARAM]);
+  return <TodayScreen places={places} startOnOpen={startOnOpen} />;
 }

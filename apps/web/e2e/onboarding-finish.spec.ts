@@ -132,6 +132,43 @@ async function eventsOf(email: string, name: string) {
 
 const BUDGET_MS = 2_000;
 
+/** A made-up POST /api/today/picks answer (src/server/today/picks.ts TodayPicksResult) with six picks. */
+function todayAnswer() {
+  const picks = [1, 2, 3, 4, 5, 6].map((slot) => ({
+    slot,
+    segment: slot <= 3 ? "cook" : "eat",
+    tag: null,
+    isHomePick: false,
+    dietaryRules: [],
+    notes: [],
+    dish: {
+      dishId: `e2e-finish-${slot}`,
+      name: `Pick ${slot}`,
+      variantLabel: null,
+      countryCode: null,
+      region: "East Asia",
+      mealRole: "main",
+      makeTimeMin: null,
+      homeMakeDifficulty: null,
+      eatOutUs: null,
+      hiddenIngredientRisks: null,
+    },
+  }));
+  return {
+    sessionId: randomUUID(),
+    hunger: "hungry",
+    mode: "cook",
+    isRefresh: false,
+    picks,
+    home: { status: "no_home", note: null, slot: null },
+    complete: true,
+    partial: false,
+    empty: false,
+    engineVersion: "e2e",
+    latencyMs: 5,
+  };
+}
+
 test.describe("onboarding finish", () => {
   test.skip(!hasStack && !required, "local Supabase stack not configured");
 
@@ -173,8 +210,28 @@ test.describe("onboarding finish", () => {
     // The first profile snapshot is stored; onboarding is not finished until "Show my picks".
     expect(await stateOf(email)).toEqual({ completed: false, snapshots: 1 });
 
+    // Today starts loading picks at once with Hungry (AC-01-23, AC-02-03). The local catalog is empty, so the picks
+    // request is held and answered by the test, as in e2e/today.spec.ts.
+    const picksBodies: Record<string, unknown>[] = [];
+    let answerPicks: (() => void) | undefined;
+    await page.route("**/api/today/picks", async (route) => {
+      picksBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+      await new Promise<void>((resolve) => (answerPicks = resolve));
+      await route.fulfill({ json: todayAnswer() });
+    });
+
     await page.getByRole("button", { name: "Show my picks" }).click();
     await expect(page).toHaveURL(/\/today$/);
+    await expect(page.getByRole("radio", { name: "Hungry" })).toHaveAttribute("aria-checked", "true");
+    // (Scoped to the picks: the reveal may stay in the page, hidden, after the client-side navigation.)
+    const yourPicks = page.getByRole("region", { name: "Your picks" });
+    await expect(yourPicks.locator('[aria-busy="true"]')).toHaveCount(3);
+    await expect(page.getByRole("button", { name: "Refresh picks" })).toBeVisible();
+    await expect.poll(() => picksBodies.length).toBe(1);
+    expect(picksBodies[0]).toMatchObject({ hunger: "hungry", isRefresh: false });
+    answerPicks!();
+    await expect(yourPicks.getByRole("article").getByRole("heading")).toHaveText(["Pick 1", "Pick 2", "Pick 3"]);
+    expect(picksBodies).toHaveLength(1);
     expect((await stateOf(email)).completed).toBe(true);
     const completed = await eventsOf(email, "onboarding_completed");
     expect(completed).toHaveLength(1);
