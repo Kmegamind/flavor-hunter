@@ -1,0 +1,269 @@
+import "server-only";
+
+import type { EligibilityNote } from "../../engine/eligibility/eligibility";
+import type { ProfileSnapshot } from "../../engine/profile/types";
+import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, type TodayHome, type TodayPick } from "../../engine/today/rank-today";
+import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
+import type { Dish, MealRole } from "../../engine/types";
+import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
+import { logEvent, type EventStore } from "../events/log-event";
+import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
+
+/**
+ * Today picks on the server (issue #63, docs/features/02-today.md AC-02-03, AC-02-04).
+ *
+ *   POST /api/today/picks  `{ hunger, mode, isRefresh?, utcOffsetMinutes? }`
+ *
+ * Builds the six picks with `rankToday` on the dishes `getEligibleDishes(userId, "today")` hands out (never on the
+ * catalog directly), excludes the dishes of the last refresh of the same local day (rankToday repeats them only when
+ * fewer than 6 fresh concepts remain), stores the session in `today_sessions` through ./sessions.ts, and logs
+ * `picks_shown`.
+ *
+ * The 2 s budget (AC-02-03): the build is one pass over in-memory data, so it answers well inside the budget; the
+ * client shows placeholders at once and keeps them for slots the answer leaves empty. `partial` is true when fewer
+ * than 3 + 3 picks could be built. The stores are passed in, so this is tested without a database (picks.test.ts).
+ */
+
+export const TODAY_PICKS_BUDGET_MS = 2000;
+/** Bounds of real UTC offsets, in minutes east of UTC (UTC-12:00 to UTC+14:00). */
+const MAX_OFFSET_MIN = 14 * 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PICKS_PER_SEGMENT = 3;
+
+export interface TodayPicksRequest {
+  readonly hunger: Hunger;
+  /** The Cook at home / Eat out segment selected on screen (stored as today_sessions.mode). */
+  readonly mode: TodayMode;
+  /** False for "Show my picks", true for "Refresh picks". */
+  readonly isRefresh: boolean;
+  /** The device's offset from UTC in minutes east (`-new Date().getTimezoneOffset()`); decides the local day. */
+  readonly utcOffsetMinutes: number;
+}
+
+/** What the picks need from the user besides rules: read by ./supabase-deps.ts. */
+export interface TodayUserContext {
+  readonly homes: readonly TodayHome[];
+  /** Catalog dish ids of the onboarding favourites. */
+  readonly favourites: readonly string[];
+  /** The newest stored taste profile, or null (rankToday falls back to a neutral fit). */
+  readonly profile: ProfileSnapshot | null;
+  /** For the context tags; undone signals and meals left out. */
+  readonly history: TasteHistory;
+  /** Whether the user has applied at least one Swipe batch (picks_shown `after_first_batch`). */
+  readonly afterFirstBatch: boolean;
+}
+
+export interface TodayPicksDeps {
+  readonly eligibility: EligibilityDeps;
+  readonly sessions: TodaySessionStore;
+  userContext(userId: string): Promise<TodayUserContext>;
+  readonly events: EventStore;
+  now?: () => Date;
+  /** Seed for rankToday's tie-breaking jitter; random by default. */
+  seed?: () => number;
+  /** Milliseconds, for latency; performance.now by default. */
+  clock?: () => number;
+  warn?: (message: string) => void;
+}
+
+/** What a card needs to start with. Taste numbers stay on the server (PRD rule 3). */
+export interface TodayDishView {
+  readonly dishId: string;
+  readonly name: string;
+  readonly variantLabel: string | null;
+  readonly countryCode: string | null;
+  readonly region: string;
+  readonly mealRole: MealRole;
+  readonly makeTimeMin: number | null;
+  readonly homeMakeDifficulty: 0 | 1 | 2 | 3 | null;
+  readonly eatOutUs: 1 | 2 | 3 | 4 | 5 | null;
+}
+
+export interface TodayPickView {
+  readonly slot: number;
+  readonly segment: Segment;
+  readonly tag: ContextTag | null;
+  readonly isHomePick: boolean;
+  readonly notes: readonly EligibilityNote[];
+  readonly dish: TodayDishView;
+}
+
+export interface TodayPicksResult {
+  readonly sessionId: string;
+  readonly hunger: Hunger;
+  readonly mode: TodayMode;
+  readonly isRefresh: boolean;
+  /** In slot order: 1-3 Cook at home, 4-6 Eat out. Fewer than six when fewer dishes fit. */
+  readonly picks: readonly TodayPickView[];
+  readonly home: { readonly status: HomeStatus; readonly note: string | null; readonly slot: number | null };
+  readonly complete: boolean;
+  /** True when some slots have no pick; the client keeps their placeholders. */
+  readonly partial: boolean;
+  /** Nothing fits the user's rules: the "Nothing fits all your rules right now" state (AC-02-30). */
+  readonly empty: boolean;
+  readonly engineVersion: string;
+  readonly latencyMs: number;
+}
+
+/** The start of the local day containing `now`, as an instant, for a device `utcOffsetMinutes` east of UTC. */
+export function localDayStart(now: Date, utcOffsetMinutes: number): Date {
+  const shift = utcOffsetMinutes * 60_000;
+  return new Date(Math.floor((now.getTime() + shift) / DAY_MS) * DAY_MS - shift);
+}
+
+const HUNGERS: ReadonlySet<string> = new Set(HUNGER_LEVELS);
+const MODES: ReadonlySet<string> = new Set(TODAY_MODES);
+
+/** The request body, or null when it is not one. */
+export function parseTodayPicksRequest(body: unknown): TodayPicksRequest | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const { hunger, mode, isRefresh = false, utcOffsetMinutes = 0 } = body as Record<string, unknown>;
+  if (typeof hunger !== "string" || !HUNGERS.has(hunger)) return null;
+  if (typeof mode !== "string" || !MODES.has(mode)) return null;
+  if (typeof isRefresh !== "boolean") return null;
+  if (typeof utcOffsetMinutes !== "number" || !Number.isInteger(utcOffsetMinutes)) return null;
+  if (Math.abs(utcOffsetMinutes) > MAX_OFFSET_MIN) return null;
+  return { hunger: hunger as Hunger, mode: mode as TodayMode, isRefresh, utcOffsetMinutes };
+}
+
+function dishView(d: Dish): TodayDishView {
+  return {
+    dishId: d.dishId,
+    name: d.canonicalName,
+    variantLabel: d.variantLabel,
+    countryCode: d.countryCode,
+    region: d.region,
+    mealRole: d.mealRole,
+    makeTimeMin: d.makeTimeMin,
+    homeMakeDifficulty: d.homeMakeDifficulty,
+    eatOutUs: d.eatOutUs,
+  };
+}
+
+function randomSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0];
+}
+
+/** Build, store and log the user's Today picks. Throws when the picks cannot be built or stored. */
+export async function buildTodayPicks(
+  userId: string,
+  request: TodayPicksRequest,
+  deps: TodayPicksDeps,
+): Promise<TodayPicksResult> {
+  const clock = deps.clock ?? (() => performance.now());
+  const started = clock();
+  const now = (deps.now ?? (() => new Date()))();
+
+  // Eligibility first: it also checks that the signed-in user is `userId` before anything of theirs is read.
+  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
+  const [context, previous] = await Promise.all([
+    deps.userContext(userId),
+    deps.sessions.latestSince(userId, localDayStart(now, request.utcOffsetMinutes)),
+  ]);
+
+  const ranked = rankToday({
+    catalog: eligible.dishes.map((d) => d.dish),
+    rules: eligible.rules,
+    profile: context.profile,
+    homes: context.homes,
+    favourites: context.favourites,
+    hunger: request.hunger,
+    previousPicks: previous ? previous.picks.map((p) => p.dishId) : [],
+    seed: (deps.seed ?? randomSeed)(),
+    config: eligible.engineConfig,
+  });
+
+  const slotted = (picks: readonly TodayPick[], first: number) =>
+    picks.map((pick, i): TodayPickView => {
+      // Defence in depth: only a dish the entry point handed out may leave the server.
+      if (!eligible.dishById.has(pick.dish.dishId)) throw new Error("rankToday returned a dish that is not eligible");
+      return {
+        slot: first + i,
+        segment: pick.segment,
+        tag: contextTag(pick, context.history),
+        isHomePick: pick.isHomePick,
+        notes: pick.notes,
+        dish: dishView(pick.dish),
+      };
+    });
+  const picks = [...slotted(ranked.cook, 1), ...slotted(ranked.eat, PICKS_PER_SEGMENT + 1)];
+  const homeSlot = ranked.homeSlot
+    ? (ranked.homeSlot.segment === "cook" ? 1 : PICKS_PER_SEGMENT + 1) + ranked.homeSlot.index
+    : null;
+
+  const stored: StoredPick[] = picks.map((p) => ({
+    slot: p.slot,
+    segment: p.segment,
+    dishId: p.dish.dishId,
+    tag: toStoredTag(p.tag),
+  }));
+  const session = await deps.sessions.insert(userId, {
+    hunger: request.hunger,
+    mode: request.mode,
+    isRefresh: request.isRefresh,
+    picks: stored,
+    createdAt: now.toISOString(),
+  });
+  const latencyMs = Math.round(clock() - started);
+  const partial = !ranked.complete;
+
+  try {
+    await logEvent(deps.events, {
+      userId,
+      eventName: "picks_shown",
+      props: {
+        hunger: request.hunger,
+        is_refresh: request.isRefresh,
+        latency_ms: latencyMs,
+        partial,
+        home_segment: ranked.homeSlot?.segment ?? null,
+        dish_ids: picks.map((p) => p.dish.dishId),
+        tags: picks.map((p) => p.tag),
+        after_first_batch: context.afterFirstBatch,
+      },
+      engineVersion: eligible.engineVersion,
+    });
+  } catch (error) {
+    // A lost event never keeps the user from their picks.
+    const warn = deps.warn ?? ((m: string) => console.warn(m));
+    warn(`picks_shown not logged: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  return {
+    sessionId: session.id,
+    hunger: request.hunger,
+    mode: request.mode,
+    isRefresh: request.isRefresh,
+    picks,
+    home: { status: ranked.home.status, note: ranked.home.note, slot: homeSlot },
+    complete: ranked.complete,
+    partial,
+    empty: ranked.nEligible === 0,
+    engineVersion: eligible.engineVersion,
+    latencyMs,
+  };
+}
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+/** POST /api/today/picks. 401 signed out, 400 bad body, 503 when the picks cannot be built (no internals). */
+export async function todayPicksResponse(request: Request, deps: TodayPicksDeps): Promise<Response> {
+  const userId = await deps.eligibility.sessionUserId();
+  if (!userId) return json({ error: "unauthorized" }, 401);
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  const parsed = parseTodayPicksRequest(body);
+  if (!parsed) return json({ error: "bad_request" }, 400);
+  try {
+    return json(await buildTodayPicks(userId, parsed, deps));
+  } catch (err) {
+    // Server log only; the client never sees internals.
+    console.error("today picks failed", err instanceof Error ? err.message : err);
+    return json({ error: "picks_unavailable" }, 503);
+  }
+}

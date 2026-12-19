@@ -1,0 +1,162 @@
+/**
+ * Issue #63 (AC-02-03, AC-02-04): the Today picks service (src/server/today/picks.ts) against the local Supabase
+ * stack: eligible dishes from the real entry point, sessions stored in today_sessions through row level security,
+ * the same-day refresh exclusion read back from the database, and the picks_shown row in app_events.
+ * The pure half is src/server/today/picks.test.ts.
+ *
+ * Seeds its own catalog rows (ids starting with FHTEST-TODAY-) and an engine_config row as the table owner, and
+ * deletes them and user A's rows afterwards. Any engine_config row that was active before is made active again.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import { DEFAULT_ENGINE_CONFIG } from "../../src/engine/profile/config";
+import { DIETARY_RULES, FLAVOUR_DIMENSIONS } from "../../src/engine/types";
+import { createCatalogCache, supabaseCatalogSource } from "../../src/server/catalog/snapshot";
+import { saveRules } from "../../src/server/repos/onboarding";
+import { buildTodayPicks, TODAY_PICKS_BUDGET_MS, type TodayPicksRequest } from "../../src/server/today/picks";
+import { supabaseTodayPicksDeps } from "../../src/server/today/supabase-deps";
+import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+
+const PREFIX = "FHTEST-TODAY-";
+const VERSION = "fh-today-picks-test-v1";
+const A = TEST_USERS.A.id;
+const USER_TABLES = ["today_sessions", "user_rules", "app_events"];
+const RICE = { base: [], body: [{ ingredient: "rice", prominence: 0.9, drives: [] }], accent: [] };
+
+/** 12 safe mains and 6 that break peanut_free; user A keeps peanut_free. */
+const SAFE = Array.from({ length: 12 }, (_, i) => `${PREFIX}SAFE-${String(i).padStart(2, "0")}`);
+const PEANUT = Array.from({ length: 6 }, (_, i) => `${PREFIX}PEANUT-${i}`);
+
+async function seedDish(db: pg.ClientBase, id: string, peanut: string): Promise<void> {
+  await db.query(
+    `insert into public.dishes (
+        dish_id, concept_id, source, catalog_source, batch, canonical_name, variant_label, name_norm, region,
+        subregion, country_code, meal_role, course_group, is_gated, is_eligible_after_consensus, rating_source,
+        label_version, ${FLAVOUR_DIMENSIONS.join(", ")}, hidden_ingredient_risks, flavour_grammar, numbing_level,
+        numbing_is_optional, numbing_ingredients, numbing_level_source, numbing_level_version, make_time_min,
+        make_time_min_source, home_make_difficulty, home_make_difficulty_source, eat_out_us, eat_out_us_source,
+        native_name_candidates)
+     values ($1, $1, 'catalog', 'flavor_hunter_catalog', 'test', 'Today test dish', null,
+             'today test dish ' || $1, 'Test', null, null, 'main', 'main', false, true, 'llm_draft', 'test',
+             ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 3}`).join(", ")}, null, $2::jsonb, 0, false, array[]::text[],
+             'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null, 'unlabelled', '[]'::jsonb)`,
+    [id, JSON.stringify(RICE), ...FLAVOUR_DIMENSIONS.map((dim) => (dim === "chili_heat" ? 0 : 0.5))],
+  );
+  for (const rule of DIETARY_RULES) {
+    const status = rule === "peanut_free" ? peanut : "compatible";
+    await db.query(
+      `insert into public.dish_dietary (dish_id, rule, status, status_source, derived_from, labelled_status)
+       values ($1, $2, $3, 'label', 'test', $3)`,
+      [id, rule, status],
+    );
+  }
+}
+
+async function cleanup(db: pg.ClientBase): Promise<void> {
+  for (const table of USER_TABLES) await db.query(`delete from public.${table} where user_id = $1`, [A]);
+  await db.query(`delete from public.dishes where dish_id like $1`, [`${PREFIX}%`]);
+  await db.query(`delete from public.engine_config where version = $1`, [VERSION]);
+}
+
+describe("Today picks on the local stack", () => {
+  it.runIf(required)("the local stack is configured when FH_REQUIRE_SUPABASE_TESTS=1", () => {
+    expect(hasStack, "NEXT_PUBLIC_SUPABASE_URL / _PUBLISHABLE_KEY unset or not local").toBe(true);
+  });
+
+  describe.runIf(hasStack)("with seeded catalog rows and user A's rules", () => {
+    let db: pg.Client;
+    let clientA: SupabaseClient;
+    let clientB: SupabaseClient;
+    let previouslyActive: string | null = null;
+    const depsFor = (client: SupabaseClient) => {
+      const cache = createCatalogCache(supabaseCatalogSource(client), { log: () => {} });
+      return { ...supabaseTodayPicksDeps(client, () => cache.get()), warn: () => {} };
+    };
+    const request: TodayPicksRequest = { hunger: "hungry", mode: "cook", isRefresh: false, utcOffsetMinutes: 0 };
+
+    beforeAll(async () => {
+      db = await connectDb();
+      await cleanup(db);
+      const { rows } = await db.query<{ version: string }>(
+        `update public.engine_config set is_active = false where is_active returning version`,
+      );
+      previouslyActive = rows[0]?.version ?? null;
+      await db.query(`insert into public.engine_config (version, config, is_active) values ($1, $2, true)`, [
+        VERSION,
+        JSON.stringify({ ...DEFAULT_ENGINE_CONFIG, version: VERSION }),
+      ]);
+      for (const id of SAFE) await seedDish(db, id, "compatible");
+      for (const id of PEANUT) await seedDish(db, id, "not_compatible");
+      clientA = await signedInClient("A");
+      clientB = await signedInClient("B");
+      await saveRules(clientA, A, ["peanut_free"]);
+    }, 60_000);
+
+    afterAll(async () => {
+      if (db) {
+        await cleanup(db);
+        if (previouslyActive) {
+          await db.query(`update public.engine_config set is_active = true where version = $1`, [previouslyActive]);
+        }
+        await db.end();
+      }
+    });
+
+    it("stores the six picks as a Today session and never picks a dish that breaks the rule", async () => {
+      await db.query(`delete from public.today_sessions where user_id = $1`, [A]);
+      const r = await buildTodayPicks(A, request, depsFor(clientA));
+
+      expect(r.picks).toHaveLength(6);
+      const ids = r.picks.map((p) => p.dish.dishId);
+      for (const id of ids) expect(PEANUT).not.toContain(id);
+      const { rows } = await db.query<{ id: string; hunger: string; mode: string; is_refresh: boolean; picks: unknown }>(
+        `select id, hunger, mode, is_refresh, picks from public.today_sessions where user_id = $1`,
+        [A],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: r.sessionId, hunger: "hungry", mode: "cook", is_refresh: false });
+      expect((rows[0].picks as { dish_id: string }[]).map((p) => p.dish_id)).toEqual(ids);
+    });
+
+    it("a same-day refresh excludes the previous six (12 eligible dishes or more)", async () => {
+      const deps = depsFor(clientA);
+      const first = await buildTodayPicks(A, request, deps);
+      const second = await buildTodayPicks(A, { ...request, isRefresh: true }, deps);
+      const firstIds = first.picks.map((p) => p.dish.dishId);
+      expect(second.picks).toHaveLength(6);
+      expect(second.picks.filter((p) => firstIds.includes(p.dish.dishId))).toEqual([]);
+    });
+
+    it("answers within the 2 s budget and logs picks_shown for user A", async () => {
+      await db.query(`delete from public.app_events where user_id = $1`, [A]);
+      const started = performance.now();
+      const r = await buildTodayPicks(A, request, depsFor(clientA));
+      expect(performance.now() - started).toBeLessThan(TODAY_PICKS_BUDGET_MS);
+
+      const { rows } = await db.query<{ props: Record<string, unknown>; engine_version: string }>(
+        `select props, engine_version from public.app_events where user_id = $1 and event_name = 'picks_shown'`,
+        [A],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].engine_version).toBe(VERSION);
+      expect(rows[0].props).toMatchObject({
+        hunger: "hungry",
+        is_refresh: false,
+        partial: false,
+        dish_ids: r.picks.map((p) => p.dish.dishId),
+        after_first_batch: false,
+      });
+    });
+
+    it("user B's session cannot read or build user A's picks", async () => {
+      await expect(buildTodayPicks(A, request, depsFor(clientB))).rejects.toThrow();
+      const { data } = await clientB.from("today_sessions").select("id").eq("user_id", A);
+      expect(data ?? []).toEqual([]);
+    });
+  });
+});
