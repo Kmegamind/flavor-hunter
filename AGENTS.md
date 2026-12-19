@@ -63,14 +63,21 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 |---|---|---|
 | `apps/web` | `npm ci` · `npx playwright install chromium` (once) | Install exact deps; browser for e2e |
 | `apps/web` | `npm run dev` | Dev server at http://localhost:3000 |
-| `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI) |
+| `apps/web` | `npm run db:start` · `db:stop` · `db:status` · `db:reset` · `db:env` | Local Supabase stack (Docker; one per machine): start, stop, status, re-apply migrations + seed users, print its env vars |
+| `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI); `npm test` also runs `test:db` (RLS and DB tests on the local stack, skipped without one) |
+| `apps/web` | `npm run test:catalog -- <export.json>` | Eligibility (all 8,192 rule sets) and synthetic-user safety tests on an exported catalog |
 | repo root | `uv run --project pipeline flavor-pipeline run` | Fetch (or reuse) raw sources and write staging + data-quality report to `data/staging/` (`--offline`, `--refresh`) |
 | repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` → data-quality report and mart exports → publish to the app catalog tables and engine config → run report in `data/staging/` (`--offline`, `--refresh`, `--skip-fetch`); needs `DATABASE_URL` |
-| repo root | `uv run --project pipeline flavor-pipeline migrate` · `load` · `dbt build` · `publish` | The database steps one at a time |
+| repo root | `uv run --project pipeline flavor-pipeline migrate` · `load` · `dbt build` · `publish` | The database steps one at a time (`publish` runs the error-severity dbt tests first) |
+| repo root | `uv run --project pipeline flavor-pipeline export-catalog --out <file>` | Write the published catalog (`dim_dish` + `dish_dietary`) as JSON for `npm run test:catalog`; keep the file out of git |
+| repo root | `uv run --project pipeline python -m flavor_pipeline.native_draft status` · `draft` | LLM native-name drafts behind a 100-row spot check (`draft` needs the owner, `DATABASE_URL` and `DEEPSEEK_API_KEY`) |
+| `pipeline` | `DAGSTER_HOME=~/.dagster uv run dagster dev` | Dagster UI: the asset graph of every pipeline step, run by hand (CI uses `flavor-pipeline all`) |
 | repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
-| repo root | `uv run --project analysis pytest analysis/dim_audit` | Analysis tests |
+| repo root | `uv run --project analysis python analysis/llm_consistency/analyse.py` | Re-run the LLM self-consistency analysis from the saved replies in git-ignored `data/llm_consistency/` (no API calls) |
+| repo root | `uv run --project analysis pytest analysis` | Analysis tests |
 | repo root | `node docs/design/check_tokens.mjs` | Design token check (also runs in `npm test`) |
+| repo root | `node scripts/check_migration_versions.mjs` · `node scripts/scan_client_bundle.mjs apps/web/.next/static` | CI guards: unique migration versions; no secret key in the client bundle (both also tested in `npm test`) |
 
 ## Repo layout
 ```
