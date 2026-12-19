@@ -1,0 +1,38 @@
+"use client";
+
+import type { TodayPickView } from "../../server/today/picks";
+import { PlaceholderCard } from "../../ui";
+import { TodayCardMenu } from "../card-menu/today-card-menu";
+import { DishCard } from "../dish-card/dish-card";
+import { TodayEatThis } from "../eat-this/today-eat-this";
+import { TodayReason } from "../reasons/today-reason";
+import { TodaySwaps } from "../swaps/today-swaps";
+
+import { todayCardModel, type TodayPlace } from "./card-model";
+
+/**
+ * One Today card (issue #66, AC-02-14): the shared dish card with its Today slots. Each slot lives in its own
+ * feature folder (reasons/, eat-this/, card-menu/, swaps/), so the issues that build them never edit this file.
+ */
+export function TodayCard({ pick, places }: { pick: TodayPickView; places: readonly TodayPlace[] }) {
+  const menu = <TodayCardMenu pick={pick} />;
+  return (
+    // Cards fade in when they replace their placeholder (DESIGN 6.3 "Picks", motion 5; instant under Reduce Motion).
+    <div className="transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
+      <DishCard
+        card={todayCardModel(pick, places)}
+        slots={{
+          reason: <TodayReason pick={pick} />,
+          menu,
+          actions: <TodayEatThis pick={pick} menu={menu} />,
+          swaps: <TodaySwaps pick={pick} />,
+        }}
+      />
+    </div>
+  );
+}
+
+/** A slot whose pick has not arrived (AC-02-03): the card's shape, pulsing, with one hidden "Loading". */
+export function TodayCardPlaceholder() {
+  return <PlaceholderCard lines={3} />;
+}
