@@ -19,6 +19,7 @@ import type { SignalInput } from "../signals/signals";
  *                   getEligibleDishes(userId, "swipe") with the engine's buildBatch (AC-03-01..04)
  *   recordSwipe     stores one swipe as a pending action (AC-03-11); the last card applies the batch (AC-03-17)
  *   undoLastSwipe   undoes the last action of the batch in progress; an applied batch is out of reach (AC-03-13, -14)
+ *   recordDetailOpened  logs `swipe_detail_opened` for a card of the batch in progress (AC-03-15, issue #81)
  *
  * Apply is one database transaction (`public.apply_swipe_batch`, supabase/migrations/20261219174000_swipe_apply.sql):
  * the swipe signals, the new profile snapshot and the batch's completed_at are written together or not at all. If it
@@ -446,6 +447,21 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
   const updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
   if (isComplete(updated)) return applyOpenBatch(deps, ctx, updated);
   return batchState(updated, catalog);
+}
+
+/**
+ * Logs `swipe_detail_opened` (issue #81, AC-03-15) for a card of the batch in progress. The dish id is read from the
+ * batch here, so the event only ever names a dish the user was shown; a card outside that batch is `stale`.
+ */
+export async function recordDetailOpened(
+  deps: SwipeDeps,
+  input: { readonly batchId: string; readonly position: number },
+): Promise<void> {
+  const ctx = await context(deps);
+  const open = await openBatchFor(deps, ctx, input.batchId);
+  const dishId = open.batch.dishIds[input.position - 1];
+  if (dishId === undefined) throw new SwipeError("stale", `card ${input.position} is not in this batch`);
+  await track(deps, ctx.userId, "swipe_detail_opened", { dish_id: dishId });
 }
 
 /** Undoes the last action of the batch in progress (AC-03-13); an applied batch cannot be reached (AC-03-14). */

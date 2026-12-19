@@ -23,6 +23,21 @@ export interface SwipeDeckCard {
    * rules, the dish's notes from `eligible()` and its hidden-ingredient risks.
    */
   readonly diet: DietDisplayInput;
+  /** "What goes in" for the detail sheet (AC-03-15), from the dish's flavour grammar; a group may be empty. */
+  readonly whatGoesIn: WhatGoesIn;
+}
+
+/** One ingredient in "What goes in"; `optional` when the dish is commonly made without it. */
+export interface WhatGoesInItem {
+  readonly name: string;
+  readonly optional: boolean;
+}
+
+/** Ingredients grouped as base (sauce, broth), main (the main components) and finish (garnish, finishing touches). */
+export interface WhatGoesIn {
+  readonly base: readonly WhatGoesInItem[];
+  readonly main: readonly WhatGoesInItem[];
+  readonly finish: readonly WhatGoesInItem[];
 }
 
 export interface SwipeBatchView {

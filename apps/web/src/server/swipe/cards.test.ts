@@ -77,6 +77,20 @@ describe("swipeDeck", () => {
     expect(c.flavourRows.every((r) => r.note === null)).toBe(true);
   });
 
+  it("groups What goes in as base / main / finish for the detail sheet, optional ones marked (AC-03-15)", () => {
+    const [{ whatGoesIn }] = swipeDeck([card(1, "D-1")], dishes, places);
+    expect(whatGoesIn).toEqual({
+      base: [{ name: "Soy sauce", optional: false }],
+      main: [
+        { name: "Chicken", optional: false },
+        { name: "Egg", optional: false },
+      ],
+      finish: [{ name: "Scallion", optional: true }],
+    });
+    const [cake] = swipeDeck([card(1, "D-2")], dishes, places);
+    expect(cake.whatGoesIn).toEqual({ base: [], main: [{ name: "Rice", optional: false }], finish: [] });
+  });
+
   it("has no context tag, no reason and no native name until enrichment exists (AC-03-22)", () => {
     const [{ card: c }] = swipeDeck([card(1, "D-1")], dishes, places);
     expect(c.tag).toBeNull();
