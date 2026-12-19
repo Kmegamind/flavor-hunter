@@ -7,8 +7,9 @@
  *   1. a table comment containing `fh:catalog`
  *   2. row level security enabled, with exactly one policy: SELECT, to authenticated, USING (true)
  *   3. privileges: SELECT for authenticated (and service_role) only; anon none
- * and one rule that closes the gap between the two: every table in an API schema is either a user table
- * (user_id) or a catalog table (fh:catalog), so a new public table cannot skip both checks.
+ * and one rule that closes the gap between them: every table in an API schema is a user table (user_id), a
+ * catalog table (fh:catalog) or a server-only study table (fh:study, checked in rls-coverage.test.ts), so a new
+ * public table cannot skip every check.
  * Then, through the Data API: a signed-in user can select every catalog table but not insert, update or delete.
  * Runs against the local Supabase stack (see helpers.ts); skipped without one unless FH_REQUIRE_SUPABASE_TESTS=1.
  */
@@ -28,6 +29,7 @@ import {
 } from "./helpers";
 
 const CATALOG_COMMENT = /\bfh:catalog\b/;
+const STUDY_COMMENT = /\bfh:study\b/;
 const DENIED = "42501"; // insufficient_privilege
 
 /** Every ordinary or partitioned table in `schemas` whose comment marks it as a catalog table, sorted. */
@@ -68,8 +70,10 @@ async function findCatalogViolations(db: pg.ClientBase): Promise<string[]> {
     const p = (msg: string) => problems.push(`${t.qualified}: ${msg}`);
     const isCatalog = CATALOG_COMMENT.test(t.comment ?? "");
     if (!isCatalog) {
-      if (!t.has_user_id) p("neither a user table (user_id column) nor a catalog table ('fh:catalog' comment)");
-      continue; // user tables are checked by rls-coverage.test.ts
+      if (!t.has_user_id && !STUDY_COMMENT.test(t.comment ?? "")) {
+        p("neither a user table (user_id column), a catalog table ('fh:catalog' comment) nor a study table ('fh:study')");
+      }
+      continue; // user and study tables are checked by rls-coverage.test.ts
     }
     if (t.has_user_id) p("a catalog table must not hold user data (user_id column)");
     if (!t.rls) p("row level security is not enabled");
@@ -317,8 +321,16 @@ describe("app catalog tables are read-only", () => {
       it("a public table that is neither a user nor a catalog table", async () => {
         const v = await violationsWith("create table public.fh_probe_plain (id int)");
         expect(v).toContain(
-          "public.fh_probe_plain: neither a user table (user_id column) nor a catalog table ('fh:catalog' comment)",
+          "public.fh_probe_plain: neither a user table (user_id column), a catalog table ('fh:catalog' comment) nor a study table ('fh:study')",
         );
+      });
+
+      it("a study table is left to rls-coverage.test.ts", async () => {
+        const v = await violationsWith(`
+          create table public.fh_probe_study_gap (id int);
+          comment on table public.fh_probe_study_gap is 'fh:study';
+        `);
+        expect(v.filter((m) => m.startsWith("public.fh_probe_study_gap: "))).toEqual([]);
       });
 
       it("a catalog table with RLS off, a write policy, an anon read and default grants", async () => {
