@@ -119,7 +119,7 @@ Either way the data-quality report lists every failed group under "Fetch failure
 | `wikidata_aliases.csv` | Wikidata alias | |
 | `wikidata_dropped.csv` | removed non-dish | brand, video-game recipe, pasta shape, ... |
 | `countries.csv` | ISO code used anywhere | display name (ISO short name, or the override in `data/seed/places/place_overrides.csv`) and use counts per source |
-| `country_label_map.csv` | raw country label per source | how each label was mapped: country / region / global / unmapped |
+| `country_label_map.csv` | raw country label per source | how each label was mapped: country / region / global / unmapped (labels pycountry does not resolve go through `data/seed/places/place_labels.csv`) |
 | `dq_report.md`, `dq_report.json` | run | rows in/out per step, drops and why, duplicates; history in `reports/` |
 
 List-valued cells are JSON arrays (Postgres can cast them to `jsonb`). Booleans are `true`/`false`.
