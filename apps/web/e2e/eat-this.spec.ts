@@ -148,6 +148,8 @@ async function routeEatThis(page: Page, eat: (route: Route, body: { dishId: stri
 
 async function openPicks(page: Page) {
   await page.route("**/api/today/picks", (route) => route.fulfill({ json: PICKS }));
+  // A weekday before 19:00, so Cook at home is the default segment whatever the real date (AC-02-09).
+  await page.clock.setFixedTime(new Date(2026, 11, 18, 12, 0));
   await page.goto("/today");
   await page.getByRole("button", { name: "Show my picks" }).click();
   await expect(page.getByRole("article")).toHaveCount(3);

@@ -64,8 +64,16 @@ function deferredLoader() {
 const FRIDAY_EVENING = () => new Date(2026, 11, 18, 18, 30);
 const SATURDAY_NOON = () => new Date(2026, 11, 19, 12, 0);
 
-// A tap on the mode toggle is remembered through PUT /api/today/mode; no request leaves the test.
-const fetchMock = vi.fn(async () => new Response(JSON.stringify({ mode: "eat_out" }), { status: 200 }));
+// A tap on the mode toggle is remembered through PUT /api/today/mode; no request leaves the test. The screen's
+// Eat this state also reads today's meals (GET /api/eat-this, issue #70): answered with none, and left out of
+// the mode assertions below.
+const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async (input) =>
+  String(input).startsWith("/api/eat-this")
+    ? new Response(JSON.stringify({ meals: [] }), { status: 200 })
+    : new Response(JSON.stringify({ mode: "eat_out" }), { status: 200 }),
+);
+/** The calls to anything but the Eat this routes. */
+const modeCalls = () => fetchMock.mock.calls.filter(([input]) => !String(input).startsWith("/api/eat-this"));
 beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -170,7 +178,7 @@ describe("Today screen", () => {
     expect(second.calls[0].request).toMatchObject({ mode: "cook" });
     await act(async () => second.calls[0].resolve(six()));
     expect(cardNames()).toEqual(["Dish 1", "Dish 2", "Dish 3"]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(modeCalls()).toEqual([]);
   });
 
   it("remembers a tapped segment through PUT /api/today/mode", async () => {
@@ -179,10 +187,9 @@ describe("Today screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
     await act(async () => calls[0].resolve(result([1, 2, 3, 4, 5, 6].map((s) => pick(s, `Dish ${s}`)))));
     await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Eat out" })));
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      "/api/today/mode",
-      expect.objectContaining({ method: "PUT", body: JSON.stringify({ mode: "eat_out" }) }),
-    );
+    expect(modeCalls()).toEqual([
+      ["/api/today/mode", expect.objectContaining({ method: "PUT", body: JSON.stringify({ mode: "eat_out" }) })],
+    ]);
   });
 
   it("marks the other segment when it holds the Taste of home pick, and never without a home (AC-02-10, AC-02-13)", async () => {

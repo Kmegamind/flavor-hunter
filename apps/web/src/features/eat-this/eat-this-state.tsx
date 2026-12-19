@@ -81,9 +81,14 @@ export function EatThisProvider({
     openedAt.current = Date.now();
     let live = true;
     api.todaysMeals(localMidnight(now())).then(
-      (meals) => {
-        if (!live) return;
-        for (const m of meals) if (!entriesRef.current.has(m.dishId)) put(m.dishId, { status: "eaten", mealLogId: m.mealLogId });
+      (meals: unknown) => {
+        // Anything but a list of meals counts as none: the buttons start as "Eat this" and nothing throws.
+        if (!live || !Array.isArray(meals)) return;
+        for (const m of meals as unknown[]) {
+          const meal = m as { dishId?: unknown; mealLogId?: unknown } | null;
+          if (typeof meal?.dishId !== "string" || typeof meal.mealLogId !== "string") continue;
+          if (!entriesRef.current.has(meal.dishId)) put(meal.dishId, { status: "eaten", mealLogId: meal.mealLogId });
+        }
       },
       () => {
         // Unknown today: every button starts as "Eat this"; the server still logs each tap.

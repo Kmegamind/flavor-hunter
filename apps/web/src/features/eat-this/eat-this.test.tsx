@@ -130,6 +130,16 @@ describe("Eat this (AC-02-23)", () => {
     expect(fake.calls.eat).toHaveLength(1);
   });
 
+  it("an unexpected answer for today's meals counts as none and never throws", async () => {
+    for (const answer of [undefined, null, { meals: "x" }, [null, { dishId: 7 }]]) {
+      const fake = fakeApi();
+      fake.api.todaysMeals = async () => answer as never;
+      await setup(fake);
+      expect(button().textContent).toBe("Eat this");
+      cleanup();
+    }
+  });
+
   it("stays 'Eating this' for a dish already eaten since the local day started", async () => {
     const fake = await setup(fakeApi([{ mealLogId: MEAL_ID, dishId: DISH.dishId }]));
     expect(fake.calls.since).toEqual([new Date(2026, 11, 19, 0, 0).toISOString()]);

@@ -124,6 +124,8 @@ async function showPicks(page: Page) {
       },
     }),
   );
+  // A weekday before 19:00, so Cook at home is the default segment whatever the real date (AC-02-09).
+  await page.clock.setFixedTime(new Date(2026, 11, 18, 12, 0));
   await page.goto("/today");
   await page.getByRole("button", { name: "Show my picks" }).click();
   await expect(cards(page)).toHaveCount(3);

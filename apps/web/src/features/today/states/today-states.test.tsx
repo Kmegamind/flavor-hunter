@@ -51,8 +51,11 @@ const result = (picks: TodayPickView[], over: Partial<TodayPicksResult> = {}): T
 
 const PLACES = [{ iso2: "JP", displayName: "Japan", flag: null }];
 
+// A fixed weekday before 19:00, so the screen opens on Cook at home whatever the real date (AC-02-09).
+const WEEKDAY_NOON = () => new Date(2026, 11, 16, 12, 0);
+
 async function showPicks(load: (r: TodayPicksRequest) => Promise<TodayPicksResult>) {
-  render(<TodayScreen places={PLACES} loadPicks={load} />);
+  render(<TodayScreen places={PLACES} loadPicks={load} now={WEEKDAY_NOON} />);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
   });
