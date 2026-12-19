@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Button, ErrorState, ListRow, ListSection, ToastProvider, useToast } from "../../ui";
 import { shareDish } from "../card-menu/share";
+import { SettingsBarButton } from "../settings/settings-bar-button";
 
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
 import { IdentityCard } from "./identity-card";
@@ -61,7 +62,12 @@ function Screen({
   }, [result, cacheOwner]);
 
   const retry = () => router.refresh();
-  const title = <h1 className="mt-2 pt-navbar text-large-title text-label">My Taste</h1>;
+  const title = (
+    <>
+      <SettingsBarButton />
+      <h1 className="mt-2 pt-navbar text-large-title text-label">My Taste</h1>
+    </>
+  );
 
   if (!result.ok && !cached) {
     return (
