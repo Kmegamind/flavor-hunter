@@ -9,6 +9,7 @@ import { LedgerListsSection } from "@/features/ledger/lists-section";
 import { MyRulesSummaryRow } from "@/features/my-rules/summary-row";
 import type { MyTasteResult } from "@/features/my-taste/model";
 import { MyTasteScreen } from "@/features/my-taste/my-taste-screen";
+import type { PassportStampsView } from "@/features/passport/model";
 import { pageTitle } from "@/lib/site";
 import { loadComfortZone } from "@/server/bands/comfort-zone";
 import { supabaseComfortZoneDeps } from "@/server/bands/supabase-deps";
@@ -16,6 +17,8 @@ import { loadRecentlyEaten } from "@/server/feedback/recent";
 import { supabaseRecentlyEatenDeps } from "@/server/feedback/supabase-deps";
 import { loadMyTaste, openMyTaste } from "@/server/my-taste/my-taste";
 import { cacheOwnerKey, sessionUserId, supabaseMyTasteDeps } from "@/server/my-taste/supabase-deps";
+import { loadPassportStamps } from "@/server/passport/passport-view";
+import { supabasePassportViewDeps } from "@/server/passport/view-deps";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 import { PlaceholderCard } from "@/ui";
 
@@ -62,7 +65,14 @@ async function OpenedMyTaste() {
     console.error("Recently eaten could not load:", err instanceof Error ? err.message : err);
     return [];
   });
-  const [comfortZone, , result, recentMeals] = await Promise.all([
+  // The Food passport stamps (issue #91). A failed read falls back to the counts line.
+  const stamps = loadPassportStamps(supabasePassportViewDeps(supabase), userId).catch(
+    (err: unknown): PassportStampsView | null => {
+      console.error("the Food passport could not load:", err instanceof Error ? err.message : err);
+      return null;
+    },
+  );
+  const [comfortZone, , result, recentMeals, passport] = await Promise.all([
     bands,
     bands.then(() => openMyTaste(deps, userId)),
     loadMyTaste(deps, userId).then(
@@ -73,6 +83,7 @@ async function OpenedMyTaste() {
       },
     ),
     recent,
+    stamps,
   ]);
   return (
     <MyTasteScreen
@@ -82,6 +93,7 @@ async function OpenedMyTaste() {
       comfortZone={<ComfortZoneSection view={comfortZone === "failed" ? null : (comfortZone ?? { rows: [] })} />}
       recentlyEaten={<RecentlyEaten meals={recentMeals} />}
       lists={<LedgerListsSection />}
+      passport={passport}
     />
   );
 }
