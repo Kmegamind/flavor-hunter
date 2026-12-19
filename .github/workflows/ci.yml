@@ -13,8 +13,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Docs-only pull requests (every changed file is Markdown, except docs/DESIGN.md, which the token check reads)
+  # skip the web and pipeline jobs. A skipped job reports success, so the required checks still pass; secrets and
+  # docs always run. Pushes to main always run everything. Owner decision 2026-12-19.
+  changes:
+    name: changes (docs-only detection)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          printf '%s\n' "$changed"
+          code=false
+          while IFS= read -r f; do
+            case "$f" in
+              "") ;;
+              docs/DESIGN.md) code=true ;;
+              *.md) ;;
+              *) code=true ;;
+            esac
+          done <<< "$changed"
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   web:
     name: web (lint, unit, build, e2e)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # includes pulling the local Supabase images
     defaults:
@@ -105,6 +140,8 @@ jobs:
   pipeline:
     # The job name is a required status check on main (branch protection): keep it exactly as it is.
     name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25 # runs on main take 12-13 min; 15 cancelled a PR run during the catalog eligibility step
     services:

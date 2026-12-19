@@ -108,7 +108,9 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 ## Workflow
 - Steps 1–6 of the rebuild run in order; stop after each step for the owner's confirmation.
 - From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`).
-  Never commit to `main` directly once the remote exists. Only the owner merges into `main`.
+  Never commit to `main` directly once the remote exists. The coordinator turns on auto-merge for PRs it opens
+  (GitHub merges once the four required checks are green); the owner clicks merge for eligibility-core and
+  live-database PRs. Small doc and copy changes ride along in the next wave PR. See `docs/process/merging.md`.
 - **Wave PRs** (from Sprint 2 wave 5, decision 2026-12-18): the issues worked on in parallel in one wave ship as
   one PR. Issue agents push their branches but open no PR; the coordinator merges those branches into
   `wave/<sprint>-<n>`, resolves conflicts once, keeps one commit (or commit range) per issue, runs the full

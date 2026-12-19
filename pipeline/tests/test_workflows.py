@@ -129,3 +129,58 @@ def test_pr_job_builds_every_dbt_layer_on_the_seed_catalog():
     script = _steps(job)[check]["run"]
     for layer in ("staging", "intermediate", "marts"):
         assert f'"{layer}"' in script
+
+
+REQUIRED_CHECKS = {
+    "web": "web (lint, unit, build, e2e)",
+    "pipeline": "pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)",
+    "secrets": "secrets (gitleaks over full git history)",
+    "docs": "docs (English-only check)",
+}
+
+
+def test_all_four_required_check_names_are_kept():
+    jobs = _load("ci.yml")["jobs"]
+    assert {key: jobs[key]["name"] for key in REQUIRED_CHECKS} == REQUIRED_CHECKS
+
+
+def test_docs_only_prs_skip_only_the_web_and_pipeline_jobs():
+    """Owner decision 2026-12-19: a docs-only PR runs secrets + docs (about a minute); a skipped job reports success."""
+    jobs = _load("ci.yml")["jobs"]
+    for key in ("web", "pipeline"):
+        assert jobs[key]["needs"] == "changes"
+        assert jobs[key]["if"] == "needs.changes.outputs.code == 'true'"
+    for key in ("secrets", "docs"):
+        assert "if" not in jobs[key] and "needs" not in jobs[key]
+
+
+def _detect(tmp_path, event: str, changed: list[str]) -> str:
+    import os
+    import subprocess
+
+    script = next(s for s in _load("ci.yml")["jobs"]["changes"]["steps"] if s.get("id") == "detect")["run"]
+    fake = tmp_path / "bin"
+    fake.mkdir(exist_ok=True)
+    (fake / "git").write_text("#!/bin/sh\nprintf '%s' \"$FAKE_DIFF\"\n", encoding="utf-8")
+    (fake / "git").chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "EVENT": event, "BASE": "b", "HEAD": "h",
+           "GITHUB_OUTPUT": str(out), "FAKE_DIFF": "\n".join(changed)}
+    subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=env, check=True,
+                   capture_output=True)
+    return out.read_text(encoding="utf-8").strip()
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "expected"),
+    [
+        ("pull_request", ["docs/decisions.md", "README.md", "docs/features/02-today.md"], "code=false"),
+        ("pull_request", ["docs/DESIGN.md"], "code=true"),  # the token check reads DESIGN.md
+        ("pull_request", ["docs/known-issues.md", "apps/web/src/lib/routes.ts"], "code=true"),
+        ("pull_request", ["docs/sprints/backlog.yaml"], "code=true"),
+        ("push", ["docs/decisions.md"], "code=true"),  # main always runs everything
+    ],
+)
+def test_docs_only_detection(tmp_path, event, changed, expected):
+    assert _detect(tmp_path, event, changed) == expected
