@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Hunger, Segment } from "../../engine/today/rank-today";
 import type { ContextTag } from "../../engine/today/tags";
+import type { EligibleDishes } from "../eligibility/service";
 
 /**
  * Today sessions (issue #63): THE one module that reads and writes `public.today_sessions`. Every stored Today pick
@@ -57,10 +58,22 @@ export interface TodaySession extends NewTodaySession {
   readonly userId: string;
 }
 
+/**
+ * Re-checks a stored session's picks against the user's current rules (issue #75, AC-07-18, AC-05-15):
+ * `todayRecheck` in src/server/eligibility/recheck.ts. Returns `session.picks` itself when every pick still fits;
+ * otherwise the picks with broken ones dropped and their slots refilled.
+ */
+export interface TodayPicksRecheck {
+  check(userId: string, session: TodaySession, eligible?: EligibleDishes): Promise<readonly StoredPick[]>;
+}
+
 /** Where Today sessions live: Supabase in the app (below), memory in unit tests. */
 export interface TodaySessionStore {
-  /** The user's newest session created at or after `since`, or null. */
-  latestSince(userId: string, since: Date): Promise<TodaySession | null>;
+  /**
+   * The user's newest session created at or after `since`, or null. Its picks are re-checked against the user's
+   * current rules first; pass `eligible` when the caller already holds getEligibleDishes(userId, "today").
+   */
+  latestSince(userId: string, since: Date, eligible?: EligibleDishes): Promise<TodaySession | null>;
   insert(userId: string, session: NewTodaySession): Promise<TodaySession>;
 }
 
@@ -121,11 +134,11 @@ function fromRow(row: SessionRow): TodaySession {
 
 /**
  * The store on a Supabase client acting as the signed-in user (createServerSupabaseClient): row level security limits
- * every read and write to the caller's own sessions.
+ * every read and write to the caller's own sessions. `recheck` is required, so no stored pick is read unchecked.
  */
-export function supabaseTodaySessionStore(client: SupabaseClient): TodaySessionStore {
+export function supabaseTodaySessionStore(client: SupabaseClient, recheck: TodayPicksRecheck): TodaySessionStore {
   return {
-    async latestSince(userId, since) {
+    async latestSince(userId, since, eligible) {
       const { data, error } = await client
         .from("today_sessions")
         .select(COLUMNS)
@@ -136,9 +149,19 @@ export function supabaseTodaySessionStore(client: SupabaseClient): TodaySessionS
         .limit(1)
         .maybeSingle();
       if (error) throw new Error(`reading today sessions failed: ${error.message}`);
-      // Hook for #75: stored picks are re-checked against the user's current rules on every read, here, before any
-      // caller sees them (a rule added since the picks were built must hide those picks too).
-      return data ? fromRow(data as SessionRow) : null;
+      if (!data) return null;
+      const session = fromRow(data as SessionRow);
+      // Stored picks are re-checked against the user's current rules on every read, here, before any caller sees
+      // them: a rule added since the picks were built drops those picks and refills their slots (issue #75).
+      const picks = await recheck.check(userId, session, eligible);
+      if (picks === session.picks) return session;
+      const { error: updateError } = await client
+        .from("today_sessions")
+        .update({ picks: toStoredPicks(picks) })
+        .eq("user_id", userId)
+        .eq("id", session.id);
+      if (updateError) throw new Error(`saving the re-checked today picks failed: ${updateError.message}`);
+      return { ...session, picks };
     },
     async insert(userId, session) {
       const { data, error } = await client

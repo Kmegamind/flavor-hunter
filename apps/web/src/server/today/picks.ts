@@ -158,7 +158,8 @@ export async function buildTodayPicks(
   const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
   const [context, previous] = await Promise.all([
     deps.userContext(userId),
-    deps.sessions.latestSince(userId, localDayStart(now, request.utcOffsetMinutes)),
+    // Re-checked against the eligible dishes just read (issue #75), so the rules are not read twice.
+    deps.sessions.latestSince(userId, localDayStart(now, request.utcOffsetMinutes), eligible),
   ]);
 
   const ranked = rankToday({
