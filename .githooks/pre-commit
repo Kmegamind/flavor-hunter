@@ -1,0 +1,59 @@
+#!/bin/sh
+# Pre-commit checks on STAGED files only (fast; target under 10 s). POSIX sh, no dependencies.
+# Enable once per clone:  git config core.hooksPath .githooks   (or `npm run hooks:install` in apps/web)
+# Checks:
+#   1. English only: no CJK characters in staged *.md, *.ts, *.tsx, *.py, *.sql, *.yml (same pattern as CI).
+#   2. Design tokens (node docs/design/check_tokens.mjs) when apps/web/src or docs/DESIGN.md is staged.
+#   3. Migration versions (node scripts/check_migration_versions.mjs) when supabase/migrations is staged.
+#   4. ESLint on the staged apps/web *.ts/*.tsx files (skipped with a note when apps/web/node_modules is missing).
+# `git commit --no-verify` skips this hook. It is for the owner only; agents must never use it (docs/process/hooks.md).
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+fail=0
+
+# 1. English only (reads the staged content, not the working tree).
+text_files=$(printf '%s\n' "$staged" | grep -E '\.(md|ts|tsx|py|sql|yml)$')
+if [ -n "$text_files" ]; then
+  hits=$(printf '%s\n' "$text_files" | tr '\n' '\0' |
+    xargs -0 git grep --cached -nP '[\x{4e00}-\x{9fff}\x{3000}-\x{303f}\x{ff00}-\x{ffef}]' -- 2>/dev/null)
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):.*/\1: CJK characters (everything committed is in English, see CLAUDE.md)/' >&2
+    fail=1
+  fi
+fi
+
+# 2. Design tokens.
+if printf '%s\n' "$staged" | grep -qE '^(apps/web/src/|docs/DESIGN\.md$)'; then
+  node docs/design/check_tokens.mjs >/dev/null 2>"${TMPDIR:-/tmp}/fh-tokens.$$" || {
+    cat "${TMPDIR:-/tmp}/fh-tokens.$$" >&2
+    echo "docs/design/check_tokens.mjs: design token check failed" >&2
+    fail=1
+  }
+  rm -f "${TMPDIR:-/tmp}/fh-tokens.$$"
+fi
+
+# 3. Migration versions.
+if printf '%s\n' "$staged" | grep -q '^supabase/migrations/'; then
+  node scripts/check_migration_versions.mjs >&2 || fail=1
+fi
+
+# 4. ESLint on staged web files.
+web_files=$(printf '%s\n' "$staged" | grep -E '^apps/web/.*\.(ts|tsx)$' | sed 's#^apps/web/##')
+if [ -n "$web_files" ]; then
+  if [ -d apps/web/node_modules ]; then
+    (cd apps/web && printf '%s\n' "$web_files" | tr '\n' '\0' | xargs -0 npx --no-install eslint --) >&2 || fail=1
+  else
+    echo "pre-commit: apps/web/node_modules missing, ESLint skipped (run npm ci in apps/web)" >&2
+  fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: checks failed; fix the lines above and commit again." >&2
+  exit 1
+fi
+exit 0
