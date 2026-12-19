@@ -78,8 +78,10 @@ def test_weekly_skips_cleanly_without_the_secret(weekly_job):
 def test_weekly_runs_flavor_pipeline_all_on_the_seed_catalog(weekly_job):
     """Decision 2026-12-19: CI and the weekly run use `flavor-pipeline all`; Dagster is for viewing and by hand."""
     run = _step(weekly_job, "flavor-pipeline all")
-    assert run["run"].strip() == "uv run --project pipeline flavor-pipeline all"
+    # owner decision 2026-12-19: the weekly run never changes the schema; a pending migration stops it
+    assert "uv run --project pipeline flavor-pipeline all --no-migrate" in run["run"]
     assert "dagster" not in run["run"]
+    assert run["shell"] == "bash"  # -eo pipefail: the tee below must not hide the pipeline's exit code
     assert run["env"]["DATABASE_URL"] == "${{ secrets.DATABASE_URL }}"
     # the catalog is the config default (data/seed/catalog/): no override of the catalog paths
     assert "catalog" not in run["run"].replace("data/seed/catalog", "")
@@ -104,6 +106,17 @@ def test_secrets_reach_scripts_only_through_env():
                 assert "secrets." not in s.get("run", ""), f"{path.name}: {s.get('name')}"
                 assert not re.search(r"(set -x|echo .*\$\{?DATABASE_URL)", s.get("run", "")), \
                     f"{path.name}: {s.get('name')} may print the database URL"
+
+
+def test_pr_job_names_match_the_required_status_checks():
+    """Branch protection on main requires these exact check names; a renamed job never reports and blocks merges."""
+    jobs = _load("ci.yml")["jobs"]
+    assert jobs["pipeline"]["name"] == \
+        "pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)"
+
+
+def test_pipeline_job_has_room_for_the_catalog_eligibility_step():
+    assert _load("ci.yml")["jobs"]["pipeline"]["timeout-minutes"] >= 25  # main runs take 12-13 min
 
 
 def test_pr_job_builds_every_dbt_layer_on_the_seed_catalog():

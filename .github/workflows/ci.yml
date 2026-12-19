@@ -103,9 +103,10 @@ jobs:
         run: npx supabase stop --workdir ../.. --no-backup
 
   pipeline:
-    name: pipeline (ruff, pytest, migrate, load + dbt build of every layer on fixtures and on the seed catalog)
+    # The job name is a required status check on main (branch protection): keep it exactly as it is.
+    name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # runs on main take 12-13 min; 15 cancelled a PR run during the catalog eligibility step
     services:
       postgres:
         # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
