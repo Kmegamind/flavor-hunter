@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { pageTitle } from "@/lib/site";
 
-import { agreeToStudy } from "./actions";
+import { agreeToAnnotate, agreeToStudy } from "./actions";
+import { afterQuestionsPath, NEXT_PARAM, STUDY_PATHS } from "./paths";
 import { StudyActionForm } from "./study-action-form";
 
 export const metadata: Metadata = { title: pageTitle("Rating study") };
@@ -20,9 +21,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * The study link's consent screen (AC-11-29): what is collected, that results use a random study id only, and how
- * to withdraw. A static page that reads and writes nothing; the first study row is written by "I agree".
+ * to withdraw. A static page that reads and writes nothing; the first study row is written by "I agree". From the
+ * annotation link (`?next=annotate`, issue #95) "I agree" leads on to annotation.
  */
-export default function StudyConsentPage() {
+export default function StudyConsentPage({ searchParams }: PageProps<"/study">) {
   return (
     <div className="flex flex-1 flex-col gap-6 pt-8 pb-4">
       <header className="flex flex-col gap-2">
@@ -49,8 +51,26 @@ export default function StudyConsentPage() {
 
       <div className="mt-auto flex flex-col gap-2">
         <p className="text-center text-footnote text-label-secondary">Nothing is saved until you tap I agree.</p>
-        <StudyActionForm action={agreeToStudy} label="I agree" error="We couldn't start the study. Try again." />
+        <Suspense fallback={<AgreeForm annotate={false} />}>
+          <Agree searchParams={searchParams} />
+        </Suspense>
       </div>
     </div>
   );
+}
+
+function AgreeForm({ annotate }: { annotate: boolean }) {
+  return (
+    <StudyActionForm
+      action={annotate ? agreeToAnnotate : agreeToStudy}
+      label="I agree"
+      error="We couldn't start the study. Try again."
+    />
+  );
+}
+
+/** Per request: the annotation link's `next` decides where "I agree" leads. */
+async function Agree({ searchParams }: Pick<PageProps<"/study">, "searchParams">) {
+  const next = (await searchParams)[NEXT_PARAM];
+  return <AgreeForm annotate={afterQuestionsPath(next) === STUDY_PATHS.annotate} />;
 }

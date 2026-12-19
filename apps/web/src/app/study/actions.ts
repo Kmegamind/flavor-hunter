@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { consentToStudy, STUDY_COOKIE, STUDY_COOKIE_MAX_AGE_S, withdrawFromStudy } from "@/server/study/study";
 import { appStudyStore } from "@/server/study/supabase-store";
 
-import { STUDY_PATHS } from "./paths";
+import { STUDY_PATHS, withAnnotate } from "./paths";
 
 /** What the study forms show: nothing yet, or an error line (success redirects). Actions ignore the previous state. */
 export type StudyActionState = { status: "idle" | "error" };
@@ -16,6 +16,19 @@ export type StudyActionState = { status: "idle" | "error" };
  * remembers the study id in an http-only cookie and opens the study.
  */
 export async function agreeToStudy(): Promise<StudyActionState> {
+  const failed = await consent();
+  if (failed) return failed;
+  redirect(STUDY_PATHS.start);
+}
+
+/** "I agree" from the annotation link (issue #95): the same consent, then the questions lead on to annotation. */
+export async function agreeToAnnotate(): Promise<StudyActionState> {
+  const failed = await consent();
+  if (failed) return failed;
+  redirect(withAnnotate(STUDY_PATHS.start));
+}
+
+async function consent(): Promise<StudyActionState | null> {
   const jar = await cookies();
   try {
     const studyId = await consentToStudy(appStudyStore(), jar.get(STUDY_COOKIE)?.value);
@@ -30,7 +43,7 @@ export async function agreeToStudy(): Promise<StudyActionState> {
     console.error("study consent failed:", err instanceof Error ? err.message : err);
     return { status: "error" };
   }
-  redirect(STUDY_PATHS.start);
+  return null;
 }
 
 /** "Withdraw and delete my answers" (AC-11-33): deletes every study row of this browser's study id. */

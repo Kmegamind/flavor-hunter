@@ -220,6 +220,7 @@ describe("study tables are server-only (fh:study)", () => {
     it("discovers the rating-study tables", async () => {
       expect(await discoverStudyTables(db)).toEqual(
         expect.arrayContaining([
+          "public.study_annotation_dishes",
           "public.study_annotations",
           "public.study_events",
           "public.study_participants",
