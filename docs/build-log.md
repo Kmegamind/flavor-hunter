@@ -336,3 +336,692 @@ Turned a 52-state prototype into an iOS-native design system with a CI-enforced 
 contrast in both themes), cutting font sizes from 20 to 11 and radii from 16 to 3.
 
 **Evidence:** `docs/DESIGN.md`, `docs/design/token-map.json`, `docs/design/check_tokens.mjs`, `apps/web/src/app/tokens.css`.
+
+## 09 · 2026-12-17 · Can one function decide dietary safety for every surface?
+Area: data science, product
+
+**Q: What was the situation?**
+The app will show dishes on Today, swaps, Swipe and more. Each surface filtering on its own would let one bug show a
+dish that breaks someone's dietary rule. No eligibility code existed.
+
+**Q: What problems did it raise?**
+Thirteen rules × five statuses, LLM-draft labels, custom dishes with no labels at all, and new statuses (shellfish, egg,
+soy) that were still `unknown` for every dish. A filter that "mostly works" is not acceptable: the target violation
+rate is 0.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One pure function, `eligible(dish, userRules)`, with no I/O, that **fails closed**: only `compatible` (or
+`omit_on_request` for Vegetarian, Vegan, No pork) passes; missing, mis-cased or unrecognised values hide the dish;
+custom dishes are excluded by source. It is tested against an independent oracle, not against itself.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Safety tests | 0 | 121 Vitest tests (65 rule × status cases asserted) |
+| Synthetic property test | none | 2,000 dishes × 215 rule sets → 0 violations |
+| Real seed catalog | none | 2,237 dishes × 93 rule sets → 0 violations |
+| Mutation check | none | letting `unknown` pass fails 32 tests; an "always eligible" stub fails 98 |
+| Single-rule eligible dishes (all / mains) | unknown | e.g. Vegetarian 516 / 183, Halal 1,411 / 987, Gluten 1,169 / 933; Shellfish, Eggs, Soy 0 / 0 (unlabelled) |
+
+**Q: How would I describe it in one line?**
+Built a fail-closed dietary eligibility function for 13 rules and verified it against an independent oracle on
+2,000 synthetic and 2,237 real dishes with 0 violations, with mutation tests proving the suite catches regressions.
+
+**Evidence:** PR #120, `apps/web/src/engine/eligibility/`.
+
+## 10 · 2026-12-17 · Where do place names and taste priors come from?
+Area: data engineering, data science
+
+**Q: What was the situation?**
+Places existed only as `stg_countries` (210 codes, no flag, no region, no aliases). A new user's starting taste
+needs a prior per cuisine region, and every screen needs one consistent place name.
+
+**Q: What problems did it raise?**
+Small regions give unstable means; contested or ambiguous source labels must not be mapped silently; the Python
+pipeline and dbt must not keep two copies of the display-name overrides.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One overrides file read by both Python and dbt (as a seed), with a test that the two agree. Priors per region ×
+meal group × dimension; a region with fewer than 10 dishes borrows from its parent area, then from all dishes.
+Unmapped labels are listed in the run report instead of guessed.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Places table | 210 codes, names only | `dim_place`: 210 places, 11 display overrides in use, 151 linked to a cuisine region, 25 with search aliases |
+| Unmapped source labels | not visible | 37 listed in the run report (of 613 labels) |
+| Taste priors | none | `region_priors`: 1,224 rows (36 regions × 2 groups × 17 dims); mains: 36 of 36 regions use their own values; snacks: 10 own, 24 borrow, 2 use all 264 |
+| dbt nodes | 80 | 116, all passing |
+
+**Q: How would I describe it in one line?**
+Built a single places dimension and a hierarchical-shrinkage prior table (1,224 rows) in dbt, with one shared
+overrides file and a run report that lists every unmapped source label.
+
+**Evidence:** PR #121, `pipeline/dbt/models/marts/`, `data/seed/places/place_overrides.csv`.
+
+## 11 · 2026-12-17 · Can ingredient lists fill the missing allergen statuses safely?
+Area: data engineering, data science
+
+**Q: What was the situation?**
+Shellfish, egg and soy were `unknown` for all 2,237 dishes, so anyone with those rules saw no dishes. Nothing linked
+the dietary labels to the ingredient lists, and no numbing level existed.
+
+**Q: What problems did it raise?**
+*Text-matching precision:* "oyster mushroom", "coconut milk" or "rice-flour crêpe" must not count. *Safety direction:*
+ingredients can prove a dish unsafe but never safe. *Parity:* Python, SQL and TypeScript must match identically.
+*Label quality:* some labels contradicted their own ingredients.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A versioned lexicon (terms, hidden forms, may-contain, exceptions) shared by every consumer; derivation fills only
+`unknown`; definitions (vegan ⇒ egg-free …) apply only when the ingredient structure is fully known and clean. SQL
+matching uses word n-grams (about 5 s) instead of one regex per term (over 3 min). Contradicting labels were fixed
+in the catalog (#128) and now fail the build.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Lexicon | none | v1.1.0, 1,537 rows in `raw.ingredient_lexicon` |
+| Lexicon hits on `compatible` labels | 52 flagged by the first draft | 43 fixed as lexicon errors, 9 real label errors found |
+| shellfish_free unknown | 2,237 | 352 (252 not compatible from ingredients, 1,633 implied compatible) |
+| egg_free unknown | 2,237 | 1,724 (333 not compatible, 180 implied compatible) |
+| soy_free unknown | 2,237 | 1,992 (245 not compatible) |
+| Label contradictions | 12 (9 label vs ingredient, 3 implied vs ingredient) | 0, and the build fails on any new one |
+| Dishes with a numbing level | 0 | 21 (4 at level 1, 17 at level 2) |
+| Python vs SQL parity | not checked | 0 differences over 2,237 × 13 rows |
+
+**Q: How would I describe it in one line?**
+Designed a versioned ingredient lexicon and a fail-safe SQL derivation that cut unknown shellfish statuses from 2,237
+to 352 dishes, found 12 contradicting labels and turned label contradictions into a build-breaking test.
+
+**Evidence:** PRs #122, #124, #127, #131; `data/seed/ingredient_lexicon.json`, `pipeline/dbt/models/intermediate/`,
+`data/seed/catalog/README.md` (changelog).
+
+## 12 · 2026-12-17 · Does the pipeline survive the live sources?
+Area: data engineering
+
+**Q: What was the situation?**
+The fetchers had only been tested against fake responses. The first live `flavor-pipeline run --refresh` was their
+first real run.
+
+**Q: What problems did it raise?**
+Large Wikidata queries were cut off mid-response; the queries had no `ORDER BY`, so file hashes changed with
+unchanged content; a failed refresh dropped the old file from the manifest; one failed group stopped all staging.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep the adopted raw files until a fix (#129). The fix split the large queries into 10 shards each, de-duplicated
+and sorted rows before writing, kept provenance on failure, and let a failed group fall back to its previous file
+with a warning.
+
+**Q: What changed? (before → after, with numbers)**
+| | First live run (#19) | After the fix (#129) |
+|---|---|---|
+| Wall time, exit code | 47 min 30 s + 6 min 16 s resume, exit 1 | 11 min 16 s, exit 0 |
+| Wikidata groups fetched | 46 of 48 | 49 of 49 (incl. native labels) |
+| Truncated responses | 13 of 14 attempts at two queries | 2 of 85 requests, both recovered |
+| Files whose hash changed with the same content | 37 | 0 (sorted, de-duplicated) |
+| Native-name labels staged | 0 | 3,695 |
+
+**Q: How would I describe it in one line?**
+Made a Wikidata ingestion reliable under live load (exit 1 after 47 min → exit 0 in 11 min) by sharding queries,
+canonicalising files so a hash change means a content change, and isolating failures with provenance.
+
+**Evidence:** PRs #123, #140; `docs/research/2026-12-17-live-refresh-manifest-diff.md`, `pipeline/src/flavor_pipeline/fetch/`.
+
+## 13 · 2026-12-17 · Can the overlap matchers run inside the pipeline?
+Area: data engineering
+
+**Q: What was the situation?**
+The tiered matchers behind the overlap research lived in one-off analysis scripts. The app needs external IDs,
+aliases and native-name candidates as pipeline data.
+
+**Q: What problems did it raise?**
+Results had to reproduce the research numbers; matches must never overwrite catalog values; uncounted tiers must
+never leak into "confirmed" counts.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Port the matchers into `flavor_pipeline/match/`, store every candidate pair with its tier, and let dbt recompute and
+test which tiers count (exact, alias, fuzzy_high only).
+
+**Q: What changed? (before → after, with numbers)**
+| | Analysis | Pipeline `match-v1` |
+|---|---|---|
+| Wikidata counted dishes | 1,274 | 1,273 |
+| Counted mains (of 1,680) | 907 | 906 |
+| WorldCuisines counted dishes | 623 | 621 |
+| Either source | 1,382 | 1,381 |
+| Candidate pairs stored | none | 4,077 |
+| Real run time | n/a | about 18 s |
+
+**Q: How would I describe it in one line?**
+Moved a tiered entity-resolution matcher from research scripts into a tested pipeline step, reproducing the published
+overlap within 2 dishes and storing 4,077 tiered candidate pairs for review.
+
+**Evidence:** PR #126, `pipeline/src/flavor_pipeline/match/`, `pipeline/dbt/models/intermediate/int_dish_external_matches.sql`.
+
+## 14 · 2026-12-17 · Is the Supabase platform safe to build on?
+Area: platform
+
+**Q: What was the situation?**
+The Supabase project existed, but the app had no clients, no key handling, no secret scan and no way to test auth and
+row-level security locally or in CI.
+
+**Q: What problems did it raise?**
+A server key in client JavaScript, or a swapped key, would be a silent leak. Auth and RLS can only be tested against
+real Supabase services. Two migration tools (the Supabase CLI and `flavor-pipeline migrate`) must share one history.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Lazy env validation that names variables, never values; a `server-only` guard on every server module; gitleaks over
+the full history plus a client-bundle grep with fake canary keys; the Supabase CLI local stack pinned in
+`package.json` and started in CI. Both migration tools were checked to use the same table and columns.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Web tests | 127 | 160 (incl. 5 local-stack sign-in tests) |
+| e2e tests | 1 | 2 |
+| Secret scan | none | gitleaks: 29 commits, 0 leaks; planted fake keys detected |
+| Migrations applied by the stack from clean | n/a | 4 of 4; `flavor-pipeline migrate` afterwards applies 0 |
+| CI web job | 59 s | 1 min 26 s (the stack adds about 30 s) |
+
+**Q: How would I describe it in one line?**
+Set up secure Supabase access for a Next.js app (typed env checks, server-only guard, full-history secret scan,
+canary-key bundle scan) and a local Supabase stack in CI for auth and RLS tests at a cost of about 30 s per run.
+
+**Evidence:** PRs #125, #133; `apps/web/src/server/`, `.github/workflows/ci.yml`, `apps/web/README.md`.
+
+## 15 · 2026-12-18 · Are the LLM's flavour labels consistent with themselves?
+Area: data science
+
+**Q: What was the situation?**
+The 17-dimension audit (entry 04) found no reliability evidence for the LLM labels and pre-registered a
+self-consistency study: 100 dishes × 3 runs plus a paraphrased prompt, pass at Krippendorff α ≥ 0.80.
+
+**Q: What problems did it raise?**
+The prompt that produced the catalog was lost, so a new prompt had to be written from the schema definitions. The
+LLM provider changed to DeepSeek. Thresholds had to stay fixed before any result.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Analysis code and tests were committed before the first API call; interval α with a 95 % bootstrap CI (2,000 dish
+resamples); a pilot of 5 dishes checked the cost before the full run.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Reliability evidence | none | α per dimension with 95 % CI, n = 100 dishes |
+| Verdicts | none | 15 pass, 2 coarse only (hardness 0.731, elasticity 0.735), 0 fail |
+| α range | n/a | 0.731 (hardness) to 0.975 (serving_temp) |
+| Cost | n/a | 405 calls, 0 failures, about US$0.06 (US$0.119 at peak rates) |
+| Drift from catalog values | unknown | 3-run mean 0.05–0.16 away (the result applies to new labels, not old ones) |
+
+**Q: How would I describe it in one line?**
+Ran a pre-registered LLM self-consistency study (405 calls, about US$0.06) with Krippendorff's α and bootstrap CIs:
+15 of 17 flavour dimensions passed and 2 were restricted to coarse bins.
+
+**Evidence:** PR #135, `docs/research/2026-12-18-llm-self-consistency.md`, `analysis/llm_consistency/`.
+
+## 16 · 2026-12-18 · Sprint 1 closed: foundations
+Area: platform, data engineering
+
+**Q: What was the situation?**
+Sprint 1 planned 13 issues: design spec, Supabase, the eligibility function and the catalog's derived data in dbt.
+
+**Q: What problems did it raise?**
+Twelve parallel issues touched the same pipeline and dbt project, and shared docs were frozen until the sprint close.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Every exit criterion was met; one fix issue (#128) was added. See [`sprints/sprint-1-retro.md`](sprints/sprint-1-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Issues closed | 0 of 13 | 12 of 13 plus #128 (this close is the 13th) |
+| pytest | 186 | 322 |
+| dbt nodes passing | 80 | 194 |
+| Web tests | 6 | 160 |
+| Migrations | 2 | 4 |
+
+**Q: How would I describe it in one line?**
+Delivered the foundations sprint (design system, Supabase, eligibility engine, derived catalog data) with every exit
+criterion met and tests up from 186 to 322 (pipeline) and from 6 to 160 (web).
+
+**Evidence:** [`sprints/sprint-1-retro.md`](sprints/sprint-1-retro.md), PRs #9 and #120–#135.
+
+## 17 · 2026-12-18 · Can bad catalog data be stopped before it reaches the app?
+Area: data engineering
+
+**Q: What was the situation?**
+The derived models existed, but there were no marts in the shape the app reads, no gate that stops a broken catalog,
+and the disagreements with external sources lived only in research tables.
+
+**Q: What problems did it raise?**
+*Gates that prove themselves:* a test that never fails proves nothing. *Lineage:* no mart column may come from an
+external table, and dbt has no column-level lineage. *Signal vs noise:* warn-level problems must be visible without
+blocking. *Parallel work:* two PRs that each passed CI broke `main` together (#138 + #139, fixed by #144).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Five dish marts with keys, relationships and safety invariants; six error-severity gates, each broken on purpose by
+a fixture (38 broken-fixture files), so CI proves every gate fails when it should; a review queue for human
+decisions; one `dq_summary` mart for warn checks, dietary coverage and row-count drift. Mains always stay course
+group `main` (owner, #141).
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Mart tables | 2 (`dim_place`, `region_priors`) | 8 (+ `dim_dish`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `dq_summary`) |
+| dbt nodes on the seed catalog | 194 passing | 396 passing, 8 warnings, 0 errors |
+| Review queue | 0 items | 297 (country 73 + 31, course 73 + 93, 27 near-duplicate pairs); 20 of 20 known WorldCuisines conflicts found |
+| Error gates proven by a broken fixture | 0 | 6 new gates, 38 broken fixtures |
+| Mains in course group `main` | 1,660 of 1,680 | 1,680 of 1,680 |
+| Unknown share of mains (visible in the report) | not reported | soy 87.8 %, egg 81.8 %, shellfish 17.9 %, halal 10.5 %, gluten 6.0 %, others ≤ 2.2 % |
+
+**Q: How would I describe it in one line?**
+Built the marts layer with six error-severity quality gates, each proven by a deliberately broken fixture, plus a
+297-item human review queue and a data-quality mart that reports dietary coverage and row-count drift on every run.
+
+**Evidence:** PRs #138, #139, #144, #145, #163, #164; `pipeline/dbt/models/marts/README.md`, `pipeline/tests/fixtures/broken/`,
+`data/staging/dq_summary.md` (git-ignored; regenerate with `flavor-pipeline all`).
+
+## 18 · 2026-12-18 · Is the eligibility rule safe for every combination of rules?
+Area: data science
+
+**Q: What was the situation?**
+Entry 09 tested 215 synthetic and 93 real rule sets. AC-07-22 asks for every combination of the 13 rules
+(2^13 = 8,192) on the catalog exactly as it is published.
+
+**Q: What problems did it raise?**
+The published marts differ from the raw CSV (derived statuses), so testing the CSV is not enough. A test that hides
+everything would pass a "no violations" check.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+An exhaustive sweep against an oracle written from the AC text, counting both violations and over-hiding, on a
+synthetic edge-case catalog, the seed CSV, and the dbt marts exported by `flavor-pipeline export-catalog` in CI.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Rule sets tested | 215 synthetic, 93 real | 8,192 on each catalog |
+| Checks per run | under 0.5 million | 16,801,792 (synthetic) and 18,325,504 (seed, and exported marts) |
+| Violations / over-hidden | 0 / not measured | 0 / 0 |
+| Eligible (dish, rule set) pairs | n/a | 354,020 on the raw CSV vs 923,768 on the published marts |
+| Planted bug (omit_on_request for every rule) | n/a | 48,632 violations, test fails |
+
+**Q: How would I describe it in one line?**
+Verified a dietary filter exhaustively over all 8,192 rule combinations on the published catalog (18.3 million checks,
+0 violations, 0 over-hiding), running in CI on every PR.
+
+**Evidence:** PR #161, `apps/web/src/engine/eligibility/exhaustive.test.ts`, `pipeline/src/flavor_pipeline/export_catalog.py`.
+
+## 19 · 2026-12-18 · How does the catalog get from the marts into the app?
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The marts lived in the pipeline's schemas. The app reads public tables through Supabase, which did not exist yet,
+and no step copied data across.
+
+**Q: What problems did it raise?**
+A publish must never put untested data in front of users; a half-finished publish must leave the old catalog in
+place; the app must not be able to write the catalog; tables and marts must not drift apart.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Eight read-only app tables that mirror the marts column for column (a pytest checks it), readable only by signed-in
+users. `flavor-pipeline publish` runs only when the error gates pass, then replaces every table with `delete` +
+`insert` in one transaction (not `truncate`, so the app keeps reading the old rows until commit) and compares row
+counts with the marts. It also activates the seed `engine_config` in the same transaction.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| App catalog tables | 0 | 8 (7 mart copies + `engine_config`), RLS read-only, `anon` gets nothing |
+| Publish | none | gated, one transaction, advisory lock; local seed run: 7 tables, 47,765 rows, counts match |
+| Rollback tests | none | check violation, deferred FK failure and missing mart all leave the previous rows |
+| `flavor-pipeline all` | 5 steps | adds the data-quality report and publish |
+
+**Q: How would I describe it in one line?**
+Built a gated, transactional publish from dbt marts into read-only app tables (47,765 rows), which refuses to run
+unless every error-severity test passed and rolls back to the previous catalog on any failure.
+
+**Evidence:** PRs #158, #170; `supabase/migrations/20261218140000_app_catalog_tables.sql`, `pipeline/src/flavor_pipeline/publish.py`.
+
+## 20 · 2026-12-18 · Can users sign in, and is every user's data isolated?
+Area: platform, product
+
+**Q: What was the situation?**
+No user table, no sign-in, no event log and no AI path existed.
+
+**Q: What problems did it raise?**
+Every user table must be protected by row-level security, and a new table must not be able to skip it. Analytics
+events and AI prompts must carry nothing personal. AI output must be validated and must never leak a key or prompt.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Five user-table conventions with tests that discover user tables from the database catalog, so a new table without
+RLS fails CI; two-user isolation tests on every table; `logEvent` and `runAiCall` as the only paths for events and AI
+calls, both refusing personal data; sign-in with Google and an email link, with a database trigger creating the
+profile row.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| User tables with RLS and isolation tests | 0 | 11 (plus the `stamps` view) |
+| DB tests on the local stack | 0 | 147 |
+| Migrations | 4 | 12 |
+| e2e tests | 2 | 13 (sign-in, email link, shell, badge) |
+| AI calls | no path | `runAiCall`: session check, privacy checks, per-kind timeouts (8–30 s), JSON Schema validation, one `ai_calls` row per call |
+
+**Q: How would I describe it in one line?**
+Built Supabase auth (Google and email link) and 11 RLS-protected user tables with self-discovering coverage tests
+and two-user isolation tests, plus privacy-checked event logging and a validated, logged server-only LLM call path.
+
+**Evidence:** PRs #137, #143, #146, #147, #156, #159, #162; `apps/web/tests/db/`, `supabase/migrations/`.
+
+## 21 · 2026-12-18 · Which flavour dimensions may rank dishes?
+Area: data science
+
+**Q: What was the situation?**
+The taste profile engine (PR #136) tracked all 17 dimensions but gave none of them ranking weight, because none had
+passed validation. The self-consistency study (entry 15) then passed 15 and limited 2 to coarse bins.
+
+**Q: What problems did it raise?**
+Weights must follow the pre-registered rule, not taste. Coarse-only dimensions must not separate two dishes in the
+same bin. A heat change in My rules must not be fought by old "too spicy" signals.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Owner decision: the 13 passing dimensions rank at weight 1; hardness and elasticity rank only through 3 coarse bins;
+serving_temp and bitter stay off. Weights live in `engine_config`, never in code, and the parser refuses a config
+that breaks the rule. Earlier chili-heat signals are skipped after a heat change.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dimensions with ranking weight | 0 | 15 (13 fine + 2 in coarse bins) |
+| Engine version | `profile-heuristic-0.1.0+weights-none` | `profile-heuristic-0.3.0+weights-llm13-coarse2-provisional` |
+| Profile tests | 49 | 90 (plus 200 synthetic users with valid bands) |
+| Weight on serving_temp or bitter | not guarded | refused by `parseEngineConfig` |
+
+**Q: How would I describe it in one line?**
+Turned a validation study into ranking configuration: 15 of 17 LLM-labelled dimensions carry weight (2 only in coarse
+bins), enforced by a config parser that refuses any weight the pre-registered rule does not allow.
+
+**Evidence:** PRs #136, #149, #153; `apps/web/src/engine/profile/`, `data/seed/engine_config.json`.
+
+## 22 · 2026-12-18 · How will we know whether the taste model works?
+Area: data science
+
+**Q: What was the situation?**
+The plan compares the full model with a region-only and a popular baseline, but no rating had been collected yet.
+Choosing the metric or the stopping rule after seeing data would make any result untrustworthy.
+
+**Q: What problems did it raise?**
+Small sample (at most 30 raters), two comparisons at once, optional stopping, and the risk of reading "inconclusive"
+as "no effect".
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Pre-registered before any data: NDCG@6 per user, people split 1 development + 2 evaluation, paired bootstrap
+(10,000 resamples, fixed seeds), Holm across the 2 comparisons, MUI 0.05, one look after a fixed 4-week window.
+The owner decided that launch is not gated on the result and that fewer than 8 analysable users means no verdict.
+
+**Q: What changed? (before → after, with numbers)**
+Before: no written evaluation rule. After: every outcome (useful, harm, equivalent, inconclusive) has a fixed action,
+written before any rating exists. Planning simulation (not results): with about 20 evaluation users the CI
+half-width is ±0.04 to ±0.09, so a true +0.10 is usually detected (69–99 %) and a true +0.05 is usually inconclusive.
+
+**Q: How would I describe it in one line?**
+Pre-registered a recommender evaluation (NDCG@6, paired bootstrap, Holm correction, fixed window) with a decision for
+every outcome, before collecting any data.
+
+**Evidence:** PR #142, `docs/research/model-evaluation-plan.md`.
+
+## 23 · 2026-12-18 · Sprint 2 closed: catalog in the database, accounts, UI kit
+Area: platform, data engineering
+
+**Q: What was the situation?**
+Sprint 2 planned 20 issues; up to 11 agents worked in parallel, each with its own PR.
+
+**Q: What problems did it raise?**
+`main` broke twice although every PR was green on its own (#138 + #139; #147 merged before a rebase). A wave of 11 PRs
+needed 11 sequential merges, each followed by an update and a CI re-run. Migration versions could collide, shared
+append-only files conflicted every wave, only one local Supabase stack could run at a time, and many agents shared one
+GitHub API rate limit.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Merge rules and a `needs-rebase` label workflow (no bot rebases), a rebase skill that resolves only pure insertions in
+append-only files, a CI check for unique migration versions, and from the next wave one wave PR per batch of
+parallel issues. See [`sprints/sprint-2-retro.md`](sprints/sprint-2-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 20 | 16 of 20 in the sprint; #28, #29 and #35 during Sprint 3's first waves; this close is the 20th |
+| Follow-up issues opened and closed | — | 10 (#129, #141, #148, #150, #151, #152, #154, #165, #166, #168) |
+| pytest | 322 | 391 in CI (PR #164) |
+| dbt nodes passing on the seed catalog | 194 | 396 (8 warnings) |
+| Migrations | 4 | 12 |
+| PRs to merge one wave | 11 | 1 (wave PRs from Sprint 3) |
+
+**Q: How would I describe it in one line?**
+Shipped the catalog-to-database and accounts sprint and, after parallel PRs broke `main` twice, introduced merge
+rules, a rebase workflow and single wave PRs that cut 11 merges per wave to 1.
+
+**Evidence:** [`sprints/sprint-2-retro.md`](sprints/sprint-2-retro.md), [`process/merging.md`](process/merging.md).
+
+## 24 · 2026-12-18 · Do the rankers ever show a dish they should not?
+Area: data science, product
+
+**Q: What was the situation?**
+Today (3 Cook at home + 3 Eat out picks, swaps) and Swipe (10-card batches) needed rankers, and every surface had to
+get its dishes from one shared, safe path.
+
+**Q: What problems did it raise?**
+A ranker that calls the eligibility check correctly today can lose it in a refactor; a bug inside `eligible()` itself
+would pass any test that uses `eligible()` as its oracle; course rules, hunger levels, no-repeats and the Taste of home
+guarantee all interact.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Pure, seeded rankers that call `eligible()` themselves, one server entry point (`getEligibleDishes`) guarded by an
+import-boundary test, and a synthetic-user safety suite whose oracle is written from the AC text, not from
+`eligible()`. Mutation checks prove each guard: the suite must turn red when a safety step is removed.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Rankers | none | `rankToday`, swaps (7 chips), context tags, `buildBatch` / `applyBatch` |
+| Synthetic-user safety suite | none | 34 users × every hunger level, 3 seeds, every swap, 4 Swipe batches, on 3 catalogs (801 synthetic, 2,237 seed, exported marts): 0 violations |
+| Deliberate breaks caught | n/a | 8 of 8 (7 to 2,185 violations each) |
+| Web unit tests | 973 (wave s3-1) | 1,315 |
+| Catalog snapshot load | n/a | 2,500 dishes × 13 rules in about 160 ms, cached per engine version |
+
+**Q: How would I describe it in one line?**
+Built seeded recommendation rankers behind a single eligibility entry point and a 34-persona synthetic safety suite
+with an independent oracle, which caught all 8 deliberately injected safety bugs.
+
+**Evidence:** PRs #169, #172, #174, #178; `apps/web/src/engine/today/`, `apps/web/src/engine/swipe/`,
+`apps/web/src/engine/safety/`, `apps/web/src/server/eligibility/`.
+
+## 25 · 2026-12-18 · Can a new user get through onboarding?
+Area: product
+
+**Q: What was the situation?**
+Sign-in worked, but a new user landed on an empty onboarding page. The PRD defines four steps: home, top 3 dishes,
+rules and skips, heat and numbing.
+
+**Q: What problems did it raise?**
+Answers must survive a reload or a second device; a lookup for an unknown dish must not block adding others; place
+names must come only from the places table; the rule step must say honestly which rules hide most of the menu.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A flow shell that saves each step on the server and resumes on any device; step bodies built in parallel in their own
+feature folders; place search through the places endpoint with a boundary test that forbids building place names in
+code; a coverage footnote computed from the catalog's `unknown` shares.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Onboarding steps built | 0 of 4 | 4 of 4 (finish and reveal come with #62) |
+| e2e tests (local stack) | 13 | 31, incl. axe scans on every step |
+| DB tests (local stack) | 147 | 264 |
+| Screenshots in `docs/design/app/` | shell only | every onboarding state, light and dark |
+
+**Q: How would I describe it in one line?**
+Shipped a resumable four-step onboarding flow (server-saved per step, axe-checked in light and dark) built by four
+agents in parallel and assembled in one wave PR.
+
+**Evidence:** PRs #174, #178; `apps/web/src/features/onboarding/`, `apps/web/e2e/onboarding-*.spec.ts`.
+
+## 26 · 2026-12-18 · Is the pipeline reproducible and visible as a graph?
+Area: data engineering
+
+**Q: What was the situation?**
+`flavor-pipeline all` rebuilt the catalog, but nothing proved that two runs give the same outputs, and the pipeline's
+steps could only be read in code.
+
+**Q: What problems did it raise?**
+Row order, float printing, time zones and Python hash seeds can all change output bytes; the run had no record of its
+inputs; an orchestrator must not become a second, drifting code path.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Export every mart sorted in `C` collation with pinned print settings, and write a run report with every input and
+output hash plus one fingerprint. Dagster wraps the same functions as assets (dbt models and tests included); CI and
+the scheduled run keep using `flavor-pipeline all`.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Proof of reproducibility | none | two fresh databases: same fingerprint, all 8 mart CSVs byte-identical (`dim_dish` 2,237 rows, `dish_dietary` 29,081); staging identical under two `PYTHONHASHSEED` values |
+| Run record | DQ report only | `run_report.json` / `.md`: catalog sha256, source manifests, every staging and mart hash, dbt exit code, publish counts |
+| Orchestration | none | Dagster: 47 assets materialised with the same fingerprint and publish counts as `all`; 50 nodes in `dagster dev` |
+| pytest | 481 | 602 |
+
+**Q: How would I describe it in one line?**
+Made a dbt pipeline byte-for-byte reproducible with a fingerprinted run report and exposed it as a 47-asset Dagster
+graph that produces the identical fingerprint.
+
+**Evidence:** PRs #174, #178; `pipeline/src/flavor_pipeline/report.py`, `pipeline/dagster_defs/`, `pipeline/README.md`.
+
+## 27 · 2026-12-18 · Can people find a dish by its name in their own language?
+Area: data engineering, product
+
+**Q: What was the situation?**
+The catalog held only English names. A user typing a dish name in its original script found nothing and fell back to
+the paid, slower AI lookup. The owner decided that native names are catalog data (decision 2026-12-18).
+
+**Q: What problems did it raise?**
+Wikidata labels carry language tags that do not always match their script; one script has simplified and traditional
+forms and several romanisations; the best libraries for two romanisations are GPL; LLM-drafted names need a human gate.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Collect native names in the pipeline (Wikidata labels and alt labels in the dish's languages; a one-time LLM draft only
+behind a 100-row spot check), check that each name's script matches its BCP 47 tag, generate script variants with
+permissive libraries or small in-house tables, and publish one `dish_search_names` table that search matches as a
+confident alias.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dishes findable by a native name | 0 | 645 of 2,237 (28.8 %), coverage by region from 74 % to 0 % (marts README) |
+| Search names | English names and aliases only | `dish_search_names`: 6,813 rows (native names, variants, romanisations) |
+| Native-name candidates staged from Wikidata | 0 | 3,695 labels (entry 12), plus alt labels |
+| dbt nodes passing | 396 | 409 (local seed run) |
+
+**Q: How would I describe it in one line?**
+Added multilingual dish search (6,813 search names, 645 dishes findable by native name) with script-checked names,
+generated script variants and a human gate on LLM drafts, without adding any GPL dependency.
+
+**Evidence:** PRs #177, #178; `pipeline/src/flavor_pipeline/` (`scripts.py`, `variants.py`, `native_draft.py`),
+`pipeline/dbt/models/marts/README.md`, `apps/web/src/server/search/`.
+
+## 28 · 2026-12-18 · Who decides how a place is named?
+Area: product, data engineering
+
+**Q: What was the situation?**
+Some place display names and flags were stated in docs, comments and tests, and one analysis grouped places before
+comparing them. The repo is public.
+
+**Q: What problems did it raise?**
+Rules about particular places spread across code and docs drift apart and are hard to review; every surface must show
+the same name and mark.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Owner decision: place names and flags are data only. The places data file holds display names, search aliases and a
+`flag` column (empty or `none`); the app shows whatever the places table holds; tests use made-up places; the overlap
+analyses compare places as each source names them; the map from source country labels to ISO codes moved from code
+into `data/seed/places/place_labels.csv` (#182).
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Place rules stated in code, docs or tests | several | 0 (values live in `data/seed/places/place_overrides.csv`) |
+| Source-label mappings held in code | 199 | 0 (same entries in `place_labels.csv`; staging byte-identical) |
+| Places without a flag | 0 (column required) | 1 of 210, as the data file says (migration `20261219160000`) |
+| Overlap analysis, strong pairs in the same country | 585 | 582 (13 now in the same UN sub-region); hand-checked precision unchanged |
+
+**Q: How would I describe it in one line?**
+Moved every place-naming choice out of code and docs into one versioned data file, so the app shows one consistent
+name and mark per place and code review never has to judge them.
+
+**Evidence:** PRs #179, #180, #182; `data/seed/places/place_overrides.csv`, `place_labels.csv`, [`decisions.md`](decisions.md).
+
+## 29 · 2026-12-18 · Is the catalog live?
+Area: data engineering, platform
+
+**Q: What was the situation?**
+Everything had run on local databases. The owner approved loading the catalog into the live Supabase project (#29).
+The first live load closed #29 earlier on 2026-12-18 (its numbers are not recorded in the repo); a second run then had
+to bring the live database up to the native names (#175) and the place-data change (#179).
+
+**Q: What problems did it raise?**
+The live database is an upgrade, not a fresh build. The second run applied the two new migrations and loaded the raw
+tables, then stopped at `dbt seed` (`column "flag" of relation "place_overrides" does not exist`): dbt's default seed
+run reuses the existing table, and the seed file had gained a column. CI never saw it because it starts empty. The run
+stopped before publish, so the app tables were untouched.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Rebuild seed tables on every run (`+full_refresh: true`; they are tiny), with a test that starts from the old table
+shape and an upgrade simulation from the code before #179 (PR #181). Then repeat the approved run.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before the run | After the run |
+|---|---|---|
+| Migrations on the live project | 12 | 14 |
+| dbt build | stopped at `dbt seed` | PASS=408, ERROR=0, WARN=9 (`row_count_drift` on `dish_aliases` 2,636 → 3,217, +22 %, expected from native names) |
+| Published | — | 8 tables, 55,159 rows |
+| Places | — | 210 (1 without a flag) |
+| Search names | none live | `dish_search_names` 6,813 rows; 645 dishes findable by a native name |
+| RLS | — | on for 26 of 26 public tables |
+| Users | — | 0 |
+
+**Q: How would I describe it in one line?**
+Published a gated 55,159-row catalog to production Postgres (RLS on 26 of 26 tables), after turning a failed upgrade
+run into a regression test for seed-schema changes.
+
+**Evidence:** PR #181, `pipeline/tests/test_dbt_seeds.py`, `pipeline/dbt/dbt_project.yml`.
+
+## 30 · 2026-12-18 · Sprint 3 closed: rankers and onboarding
+Area: platform, data science, product
+
+**Q: What was the situation?**
+Sprint 3 planned 18 issues: rankers, the eligibility entry point, onboarding steps 1–4, and a reproducible pipeline
+under Dagster. It was the first sprint built with wave PRs.
+
+**Q: What problems did it raise?**
+Wave branches still needed a coordinator to resolve one semantic conflict (place marks) and a flaky axe scan; the
+live upgrade found a seed-schema bug CI could not see; the weekly-workflow exit criterion belonged to a Sprint 4 issue.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+See [`sprints/sprint-3-retro.md`](sprints/sprint-3-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 18 | 17 of 18 (this close is the 18th), plus 4 added issues |
+| PRs merged for those issues | — | 3 wave PRs + 1 own PR (instead of about 20) |
+| Web unit tests | 698 (PR #157) | 1,315 |
+| DB tests | 147 | 264 |
+| e2e tests | 13 | 31 |
+| pytest | 391 | 602 |
+| dbt nodes passing (local seed) | 396 | 409 |
+| Migrations | 12 | 14 |
+
+**Q: How would I describe it in one line?**
+Delivered recommendation rankers, a safety-tested eligibility entry point, four onboarding steps and a reproducible
+Dagster pipeline in 3 wave PRs, and published the catalog live.
+
+**Evidence:** [`sprints/sprint-3-retro.md`](sprints/sprint-3-retro.md), PRs #169, #172, #174, #178–#181.
