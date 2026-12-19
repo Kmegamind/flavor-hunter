@@ -34,3 +34,13 @@ schema and roles; on Supabase it does nothing.
 | `20261218160000_user_activity_tables.sql` | activity tables `today_sessions`, `swaps`, `swipe_batches`, `swipe_actions`, `meal_logs`, `feedback`, and the `stamps` view (#33) |
 | `20261219150000_search_names.sql` | raw tables `wd_native_altlabels`, `native_name_drafts`, `search_name_forms`; catalog table `public.dish_search_names` (#175) |
 | `20261219160000_places_flag_optional.sql` | `public.places.flag_emoji` may be null (a place may have no flag) (#179) |
+| `20261219170000_ai_cache.sql` | `public.ai_cache` (shared AI answers, server-only `fh:server_only`) and `public.ai_user_cache` (per-user reasons and recipes) (#76) |
+| `20261219171000_study_tables.sql` | rating study tables `study_participants`, `study_ratings`, `study_annotations`, `study_events` (`fh:study`, service role only) (#77) |
+| `20261219174000_swipe_apply.sql` | function `apply_swipe_batch()` (one transaction, security invoker) and a trigger that blocks actions on an applied batch (#72) |
+| `20261219180000_study_profiles.sql` | `public.study_profiles`: a rater's onboarding answers (`fh:study`) (#78) |
+| `20261219191000_profile_mode_preference.sql` | `profiles.today_mode`: the remembered Cook at home / Eat out choice (#68) |
+
+**Live status (2026-12-19):** the live Supabase project has the first 14 migrations, up to
+`20261219160000_places_flag_optional.sql`. The five Sprint 4 migrations from `20261219170000_ai_cache.sql` on are
+**not applied to live yet**; they wait for the owner's approval and a manual run. The weekly pipeline run never
+applies migrations (`all --no-migrate`) and stops while any is pending.
