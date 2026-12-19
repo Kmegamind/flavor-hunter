@@ -28,7 +28,7 @@ const card = (over: Partial<DishCardModel> & Pick<DishCardModel, "name">): DishC
 const CARDS: readonly DishCardModel[] = [
   card({
     name: "Oyakodon",
-    nativeName: { text: "親子丼", lang: "ja" },
+    nativeName: { text: "\u89aa\u5b50\u4e3c", lang: "ja" },
     description: "A main dish from Japan.",
     tileHue: 30,
     place: { name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },

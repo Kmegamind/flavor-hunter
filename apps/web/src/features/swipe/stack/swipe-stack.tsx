@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react";
 
@@ -292,11 +292,9 @@ export function SwipeStack({
     if (drag) void springBack(drag.transform);
   };
 
-  const onCardKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpenDetail(top);
-    }
+  // The card's button opens the details from the keyboard (Enter, Space); a pointer tap is handled in onPointerUp.
+  const onCardButton = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail === 0) onOpenDetail(top);
   };
 
   const feedback = drag?.feedback ?? { direction: null, opacity: 0 };
@@ -320,9 +318,7 @@ export function SwipeStack({
         <div
           key={top.position}
           ref={topRef}
-          role="button"
-          tabIndex={0}
-          aria-label={`Details for ${top.card.name}`}
+          data-dish-name={top.card.name}
           data-testid="swipe-top-card"
           data-dish-id={top.dishId}
           data-motion={motion ?? undefined}
@@ -330,11 +326,17 @@ export function SwipeStack({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
-          onKeyDown={onCardKey}
           style={style}
           className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden"
         >
           <DishCard card={top.card} slots={{ reason: false, actions: false, swaps: false }} />
+          {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
+          <button
+            type="button"
+            aria-label={`Details for ${top.card.name}`}
+            onClick={onCardButton}
+            className="absolute inset-0 cursor-grab rounded-card"
+          />
           {feedback.direction && (
             <span
               aria-hidden="true"

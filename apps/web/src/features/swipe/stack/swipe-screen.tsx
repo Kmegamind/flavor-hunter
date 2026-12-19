@@ -119,7 +119,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
   }, [api, batch, take]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip [overflow-clip-margin:var(--spacing-margin)]">
       <div className="grid h-navbar grid-cols-3 items-center">
         <span />
         <h1 className="text-center text-headline text-label">Swipe</h1>

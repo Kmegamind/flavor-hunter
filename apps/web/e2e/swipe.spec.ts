@@ -13,7 +13,7 @@ const log = (page: Page) => page.getByTestId("swipe-log").getByRole("listitem");
 
 async function open(page: Page) {
   await page.goto("/dev/swipe");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Oyakodon");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
 }
 
 /** Drags the top card with the mouse by (dx, dy) in small steps, slow enough not to count as a flick. */
@@ -68,13 +68,17 @@ test("the card shows its parts in the Today card's order, with the next card pee
   expect(parts).toEqual(["tile", "origin", "name", "native-name", "description", "meta", "flavour"]);
   await expect(card.locator('[lang="ja"]')).toHaveCount(1);
   await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(top(page).getByRole("button", { name: "Details for Oyakodon" })).toBeVisible();
   await expect(page.locator('[data-part="peek"]')).toContainText("Stamppot");
 });
 
 test("the three buttons do exactly what the matching swipe does, with 44 px targets (AC-03-08)", async ({ page }) => {
   await open(page);
   const actions = page.getByRole("group", { name: "Swipe actions" });
-  await expect(actions.getByRole("button")).toHaveText(["Nope", "Curious", "Want to try"]);
+  const names = await actions
+    .getByRole("button")
+    .evaluateAll((els) => els.map((el) => el.textContent?.replace(/^\W+/, "")));
+  expect(names).toEqual(["Nope", "Curious", "Want to try"]);
   for (const button of await actions.getByRole("button").all()) {
     const box = (await button.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -82,13 +86,20 @@ test("the three buttons do exactly what the matching swipe does, with 44 px targ
   }
 
   await actions.getByRole("button", { name: "Nope" }).click();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   await actions.getByRole("button", { name: "Curious" }).click();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test stew");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
   await actions.getByRole("button", { name: "Want to try" }).click();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test pie");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
   await expect(log(page)).toHaveText(["1 nope button", "2 curious button", "3 want button"]);
   await expect(page.getByText("3 of 4 · Your picks refresh at 4")).toBeVisible();
+});
+
+test("a fly-off never widens the page", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Want to try" }).click();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
+  expect(await page.evaluate(() => window.innerWidth)).toBe(page.viewportSize()!.width);
 });
 
 test("drags commit past the thresholds and spring back below them (AC-03-07)", async ({ page }) => {
@@ -100,21 +111,21 @@ test("drags commit past the thresholds and spring back below them (AC-03-07)", a
   await expect(page.getByTestId("swipe-label")).toHaveText("Want to try");
   await page.mouse.up();
   await expect(page.getByTestId("swipe-label")).toHaveCount(0);
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Oyakodon");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await expect(log(page)).toHaveCount(0);
 
   await drag(page, -width * 0.45, 0, { release: false });
   await expect(page.getByTestId("swipe-label")).toHaveText("Nope");
   await page.mouse.up();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
 
   await drag(page, 0, -height * 0.3);
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test stew");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
   await drag(page, width * 0.45, 0);
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test pie");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
   // A downward drag never commits.
   await drag(page, 0, height * 0.4);
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test pie");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
   await expect(log(page)).toHaveText(["1 nope gesture", "2 curious gesture", "3 want gesture"]);
 });
 
@@ -123,16 +134,16 @@ test("keys equal swipes: arrows act, Enter opens details, Backspace and Cmd/Ctrl
 }) => {
   await open(page);
   await page.keyboard.press("ArrowLeft");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   await page.keyboard.press("ArrowUp");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test stew");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
   await page.keyboard.press("ArrowRight");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test pie");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
 
   await page.keyboard.press("Backspace");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Test stew");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   await expect(log(page)).toHaveText(["1 nope keyboard", "2 curious keyboard", "3 want keyboard", "undo 3", "undo 2"]);
 
   await page.keyboard.press("Enter");
@@ -149,6 +160,10 @@ test("tapping the card opens its details (AC-03-15 entry point)", async ({ page 
   await open(page);
   await top(page).click();
   await expect(page.getByRole("dialog", { name: "Oyakodon" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await top(page).getByRole("button", { name: "Details for Oyakodon" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Oyakodon" })).toBeVisible();
   await expect(log(page)).toHaveCount(0);
 });
 
@@ -157,7 +172,7 @@ test("with motion the card flies off rotated (DESIGN 7 row 1)", async ({ page })
   await open(page);
   await watchMotion(page);
   await page.getByRole("button", { name: "Want to try" }).click();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   const seen = await motions(page);
   expect(seen.map((m) => m.motion)).toEqual(["fly"]);
   expect(seen[0].frames.join(" ")).toMatch(/rotate\(12deg\)/);
@@ -170,7 +185,7 @@ test("under Reduce Motion the card fades out with no rotation or fly, and the ne
   await open(page);
   await watchMotion(page);
   await page.getByRole("button", { name: "Want to try" }).click();
-  await expect(top(page)).toHaveAttribute("aria-label", "Details for Stamppot");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   const seen = await motions(page);
   expect(seen.map((m) => m.motion)).toEqual(["fade"]);
   const frames = seen[0].frames.map((f) => JSON.parse(f) as { opacity?: string; transform?: string });
