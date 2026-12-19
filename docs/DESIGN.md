@@ -337,7 +337,7 @@ UITableView `.insetGrouped` / SwiftUI `List` with `.insetGrouped` (O3, O6, O7, M
 | Action chip (bordered small button) | height 32, padding 0 12, capsule | `--color-tint-soft`, subheadline 600 tint | Swap chips (C19), recipe quick chips (R4) |
 | Toggle chip | same | off: `--color-fill`, label text; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark | Feedback reasons (K10), skip tokens |
 | Context tag | height 24, padding 0 8, capsule, caption-1 600, leading icon 12 | Taste of home: `--color-mango` / `--color-on-mango`, house icon. You loved this: `--color-tint-soft` / `--color-tint`, heart icon. New for you: `--color-pea-soft` / `--color-pea-text`, sparkle icon | Card tag (C3, AC-02-14, AC-02-17) |
-| Diet tag | height 24, padding 0 8, capsule, caption-1 600, leading symbol | Fits: `--color-ok-bg` / `--color-ok-text` + checkmark ("Dairy-free"). Contains / ask: `--color-warn-bg` / `--color-warn-text` + warning ("Has meat", "Ask without the meat"). Unknown: `--color-fill` / label secondary + question mark | C13, AC-07-14 |
+| Diet tag | height 24, padding 0 8, capsule, caption-1 600, leading symbol | Fits: `--color-ok-bg` / `--color-ok-text` + checkmark ("No dairy"; never "...-free", owner 2026-12-19). Contains / ask: `--color-warn-bg` / `--color-warn-text` + warning ("Has meat", "Ask without the meat"). Unknown: `--color-fill` / label secondary + question mark | C13, AC-07-14 |
 | Flavour word tag | height 24, padding 0 8, capsule, caption-1, `--color-fill` / label | Favourites rows and swipe card flavour words (AC-01-11, AC-03-06) |
 
 Tags are never tilted, never bordered. Only one context tag per card, in the priority order of AC-02-14.

@@ -25,13 +25,22 @@ describe("dietDisplay (AC-07-14) [safety]", () => {
     const { tags } = dietDisplay({ rules: ["vegetarian", "dairy_free"], notes: [], hiddenIngredientRisks: null });
     expect(tags).toEqual([
       { kind: "fits", rule: "vegetarian", label: "Vegetarian" },
-      { kind: "fits", rule: "dairy_free", label: "Dairy-free" },
+      { kind: "fits", rule: "dairy_free", label: "No dairy" },
     ]);
     for (const rule of DIETARY_RULES) expect(DIET_TAG_WORDS[rule].trim()).not.toBe("");
   });
 
   it("shows no diet tags for a user with no rules", () => {
     expect(dietDisplay({ rules: [], notes: [], hiddenIngredientRisks: null })).toEqual({ tags: [], notes: [] });
+  });
+
+  it('never words a fits tag as "...-free", which reads as an allergen-free claim (AC-07-15; owner, 2026-12-19)', () => {
+    const rules = ["dairy_free", "egg_free", "fish_free", "shellfish_free", "tree_nut_free", "peanut_free", "gluten_free", "soy_free", "sesame_free"] as const;
+    const { tags } = dietDisplay({ rules: [...rules], notes: [], hiddenIngredientRisks: null });
+    expect(tags.map((t) => t.label)).toEqual([
+      "No dairy", "No eggs", "No fish", "No shellfish", "No tree nuts", "No peanuts", "No gluten", "No soy", "No sesame",
+    ]);
+    for (const t of tags) expect(t.label).not.toMatch(/free/i);
   });
 
   it.each(["vegetarian", "vegan", "pork_free"] as const)(
@@ -90,13 +99,13 @@ describe("DietTags and SafetyNotes (AC-07-14) [safety]", () => {
     render(
       <DietTags
         tags={[
-          { kind: "fits", rule: "dairy_free", label: "Dairy-free" },
+          { kind: "fits", rule: "dairy_free", label: "No dairy" },
           { kind: "ask", rule: "vegetarian", label: "Ask without the meat" },
         ]}
       />,
     );
     const items = within(screen.getByRole("list", { name: "Diet" })).getAllByRole("listitem");
-    expect(items.map((li) => li.textContent)).toEqual(["Dairy-free", "Ask without the meat"]);
+    expect(items.map((li) => li.textContent)).toEqual(["No dairy", "Ask without the meat"]);
     for (const li of items) expect(li.querySelector("svg")).not.toBeNull();
     // Fits and ask carry different symbols, so the kind never rests on colour.
     expect(items[0].querySelector("svg")?.outerHTML).not.toBe(items[1].querySelector("svg")?.outerHTML);
@@ -135,7 +144,7 @@ describe("dietSlots on the dish card (AC-07-14) [safety]", () => {
     const tags = article.querySelector('[data-part="diet-tags"]') as HTMLElement;
     expect(within(tags).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Ask without the pork",
-      "Peanut-free",
+      "No peanuts",
     ]);
     const notes = article.querySelector('[data-part="safety-notes"]') as HTMLElement;
     expect(within(notes).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
