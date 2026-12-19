@@ -12,6 +12,7 @@ import { getPlaces } from "@/server/places/places";
 import { placeHitOf } from "@/server/search/places";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 import { recordTodayOpened } from "@/server/today/opened";
+import { readStoredTodayMode, supabaseTodayModeStore } from "@/server/today/mode";
 import { PlaceholderCard } from "@/ui";
 
 export const metadata: Metadata = { title: pageTitle("Today") };
@@ -46,7 +47,7 @@ async function OpenedToday({ searchParams }: Pick<PageProps<"/today">, "searchPa
   const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : null;
   if (!userId) redirect("/welcome");
 
-  const [places] = await Promise.all([
+  const [places, , storedMode] = await Promise.all([
     getPlaces(supabase).then(
       (index): TodayPlace[] => index.rows.map(placeHitOf),
       (err: unknown): TodayPlace[] => {
@@ -56,8 +57,10 @@ async function OpenedToday({ searchParams }: Pick<PageProps<"/today">, "searchPa
       },
     ),
     recordTodayOpened(supabaseEventStore(supabase), userId, { hasPicks: false }),
+    // The Cook at home / Eat out choice the user last tapped, or null for the default (AC-02-09). Never throws.
+    readStoredTodayMode(supabaseTodayModeStore(supabase), userId),
   ]);
 
   const startOnOpen = isTodayStart((await searchParams)[TODAY_START_PARAM]);
-  return <TodayScreen places={places} startOnOpen={startOnOpen} />;
+  return <TodayScreen places={places} startOnOpen={startOnOpen} storedMode={storedMode} />;
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TodayPickView, TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
 
@@ -60,7 +60,19 @@ function deferredLoader() {
   return { load, calls };
 }
 
-const FRIDAY_EVENING = () => new Date(2026, 11, 18, 19, 30);
+// Before 19:00 on a weekday, so the Cook at home segment is the default (AC-02-09).
+const FRIDAY_EVENING = () => new Date(2026, 11, 18, 18, 30);
+const SATURDAY_NOON = () => new Date(2026, 11, 19, 12, 0);
+
+// A tap on the mode toggle is remembered through PUT /api/today/mode; no request leaves the test.
+const fetchMock = vi.fn(async () => new Response(JSON.stringify({ mode: "eat_out" }), { status: 200 }));
+beforeEach(() => {
+  fetchMock.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const cardNames = () => screen.queryAllByRole("article").map((a) => within(a).getByRole("heading").textContent);
 
@@ -139,6 +151,64 @@ describe("Today screen", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Eat out" }));
     expect(cardNames()).toEqual(["Dish 4", "Dish 5", "Dish 6"]);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts on Eat out on a Saturday when the user never chose, and on the remembered choice otherwise (AC-02-09)", async () => {
+    const six = () => result([1, 2, 3, 4, 5, 6].map((s) => pick(s, `Dish ${s}`)));
+    const first = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={first.load} now={SATURDAY_NOON} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    expect(first.calls[0].request).toMatchObject({ mode: "eat_out" });
+    await act(async () => first.calls[0].resolve(six()));
+    expect(screen.getByRole("radio", { name: "Eat out" }).getAttribute("aria-checked")).toBe("true");
+    expect(cardNames()).toEqual(["Dish 4", "Dish 5", "Dish 6"]);
+    cleanup();
+
+    const second = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={second.load} now={SATURDAY_NOON} storedMode="cook" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    expect(second.calls[0].request).toMatchObject({ mode: "cook" });
+    await act(async () => second.calls[0].resolve(six()));
+    expect(cardNames()).toEqual(["Dish 1", "Dish 2", "Dish 3"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("remembers a tapped segment through PUT /api/today/mode", async () => {
+    const { load, calls } = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    await act(async () => calls[0].resolve(result([1, 2, 3, 4, 5, 6].map((s) => pick(s, `Dish ${s}`)))));
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Eat out" })));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/today/mode",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ mode: "eat_out" }) }),
+    );
+  });
+
+  it("marks the other segment when it holds the Taste of home pick, and never without a home (AC-02-10, AC-02-13)", async () => {
+    const homeIn5 = [1, 2, 3, 4, 5, 6].map((s) =>
+      s === 5 ? { ...pick(s, `Dish ${s}`), isHomePick: true, tag: "taste_of_home" as const } : pick(s, `Dish ${s}`),
+    );
+    const withHome = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={withHome.load} now={FRIDAY_EVENING} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    await act(async () => withHome.calls[0].resolve(result(homeIn5, { home: { status: "guaranteed", note: null, slot: 5 } })));
+    expect(screen.getByRole("radio", { name: "Eat out, has your taste of home pick" })).toBeTruthy();
+    // Once Eat out is selected, the marker goes: the pick is on screen with its tag.
+    await act(async () => fireEvent.click(screen.getByRole("radio", { name: /^Eat out/ })));
+    expect(screen.queryByTestId("segment-marker")).toBeNull();
+    expect(screen.getByText("Taste of home")).toBeTruthy();
+    cleanup();
+
+    const noHome = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={noHome.load} now={FRIDAY_EVENING} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    await act(async () => noHome.calls[0].resolve(result([1, 2, 3, 4, 5, 6].map((s) => pick(s, `Dish ${s}`)))));
+    for (const segment of ["Cook at home", "Eat out"]) {
+      await act(async () => fireEvent.click(screen.getByRole("radio", { name: segment })));
+      expect(screen.queryByTestId("segment-marker")).toBeNull();
+      expect(screen.queryByText("Taste of home")).toBeNull();
+    }
   });
 
   it("an answer that arrives after a newer request is ignored", async () => {

@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
+import type { TodayMode } from "../../server/today/sessions";
 import { Button } from "../../ui";
-import { ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
+import { homePickSegment, ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
 
 import { requestTodayPicks } from "./api";
 import { segmentSlots, type TodayPlace } from "./card-model";
@@ -43,6 +44,8 @@ export interface TodayScreenProps {
   readonly now?: () => Date;
   /** Load picks at once, as "Show my picks" would (arriving from the onboarding reveal, AC-01-23). */
   readonly startOnOpen?: boolean;
+  /** The Cook at home / Eat out choice the user last tapped (profiles.today_mode), or null for the default. */
+  readonly storedMode?: TodayMode | null;
 }
 
 const subscribeNever = () => () => {};
@@ -52,9 +55,10 @@ export function TodayScreen({
   loadPicks = requestTodayPicks,
   now = () => new Date(),
   startOnOpen = false,
+  storedMode = null,
 }: TodayScreenProps) {
   const [hunger, setHunger] = useState<Hunger>(DEFAULT_HUNGER);
-  const [mode, setMode] = useTodayMode();
+  const [mode, setMode] = useTodayMode({ now, stored: storedMode });
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<TodayPicksResult | null>(null);
   const latest = useRef(0);
@@ -126,7 +130,7 @@ export function TodayScreen({
             <TodayEmptyState />
           ) : (
             <>
-              <ModeControl value={mode} onChange={setMode} />
+              <ModeControl value={mode} onChange={setMode} homeSegment={homePickSegment(result)} />
               {result && <TodayHomeNote home={result.home} />}
               <ul className="flex flex-col gap-4">
                 {slots.map((pick, i) => (

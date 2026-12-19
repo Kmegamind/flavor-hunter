@@ -189,6 +189,8 @@ test.describe("Today screen", () => {
     page,
   }) => {
     await newUser(page);
+    // A weekday before 19:00, so Cook at home is the default segment (AC-02-09).
+    await page.clock.setFixedTime(new Date(2026, 11, 18, 12, 0));
     const { bodies, release } = await holdPicks(page, [
       answer(SIX("Dish")),
       answer([pick(1, "Partial 1"), pick(2, "Partial 2"), pick(4, "Partial 4")], "hungry", true),
@@ -238,6 +240,8 @@ test.describe("Today screen", () => {
 
   test("changing the hunger level does not change the picks until Refresh picks (AC-02-08)", async ({ page }) => {
     await newUser(page);
+    // A weekday before 19:00, so Cook at home is the default segment (AC-02-09).
+    await page.clock.setFixedTime(new Date(2026, 11, 18, 12, 0));
     const { bodies, release } = await holdPicks(page, [answer(SIX("Hungry")), answer(SIX("Starving"), "starving", true)]);
     await page.goto("/today");
 
@@ -264,7 +268,8 @@ test.describe("Today screen", () => {
     for (const colorScheme of ["light", "dark"] as const) {
       test(`${colorScheme}: first open, loading and picks; no axe violations`, async ({ page }, testInfo) => {
         await newUser(page);
-        await page.clock.setFixedTime(new Date(2026, 11, 18, 19, 30));
+        // Before 19:00, so the Cook at home segment is shown (AC-02-09).
+        await page.clock.setFixedTime(new Date(2026, 11, 18, 18, 30));
         await page.emulateMedia({ colorScheme });
         const { release } = await holdPicks(page, [answer(SIX("Dish"))]);
         await page.goto("/today");
