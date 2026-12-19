@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ToastProvider, TOAST_DURATION_MS } from "../../ui";
+import { hideTabBadge, liveTabBadges } from "../../lib/tab-badge";
+
+import type { EatThisApi, EatThisResponse } from "./api";
+import { EatThisButton } from "./eat-this-button";
+import { EatThisProvider } from "./eat-this-state";
+
+const DISH = { dishId: "EA-JP-001/ref", name: "Test Noodles" };
+const MEAL_ID = "00000000-0000-4000-b000-000000000001";
+
+function result(over: Partial<EatThisResponse> = {}): EatThisResponse {
+  return {
+    mealLogId: MEAL_ID,
+    dishId: DISH.dishId,
+    newStamp: true,
+    firstStamp: false,
+    firstForPlace: false,
+    place: { iso2: "JP", displayName: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },
+    levelUp: null,
+    ...over,
+  };
+}
+
+/** A fake API whose calls resolve only when the test says so. */
+function fakeApi(today: { mealLogId: string; dishId: string }[] = []) {
+  const calls: { eat: unknown[]; undo: string[]; since: string[] } = { eat: [], undo: [], since: [] };
+  let eatAnswer: () => Promise<EatThisResponse> = async () => result();
+  let undoAnswer: () => Promise<void> = async () => {};
+  const api: EatThisApi = {
+    async eat(body) {
+      calls.eat.push(body);
+      return eatAnswer();
+    },
+    async undo(mealLogId) {
+      calls.undo.push(mealLogId);
+      return undoAnswer();
+    },
+    async todaysMeals(since) {
+      calls.since.push(since.toISOString());
+      return today;
+    },
+  };
+  return {
+    api,
+    calls,
+    answerEat: (fn: () => Promise<EatThisResponse>) => void (eatAnswer = fn),
+    answerUndo: (fn: () => Promise<void>) => void (undoAnswer = fn),
+  };
+}
+
+const NOW = new Date(2026, 11, 19, 12, 30); // local time
+
+async function setup(fake = fakeApi()) {
+  render(
+    <ToastProvider>
+      <EatThisProvider api={fake.api} now={() => NOW}>
+        <EatThisButton dish={DISH} source="today" />
+      </EatThisProvider>
+    </ToastProvider>,
+  );
+  await act(async () => {});
+  return fake;
+}
+
+const button = () => screen.getByRole("button", { name: /^Eat(ing)? this$/ });
+const tap = async () => {
+  await act(async () => void fireEvent.click(button()));
+};
+const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+let vibrate: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vibrate = vi.fn(() => true);
+  Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  hideTabBadge("my-taste");
+});
+
+describe("Eat this (AC-02-23)", () => {
+  it("turns into a disabled 'Eating this' at once, before the server answers", async () => {
+    const fake = await setup();
+    let release!: (r: EatThisResponse) => void;
+    fake.answerEat(() => new Promise((resolve) => (release = resolve)));
+    await tap();
+    expect(button().textContent).toBe("Eating this");
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByText(/Stamped!/)).toBeNull(); // no stamp shown before it is saved
+    await act(async () => release(result()));
+    expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("sends the dish, the source and the Today context", async () => {
+    const fake = fakeApi();
+    render(
+      <ToastProvider>
+        <EatThisProvider api={fake.api} now={() => NOW}>
+          <EatThisButton
+            dish={DISH}
+            source="today"
+            today={{ segment: "eat", slot: 5, isHomePick: false, tag: "new_for_you", swapped: null }}
+          />
+        </EatThisProvider>
+      </ToastProvider>,
+    );
+    await act(async () => {});
+    await tap();
+    expect(fake.calls.eat).toHaveLength(1);
+    expect(fake.calls.eat[0]).toMatchObject({
+      dishId: DISH.dishId,
+      source: "today",
+      today: { segment: "eat", slot: 5, isHomePick: false, tag: "new_for_you", swapped: null },
+    });
+    expect(typeof (fake.calls.eat[0] as { today: { secondsSinceTodayOpen: number } }).today.secondsSinceTodayOpen).toBe(
+      "number",
+    );
+  });
+
+  it("a second tap while saving or eaten sends nothing", async () => {
+    const fake = await setup();
+    await tap();
+    await tap();
+    expect(fake.calls.eat).toHaveLength(1);
+  });
+
+  it("stays 'Eating this' for a dish already eaten since the local day started", async () => {
+    const fake = await setup(fakeApi([{ mealLogId: MEAL_ID, dishId: DISH.dishId }]));
+    expect(fake.calls.since).toEqual([new Date(2026, 11, 19, 0, 0).toISOString()]);
+    expect(button().textContent).toBe("Eating this");
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("names the place for the first stamp from a place (AC-06-04)", async () => {
+    const fake = await setup();
+    fake.answerEat(async () => result({ firstForPlace: true }));
+    await tap();
+    expect(screen.getByText("Stamped! \u{1F1EF}\u{1F1F5} First stamp from Japan.")).toBeTruthy();
+  });
+
+  it("a new stamp plays a light haptic and turns on the My Taste badge (AC-06-05)", async () => {
+    await setup();
+    await tap();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(liveTabBadges()).toContain("my-taste");
+  });
+
+  it("a repeat meal adds no stamp: no haptic, no badge", async () => {
+    const fake = await setup();
+    fake.answerEat(async () => result({ newStamp: false }));
+    await tap();
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(liveTabBadges()).not.toContain("my-taste");
+    expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
+  });
+});
+
+describe("Undo (AC-02-24)", () => {
+  it("undoes the meal and returns the button to 'Eat this'", async () => {
+    const fake = await setup();
+    await tap();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(fake.calls.undo).toEqual([MEAL_ID]);
+    expect(button().textContent).toBe("Eat this");
+    expect(button().getAttribute("aria-disabled")).toBeNull();
+    expect(liveTabBadges()).not.toContain("my-taste");
+  });
+
+  it("a failed undo keeps the meal and says so", async () => {
+    const fake = await setup();
+    await tap();
+    fake.answerUndo(() => Promise.reject(new TypeError("offline")));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(button().textContent).toBe("Eating this");
+    expect(screen.getByText("Couldn't undo. Try again.")).toBeTruthy();
+  });
+});
+
+describe("network failure (AC-02-25)", () => {
+  it("returns the button to 'Eat this', says Couldn't save, and shows no stamp", async () => {
+    const fake = await setup();
+    fake.answerEat(() => Promise.reject(new TypeError("Failed to fetch")));
+    await tap();
+    expect(button().textContent).toBe("Eat this");
+    expect(button().getAttribute("aria-disabled")).toBeNull();
+    expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/Stamped!/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(liveTabBadges()).not.toContain("my-taste");
+  });
+});
+
+describe("level up (AC-06-15)", () => {
+  it("the level toast follows the stamp toast, one at a time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fake = await setup();
+    fake.answerEat(async () => result({ firstForPlace: true, levelUp: { level: 2, name: "Taster" } }));
+    await tap();
+    expect(screen.getByText("Stamped! \u{1F1EF}\u{1F1F5} First stamp from Japan.")).toBeTruthy();
+    expect(screen.queryByText("You're now a Taster.")).toBeNull();
+    advance(TOAST_DURATION_MS);
+    expect(screen.queryByText(/Stamped!/)).toBeNull();
+    expect(screen.getByText("You're now a Taster.")).toBeTruthy();
+  });
+
+  it("Undo on the stamp toast also drops the level toast", async () => {
+    const fake = await setup();
+    fake.answerEat(async () => result({ levelUp: { level: 2, name: "Taster" } }));
+    await tap();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(screen.queryByText("You're now a Taster.")).toBeNull();
+  });
+});

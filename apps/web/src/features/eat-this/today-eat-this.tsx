@@ -3,17 +3,27 @@
 import type { ReactNode } from "react";
 
 import type { TodayPickView } from "../../server/today/picks";
-import { ActionsStub } from "../dish-card/slots";
+import { Button } from "../../ui";
+
+import { EatThisButton } from "./eat-this-button";
 
 /**
- * STUB (issue #66) for the Today card's actions row: Eat this, Recipe and the ⋯ menu (issue #70, AC-02-23 to
- * AC-02-25). The Today card passes this as the dish card's `actions` slot; #70 replaces the body without touching
- * the card. Until then it is the dish card's inert stub row.
+ * The Today card's actions row (issue #70; AC-02-14, AC-02-23 to AC-02-25): Eat this (prominent, flexible width),
+ * Recipe (bordered) and the ⋯ menu (DESIGN 5.7 item 8). Eat this is the real button; the Today screen provides the
+ * Eat this state and the toasts. Recipe stays inert until the Recipe screen is built (AC-02-29).
  */
 export function TodayEatThis({ pick, menu }: { pick: TodayPickView; menu: ReactNode }) {
   return (
-    <div data-dish-id={pick.dish.dishId}>
-      <ActionsStub menu={menu} />
+    <div data-dish-id={pick.dish.dishId} className="flex items-center gap-2">
+      <EatThisButton
+        className="flex-1"
+        dish={{ dishId: pick.dish.dishId, name: pick.dish.name }}
+        source="today"
+        // `swapped` is unknown on the card until swaps say so (null, not a guess).
+        today={{ segment: pick.segment, slot: pick.slot, isHomePick: pick.isHomePick, tag: pick.tag, swapped: null }}
+      />
+      <Button variant="bordered">Recipe</Button>
+      {menu}
     </div>
   );
 }
