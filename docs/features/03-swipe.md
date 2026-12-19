@@ -55,7 +55,7 @@ How that moment looks (audit §10 options A/B/C) is decided in DESIGN; this PRD 
 **Picks Refreshed**
 
 - AC-03-17: Given the 10th action, then the pending actions are applied in one update (Nope → Not for me list; Want to try → Want to try list; Curious → openness signal only, no list), a new profile snapshot is stored, and the Picks Refreshed moment shows within 1.5 s.
-- AC-03-18: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Spice: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch).
+- AC-03-18: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Heat: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch).
 - AC-03-19: Given a refresh happened, then the My Taste tab shows a dot badge until My Taste is opened, and changed bands show a "Changed" caption on the next My Taste visit (05).
 
 **States**

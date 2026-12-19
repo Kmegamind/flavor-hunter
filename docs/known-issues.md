@@ -55,6 +55,7 @@ Problems noticed but out of scope for the change that found them. Each becomes a
 | 2026-12-18 | A force-killed `dagster dev` without `DAGSTER_HOME` leaves `pipeline/.tmp_dagster_home_*` folders, which `.gitignore` does not cover (PR #178, #59). | `.gitignore` | Add `pipeline/.tmp_dagster_home_*`. |
 | 2026-12-18 | The CI step "Eligibility on the published catalog, all 8,192 rule sets (AC-07-22)" also runs the synthetic-user safety suite (AC-07-23), so its name is unclear (PR #178, #48). | `.github/workflows/ci.yml` | Rename it to "AC-07-22 + AC-07-23". |
 | 2026-12-18 | `unknown` coverage for soy and egg is still high: 87.8 % and 81.8 % of mains, so users with those rules see few dishes (PR #163, `dq_summary` on the seed catalog). | catalog labels | #96 (LLM labelling for shellfish, egg and soy with a human spot-check gate). |
+| 2026-12-19 | Email sign-in uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour, so friends cannot sign in by email yet. Google sign-in works. Auth settings checked by the owner on 2026-12-19: Site URL and the three redirect URL patterns (production, `localhost:3000`, Vercel previews) correct; email OTP expiry 3600 s; email provider and email confirmation on; default templates (they contain the confirmation link). | Supabase Auth (dashboard) | Owner decision: friends use Google sign-in until a custom SMTP provider (e.g. Resend) is set up, before friends are invited (production checklist). |
 
 ## Resolved
 

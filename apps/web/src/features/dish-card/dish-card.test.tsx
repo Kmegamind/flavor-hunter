@@ -119,7 +119,7 @@ describe("dish card (AC-02-14)", () => {
   it("shows up to 3 flavour rows that read as words, with their notes", () => {
     const rows = [...card().flavourRows, { label: "Richness", level: 2 as const, note: null }];
     render(<DishCard card={card({ flavourRows: rows })} />);
-    const items = within(screen.getByRole("list", { name: "Flavour" })).getAllByRole("listitem");
+    const items = within(screen.getByRole("list", { name: "Flavor" })).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0].getAttribute("aria-label")).toBe("Sweet: medium, just right");
     expect(items[1].getAttribute("aria-label")).toBe("Umami: strong");

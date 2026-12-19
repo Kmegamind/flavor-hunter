@@ -21,8 +21,16 @@ describe("change line templates", () => {
 
   it("keep the two lines the PRD quotes word for word", () => {
     expect(CHANGE_LINE_TEMPLATES.sour_citrus!.up).toBe("You're warming up to sour.");
-    expect(CHANGE_LINE_TEMPLATES.chili_heat!.up).toBe("Spice: you're fine with more heat than we thought.");
+    expect(CHANGE_LINE_TEMPLATES.chili_heat!.up).toBe("Heat: you're fine with more heat than we thought.");
     expect(STEADY_LINE).toBe("Your taste is steady. Your picks are still a good fit.");
+  });
+
+  it("call chili heat \"Heat\", as My Taste and My rules do, and use US spelling (owner, 2026-12-19)", () => {
+    expect(CHANGE_LINE_TEMPLATES.chili_heat!.name).toBe("Heat");
+    const heat = CHANGE_LINE_TEMPLATES.chili_heat!;
+    for (const line of [heat.up, heat.down]) expect(line).not.toMatch(/spice/i);
+    const lines = Object.values(CHANGE_LINE_TEMPLATES).flatMap((t) => [t!.name, t!.up, t!.down]);
+    for (const line of lines) expect(line).not.toMatch(/flavour/i);
   });
 
   it("use food-writer words, never model words (rule 7)", () => {
