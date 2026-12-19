@@ -277,6 +277,21 @@ describe("Not for me replaces the card (AC-02-27)", () => {
     expect(sessions.current.picks.find((p) => p.slot === 2)?.dishId).toBe(replacement.dish.dishId);
   });
 
+  it("on a swapped-in dish (issue #84), replaces it with the slot's original pick", async () => {
+    const { deps } = setup([...boardDishes(), dish("SWAPPED")], BOARD);
+    const r = await send(deps, {
+      signal: "not_for_me",
+      dishId: "SWAPPED/ref",
+      segment: "cook",
+      slot: 2,
+      sessionId: SESSION,
+    });
+    expect((r.body.replacement as { slot: number; dish: { dishId: string } }) ?? null).toMatchObject({
+      slot: 2,
+      dish: { dishId: "C2/ref" },
+    });
+  });
+
   it("[safety] the replacement comes only from the eligible dishes: a rule-breaking or unknown dish is never sent", async () => {
     const breaks = dish("BREAKS", {
       dietary: { dairy_free: "not_compatible" },

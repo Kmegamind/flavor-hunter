@@ -37,7 +37,7 @@ export function TodayCard({
           reason: <TodayReason pick={pick} />,
           menu,
           actions: <TodayEatThis pick={pick} menu={menu} />,
-          swaps: <TodaySwaps pick={pick} />,
+          swaps: <TodaySwaps pick={pick} board={board} />,
           ...dietSlots({
             rules: pick.dietaryRules,
             notes: pick.notes,

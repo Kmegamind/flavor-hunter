@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import type { TodayPickView } from "../../server/today/picks";
 import { Button } from "../../ui";
+import { isSwappedPick } from "../swaps/today-swaps";
 
 import { EatThisButton } from "./eat-this-button";
 
@@ -19,8 +20,8 @@ export function TodayEatThis({ pick, menu }: { pick: TodayPickView; menu: ReactN
         className="flex-1"
         dish={{ dishId: pick.dish.dishId, name: pick.dish.name }}
         source="today"
-        // `swapped` is unknown on the card until swaps say so (null, not a guess).
-        today={{ segment: pick.segment, slot: pick.slot, isHomePick: pick.isHomePick, tag: pick.tag, swapped: null }}
+        // `swapped`: the card shows a swapped-in dish (issue #84).
+        today={{ segment: pick.segment, slot: pick.slot, isHomePick: pick.isHomePick, tag: pick.tag, swapped: isSwappedPick(pick) }}
       />
       <Button variant="bordered">Recipe</Button>
       {menu}
