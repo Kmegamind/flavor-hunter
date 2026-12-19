@@ -585,3 +585,220 @@ Delivered the foundations sprint (design system, Supabase, eligibility engine, d
 criterion met and tests up from 186 to 322 (pipeline) and from 6 to 160 (web).
 
 **Evidence:** [`sprints/sprint-1-retro.md`](sprints/sprint-1-retro.md), PRs #9 and #120–#135.
+
+## 17 · 2026-12-18 · Can bad catalog data be stopped before it reaches the app?
+Area: data engineering
+
+**Q: What was the situation?**
+The derived models existed, but there were no marts in the shape the app reads, no gate that stops a broken catalog,
+and the disagreements with external sources lived only in research tables.
+
+**Q: What problems did it raise?**
+*Gates that prove themselves:* a test that never fails proves nothing. *Lineage:* no mart column may come from an
+external table, and dbt has no column-level lineage. *Signal vs noise:* warn-level problems must be visible without
+blocking. *Parallel work:* two PRs that each passed CI broke `main` together (#138 + #139, fixed by #144).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Five dish marts with keys, relationships and safety invariants; six error-severity gates, each broken on purpose by
+a fixture (38 broken-fixture files), so CI proves every gate fails when it should; a review queue for human
+decisions; one `dq_summary` mart for warn checks, dietary coverage and row-count drift. Mains always stay course
+group `main` (owner, #141).
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Mart tables | 2 (`dim_place`, `region_priors`) | 8 (+ `dim_dish`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `dq_summary`) |
+| dbt nodes on the seed catalog | 194 passing | 396 passing, 8 warnings, 0 errors |
+| Review queue | 0 items | 297 (country 73 + 31, course 73 + 93, 27 near-duplicate pairs); 20 of 20 known WorldCuisines conflicts found |
+| Error gates proven by a broken fixture | 0 | 6 new gates, 38 broken fixtures |
+| Mains in course group `main` | 1,660 of 1,680 | 1,680 of 1,680 |
+| Unknown share of mains (visible in the report) | not reported | soy 87.8 %, egg 81.8 %, shellfish 17.9 %, halal 10.5 %, gluten 6.0 %, others ≤ 2.2 % |
+
+**Q: How would I describe it in one line?**
+Built the marts layer with six error-severity quality gates, each proven by a deliberately broken fixture, plus a
+297-item human review queue and a data-quality mart that reports dietary coverage and row-count drift on every run.
+
+**Evidence:** PRs #138, #139, #144, #145, #163, #164; `pipeline/dbt/models/marts/README.md`, `pipeline/tests/fixtures/broken/`,
+`data/staging/dq_summary.md` (git-ignored; regenerate with `flavor-pipeline all`).
+
+## 18 · 2026-12-18 · Is the eligibility rule safe for every combination of rules?
+Area: data science
+
+**Q: What was the situation?**
+Entry 09 tested 215 synthetic and 93 real rule sets. AC-07-22 asks for every combination of the 13 rules
+(2^13 = 8,192) on the catalog exactly as it is published.
+
+**Q: What problems did it raise?**
+The published marts differ from the raw CSV (derived statuses), so testing the CSV is not enough. A test that hides
+everything would pass a "no violations" check.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+An exhaustive sweep against an oracle written from the AC text, counting both violations and over-hiding, on a
+synthetic edge-case catalog, the seed CSV, and the dbt marts exported by `flavor-pipeline export-catalog` in CI.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Rule sets tested | 215 synthetic, 93 real | 8,192 on each catalog |
+| Checks per run | under 0.5 million | 16,801,792 (synthetic) and 18,325,504 (seed, and exported marts) |
+| Violations / over-hidden | 0 / not measured | 0 / 0 |
+| Eligible (dish, rule set) pairs | n/a | 354,020 on the raw CSV vs 923,768 on the published marts |
+| Planted bug (omit_on_request for every rule) | n/a | 48,632 violations, test fails |
+
+**Q: How would I describe it in one line?**
+Verified a dietary filter exhaustively over all 8,192 rule combinations on the published catalog (18.3 million checks,
+0 violations, 0 over-hiding), running in CI on every PR.
+
+**Evidence:** PR #161, `apps/web/src/engine/eligibility/exhaustive.test.ts`, `pipeline/src/flavor_pipeline/export_catalog.py`.
+
+## 19 · 2026-12-18 · How does the catalog get from the marts into the app?
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The marts lived in the pipeline's schemas. The app reads public tables through Supabase, which did not exist yet,
+and no step copied data across.
+
+**Q: What problems did it raise?**
+A publish must never put untested data in front of users; a half-finished publish must leave the old catalog in
+place; the app must not be able to write the catalog; tables and marts must not drift apart.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Eight read-only app tables that mirror the marts column for column (a pytest checks it), readable only by signed-in
+users. `flavor-pipeline publish` runs only when the error gates pass, then replaces every table with `delete` +
+`insert` in one transaction (not `truncate`, so the app keeps reading the old rows until commit) and compares row
+counts with the marts. It also activates the seed `engine_config` in the same transaction.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| App catalog tables | 0 | 8 (7 mart copies + `engine_config`), RLS read-only, `anon` gets nothing |
+| Publish | none | gated, one transaction, advisory lock; local seed run: 7 tables, 47,765 rows, counts match |
+| Rollback tests | none | check violation, deferred FK failure and missing mart all leave the previous rows |
+| `flavor-pipeline all` | 5 steps | adds the data-quality report and publish |
+
+**Q: How would I describe it in one line?**
+Built a gated, transactional publish from dbt marts into read-only app tables (47,765 rows), which refuses to run
+unless every error-severity test passed and rolls back to the previous catalog on any failure.
+
+**Evidence:** PRs #158, #170; `supabase/migrations/20261218140000_app_catalog_tables.sql`, `pipeline/src/flavor_pipeline/publish.py`.
+
+## 20 · 2026-12-18 · Can users sign in, and is every user's data isolated?
+Area: platform, product
+
+**Q: What was the situation?**
+No user table, no sign-in, no event log and no AI path existed.
+
+**Q: What problems did it raise?**
+Every user table must be protected by row-level security, and a new table must not be able to skip it. Analytics
+events and AI prompts must carry nothing personal. AI output must be validated and must never leak a key or prompt.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Five user-table conventions with tests that discover user tables from the database catalog, so a new table without
+RLS fails CI; two-user isolation tests on every table; `logEvent` and `runAiCall` as the only paths for events and AI
+calls, both refusing personal data; sign-in with Google and an email link, with a database trigger creating the
+profile row.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| User tables with RLS and isolation tests | 0 | 11 (plus the `stamps` view) |
+| DB tests on the local stack | 0 | 147 |
+| Migrations | 4 | 12 |
+| e2e tests | 2 | 13 (sign-in, email link, shell, badge) |
+| AI calls | no path | `runAiCall`: session check, privacy checks, per-kind timeouts (8–30 s), JSON Schema validation, one `ai_calls` row per call |
+
+**Q: How would I describe it in one line?**
+Built Supabase auth (Google and email link) and 11 RLS-protected user tables with self-discovering coverage tests
+and two-user isolation tests, plus privacy-checked event logging and a validated, logged server-only LLM call path.
+
+**Evidence:** PRs #137, #143, #146, #147, #156, #159, #162; `apps/web/tests/db/`, `supabase/migrations/`.
+
+## 21 · 2026-12-18 · Which flavour dimensions may rank dishes?
+Area: data science
+
+**Q: What was the situation?**
+The taste profile engine (PR #136) tracked all 17 dimensions but gave none of them ranking weight, because none had
+passed validation. The self-consistency study (entry 15) then passed 15 and limited 2 to coarse bins.
+
+**Q: What problems did it raise?**
+Weights must follow the pre-registered rule, not taste. Coarse-only dimensions must not separate two dishes in the
+same bin. A heat change in My rules must not be fought by old "too spicy" signals.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Owner decision: the 13 passing dimensions rank at weight 1; hardness and elasticity rank only through 3 coarse bins;
+serving_temp and bitter stay off. Weights live in `engine_config`, never in code, and the parser refuses a config
+that breaks the rule. Earlier chili-heat signals are skipped after a heat change.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dimensions with ranking weight | 0 | 15 (13 fine + 2 in coarse bins) |
+| Engine version | `profile-heuristic-0.1.0+weights-none` | `profile-heuristic-0.3.0+weights-llm13-coarse2-provisional` |
+| Profile tests | 49 | 90 (plus 200 synthetic users with valid bands) |
+| Weight on serving_temp or bitter | not guarded | refused by `parseEngineConfig` |
+
+**Q: How would I describe it in one line?**
+Turned a validation study into ranking configuration: 15 of 17 LLM-labelled dimensions carry weight (2 only in coarse
+bins), enforced by a config parser that refuses any weight the pre-registered rule does not allow.
+
+**Evidence:** PRs #136, #149, #153; `apps/web/src/engine/profile/`, `data/seed/engine_config.json`.
+
+## 22 · 2026-12-18 · How will we know whether the taste model works?
+Area: data science
+
+**Q: What was the situation?**
+The plan compares the full model with a region-only and a popular baseline, but no rating had been collected yet.
+Choosing the metric or the stopping rule after seeing data would make any result untrustworthy.
+
+**Q: What problems did it raise?**
+Small sample (at most 30 raters), two comparisons at once, optional stopping, and the risk of reading "inconclusive"
+as "no effect".
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Pre-registered before any data: NDCG@6 per user, people split 1 development + 2 evaluation, paired bootstrap
+(10,000 resamples, fixed seeds), Holm across the 2 comparisons, MUI 0.05, one look after a fixed 4-week window.
+The owner decided that launch is not gated on the result and that fewer than 8 analysable users means no verdict.
+
+**Q: What changed? (before → after, with numbers)**
+Before: no written evaluation rule. After: every outcome (useful, harm, equivalent, inconclusive) has a fixed action,
+written before any rating exists. Planning simulation (not results): with about 20 evaluation users the CI
+half-width is ±0.04 to ±0.09, so a true +0.10 is usually detected (69–99 %) and a true +0.05 is usually inconclusive.
+
+**Q: How would I describe it in one line?**
+Pre-registered a recommender evaluation (NDCG@6, paired bootstrap, Holm correction, fixed window) with a decision for
+every outcome, before collecting any data.
+
+**Evidence:** PR #142, `docs/research/model-evaluation-plan.md`.
+
+## 23 · 2026-12-18 · Sprint 2 closed: catalog in the database, accounts, UI kit
+Area: platform, data engineering
+
+**Q: What was the situation?**
+Sprint 2 planned 20 issues; up to 11 agents worked in parallel, each with its own PR.
+
+**Q: What problems did it raise?**
+`main` broke twice although every PR was green on its own (#138 + #139; #147 merged before a rebase). A wave of 11 PRs
+needed 11 sequential merges, each followed by an update and a CI re-run. Migration versions could collide, shared
+append-only files conflicted every wave, only one local Supabase stack could run at a time, and many agents shared one
+GitHub API rate limit.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Merge rules and a `needs-rebase` label workflow (no bot rebases), a rebase skill that resolves only pure insertions in
+append-only files, a CI check for unique migration versions, and from the next wave one wave PR per batch of
+parallel issues. See [`sprints/sprint-2-retro.md`](sprints/sprint-2-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 20 | 16 of 20 in the sprint; #28, #29 and #35 during Sprint 3's first waves; this close is the 20th |
+| Follow-up issues opened and closed | — | 10 (#129, #141, #148, #150, #151, #152, #154, #165, #166, #168) |
+| pytest | 322 | 391 in CI (PR #164) |
+| dbt nodes passing on the seed catalog | 194 | 396 (8 warnings) |
+| Migrations | 4 | 12 |
+| PRs to merge one wave | 11 | 1 (wave PRs from Sprint 3) |
+
+**Q: How would I describe it in one line?**
+Shipped the catalog-to-database and accounts sprint and, after parallel PRs broke `main` twice, introduced merge
+rules, a rebase workflow and single wave PRs that cut 11 merges per wave to 1.
+
+**Evidence:** [`sprints/sprint-2-retro.md`](sprints/sprint-2-retro.md), [`process/merging.md`](process/merging.md).
