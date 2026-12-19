@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { hideTabBadge, useLiveTabBadges } from "../../lib/tab-badge";
 
@@ -24,7 +24,15 @@ export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
   useEffect(() => {
     for (const tab of TABS) if (isTabSelected(pathname, tab.href)) hideTabBadge(tab.id);
   }, [pathname, live]);
-  const badged = [...stored, ...live.filter((id) => !TABS.some((t) => t.id === id && isTabSelected(pathname, t.href)))];
+  // A stored badge goes away once its tab is opened and stays away for this page load (AC-05-24); the server clears
+  // the stored flag on that visit, so the next shell render agrees.
+  const openTab = TABS.find((t) => isTabSelected(pathname, t.href))?.id;
+  const [opened, setOpened] = useState<readonly TabId[]>([]);
+  if (openTab && !opened.includes(openTab)) setOpened([...opened, openTab]);
+  const badged = [
+    ...stored.filter((id) => id !== openTab && !opened.includes(id)),
+    ...live.filter((id) => id !== openTab),
+  ];
   return (
     <nav
       aria-label="Tabs"
