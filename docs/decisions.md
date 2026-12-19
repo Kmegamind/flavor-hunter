@@ -126,6 +126,7 @@ Do not re-open a decision without the owner. Open questions are listed at the en
 | 2026-12-19 | CI and the weekly run use `flavor-pipeline all`; Dagster is for viewing and running by hand. Open decision 3 stays open (PR #178, #59). | Recommended default in the PR; accepted by the owner at the Sprint 1–3 close. |
 | 2026-12-19 | No chili term list is added to `ingredient_lexicon.json` for now; warn checks keep using the audit's chili patterns (PR #163, #26). | Recommended default in the PR; accepted by the owner at the Sprint 1–3 close. |
 | 2026-12-19 | The four catalog label review candidates (`SEA-TH-038/ref`, `EA-JP-043/ref`, `ME-TR-036/ref`, `SEU-FR-039/ref`) are checked during human validation; all are hidden from the rule's users either way (PR #131, #128). | Recommended default in the PR; accepted by the owner at the Sprint 1–3 close. |
+| 2026-12-19 | Diet tags that fit a rule say "No dairy", "No peanuts", "No tree nuts" and so on, never "...-free"; Vegetarian, Vegan, Halal and "No pork" keep their words. AC-07-14's example and DESIGN 5.6 updated. | For an allergy, "Peanut-free" reads as the allergen-free guarantee AC-07-15 forbids; "No peanuts" describes the recipe only. Owner choice (A) on PR for #65. |
 
 ## Open (decide in the named step/session)
 1. ~~Which of the 17 flavour dimensions to keep (S2 audit).~~ Decided by the owner on 2026-12-18: see the ranking-weights row (PRs #149, #153).
