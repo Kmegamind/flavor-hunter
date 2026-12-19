@@ -133,16 +133,18 @@ describe("swipeView", () => {
         total: 2,
         swiped: 1,
         canUndo: true,
+        firstVisit: true,
       },
       dishes,
       places,
     );
-    expect(view).toMatchObject({ kind: "batch", batchId: "b", total: 2, swiped: 1, canUndo: true });
+    expect(view).toMatchObject({ kind: "batch", batchId: "b", total: 2, swiped: 1, canUndo: true, firstVisit: true });
     expect(view.kind === "batch" && view.cards.map((c) => c.card.name)).toEqual(["Test rice", "Test cake"]);
   });
 
   it("passes the end states through", () => {
     expect(swipeView({ kind: "out_of_cards" }, dishes, places)).toEqual({ kind: "out_of_cards" });
+    expect(swipeView({ kind: "rules_empty" }, dishes, places)).toEqual({ kind: "rules_empty" });
     expect(
       swipeView(
         { kind: "applied", batchId: "b", refresh: { snapshotId: "s", steady: true, changedDims: [] } },
