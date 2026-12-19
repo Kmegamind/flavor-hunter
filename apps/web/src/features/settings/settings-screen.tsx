@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 
 import { ListRow, ListSection, ToastProvider, useToast } from "../../ui";
 
-import { ACCOUNT_HREF, MY_TASTE_HREF, PushedNavBar } from "./nav";
+import { ACCOUNT_HREF, MY_TASTE_HREF, PRIVACY_HREF, PushedNavBar } from "./nav";
 
 export type SaveDisplayName = (
   name: string,
@@ -15,8 +15,8 @@ export const NAME_SAVE_FAILED_TOAST = "Couldn't save your name. Try again.";
 
 /**
  * Settings (issue #92; feature 05 AC-05-23; DESIGN 6.9), pushed from My Taste. Groups: Name (a text field that saves
- * on blur, toast "Saved."); Account and Privacy; Start over; Delete account. Privacy (AC-09-16), Start over (issue 105)
- * and Delete account (issue 106) are built by their own issues: their rows are inert placeholders here.
+ * on blur, toast "Saved."); Account and Privacy (AC-09-16, issue 104); Start over; Delete account. Start over
+ * (issue 105) and Delete account (issue 106) are built by their own issues: their rows are inert placeholders here.
  */
 export function SettingsScreen(props: { initialName: string | null; save: SaveDisplayName }) {
   return (
@@ -73,7 +73,7 @@ function SettingsBody({ initialName, save }: { initialName: string | null; save:
 
         <ListSection>
           <ListRow title="Account" href={ACCOUNT_HREF} trailing="chevron" />
-          <ListRow title="Privacy" />
+          <ListRow title="Privacy" href={PRIVACY_HREF} trailing="chevron" />
         </ListSection>
 
         <ListSection>

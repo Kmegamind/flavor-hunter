@@ -28,7 +28,7 @@ describe("Settings screen (AC-05-23)", () => {
     expect(screen.getByRole("link", { name: /My Taste/ }).getAttribute("href")).toBe("/my-taste");
     expect((nameField() as HTMLInputElement).value).toBe("Ana");
     expect(screen.getByRole("link", { name: /Account/ }).getAttribute("href")).toBe("/settings/account");
-    expect(screen.getByText("Privacy")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Privacy/ }).getAttribute("href")).toBe("/privacy?from=settings");
     expect(screen.getByText("Start over")).toBeTruthy();
     expect(screen.getByText("Delete account")).toBeTruthy();
   });
