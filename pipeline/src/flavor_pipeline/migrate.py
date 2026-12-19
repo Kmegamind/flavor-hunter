@@ -63,6 +63,14 @@ def applied_versions(conn: psycopg.Connection) -> set[str]:
     return {r[0] for r in conn.execute("select version from supabase_migrations.schema_migrations")}
 
 
+def pending_migrations(url: str, folder: Path = MIGRATIONS_DIR) -> list[Migration]:
+    """Migration files not yet recorded in the database, oldest first. Read-only: creates nothing."""
+    migrations = find_migrations(folder)
+    with psycopg.connect(url) as conn:
+        applied = applied_versions(conn)
+    return [m for m in migrations if m.version not in applied]
+
+
 def migrate(url: str, folder: Path = MIGRATIONS_DIR) -> list[Migration]:
     """Apply pending migrations; return the ones applied (empty list = database already up to date)."""
     migrations = find_migrations(folder)

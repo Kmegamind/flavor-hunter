@@ -4,13 +4,27 @@
 // and replace everything below the `import "server-only"` line with its output.
 import "server-only";
 
-export type Json =string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
   
   "public": {
           Tables: {
-            "ai_calls": {
+            "ai_cache": {
+                  Row: {
+                    "created_at": string,"expires_at": string,"key_hash": string,"kind": string,"model": string,"output": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"expires_at": string,"key_hash": string,"kind": string,"model": string,"output": NonNullable<Json>
+                  }
+                  Update: {
+                    "created_at"?: string,"expires_at"?: string,"key_hash"?: string,"kind"?: string,"model"?: string,"output"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"ai_calls": {
                   Row: {
                     "cached": boolean,"created_at": string,"id": number,"kind": string,"latency_ms": number,"model": string,"outcome": string,"tokens_in": number | null,"tokens_out": number | null,"user_id": string
                   }
@@ -20,6 +34,20 @@ export type Database = {
                   }
                   Update: {
                     "cached"?: boolean,"created_at"?: string,"id"?: never,"kind"?: string,"latency_ms"?: number,"model"?: string,"outcome"?: string,"tokens_in"?: number | null,"tokens_out"?: number | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"ai_user_cache": {
+                  Row: {
+                    "created_at": string,"expires_at": string,"key_hash": string,"kind": string,"model": string,"output": NonNullable<Json>,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"expires_at": string,"key_hash": string,"kind": string,"model": string,"output": NonNullable<Json>,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"expires_at"?: string,"key_hash"?: string,"kind"?: string,"model"?: string,"output"?: NonNullable<Json>,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -34,6 +62,154 @@ export type Database = {
                   }
                   Update: {
                     "app_version"?: string,"client_ts"?: string | null,"engine_version"?: string | null,"event_id"?: string,"event_name"?: string,"props"?: NonNullable<Json>,"server_ts"?: string,"session_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"custom_dishes": {
+                  Row: {
+                    "country_code": string | null,"created_at": string,"description": string | null,"flavour": NonNullable<Json>,"flavour_grammar": NonNullable<Json>,"id": string,"name": string,"native_language": string | null,"native_name": string | null,"source": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "country_code"?: string | null,"created_at"?: string,"description"?: string | null,"flavour": NonNullable<Json>,"flavour_grammar": NonNullable<Json>,"id"?: string,"name": string,"native_language"?: string | null,"native_name"?: string | null,"source"?: string,"user_id": string
+                  }
+                  Update: {
+                    "country_code"?: string | null,"created_at"?: string,"description"?: string | null,"flavour"?: NonNullable<Json>,"flavour_grammar"?: NonNullable<Json>,"id"?: string,"name"?: string,"native_language"?: string | null,"native_name"?: string | null,"source"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"dish_aliases": {
+                  Row: {
+                    "alias": string,"alias_norm": string,"dish_id": string,"external_id": string,"is_displayable": boolean,"language": string | null,"licence": string,"match_tier": string,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alias": string,"alias_norm": string,"dish_id": string,"external_id": string,"is_displayable": boolean,"language"?: string | null,"licence": string,"match_tier": string,"source": string
+                  }
+                  Update: {
+                    "alias"?: string,"alias_norm"?: string,"dish_id"?: string,"external_id"?: string,"is_displayable"?: boolean,"language"?: string | null,"licence"?: string,"match_tier"?: string,"source"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dish_aliases_dish_id_fkey"
+      columns: ["dish_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["dish_id"]
+    }
+                  ]
+                },"dish_dietary": {
+                  Row: {
+                    "derived_from": string,"dish_id": string,"hidden_ingredient_risks": string | null,"labelled_status": Database["public"]['Enums']["dietary_status"],"rule": string,"status": Database["public"]['Enums']["dietary_status"],"status_source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "derived_from": string,"dish_id": string,"hidden_ingredient_risks"?: string | null,"labelled_status": Database["public"]['Enums']["dietary_status"],"rule": string,"status": Database["public"]['Enums']["dietary_status"],"status_source": string
+                  }
+                  Update: {
+                    "derived_from"?: string,"dish_id"?: string,"hidden_ingredient_risks"?: string | null,"labelled_status"?: Database["public"]['Enums']["dietary_status"],"rule"?: string,"status"?: Database["public"]['Enums']["dietary_status"],"status_source"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dish_dietary_dish_id_fkey"
+      columns: ["dish_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["dish_id"]
+    }
+                  ]
+                },"dish_external_refs": {
+                  Row: {
+                    "country_agree": string,"dish_id": string,"enwiki_url": string | null,"external_id": string,"external_name": string,"external_url": string | null,"is_best_for_dish": boolean,"is_best_for_external": boolean,"licence": string,"matcher_version": string,"ref_key": string,"score": number,"source": string,"tier": string,"tier_rank": number,"via": string,"wd_sitelinks": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "country_agree": string,"dish_id": string,"enwiki_url"?: string | null,"external_id": string,"external_name": string,"external_url"?: string | null,"is_best_for_dish": boolean,"is_best_for_external": boolean,"licence": string,"matcher_version": string,"ref_key": string,"score": number,"source": string,"tier": string,"tier_rank": number,"via": string,"wd_sitelinks"?: number | null
+                  }
+                  Update: {
+                    "country_agree"?: string,"dish_id"?: string,"enwiki_url"?: string | null,"external_id"?: string,"external_name"?: string,"external_url"?: string | null,"is_best_for_dish"?: boolean,"is_best_for_external"?: boolean,"licence"?: string,"matcher_version"?: string,"ref_key"?: string,"score"?: number,"source"?: string,"tier"?: string,"tier_rank"?: number,"via"?: string,"wd_sitelinks"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dish_external_refs_dish_id_fkey"
+      columns: ["dish_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["dish_id"]
+    }
+                  ]
+                },"dish_ingredients": {
+                  Row: {
+                    "dish_id": string,"drives": (string)[],"ingredient": string,"ingredient_norm": string,"is_optional": boolean,"position": number,"prominence": number | null,"tier": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dish_id": string,"drives": (string)[],"ingredient": string,"ingredient_norm": string,"is_optional": boolean,"position": number,"prominence"?: number | null,"tier": string
+                  }
+                  Update: {
+                    "dish_id"?: string,"drives"?: (string)[],"ingredient"?: string,"ingredient_norm"?: string,"is_optional"?: boolean,"position"?: number,"prominence"?: number | null,"tier"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dish_ingredients_dish_id_fkey"
+      columns: ["dish_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["dish_id"]
+    }
+                  ]
+                },"dish_search_names": {
+                  Row: {
+                    "dish_id": string,"kind": string,"lang": string | null,"name": string,"name_norm": string,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dish_id": string,"kind": string,"lang"?: string | null,"name": string,"name_norm": string,"source": string
+                  }
+                  Update: {
+                    "dish_id"?: string,"kind"?: string,"lang"?: string | null,"name"?: string,"name_norm"?: string,"source"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dish_search_names_dish_id_fkey"
+      columns: ["dish_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["dish_id"]
+    }
+                  ]
+                },"dishes": {
+                  Row: {
+                    "adhesiveness_viscosity": number,"allium_pungent": number,"batch": string | null,"bitter": number,"canonical_name": string,"catalog_source": string,"chili_heat": number,"concept_id": string,"country_code": string | null,"course_group": string,"dish_id": string,"eat_out_us": number | null,"eat_out_us_source": string,"eat_out_us_version": string | null,"elasticity": number,"flavour_grammar": NonNullable<Json>,"fracturability": number,"funky_ferment": number,"hardness": number,"herbaceous_green": number,"hidden_ingredient_risks": string | null,"home_make_difficulty": number | null,"home_make_difficulty_source": string,"home_make_difficulty_version": string | null,"is_eligible_after_consensus": boolean,"is_gated": boolean,"label_version": string,"make_time_min": number | null,"make_time_min_source": string,"make_time_min_version": string | null,"meal_role": string,"name_norm": string,"native_name_candidates": NonNullable<Json>,"numbing_ingredients": (string)[],"numbing_is_optional": boolean,"numbing_level": number,"numbing_level_source": string,"numbing_level_version": string,"rating_source": string,"region": string,"richness": number,"salty": number,"serving_temp": number,"sour_citrus": number,"sour_ferment": number,"source": string,"subregion": string | null,"sweet": number,"umami": number,"variant_label": string | null,"warm_earthy_spice": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adhesiveness_viscosity": number,"allium_pungent": number,"batch"?: string | null,"bitter": number,"canonical_name": string,"catalog_source": string,"chili_heat": number,"concept_id": string,"country_code"?: string | null,"course_group": string,"dish_id": string,"eat_out_us"?: number | null,"eat_out_us_source": string,"eat_out_us_version"?: string | null,"elasticity": number,"flavour_grammar": NonNullable<Json>,"fracturability": number,"funky_ferment": number,"hardness": number,"herbaceous_green": number,"hidden_ingredient_risks"?: string | null,"home_make_difficulty"?: number | null,"home_make_difficulty_source": string,"home_make_difficulty_version"?: string | null,"is_eligible_after_consensus": boolean,"is_gated": boolean,"label_version": string,"make_time_min"?: number | null,"make_time_min_source": string,"make_time_min_version"?: string | null,"meal_role": string,"name_norm": string,"native_name_candidates": NonNullable<Json>,"numbing_ingredients": (string)[],"numbing_is_optional": boolean,"numbing_level": number,"numbing_level_source": string,"numbing_level_version": string,"rating_source": string,"region": string,"richness": number,"salty": number,"serving_temp": number,"sour_citrus": number,"sour_ferment": number,"source": string,"subregion"?: string | null,"sweet": number,"umami": number,"variant_label"?: string | null,"warm_earthy_spice": number
+                  }
+                  Update: {
+                    "adhesiveness_viscosity"?: number,"allium_pungent"?: number,"batch"?: string | null,"bitter"?: number,"canonical_name"?: string,"catalog_source"?: string,"chili_heat"?: number,"concept_id"?: string,"country_code"?: string | null,"course_group"?: string,"dish_id"?: string,"eat_out_us"?: number | null,"eat_out_us_source"?: string,"eat_out_us_version"?: string | null,"elasticity"?: number,"flavour_grammar"?: NonNullable<Json>,"fracturability"?: number,"funky_ferment"?: number,"hardness"?: number,"herbaceous_green"?: number,"hidden_ingredient_risks"?: string | null,"home_make_difficulty"?: number | null,"home_make_difficulty_source"?: string,"home_make_difficulty_version"?: string | null,"is_eligible_after_consensus"?: boolean,"is_gated"?: boolean,"label_version"?: string,"make_time_min"?: number | null,"make_time_min_source"?: string,"make_time_min_version"?: string | null,"meal_role"?: string,"name_norm"?: string,"native_name_candidates"?: NonNullable<Json>,"numbing_ingredients"?: (string)[],"numbing_is_optional"?: boolean,"numbing_level"?: number,"numbing_level_source"?: string,"numbing_level_version"?: string,"rating_source"?: string,"region"?: string,"richness"?: number,"salty"?: number,"serving_temp"?: number,"sour_citrus"?: number,"sour_ferment"?: number,"source"?: string,"subregion"?: string | null,"sweet"?: number,"umami"?: number,"variant_label"?: string | null,"warm_earthy_spice"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dishes_country_code_fkey"
+      columns: ["country_code"]
+isOneToOne: false
+      referencedRelation: "places"
+      referencedColumns: ["iso2"]
+    }
+                  ]
+                },"engine_config": {
+                  Row: {
+                    "config": NonNullable<Json>,"created_at": string,"is_active": boolean,"version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "config": NonNullable<Json>,"created_at"?: string,"is_active"?: boolean,"version": string
+                  }
+                  Update: {
+                    "config"?: NonNullable<Json>,"created_at"?: string,"is_active"?: boolean,"version"?: string
                   }
                   Relationships: [
                     
@@ -72,6 +248,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"places": {
+                  Row: {
+                    "alt_names": (string)[],"cuisine_region": string | null,"display_name": string,"display_name_source": string,"flag_emoji": string | null,"iso2": string,"n_catalog_dishes": number,"n_catalog_mains": number,"n_wc_dishes": number | null,"n_wd_items": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alt_names": (string)[],"cuisine_region"?: string | null,"display_name": string,"display_name_source": string,"flag_emoji"?: string | null,"iso2": string,"n_catalog_dishes": number,"n_catalog_mains": number,"n_wc_dishes"?: number | null,"n_wd_items"?: number | null
+                  }
+                  Update: {
+                    "alt_names"?: (string)[],"cuisine_region"?: string | null,"display_name"?: string,"display_name_source"?: string,"flag_emoji"?: string | null,"iso2"?: string,"n_catalog_dishes"?: number,"n_catalog_mains"?: number,"n_wc_dishes"?: number | null,"n_wd_items"?: number | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"display_name": string | null,"my_taste_badge": boolean,"onboarding_completed_at": string | null,"onboarding_step": number,"user_id": string
@@ -85,6 +275,94 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"region_priors": {
+                  Row: {
+                    "dimension": string,"meal_group": string,"n_prior_dishes": number,"n_region_dishes": number,"parent_region": string,"prior_level": string,"prior_mean": number | null,"prior_sd": number | null,"region": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dimension": string,"meal_group": string,"n_prior_dishes": number,"n_region_dishes": number,"parent_region": string,"prior_level": string,"prior_mean"?: number | null,"prior_sd"?: number | null,"region": string
+                  }
+                  Update: {
+                    "dimension"?: string,"meal_group"?: string,"n_prior_dishes"?: number,"n_region_dishes"?: number,"parent_region"?: string,"prior_level"?: string,"prior_mean"?: number | null,"prior_sd"?: number | null,"region"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"study_annotations": {
+                  Row: {
+                    "created_at": string,"dimension": string,"dish_id": string,"note": string | null,"study_id": string,"sure": number | null,"value": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dimension": string,"dish_id": string,"note"?: string | null,"study_id": string,"sure"?: number | null,"value": number
+                  }
+                  Update: {
+                    "created_at"?: string,"dimension"?: string,"dish_id"?: string,"note"?: string | null,"study_id"?: string,"sure"?: number | null,"value"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_annotations_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
+                  ]
+                },"study_events": {
+                  Row: {
+                    "app_version": string,"client_ts": string | null,"engine_version": string | null,"event_id": string,"event_name": string,"props": NonNullable<Json>,"server_ts": string,"session_id": string,"study_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version": string,"client_ts"?: string | null,"engine_version"?: string | null,"event_id"?: string,"event_name": string,"props"?: NonNullable<Json>,"server_ts"?: string,"session_id": string,"study_id": string
+                  }
+                  Update: {
+                    "app_version"?: string,"client_ts"?: string | null,"engine_version"?: string | null,"event_id"?: string,"event_name"?: string,"props"?: NonNullable<Json>,"server_ts"?: string,"session_id"?: string,"study_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_events_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
+                  ]
+                },"study_participants": {
+                  Row: {
+                    "consent_at": string,"study_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consent_at"?: string,"study_id"?: string
+                  }
+                  Update: {
+                    "consent_at"?: string,"study_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"study_ratings": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"eaten": boolean,"rating": string | null,"study_id": string,"would_try": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"eaten": boolean,"rating"?: string | null,"study_id": string,"would_try"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"eaten"?: boolean,"rating"?: string | null,"study_id"?: string,"would_try"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_ratings_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
                   ]
                 },"swaps": {
                   Row: {
@@ -140,6 +418,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"taste_profile_snapshots": {
+                  Row: {
+                    "created_at": string,"engine_version": string,"id": string,"snapshot": NonNullable<Json>,"trigger": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"engine_version": string,"id"?: string,"snapshot": NonNullable<Json>,"trigger": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"engine_version"?: string,"id"?: string,"snapshot"?: NonNullable<Json>,"trigger"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"today_sessions": {
                   Row: {
                     "created_at": string,"hunger": string,"id": string,"is_refresh": boolean,"mode": string,"picks": NonNullable<Json>,"user_id": string
@@ -150,6 +442,96 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"hunger"?: string,"id"?: string,"is_refresh"?: boolean,"mode"?: string,"picks"?: NonNullable<Json>,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_favourites": {
+                  Row: {
+                    "created_at": string,"custom_dish_id": string | null,"dish_id": string | null,"position": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"custom_dish_id"?: string | null,"dish_id"?: string | null,"position": number,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"custom_dish_id"?: string | null,"dish_id"?: string | null,"position"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "user_favourites_custom_dish_fkey"
+      columns: ["user_id","custom_dish_id"]
+isOneToOne: true
+      referencedRelation: "custom_dishes"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"user_heat": {
+                  Row: {
+                    "heat_changed_at": string | null,"level": number,"numbing": number,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "heat_changed_at"?: string | null,"level"?: number,"numbing"?: number,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "heat_changed_at"?: string | null,"level"?: number,"numbing"?: number,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_homes": {
+                  Row: {
+                    "created_at": string,"place_code": string,"position": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"place_code": string,"position": number,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"place_code"?: string,"position"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_rules": {
+                  Row: {
+                    "dairy_free": boolean,"egg_free": boolean,"fish_free": boolean,"gluten_free": boolean,"halal": boolean,"peanut_free": boolean,"pork_free": boolean,"sesame_free": boolean,"shellfish_free": boolean,"soy_free": boolean,"tree_nut_free": boolean,"updated_at": string,"user_id": string,"vegan": boolean,"vegetarian": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dairy_free"?: boolean,"egg_free"?: boolean,"fish_free"?: boolean,"gluten_free"?: boolean,"halal"?: boolean,"peanut_free"?: boolean,"pork_free"?: boolean,"sesame_free"?: boolean,"shellfish_free"?: boolean,"soy_free"?: boolean,"tree_nut_free"?: boolean,"updated_at"?: string,"user_id": string,"vegan"?: boolean,"vegetarian"?: boolean
+                  }
+                  Update: {
+                    "dairy_free"?: boolean,"egg_free"?: boolean,"fish_free"?: boolean,"gluten_free"?: boolean,"halal"?: boolean,"peanut_free"?: boolean,"pork_free"?: boolean,"sesame_free"?: boolean,"shellfish_free"?: boolean,"soy_free"?: boolean,"tree_nut_free"?: boolean,"updated_at"?: string,"user_id"?: string,"vegan"?: boolean,"vegetarian"?: boolean
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_signals": {
+                  Row: {
+                    "created_at": string,"dimension": string | null,"dish_id": string,"id": string,"kind": string,"source": string,"undone_at": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dimension"?: string | null,"dish_id": string,"id"?: string,"kind": string,"source": string,"undone_at"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dimension"?: string | null,"dish_id"?: string,"id"?: string,"kind"?: string,"source"?: string,"undone_at"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_skip_terms": {
+                  Row: {
+                    "created_at": string,"term": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"term": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"term"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -168,7 +550,9 @@ isOneToOne: false
                 }
           }
           Functions: {
-            [_ in never]: never
+            "apply_swipe_batch":
+{ Args: { "p_batch_id": string,"p_engine_version": string,"p_signals": Json,"p_snapshot": Json }; Returns: string
+                           }
           }
           Enums: {
             "dietary_status": "not_compatible"|"variant_only"|"unknown"|"omit_on_request"|"compatible"

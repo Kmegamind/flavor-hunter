@@ -279,8 +279,35 @@ describe("ambiguous and not found (AC-08-09)", () => {
   });
 });
 
+describe("shared cache key (AC-08-06)", () => {
+  const keyOf = async (body: unknown, homes = ["JP"]) => {
+    ai.mockClear();
+    aiReturns({ status: "not_found", dish: null, candidates: [] });
+    await lookupResponse(post(body), deps({ homes: async () => homes }));
+    return (ai.mock.calls[0][0] as AiRequest<LookupOutput>).cache?.key;
+  };
+
+  it("caches by the normalised text, so the same dish typed differently shares one entry", async () => {
+    const a = await keyOf({ text: "  Oyakodon " });
+    expect(a).toBeDefined();
+    expect(await keyOf({ text: "oyakodon" })).toEqual(a);
+    expect(await keyOf({ text: "katsudon" })).not.toEqual(a);
+  });
+
+  it("keeps a picked candidate and the home-place hint in the key (they change the answer)", async () => {
+    const plain = await keyOf({ text: "rice" });
+    expect(await keyOf({ text: "rice", pick: { name: "Oyakodon", countryCode: "JP" } })).not.toEqual(plain);
+    expect(await keyOf({ text: "rice" }, ["NL"])).not.toEqual(plain);
+    expect(await keyOf({ text: "rice" }, ["NL", "JP"])).toEqual(await keyOf({ text: "rice" }, ["JP", "NL"]));
+  });
+
+  it("never puts the user id in the key", async () => {
+    expect(JSON.stringify(await keyOf({ text: "oyakodon" })).includes(USER)).toBe(false);
+  });
+});
+
 describe("AI failures", () => {
-  it.each(["timeout", "invalid", "error"] as const)("a %s call answers error and logs it", async (outcome) => {
+  it.each(["timeout", "invalid", "error", "rate_limited"] as const)("a %s call answers error and logs it", async (outcome) => {
     ai.mockResolvedValue({ ok: false, outcome, data: { status: "not_found", dish: null, candidates: [] } });
     const res = await lookupResponse(post({ text: "oyakodon" }), deps());
     expect(res.status).toBe(200);

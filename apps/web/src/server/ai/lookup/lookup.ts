@@ -283,6 +283,15 @@ export async function lookupResponse(request: Request, deps: LookupDeps): Promis
     context,
     schema: LOOKUP_SCHEMA,
     fallback: NOT_FOUND,
+    // Shared across users (AC-08-06): the answer depends on the normalised text, the picked candidate and the
+    // home-place hint, never on who asked. The key holds no user id.
+    cache: {
+      key: {
+        text: norm(input.text),
+        pick: input.pick ? { name: norm(input.pick.name), countryCode: input.pick.countryCode } : null,
+        homes: [...new Set(homes)].sort(),
+      },
+    },
   });
   if (result.outcome === "unauthenticated") return json({ error: "unauthorized" }, 401);
   if (!result.ok) return finish("error", {});

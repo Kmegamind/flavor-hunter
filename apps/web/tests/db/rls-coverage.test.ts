@@ -2,6 +2,10 @@
  * AC-09-07: every table holding user data has row level security with owner-only policies for select, insert,
  * update and delete, a `fh:user_data reset=...` comment, and a user_id that cascades from auth.users.
  * User tables are discovered from the catalog, so a new migration is checked without editing this file.
+ *
+ * Study tables (issue #77, comment `fh:study`) hold rating-study rows of raters without an app account. They are
+ * server-only: row level security on, no policies, no privileges for anon or authenticated (only the service role
+ * on the server reads and writes them), and no user_id column. findStudyViolations checks exactly that.
  * Runs against the local Supabase stack (see helpers.ts); skipped without one unless FH_REQUIRE_SUPABASE_TESTS=1.
  */
 import type pg from "pg";
@@ -9,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   connectDb,
+  MANAGED_SCHEMAS,
   discoverUserTables,
   findRlsViolations,
   hasStack,
@@ -16,6 +21,72 @@ import {
   required,
   USER_TABLE_FIXTURES,
 } from "./helpers";
+
+const STUDY_COMMENT = /\bfh:study\b/;
+const CLIENT_ROLES = ["anon", "authenticated"] as const;
+const TABLE_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"] as const;
+
+/** Every ordinary or partitioned table outside the managed schemas whose comment contains `fh:study`, sorted. */
+async function discoverStudyTables(db: pg.ClientBase): Promise<string[]> {
+  const { rows } = await db.query<{ qualified: string }>(
+    `select n.nspname || '.' || c.relname as qualified
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where c.relkind in ('r', 'p')
+        and n.nspname <> all ($1::text[]) and n.nspname not like 'pg\\_%'
+        and obj_description(c.oid, 'pg_class') ~ '\\mfh:study\\M'
+      order by 1`,
+    [MANAGED_SCHEMAS],
+  );
+  return rows.map((r) => r.qualified);
+}
+
+/**
+ * Every way the study tables break the server-only rules, one message per problem ("schema.table: ..."). Empty
+ * means every `fh:study` table is closed to the browser roles. Reads the catalog through `db`, so a caller can test
+ * it inside a transaction it rolls back.
+ */
+async function findStudyViolations(db: pg.ClientBase): Promise<string[]> {
+  const problems: string[] = [];
+  for (const qualified of await discoverStudyTables(db)) {
+    const p = (msg: string) => problems.push(`${qualified}: ${msg}`);
+    const {
+      rows: [info],
+    } = await db.query<{ rls: boolean; has_user_id: boolean }>(
+      `select c.relrowsecurity as rls,
+              exists (select 1 from pg_attribute a
+                       where a.attrelid = c.oid and a.attname = 'user_id' and not a.attisdropped) as has_user_id
+         from pg_class c where c.oid = $1::regclass`,
+      [qualified],
+    );
+    if (!info.rls) p("row level security is not enabled");
+    if (info.has_user_id) p("a study table must not point at an app account (user_id column)");
+
+    const { rows: policies } = await db.query<{ policyname: string; cmd: string }>(
+      `select policyname, cmd from pg_policies where schemaname || '.' || tablename = $1 order by policyname`,
+      [qualified],
+    );
+    for (const pol of policies) p(`policy "${pol.policyname}" (${pol.cmd}): study tables have no policies`);
+
+    for (const role of CLIENT_ROLES) {
+      const { rows } = await db.query<{ privilege: string }>(
+        `select pr.privilege from unnest($3::text[]) as pr(privilege)
+          where has_table_privilege($1, $2::regclass, pr.privilege) order by 1`,
+        [role, qualified, TABLE_PRIVILEGES],
+      );
+      if (rows.length > 0) p(`${role} has ${rows.map((r) => r.privilege).join(", ")}; expected no privileges`);
+      const {
+        rows: [col],
+      } = await db.query<{ any: boolean }>(
+        `select has_any_column_privilege($1, $2::regclass, 'SELECT')
+             or has_any_column_privilege($1, $2::regclass, 'INSERT')
+             or has_any_column_privilege($1, $2::regclass, 'UPDATE') as any`,
+        [role, qualified],
+      );
+      if (rows.length === 0 && col.any) p(`${role} has column privileges; expected none`);
+    }
+  }
+  return problems;
+}
 
 describe("isLocalUrl", () => {
   it.each(["http://127.0.0.1:54321", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"])(
@@ -131,6 +202,95 @@ describe("RLS coverage of user tables", () => {
           create policy d on public.fh_probe_ok for delete to authenticated using ((select auth.uid()) = user_id);
         `);
         expect(v.filter((m) => m.startsWith("public.fh_probe_ok: "))).toEqual([]);
+      });
+    });
+  });
+});
+
+describe("study tables are server-only (fh:study)", () => {
+  describe.runIf(hasStack)("on the local stack", () => {
+    let db: pg.Client;
+    beforeAll(async () => {
+      db = await connectDb();
+    });
+    afterAll(async () => {
+      await db?.end();
+    });
+
+    it("discovers the rating-study tables", async () => {
+      expect(await discoverStudyTables(db)).toEqual(
+        expect.arrayContaining([
+          "public.study_annotations",
+          "public.study_events",
+          "public.study_participants",
+          "public.study_ratings",
+        ]),
+      );
+    });
+
+    it("every study table has RLS on, no policies, no client privileges and no user_id", async () => {
+      expect(await findStudyViolations(db)).toEqual([]);
+    });
+
+    it("comments the study tables with fh:study", async () => {
+      const { rows } = await db.query<{ comment: string | null }>(
+        "select obj_description('public.study_participants'::regclass, 'pg_class') as comment",
+      );
+      expect(rows[0].comment).toMatch(STUDY_COMMENT);
+    });
+
+    describe("catches broken tables (created in a transaction that is rolled back)", () => {
+      async function violationsWith(ddl: string): Promise<string[]> {
+        await db.query("begin");
+        try {
+          await db.query(ddl);
+          return await findStudyViolations(db);
+        } finally {
+          await db.query("rollback");
+        }
+      }
+      const mine = (v: string[], table: string) => v.filter((m) => m.startsWith(`public.${table}: `));
+
+      it("a study table with RLS off, a policy, client grants and a user_id", async () => {
+        const v = await violationsWith(`
+          create table public.fh_probe_study (id int, user_id uuid);
+          comment on table public.fh_probe_study is 'fh:study';
+          create policy anon_read on public.fh_probe_study for select to anon using (true);
+          grant select, insert on public.fh_probe_study to anon;
+          grant select on public.fh_probe_study to authenticated;
+        `);
+        expect(mine(v, "fh_probe_study")).toEqual(
+          expect.arrayContaining([
+            "public.fh_probe_study: row level security is not enabled",
+            "public.fh_probe_study: a study table must not point at an app account (user_id column)",
+            'public.fh_probe_study: policy "anon_read" (SELECT): study tables have no policies',
+            expect.stringMatching(/^public\.fh_probe_study: anon has .*INSERT.*SELECT.*; expected no privileges$/),
+            expect.stringMatching(/^public\.fh_probe_study: authenticated has .*SELECT.*; expected no privileges$/),
+          ]),
+        );
+      });
+
+      it("a column grant to a client role", async () => {
+        const v = await violationsWith(`
+          create table public.fh_probe_study_col (id int);
+          comment on table public.fh_probe_study_col is 'fh:study';
+          alter table public.fh_probe_study_col enable row level security;
+          revoke all on public.fh_probe_study_col from anon, authenticated;
+          grant select (id) on public.fh_probe_study_col to authenticated;
+        `);
+        expect(mine(v, "fh_probe_study_col")).toEqual([
+          "public.fh_probe_study_col: authenticated has column privileges; expected none",
+        ]);
+      });
+
+      it("a correct study table produces no messages", async () => {
+        const v = await violationsWith(`
+          create table public.fh_probe_study_ok (id int);
+          comment on table public.fh_probe_study_ok is 'Probe. fh:study';
+          alter table public.fh_probe_study_ok enable row level security;
+          revoke all on public.fh_probe_study_ok from anon, authenticated;
+        `);
+        expect(mine(v, "fh_probe_study_ok")).toEqual([]);
       });
     });
   });

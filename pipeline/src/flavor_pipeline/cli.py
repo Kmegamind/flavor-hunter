@@ -47,6 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--refresh", action="store_true", help="re-download even if raw files exist")
         p.add_argument("--offline", action="store_true", help="never use the network; fail if files missing")
     p_all.add_argument("--skip-fetch", action="store_true", help="build staging from raw files on disk (= stage)")
+    p_all.add_argument("--no-migrate", action="store_true",
+                       help="never change the schema: before any step, stop (writing nothing) if a migration "
+                            "file is not yet applied to the database (the weekly run uses this)")
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
@@ -93,6 +96,21 @@ def _migrate(url: str) -> None:
     print(f"migrate ({redact(url)}): {len(done)} applied, {len(find_migrations()) - len(done)} already applied")
     for m in done:
         print(f"  applied {m.path.name}")
+
+
+def _require_no_pending_migrations(url: str) -> None:
+    """`all --no-migrate` (owner decision 2026-12-19): the scheduled run refreshes data only and never changes
+    the schema, so a migration file the database has not recorded stops the run before any write."""
+    from flavor_pipeline import migrate as mig
+
+    pending = mig.pending_migrations(url)
+    if pending:
+        names = ", ".join(m.path.name for m in pending)
+        raise mig.MigrationError(
+            f"{len(pending)} migration(s) pending on the database and --no-migrate is set: {names}. "
+            "Nothing was written. Apply them with an owner-approved manual run (`flavor-pipeline migrate`), "
+            "then re-run.")
+    print("migrations: every file in supabase/migrations/ is already applied")
 
 
 def _load(url: str, cfg: Config) -> None:
@@ -173,12 +191,17 @@ def main(argv: list[str] | None = None) -> int:
         # all: every layer, every dbt test, both reports, the mart exports and publish; no manual step (AC-11-01)
         from flavor_pipeline import report as rpt
 
+        if args.no_migrate:
+            _require_no_pending_migrations(url)
         print("== 1/6 fetch + stage")
         if not _stage(cfg, args, skip_fetch=args.skip_fetch):
             print("stopped before the database: staging is incomplete (see the errors above)")
             return 1
-        print("== 2/6 migrate")
-        _migrate(url)
+        if args.no_migrate:
+            print("== 2/6 migrate: skipped (--no-migrate; every migration is already applied)")
+        else:
+            print("== 2/6 migrate")
+            _migrate(url)
         print("== 3/6 load")
         _load(url, cfg)
         print("== 4/6 dbt build")
