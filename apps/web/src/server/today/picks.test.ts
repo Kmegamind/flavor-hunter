@@ -10,6 +10,7 @@ vi.mock("server-only", () => ({}));
 
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
+import { flavour } from "../../engine/profile/test-fixtures";
 import { DIETARY_RULES, type Dish, type UserRules } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import type { EligibilityDeps } from "../eligibility/service";
@@ -400,5 +401,35 @@ describe("todayPicksResponse", () => {
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret");
     errors.mockRestore();
+  });
+});
+
+describe("buildTodayPicks: swap chips on each card (issue #84, AC-02-20)", () => {
+  it("offers a chip only when an eligible, clearly different dish exists for it", async () => {
+    const plain = mains("D", 10, { flavour: flavour({ chili_heat: 0.5 }) });
+    const hot = dish("HOT", { flavour: flavour({ chili_heat: 0.9 }) });
+    const { deps } = fakeDeps([...plain, hot]);
+    const r = await buildTodayPicks(USER, request(), deps);
+    expect(r.picks).toHaveLength(6);
+    const kinds = (p: (typeof r.picks)[number]) => (p.swaps ?? []).map((c) => c.kind);
+    const hotCard = r.picks.find((p) => p.dish.dishId === "HOT/ref");
+    if (hotCard) {
+      // HOT is on the board: its card can go milder, and no other card can go spicier.
+      expect(kinds(hotCard)).toEqual(["milder"]);
+      expect(r.picks.filter((p) => p !== hotCard).every((p) => kinds(p).length === 0)).toBe(true);
+    } else {
+      expect(r.picks.every((p) => kinds(p).join() === "spicier")).toBe(true);
+    }
+    expect(r.picks.flatMap((p) => p.swaps ?? []).every((c) => c.label.length > 0)).toBe(true);
+  });
+
+  it("[safety] never offers a chip whose only alternative breaks a rule or has unknown composition for it", async () => {
+    const plain = mains("D", 6, { flavour: flavour({ chili_heat: 0.5 }) });
+    const breaks = dish("HOTPORK", { flavour: flavour({ chili_heat: 0.9 }), dietary: { pork_free: "not_compatible" } });
+    const unknown = dish("HOTQ", { flavour: flavour({ chili_heat: 0.95 }), dietary: { pork_free: "unknown" } });
+    const { deps } = fakeDeps([...plain, breaks, unknown], { rules: makeRules(["pork_free"]) });
+    const r = await buildTodayPicks(USER, request(), deps);
+    expect(r.picks).toHaveLength(6);
+    for (const p of r.picks) expect((p.swaps ?? []).map((c) => c.kind)).not.toContain("spicier");
   });
 });

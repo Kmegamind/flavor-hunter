@@ -3,10 +3,12 @@ import "server-only";
 import type { EligibilityNote } from "../../engine/eligibility/eligibility";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, type TodayHome, type TodayPick } from "../../engine/today/rank-today";
+import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
 import type { DietaryRule, Dish, MealRole } from "../../engine/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
+import type { SwapChipView } from "../swaps/swaps";
 import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
 import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./states";
 
@@ -95,6 +97,11 @@ export interface TodayPickView {
   /** The dish's notes from `eligible()`, e.g. "Ask for it without the pork." (AC-07-04). */
   readonly notes: readonly EligibilityNote[];
   readonly dish: TodayDishView;
+  /**
+   * The card's swap chips (issue #84, AC-02-20): kinds only; the dish behind a chip is chosen on the server when it
+   * is tapped (POST /api/swaps). Absent on cards built elsewhere (a Not for me replacement, a swapped-in dish).
+   */
+  readonly swaps?: readonly SwapChipView[];
 }
 
 export interface TodayPicksResult {
@@ -185,6 +192,18 @@ export async function buildTodayPicks(
     config: eligible.engineConfig,
   });
 
+  // Swap chips (issue #84): on the same eligible dishes and the board as shown.
+  const chipContext = {
+    catalog: eligible.dishes.map((d) => d.dish),
+    rules: eligible.rules,
+    profile: context.profile,
+    hunger: request.hunger,
+    config: eligible.engineConfig,
+    today: ranked,
+    history: context.history,
+  };
+  const chips = (segment: Segment, index: number): SwapChipView[] =>
+    swapChips({ segment, index }, chipContext).map((o) => ({ kind: o.kind, label: o.label }));
   const slotted = (picks: readonly TodayPick[], first: number) =>
     picks.map((pick, i): TodayPickView => {
       // Defence in depth: only a dish the entry point handed out may leave the server.
@@ -197,6 +216,7 @@ export async function buildTodayPicks(
         dietaryRules: eligible.rules.dietary,
         notes: pick.notes,
         dish: dishView(pick.dish),
+        swaps: chips(pick.segment, i),
       };
     });
   const picks = [...slotted(ranked.cook, 1), ...slotted(ranked.eat, PICKS_PER_SEGMENT + 1)];

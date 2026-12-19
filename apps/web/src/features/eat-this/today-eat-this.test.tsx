@@ -72,7 +72,7 @@ describe("TodayEatThis (AC-02-14, AC-02-23)", () => {
     expect(sent[0]).toMatchObject({
       dishId: "EA-JP-001/ref",
       source: "today",
-      today: { segment: "eat", slot: 4, isHomePick: true, tag: "taste_of_home", swapped: null },
+      today: { segment: "eat", slot: 4, isHomePick: true, tag: "taste_of_home", swapped: false },
     });
     expect(screen.getByRole("button", { name: "Eating this" })).toBeTruthy();
     expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
