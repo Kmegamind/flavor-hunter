@@ -191,7 +191,7 @@ test.describe("onboarding flow", () => {
     for (const e of events) expect(JSON.stringify(e.props)).not.toContain("Mei");
   });
 
-  test("Build my taste finishes onboarding; a finished user goes to Today and never sees it again (AC-01-04)", async ({
+  test("Build my taste, then Show my picks, finishes onboarding; a finished user goes to Today and never sees it again (AC-01-04)", async ({
     page,
   }) => {
     const email = await newUser(page);
@@ -207,6 +207,8 @@ test.describe("onboarding flow", () => {
     await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
     await expect(progress(page)).toHaveAttribute("aria-label", "Step 4 of 4");
     await page.getByRole("button", { name: "Build my taste" }).click();
+    // The reveal (issue #62) comes first; "Show my picks" finishes onboarding and lands on Today.
+    await page.getByRole("button", { name: "Show my picks" }).click();
     await expect(page).toHaveURL(/\/today$/);
 
     expect((await profileOf(email)).completed).toBe(true);

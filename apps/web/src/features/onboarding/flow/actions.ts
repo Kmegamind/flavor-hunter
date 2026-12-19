@@ -1,9 +1,15 @@
 "use server";
 
 import type { StepNumber } from "./answers";
+import type { RevealData } from "../reveal/reveal-data";
 import { createServerSupabaseClient } from "../../../server/supabase/server";
-import { finishOnboarding, goBack, saveStep, type SaveStepResult } from "../../../server/onboarding/flow";
-import { supabaseOnboardingEvents, supabaseOnboardingStore } from "../../../server/onboarding/supabase-store";
+import { buildMyTaste, completeOnboarding } from "../../../server/onboarding/finish";
+import { goBack, saveStep, type SaveStepResult } from "../../../server/onboarding/flow";
+import {
+  supabaseFinishDeps,
+  supabaseOnboardingEvents,
+  supabaseOnboardingStore,
+} from "../../../server/onboarding/supabase-store";
 
 /**
  * The onboarding flow's server actions (issue #54). Each acts as the signed-in user, so row level security keeps
@@ -43,13 +49,25 @@ export async function backOnboardingStep(from: StepNumber): Promise<void> {
   await goBack(supabaseOnboardingStore(session.supabase), session.userId, from);
 }
 
-/** After step 4: mark onboarding finished (AC-01-04). Issue #62 adds the profile build and the reveal. */
-export async function finishOnboardingFlow(): Promise<{ ok: boolean }> {
+/** "Build my taste", after step 4 is saved: build the first profile and return the reveal (AC-01-21, AC-01-22). */
+export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealData } | { ok: false }> {
   try {
     const session = await signedIn();
     if (!session) return { ok: false };
-    await finishOnboarding(supabaseOnboardingStore(session.supabase), session.userId);
-    return { ok: true };
+    const result = await buildMyTaste(supabaseFinishDeps(session.supabase, session.userId), session.userId);
+    return result.ok ? result : { ok: false };
+  } catch (err) {
+    console.error("the profile was not built:", err instanceof Error ? err.message : err);
+    return { ok: false };
+  }
+}
+
+/** "Show my picks": mark onboarding finished and log onboarding_completed (AC-01-04, AC-01-23). */
+export async function completeOnboardingAction(): Promise<{ ok: boolean }> {
+  try {
+    const session = await signedIn();
+    if (!session) return { ok: false };
+    return await completeOnboarding(supabaseFinishDeps(session.supabase, session.userId), session.userId);
   } catch (err) {
     console.error("onboarding was not finished:", err instanceof Error ? err.message : err);
     return { ok: false };
