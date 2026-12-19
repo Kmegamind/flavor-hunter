@@ -1,0 +1,36 @@
+import type { DishCardModel } from "../../dish-card/dish-card";
+
+/**
+ * What the Swipe screen gets from the server (issue #73): the batch in progress with a ready card model per dish
+ * (built in src/server/swipe/cards.ts from eligible batch dishes and the places table), or the batch's end states.
+ * No server-only code here, so client components can import it.
+ */
+
+/** The actions a swipe card records (AC-03-07, -08, -16). "eat" comes from the detail sheet (issue #81). */
+export type SwipeActionKind = "nope" | "curious" | "want" | "eat";
+export type SwipeInputKind = "gesture" | "button" | "keyboard" | "sheet";
+
+export interface SwipeDeckCard {
+  /** 1-based position in the batch. */
+  readonly position: number;
+  readonly dishId: string;
+  /** The live action on this card, or null when it is still to swipe. */
+  readonly action: SwipeActionKind | null;
+  readonly card: DishCardModel;
+}
+
+export interface SwipeBatchView {
+  readonly batchId: string;
+  readonly cards: readonly SwipeDeckCard[];
+  readonly total: number;
+  /** Cards with a live action; the next card is `swiped + 1`. */
+  readonly swiped: number;
+  readonly canUndo: boolean;
+}
+
+export type SwipeView =
+  | ({ readonly kind: "batch" } & SwipeBatchView)
+  | { readonly kind: "applied"; readonly steady: boolean }
+  | { readonly kind: "out_of_cards" }
+  /** The server could not load Swipe (no Supabase settings, or a failed read). */
+  | { readonly kind: "unavailable" };
