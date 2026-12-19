@@ -29,6 +29,8 @@ export function MyTasteScreen(props: {
   comfortZone?: ReactNode;
   /** "Recently eaten" in the Food passport section (a slot: built in src/features/feedback/recent/, issue #85). */
   recentlyEaten?: ReactNode;
+  /** "Your lists" (a slot: built in src/features/ledger/, issue #90). */
+  lists?: ReactNode;
 }) {
   return (
     <ToastProvider>
@@ -43,12 +45,14 @@ function Screen({
   rulesRow,
   comfortZone,
   recentlyEaten,
+  lists,
 }: {
   result: MyTasteResult;
   cacheOwner: string | null;
   rulesRow?: ReactNode;
   comfortZone?: ReactNode;
   recentlyEaten?: ReactNode;
+  lists?: ReactNode;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -111,11 +115,13 @@ function Screen({
 
         {rulesRow}
 
-        <ListSection header="Your lists" headerStyle="prominent">
-          <ListRow title="Loved" />
-          <ListRow title="Want to try" />
-          <ListRow title="Not for me" />
-        </ListSection>
+        {lists ?? (
+          <ListSection header="Your lists" headerStyle="prominent">
+            <ListRow title="Loved" />
+            <ListRow title="Want to try" />
+            <ListRow title="Not for me" />
+          </ListSection>
+        )}
 
         <StubSection title="Food passport">
           <p className="px-1 text-footnote text-label-secondary">
