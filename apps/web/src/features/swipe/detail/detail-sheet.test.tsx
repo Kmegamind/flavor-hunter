@@ -155,7 +155,7 @@ describe("I'm eating this now (AC-03-16)", () => {
     await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "I'm eating this now" })));
     expect(f.swipe.act).toHaveBeenCalledWith({ batchId: "b", position: 1, action: "eat", input: "sheet" });
     expect(progressNow()).toBe("1");
-    expect(f.eat.eat).toHaveBeenCalledWith({ dishId: "D-1", source: "swipe" });
+    expect(f.eat.eat).toHaveBeenCalledWith({ dishId: "D-1", source: "swipe", idempotencyKey: expect.any(String) });
     expect(screen.getByText("Stamped! Test stew added to your Passport.")).toBeTruthy();
 
     // Undo on the stamp toast undoes the meal (and with it the stamp and the feedback prompt), as on Today.
