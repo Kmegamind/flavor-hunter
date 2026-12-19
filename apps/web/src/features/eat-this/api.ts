@@ -20,6 +20,21 @@ export interface EatThisRequest {
   readonly dishId: string;
   readonly source: EatThisSource;
   readonly today?: TodayCardContext & { readonly secondsSinceTodayOpen: number };
+  /** The tap's random key, reused when that tap is retried (issue 193); see newIdempotencyKey. */
+  readonly idempotencyKey: string;
+}
+
+/**
+ * A fresh random v4 uuid for one Eat this tap: random bits only, no user id, dish id or time inside (issue 193).
+ * crypto.randomUUID needs a secure context, so the same uuid is built from getRandomValues where it is missing.
+ */
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** The part of the server's EatThisResult the button uses. */

@@ -199,6 +199,39 @@ describe("Eat this and the Passport", () => {
       expect(rows).toEqual([{ my_taste_badge: true }]);
     });
 
+    it("two concurrent requests with the same key leave one meal log and one stamp (issue #193)", async () => {
+      const TAP_ID = "3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+      const tap = () => eatThis(asA, A, { dishId: "FHTEST-PP-JP1", source: "today", idempotencyKey: TAP_ID });
+      const [first, second] = await Promise.all([tap(), tap()]);
+      expect(first.ok && second.ok).toBe(true);
+      if (!first.ok || !second.ok) return;
+      // One request wrote the row, the other got it back: both answer with the same meal and stamp toast data.
+      expect(second).toEqual(first);
+      expect(first.result).toMatchObject({ count: 1, newStamp: true, firstStamp: true });
+      const { rows } = await db.query("select id, idempotency_key from public.meal_logs where user_id = $1", [A]);
+      expect(rows).toEqual([{ id: first.result.mealLogId, idempotency_key: TAP_ID }]);
+      const passport = await getPassport(asA, A);
+      expect(passport.stamps).toEqual([expect.objectContaining({ dishId: "FHTEST-PP-JP1", count: 1 })]);
+      // A later retry gets the first answer again and writes no event.
+      expect(await tap()).toEqual(first);
+      expect((await events(A)).filter((e) => e.event_name === "stamp_created")).toHaveLength(1);
+    });
+
+    it("the same key is per user, and a new key logs a new meal (issue #193)", async () => {
+      const TAP_ID = "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
+      const NEW_TAP_ID = "0b0c0d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e";
+      const a = await eatThis(asA, A, { dishId: "FHTEST-PP-JP1", source: "today", idempotencyKey: TAP_ID });
+      const b = await eatThis(asB, B, { dishId: "FHTEST-PP-JP1", source: "today", idempotencyKey: TAP_ID });
+      const a2 = await eatThis(asA, A, {
+        dishId: "FHTEST-PP-JP1",
+        source: "today",
+        idempotencyKey: NEW_TAP_ID,
+      });
+      if (!a.ok || !b.ok || !a2.ok) throw new Error("eat failed");
+      expect(new Set([a.result.mealLogId, b.result.mealLogId, a2.result.mealLogId]).size).toBe(3);
+      expect(a2.result).toMatchObject({ count: 2, newStamp: false });
+    });
+
     it("a user cannot undo, or see the stamps of, another user's meal", async () => {
       const r = await eatThis(asA, A, { dishId: "FHTEST-PP-JP1", source: "today" });
       if (!r.ok) throw new Error("eat failed");
