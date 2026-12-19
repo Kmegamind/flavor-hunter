@@ -277,6 +277,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"reason_reports": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"id": string,"text": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"id"?: string,"text": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"id"?: string,"text"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"region_priors": {
                   Row: {
                     "dimension": string,"meal_group": string,"n_prior_dishes": number,"n_region_dishes": number,"parent_region": string,"prior_level": string,"prior_mean": number | null,"prior_sd": number | null,"region": string
