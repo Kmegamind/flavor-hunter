@@ -51,6 +51,9 @@ function deps(overrides: Partial<AiDeps> = {}): Partial<AiDeps> {
     log: async (entry) => {
       logs.push(entry);
     },
+    // No earlier calls and no cache: rate limits and the cache are tested in limits.test.ts and cache.test.ts.
+    usage: { countedCalls: async () => [] },
+    cache: { read: async () => null, write: async () => {} },
     fetch: fetchMock,
     env: { DEEPSEEK_API_KEY: FAKE_KEY },
     ...overrides,

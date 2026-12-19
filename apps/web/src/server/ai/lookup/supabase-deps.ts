@@ -27,7 +27,7 @@ export function supabaseLookupDeps(client: SupabaseClient): LookupDeps {
     homes: search.homes,
     dishIndex: search.dishIndex,
     places: search.places,
-    ai: (request) => runAiCall(request, { getSession: ai.getSession, log: withAiCallEvent(ai.log, writeEvent) }),
+    ai: (request) => runAiCall(request, { ...ai, log: withAiCallEvent(ai.log, writeEvent) }),
     saveCustomDish: (userId, input) => createCustomDish(client, userId, input),
     logEvent: writeEvent,
   };

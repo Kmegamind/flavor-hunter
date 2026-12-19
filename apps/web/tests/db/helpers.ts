@@ -377,6 +377,18 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     row: (userId) => ({ user_id: userId, term: "cilantro" }),
     patch: { term: "coriander" },
   },
+  // Issue #76: per-user AI cache (reasons, recipes).
+  "public.ai_user_cache": {
+    row: (userId) => ({
+      user_id: userId,
+      kind: "reasons",
+      key_hash: "a".repeat(64),
+      model: "deepseek-flash",
+      output: { reasons: [] },
+      expires_at: "2099-01-01T00:00:00Z",
+    }),
+    patch: { output: { reasons: ["Planted by another user."] } },
+  },
 };
 
 /** Insert a row as the `postgres` role (bypasses RLS). */
