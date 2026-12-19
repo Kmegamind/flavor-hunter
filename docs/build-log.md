@@ -336,3 +336,252 @@ Turned a 52-state prototype into an iOS-native design system with a CI-enforced 
 contrast in both themes), cutting font sizes from 20 to 11 and radii from 16 to 3.
 
 **Evidence:** `docs/DESIGN.md`, `docs/design/token-map.json`, `docs/design/check_tokens.mjs`, `apps/web/src/app/tokens.css`.
+
+## 09 · 2026-12-17 · Can one function decide dietary safety for every surface?
+Area: data science, product
+
+**Q: What was the situation?**
+The app will show dishes on Today, swaps, Swipe and more. Each surface filtering on its own would let one bug show a
+dish that breaks someone's dietary rule. No eligibility code existed.
+
+**Q: What problems did it raise?**
+Thirteen rules × five statuses, LLM-draft labels, custom dishes with no labels at all, and new statuses (shellfish, egg,
+soy) that were still `unknown` for every dish. A filter that "mostly works" is not acceptable: the target violation
+rate is 0.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One pure function, `eligible(dish, userRules)`, with no I/O, that **fails closed**: only `compatible` (or
+`omit_on_request` for Vegetarian, Vegan, No pork) passes; missing, mis-cased or unrecognised values hide the dish;
+custom dishes are excluded by source. It is tested against an independent oracle, not against itself.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Safety tests | 0 | 121 Vitest tests (65 rule × status cases asserted) |
+| Synthetic property test | none | 2,000 dishes × 215 rule sets → 0 violations |
+| Real seed catalog | none | 2,237 dishes × 93 rule sets → 0 violations |
+| Mutation check | none | letting `unknown` pass fails 32 tests; an "always eligible" stub fails 98 |
+| Single-rule eligible dishes (all / mains) | unknown | e.g. Vegetarian 516 / 183, Halal 1,411 / 987, Gluten 1,169 / 933; Shellfish, Eggs, Soy 0 / 0 (unlabelled) |
+
+**Q: How would I describe it in one line?**
+Built a fail-closed dietary eligibility function for 13 rules and verified it against an independent oracle on
+2,000 synthetic and 2,237 real dishes with 0 violations, with mutation tests proving the suite catches regressions.
+
+**Evidence:** PR #120, `apps/web/src/engine/eligibility/`.
+
+## 10 · 2026-12-17 · Where do place names and taste priors come from?
+Area: data engineering, data science
+
+**Q: What was the situation?**
+Places existed only as `stg_countries` (210 codes, no flag, no region, no aliases). A new user's starting taste
+needs a prior per cuisine region, and every screen needs one consistent place name.
+
+**Q: What problems did it raise?**
+Small regions give unstable means; contested or ambiguous source labels must not be mapped silently; the Python
+pipeline and dbt must not keep two copies of the display-name overrides.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One overrides file read by both Python and dbt (as a seed), with a test that the two agree. Priors per region ×
+meal group × dimension; a region with fewer than 10 dishes borrows from its parent area, then from all dishes.
+Unmapped labels are listed in the run report instead of guessed.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Places table | 210 codes, names only | `dim_place`: 210 places, 11 display overrides in use, 151 linked to a cuisine region, 25 with search aliases |
+| Unmapped source labels | not visible | 37 listed in the run report (of 613 labels) |
+| Taste priors | none | `region_priors`: 1,224 rows (36 regions × 2 groups × 17 dims); mains: 36 of 36 regions use their own values; snacks: 10 own, 24 borrow, 2 use all 264 |
+| dbt nodes | 80 | 116, all passing |
+
+**Q: How would I describe it in one line?**
+Built a single places dimension and a hierarchical-shrinkage prior table (1,224 rows) in dbt, with one shared
+overrides file and a run report that lists every unmapped source label.
+
+**Evidence:** PR #121, `pipeline/dbt/models/marts/`, `data/seed/places/place_overrides.csv`.
+
+## 11 · 2026-12-17 · Can ingredient lists fill the missing allergen statuses safely?
+Area: data engineering, data science
+
+**Q: What was the situation?**
+Shellfish, egg and soy were `unknown` for all 2,237 dishes, so anyone with those rules saw no dishes. Nothing linked
+the dietary labels to the ingredient lists, and no numbing level existed.
+
+**Q: What problems did it raise?**
+*Text-matching precision:* "oyster mushroom", "coconut milk" or "rice-flour crêpe" must not count. *Safety direction:*
+ingredients can prove a dish unsafe but never safe. *Parity:* Python, SQL and TypeScript must match identically.
+*Label quality:* some labels contradicted their own ingredients.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A versioned lexicon (terms, hidden forms, may-contain, exceptions) shared by every consumer; derivation fills only
+`unknown`; definitions (vegan ⇒ egg-free …) apply only when the ingredient structure is fully known and clean. SQL
+matching uses word n-grams (about 5 s) instead of one regex per term (over 3 min). Contradicting labels were fixed
+in the catalog (#128) and now fail the build.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Lexicon | none | v1.1.0, 1,537 rows in `raw.ingredient_lexicon` |
+| Lexicon hits on `compatible` labels | 52 flagged by the first draft | 43 fixed as lexicon errors, 9 real label errors found |
+| shellfish_free unknown | 2,237 | 352 (252 not compatible from ingredients, 1,633 implied compatible) |
+| egg_free unknown | 2,237 | 1,724 (333 not compatible, 180 implied compatible) |
+| soy_free unknown | 2,237 | 1,992 (245 not compatible) |
+| Label contradictions | 12 (9 label vs ingredient, 3 implied vs ingredient) | 0, and the build fails on any new one |
+| Dishes with a numbing level | 0 | 21 (4 at level 1, 17 at level 2) |
+| Python vs SQL parity | not checked | 0 differences over 2,237 × 13 rows |
+
+**Q: How would I describe it in one line?**
+Designed a versioned ingredient lexicon and a fail-safe SQL derivation that cut unknown shellfish statuses from 2,237
+to 352 dishes, found 12 contradicting labels and turned label contradictions into a build-breaking test.
+
+**Evidence:** PRs #122, #124, #127, #131; `data/seed/ingredient_lexicon.json`, `pipeline/dbt/models/intermediate/`,
+`data/seed/catalog/README.md` (changelog).
+
+## 12 · 2026-12-17 · Does the pipeline survive the live sources?
+Area: data engineering
+
+**Q: What was the situation?**
+The fetchers had only been tested against fake responses. The first live `flavor-pipeline run --refresh` was their
+first real run.
+
+**Q: What problems did it raise?**
+Large Wikidata queries were cut off mid-response; the queries had no `ORDER BY`, so file hashes changed with
+unchanged content; a failed refresh dropped the old file from the manifest; one failed group stopped all staging.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep the adopted raw files until a fix (#129). The fix split the large queries into 10 shards each, de-duplicated
+and sorted rows before writing, kept provenance on failure, and let a failed group fall back to its previous file
+with a warning.
+
+**Q: What changed? (before → after, with numbers)**
+| | First live run (#19) | After the fix (#129) |
+|---|---|---|
+| Wall time, exit code | 47 min 30 s + 6 min 16 s resume, exit 1 | 11 min 16 s, exit 0 |
+| Wikidata groups fetched | 46 of 48 | 49 of 49 (incl. native labels) |
+| Truncated responses | 13 of 14 attempts at two queries | 2 of 85 requests, both recovered |
+| Files whose hash changed with the same content | 37 | 0 (sorted, de-duplicated) |
+| Native-name labels staged | 0 | 3,695 |
+
+**Q: How would I describe it in one line?**
+Made a Wikidata ingestion reliable under live load (exit 1 after 47 min → exit 0 in 11 min) by sharding queries,
+canonicalising files so a hash change means a content change, and isolating failures with provenance.
+
+**Evidence:** PRs #123, #140; `docs/research/2026-12-17-live-refresh-manifest-diff.md`, `pipeline/src/flavor_pipeline/fetch/`.
+
+## 13 · 2026-12-17 · Can the overlap matchers run inside the pipeline?
+Area: data engineering
+
+**Q: What was the situation?**
+The tiered matchers behind the overlap research lived in one-off analysis scripts. The app needs external IDs,
+aliases and native-name candidates as pipeline data.
+
+**Q: What problems did it raise?**
+Results had to reproduce the research numbers; matches must never overwrite catalog values; uncounted tiers must
+never leak into "confirmed" counts.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Port the matchers into `flavor_pipeline/match/`, store every candidate pair with its tier, and let dbt recompute and
+test which tiers count (exact, alias, fuzzy_high only).
+
+**Q: What changed? (before → after, with numbers)**
+| | Analysis | Pipeline `match-v1` |
+|---|---|---|
+| Wikidata counted dishes | 1,274 | 1,273 |
+| Counted mains (of 1,680) | 907 | 906 |
+| WorldCuisines counted dishes | 623 | 621 |
+| Either source | 1,382 | 1,381 |
+| Candidate pairs stored | none | 4,077 |
+| Real run time | n/a | about 18 s |
+
+**Q: How would I describe it in one line?**
+Moved a tiered entity-resolution matcher from research scripts into a tested pipeline step, reproducing the published
+overlap within 2 dishes and storing 4,077 tiered candidate pairs for review.
+
+**Evidence:** PR #126, `pipeline/src/flavor_pipeline/match/`, `pipeline/dbt/models/intermediate/int_dish_external_matches.sql`.
+
+## 14 · 2026-12-17 · Is the Supabase platform safe to build on?
+Area: platform
+
+**Q: What was the situation?**
+The Supabase project existed, but the app had no clients, no key handling, no secret scan and no way to test auth and
+row-level security locally or in CI.
+
+**Q: What problems did it raise?**
+A server key in client JavaScript, or a swapped key, would be a silent leak. Auth and RLS can only be tested against
+real Supabase services. Two migration tools (the Supabase CLI and `flavor-pipeline migrate`) must share one history.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Lazy env validation that names variables, never values; a `server-only` guard on every server module; gitleaks over
+the full history plus a client-bundle grep with fake canary keys; the Supabase CLI local stack pinned in
+`package.json` and started in CI. Both migration tools were checked to use the same table and columns.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Web tests | 127 | 160 (incl. 5 local-stack sign-in tests) |
+| e2e tests | 1 | 2 |
+| Secret scan | none | gitleaks: 29 commits, 0 leaks; planted fake keys detected |
+| Migrations applied by the stack from clean | n/a | 4 of 4; `flavor-pipeline migrate` afterwards applies 0 |
+| CI web job | 59 s | 1 min 26 s (the stack adds about 30 s) |
+
+**Q: How would I describe it in one line?**
+Set up secure Supabase access for a Next.js app (typed env checks, server-only guard, full-history secret scan,
+canary-key bundle scan) and a local Supabase stack in CI for auth and RLS tests at a cost of about 30 s per run.
+
+**Evidence:** PRs #125, #133; `apps/web/src/server/`, `.github/workflows/ci.yml`, `apps/web/README.md`.
+
+## 15 · 2026-12-18 · Are the LLM's flavour labels consistent with themselves?
+Area: data science
+
+**Q: What was the situation?**
+The 17-dimension audit (entry 04) found no reliability evidence for the LLM labels and pre-registered a
+self-consistency study: 100 dishes × 3 runs plus a paraphrased prompt, pass at Krippendorff α ≥ 0.80.
+
+**Q: What problems did it raise?**
+The prompt that produced the catalog was lost, so a new prompt had to be written from the schema definitions. The
+LLM provider changed to DeepSeek. Thresholds had to stay fixed before any result.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Analysis code and tests were committed before the first API call; interval α with a 95 % bootstrap CI (2,000 dish
+resamples); a pilot of 5 dishes checked the cost before the full run.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Reliability evidence | none | α per dimension with 95 % CI, n = 100 dishes |
+| Verdicts | none | 15 pass, 2 coarse only (hardness 0.731, elasticity 0.735), 0 fail |
+| α range | n/a | 0.731 (hardness) to 0.975 (serving_temp) |
+| Cost | n/a | 405 calls, 0 failures, about US$0.06 (US$0.119 at peak rates) |
+| Drift from catalog values | unknown | 3-run mean 0.05–0.16 away (the result applies to new labels, not old ones) |
+
+**Q: How would I describe it in one line?**
+Ran a pre-registered LLM self-consistency study (405 calls, about US$0.06) with Krippendorff's α and bootstrap CIs:
+15 of 17 flavour dimensions passed and 2 were restricted to coarse bins.
+
+**Evidence:** PR #135, `docs/research/2026-12-18-llm-self-consistency.md`, `analysis/llm_consistency/`.
+
+## 16 · 2026-12-18 · Sprint 1 closed: foundations
+Area: platform, data engineering
+
+**Q: What was the situation?**
+Sprint 1 planned 13 issues: design spec, Supabase, the eligibility function and the catalog's derived data in dbt.
+
+**Q: What problems did it raise?**
+Twelve parallel issues touched the same pipeline and dbt project, and shared docs were frozen until the sprint close.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Every exit criterion was met; one fix issue (#128) was added. See [`sprints/sprint-1-retro.md`](sprints/sprint-1-retro.md).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Issues closed | 0 of 13 | 12 of 13 plus #128 (this close is the 13th) |
+| pytest | 186 | 322 |
+| dbt nodes passing | 80 | 194 |
+| Web tests | 6 | 160 |
+| Migrations | 2 | 4 |
+
+**Q: How would I describe it in one line?**
+Delivered the foundations sprint (design system, Supabase, eligibility engine, derived catalog data) with every exit
+criterion met and tests up from 186 to 322 (pipeline) and from 6 to 160 (web).
+
+**Evidence:** [`sprints/sprint-1-retro.md`](sprints/sprint-1-retro.md), PRs #9 and #120–#135.
