@@ -1,9 +1,9 @@
 import "server-only";
 
 import type { FlavourRowModel } from "../../features/dish-card/dish-card";
-import type { SwipeDeckCard, SwipeView } from "../../features/swipe/stack/types";
+import type { SwipeDeckCard, SwipeView, WhatGoesIn, WhatGoesInItem } from "../../features/swipe/stack/types";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
-import type { Dish, FlavourGrammar, MealRole } from "../../engine/types";
+import type { Dish, FlavourGrammar, GrammarIngredient, MealRole } from "../../engine/types";
 import type { EligibleDishes } from "../eligibility/service";
 import { FLAVOUR_WORDS, flavourWords } from "../favourites/flavour-words";
 import { placeName, type PlaceIndex } from "../places/places";
@@ -46,6 +46,24 @@ function ingredientsLine(grammar: FlavourGrammar): string | null {
   if (unique.length === 0) return null;
   const line = unique.join(", ");
   return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One "What goes in" group: named ingredients in catalog order, each named once. */
+function group(items: readonly GrammarIngredient[]): WhatGoesInItem[] {
+  const seen = new Set<string>();
+  return items.flatMap((i) => {
+    const name = i.ingredient.trim();
+    if (!name || seen.has(name.toLowerCase())) return [];
+    seen.add(name.toLowerCase());
+    return [{ name: capitalised(name), optional: i.optional === true }];
+  });
+}
+
+/** "What goes in" for the detail sheet (AC-03-15): base, main (the grammar's body) and finish (its accent). */
+function whatGoesIn(grammar: FlavourGrammar): WhatGoesIn {
+  return { base: group(grammar.base), main: group(grammar.body), finish: group(grammar.accent) };
 }
 
 /** Up to 3 flavour words (the favourites rule, AC-01-11) as card rows, each with its 0-5 level. */
@@ -106,6 +124,7 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           notes: entry.notes,
           hiddenIngredientRisks: dish.hiddenIngredientRisks,
         },
+        whatGoesIn: whatGoesIn(dish.flavourGrammar),
       },
     ];
   });

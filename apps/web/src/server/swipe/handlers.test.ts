@@ -9,11 +9,12 @@ vi.mock("server-only", () => ({}));
 const service = vi.hoisted(() => ({
   getSwipeState: vi.fn(),
   recordSwipe: vi.fn(),
+  recordDetailOpened: vi.fn(),
   undoLastSwipe: vi.fn(),
 }));
 vi.mock("./swipe", async (importOriginal) => ({ ...(await importOriginal<typeof import("./swipe")>()), ...service }));
 
-import { swipeActionResponse, swipeStateResponse, swipeUndoResponse } from "./handlers";
+import { swipeActionResponse, swipeDetailResponse, swipeStateResponse, swipeUndoResponse } from "./handlers";
 import { SwipeError, type SwipeDeps } from "./swipe";
 
 const deps = {} as SwipeDeps;
@@ -64,5 +65,25 @@ describe("swipe handlers", () => {
 
   it("refuses an undo without a batch id (400)", async () => {
     expect((await swipeUndoResponse(post({}), deps)).status).toBe(400);
+  });
+
+  it("POST /api/swipe/detail logs the opened card through the service (204), and maps errors", async () => {
+    service.recordDetailOpened.mockResolvedValueOnce(undefined);
+    const res = await swipeDetailResponse(post({ batchId: BATCH, position: 2 }), deps);
+    expect(res.status).toBe(204);
+    expect(service.recordDetailOpened).toHaveBeenLastCalledWith(deps, { batchId: BATCH, position: 2 });
+    service.recordDetailOpened.mockRejectedValueOnce(new SwipeError("stale", "x"));
+    expect((await swipeDetailResponse(post({ batchId: BATCH, position: 2 }), deps)).status).toBe(409);
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["a batch id that is not a uuid", { batchId: "b1", position: 1 }],
+    ["position 0", { batchId: BATCH, position: 0 }],
+    ["a dish id instead of a position", { batchId: BATCH, dishId: "D-1" }],
+  ])("refuses a detail-opened report with %s (400)", async (_label, body) => {
+    service.recordDetailOpened.mockClear();
+    expect((await swipeDetailResponse(post(body), deps)).status).toBe(400);
+    expect(service.recordDetailOpened).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,9 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { DishCardModel } from "../../dish-card/dish-card";
-import { DetailSheetStub } from "./slots";
+import { ToastProvider } from "../../../ui";
+import { EatThisProvider } from "../../eat-this/eat-this-state";
+import { SwipeDetailSheet } from "../detail/detail-sheet";
 import { SwipeStack } from "./swipe-stack";
 import type { SwipeDeckCard } from "./types";
 
@@ -47,6 +49,7 @@ const ASK: SwipeDeckCard = {
     notes: [{ rule: "pork_free", text: "Ask for it without the pork." }],
     hiddenIngredientRisks: "Broth may be made with pork bones",
   },
+  whatGoesIn: { base: [], main: [], finish: [] },
 };
 const PLAIN: SwipeDeckCard = {
   position: 2,
@@ -54,6 +57,7 @@ const PLAIN: SwipeDeckCard = {
   action: null,
   card: model("Plain rice"),
   diet: { rules: ["dairy_free"], notes: [], hiddenIngredientRisks: null },
+  whatGoesIn: { base: [], main: [], finish: [] },
 };
 
 const noop = vi.fn();
@@ -82,7 +86,14 @@ describe("Swipe cards: diet tags and safety notes", () => {
   });
 
   it("the detail sheet shows them too", () => {
-    render(<DetailSheetStub card={ASK} onClose={noop} />);
+    const eatApi = { eat: vi.fn(), undo: vi.fn(), todaysMeals: async () => [] };
+    render(
+      <ToastProvider>
+        <EatThisProvider api={eatApi}>
+          <SwipeDetailSheet card={ASK} onClose={noop} onAction={async () => true} />
+        </EatThisProvider>
+      </ToastProvider>,
+    );
     expect(screen.getByText("Ask for it without the pork.")).toBeTruthy();
     expect(screen.getByText("No dairy")).toBeTruthy();
   });

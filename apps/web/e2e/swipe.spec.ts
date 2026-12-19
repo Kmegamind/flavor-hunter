@@ -175,9 +175,10 @@ test("keys equal swipes: arrows act, Enter opens details, Backspace and Cmd/Ctrl
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog", { name: "Stamppot" });
   await expect(sheet).toBeVisible();
-  // While the sheet is open the arrows belong to it and record nothing.
+  // Opening the sheet logs `swipe_detail_opened` (issue #81); while it is open the arrows belong to it and record nothing.
   await page.keyboard.press("ArrowLeft");
-  await expect(log(page)).toHaveCount(5);
+  await expect(log(page)).toHaveCount(6);
+  await expect(log(page).last()).toHaveText("detail 2");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
 });
@@ -190,7 +191,8 @@ test("tapping the card opens its details (AC-03-15 entry point)", async ({ page 
   await top(page).getByRole("button", { name: "Details for Oyakodon" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Oyakodon" })).toBeVisible();
-  await expect(log(page)).toHaveCount(0);
+  // Each opening is logged (`swipe_detail_opened`, issue #81); no swipe is recorded.
+  await expect(log(page)).toHaveText(["detail 1", "detail 1"]);
 });
 
 test("with motion the card flies off rotated (DESIGN 7 row 1)", async ({ page }) => {

@@ -54,6 +54,7 @@ const deckCard = (position: number, name: string, description?: string): SwipeDe
   action: null,
   card: model(name, description),
   diet: { rules: ["dairy_free"], notes: [], hiddenIngredientRisks: null },
+  whatGoesIn: { base: [], main: [], finish: [] },
 });
 
 const batch = (over: Partial<Extract<SwipeView, { kind: "batch" }>> = {}): SwipeView => ({
