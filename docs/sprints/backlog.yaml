@@ -1506,7 +1506,7 @@ issues:
       - **AC-08-24**: Given Picks Refreshed change lines (03) and identity tags (05), then they come from fixed templates, not from the LLM, so they never fail and never need review.
       - **AC-05-02**: Given identity tags, then they come from a fixed, owner-reviewed list of culinary phrases (one per flavour dimension and direction, e.g. "Bright & sour", "Warm-spice devotee"), chosen from the profile; when no dimension stands out the single tag is "Open to anything". (Q7) _(also in B-078)_
       - **AC-05-03**: Given tags are shown, then they change only when a Picks Refreshed happens or onboarding completes, never mid-session. _(also in B-078)_
-      - **AC-03-18**: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Spice: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). _(also in B-073)_
+      - **AC-03-18**: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Heat: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). _(also in B-073)_
 
       ## Definition of done
 
@@ -2910,7 +2910,7 @@ issues:
       ## Acceptance criteria
 
       - **AC-03-17**: Given the 10th action, then the pending actions are applied in one update (Nope → Not for me list; Want to try → Want to try list; Curious → openness signal only, no list), a new profile snapshot is stored, and the Picks Refreshed moment shows within 1.5 s. _(also in B-037, B-063)_
-      - **AC-03-18**: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Spice: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). _(also in B-038)_
+      - **AC-03-18**: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Heat: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). _(also in B-038)_
       - **AC-03-19**: Given a refresh happened, then the My Taste tab shows a dot badge until My Taste is opened, and changed bands show a "Changed" caption on the next My Taste visit (05).
 
       ## Definition of done

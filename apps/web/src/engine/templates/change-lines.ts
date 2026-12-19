@@ -17,15 +17,15 @@ export interface ChangeLineTemplate {
 /** Lines for every dimension that can carry ranking weight. FOR OWNER REVIEW together with the identity tags. */
 export const CHANGE_LINE_TEMPLATES: Readonly<Partial<Record<FlavourDimension, ChangeLineTemplate>>> = {
   chili_heat: {
-    name: "Spice",
-    up: "Spice: you're fine with more heat than we thought.",
-    down: "Spice: we'll keep the heat gentler.",
+    name: "Heat",
+    up: "Heat: you're fine with more heat than we thought.",
+    down: "Heat: we'll keep it gentler.",
   },
   sour_citrus: { name: "Sour", up: "You're warming up to sour.", down: "Sour: we'll go easier on the sharpness." },
   sweet: { name: "Sweet", up: "You're warming up to a touch of sweetness.", down: "Sweet: we'll keep things more savory." },
   umami: { name: "Umami", up: "You're warming up to deep, savory umami.", down: "Umami: we'll keep things lighter." },
   richness: { name: "Richness", up: "You're warming up to rich, slow-cooked dishes.", down: "Richness: we'll lean lighter." },
-  funky_ferment: { name: "Funk", up: "You're warming up to funky, fermented flavours.", down: "Funk: we'll keep things cleaner." },
+  funky_ferment: { name: "Funk", up: "You're warming up to funky, fermented flavors.", down: "Funk: we'll keep things cleaner." },
   salty: { name: "Salt", up: "You're happy with a saltier plate.", down: "Salt: we'll go lighter on it." },
   sour_ferment: { name: "Tang", up: "You're warming up to pickles and tang.", down: "Tang: we'll ease off the pickles." },
   warm_earthy_spice: { name: "Warm spice", up: "You're warming up to warm spices.", down: "Warm spice: we'll keep it simpler." },
