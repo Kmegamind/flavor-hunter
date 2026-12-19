@@ -30,6 +30,9 @@ models:
 seeds:
   flavor_hunter:
     +schema: seeds
+    # Rebuild seed tables on every run (they are tiny): dbt's default re-inserts into the existing table, which
+    # fails once a seed file gains a column (tests/test_dbt_seeds.py).
+    +full_refresh: true
     place_overrides:
       +column_types: {iso2: text, display_name: text, alt_names: text, flag: text, note: text}
 
