@@ -5,6 +5,7 @@ import { buildBatch } from "../../engine/swipe/batch";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import type { FlavourDimension, MealRole } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
+import { recheckBatchCards } from "../eligibility/recheck";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent } from "../events/log-event";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
@@ -26,8 +27,8 @@ import type { SignalInput } from "../signals/signals";
  * standing `positive` signal with source `swipe`; Curious writes no signal (openness is the count of Curious actions in
  * applied batches). The engine's `ledger` output is therefore carried by the signals themselves.
  *
- * Every read of a batch goes through `readOpenBatch` below, the one place a later change can re-check the remaining
- * cards against the user's current rules (AC-03-24, issue #75).
+ * Every read of a batch goes through `readOpenBatch` below, which re-checks the remaining cards against the user's
+ * current rules and removes any that now break one (AC-03-24, issue #75; src/server/eligibility/recheck.ts).
  */
 
 export const SWIPE_INPUTS = ["gesture", "button", "keyboard", "sheet"] as const;
@@ -85,6 +86,13 @@ export interface SwipeStore {
   ): Promise<StoredAction | null>;
   /** False when the action is already undone or its batch is applied. */
   undoAction(actionId: string): Promise<boolean>;
+  /**
+   * Replaces the cards of a batch in progress (a re-check removed cards, AC-03-24). Returns the updated batch, or
+   * null when the batch is applied or gone.
+   */
+  setBatchCards(batchId: string, dishIds: readonly string[]): Promise<StoredBatch | null>;
+  /** Deletes a batch in progress (every card left it before one was swiped); no-op once it is applied. */
+  discardBatch(batchId: string): Promise<void>;
   /**
    * In one transaction: store the signals and the snapshot (trigger `swipe`) and mark the batch applied. Returns the
    * snapshot id, or null when the batch was already applied (a concurrent request won). Throws, writing nothing,
@@ -189,14 +197,30 @@ interface OpenBatch {
 
 /**
  * The batch in progress and its live actions. Every read of a batch goes through here.
+ *
+ * The remaining (unswiped) cards are re-checked against the user's current rules on every read (issue #75,
+ * AC-03-24): a card getEligibleDishes(userId, "swipe") no longer hands out leaves the stored batch before it can
+ * show. If that leaves no card at all (nothing swiped yet), the batch is discarded and the caller starts a new one.
  */
-async function readOpenBatch(store: SwipeStore): Promise<OpenBatch | null> {
-  const batch = await store.openBatch();
+async function readOpenBatch(deps: SwipeDeps, ctx: Context, attempt = 0): Promise<OpenBatch | null> {
+  const batch = await ctx.store.openBatch();
   if (batch === null) return null;
-  const actions = await store.liveActions(batch.id);
-  // Issue #75 hook (AC-03-24): re-check the remaining (unswiped) cards against the user's current rules here, through
-  // getEligibleDishes(userId, "swipe"), and drop any card that now breaks a rule before it can show.
-  return { batch, actions };
+  const [actions, eligibleDishes] = await Promise.all([
+    ctx.store.liveActions(batch.id),
+    getEligibleDishes(ctx.userId, "swipe", deps.eligibility),
+  ]);
+  const checked = recheckBatchCards(batch.dishIds, actions.length, eligibleDishes);
+  if (checked.dropped.length === 0) return { batch, actions };
+
+  if (checked.dishIds.length === 0) {
+    await ctx.store.discardBatch(batch.id);
+    return null;
+  }
+  const updated = await ctx.store.setBatchCards(batch.id, checked.dishIds);
+  if (updated !== null) return { batch: updated, actions };
+  // The batch was applied by a concurrent request in the meantime: read again (once) what is open now.
+  if (attempt > 0) throw new SwipeError("stale", "the batch changed while its cards were re-checked");
+  return readOpenBatch(deps, ctx, attempt + 1);
 }
 
 function batchState(open: OpenBatch, catalog: CatalogSnapshot): SwipeState {
@@ -316,7 +340,7 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
   const catalog = await deps.catalog();
   if (created === null) {
     // Another request opened a batch first: resume that one.
-    const open = await readOpenBatch(ctx.store);
+    const open = await readOpenBatch(deps, ctx);
     if (open === null) throw new Error("no batch could be started");
     return batchState(open, catalog);
   }
@@ -333,14 +357,14 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
 /** The batch to show: the one in progress, else a new one. A fully swiped batch that was not applied is applied now. */
 export async function getSwipeState(deps: SwipeDeps): Promise<SwipeState> {
   const ctx = await context(deps);
-  const open = await readOpenBatch(ctx.store);
+  const open = await readOpenBatch(deps, ctx);
   if (open === null) return startBatch(deps, ctx);
   if (isComplete(open)) return applyOpenBatch(deps, ctx, open);
   return batchState(open, await deps.catalog());
 }
 
-async function openBatchFor(ctx: Context, batchId: string): Promise<OpenBatch> {
-  const open = await readOpenBatch(ctx.store);
+async function openBatchFor(deps: SwipeDeps, ctx: Context, batchId: string): Promise<OpenBatch> {
+  const open = await readOpenBatch(deps, ctx);
   if (open === null || open.batch.id !== batchId) {
     throw new SwipeError("stale", "this batch is not in progress (applied, or replaced)");
   }
@@ -362,7 +386,7 @@ export interface RecordSwipeInput {
  */
 export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Promise<SwipeState> {
   const ctx = await context(deps);
-  const open = await openBatchFor(ctx, input.batchId);
+  const open = await openBatchFor(deps, ctx, input.batchId);
   const next = open.actions.length + 1;
   if (input.position !== next || next > open.batch.dishIds.length) {
     throw new SwipeError("stale", `card ${input.position} is not the next card (${next})`);
@@ -400,7 +424,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
 /** Undoes the last action of the batch in progress (AC-03-13); an applied batch cannot be reached (AC-03-14). */
 export async function undoLastSwipe(deps: SwipeDeps, input: { readonly batchId: string }): Promise<SwipeState> {
   const ctx = await context(deps);
-  const open = await openBatchFor(ctx, input.batchId);
+  const open = await openBatchFor(deps, ctx, input.batchId);
   const last = open.actions.at(-1);
   if (last === undefined) throw new SwipeError("nothing_to_undo", "no swipe in this batch yet");
   if (!(await ctx.store.undoAction(last.id))) {
