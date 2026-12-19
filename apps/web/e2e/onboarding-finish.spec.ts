@@ -230,7 +230,9 @@ test.describe("onboarding finish", () => {
     await expect.poll(() => picksBodies.length).toBe(1);
     expect(picksBodies[0]).toMatchObject({ hunger: "hungry", isRefresh: false });
     answerPicks!();
-    await expect(yourPicks.getByRole("article").getByRole("heading")).toHaveText(["Pick 1", "Pick 2", "Pick 3"]);
+    // The segment shown first follows the day and time (AC-02-09): Eat out at weekends and from 19:00.
+    const shown = picksBodies[0].mode === "eat_out" ? [4, 5, 6] : [1, 2, 3];
+    await expect(yourPicks.getByRole("article").getByRole("heading")).toHaveText(shown.map((n) => `Pick ${n}`));
     expect(picksBodies).toHaveLength(1);
     expect((await stateOf(email)).completed).toBe(true);
     const completed = await eventsOf(email, "onboarding_completed");
