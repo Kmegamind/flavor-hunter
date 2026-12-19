@@ -2,8 +2,11 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { getCatalogSnapshot } from "../catalog/snapshot";
 import { supabaseEventStore } from "../events/supabase-store";
+import { supabaseProfileStore } from "../profile/profile-service";
 import * as repo from "../repos/onboarding";
+import type { FinishDeps } from "./finish";
 import type { OnboardingEventStore, OnboardingStore } from "./flow";
 
 /**
@@ -60,6 +63,31 @@ export function supabaseOnboardingEvents(client: SupabaseClient): OnboardingEven
         .maybeSingle();
       if (error) throw new Error(`reading onboarding events failed: ${error.message}`);
       return data?.event_name ?? null;
+    },
+  };
+}
+
+/**
+ * The finish's stores (issue #62) for the signed-in user: onboarding answers, events, the profile store and the
+ * shared catalog snapshot. `startedAt` reads the newest onboarding_started (for onboarding_completed.duration_ms).
+ */
+export function supabaseFinishDeps(client: SupabaseClient, userId: string): FinishDeps {
+  return {
+    store: supabaseOnboardingStore(client),
+    events: supabaseEventStore(client),
+    profile: supabaseProfileStore(client, userId),
+    catalog: getCatalogSnapshot,
+    async startedAt(user) {
+      const { data, error } = await client
+        .from("app_events")
+        .select("server_ts")
+        .eq("user_id", user)
+        .eq("event_name", "onboarding_started")
+        .order("server_ts", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(`reading onboarding_started failed: ${error.message}`);
+      return data?.server_ts ?? null;
     },
   };
 }

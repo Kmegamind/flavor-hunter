@@ -1,0 +1,144 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import type { Hunger } from "../../engine/today/rank-today";
+import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
+import { Button } from "../../ui";
+import { ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
+
+import { requestTodayPicks } from "./api";
+import { segmentSlots, type TodayPlace } from "./card-model";
+import { dayTimeLine } from "./day-time";
+import { TODAY_START_PARAM } from "./start";
+import { DEFAULT_HUNGER } from "./hunger/hunger";
+import { HungerControl } from "./hunger/hunger-control";
+import { TodayEmptyState, TodayErrorState, TodayHomeNote } from "./states/today-states";
+import { TodayCard, TodayCardPlaceholder } from "./TodayCard";
+
+/**
+ * The Today screen (issue #66; docs/features/02-today.md AC-02-01, AC-02-02, AC-02-03, AC-02-08; DESIGN 6.3).
+ *
+ * First open: large title, day/time line, "How hungry are you?" with Hungry selected and its helper line, "Show my
+ * picks" and the hint. Tapping the button shows the mode toggle and one placeholder per slot at once, asks the
+ * server for picks with the hunger level selected at that moment, and turns the button into a secondary "Refresh
+ * picks". Each pick replaces its placeholder in place; a slot the answer leaves empty keeps its placeholder
+ * (partial results). Changing the hunger level afterwards changes nothing until Refresh picks (AC-02-08).
+ *
+ * Arriving from the onboarding reveal (`startOnOpen`, AC-01-23): the screen asks for picks at once with the default
+ * Hungry level, exactly as if "Show my picks" were tapped, and takes `?start=1` out of the address.
+ *
+ * The mode toggle, card slots and states are stubs in their own folders (today-mode/, reasons/, eat-this/,
+ * card-menu/, swaps/, today/states/), so the issues that build them never edit this file.
+ */
+
+type Status = "idle" | "loading" | "ready" | "error";
+
+export interface TodayScreenProps {
+  /** The places table (name and flag per ISO code), read on the server. */
+  readonly places: readonly TodayPlace[];
+  /** Stand-in for POST /api/today/picks in tests. */
+  readonly loadPicks?: (request: TodayPicksRequest) => Promise<TodayPicksResult>;
+  /** Stand-in for the device clock in tests. */
+  readonly now?: () => Date;
+  /** Load picks at once, as "Show my picks" would (arriving from the onboarding reveal, AC-01-23). */
+  readonly startOnOpen?: boolean;
+}
+
+const subscribeNever = () => () => {};
+
+export function TodayScreen({
+  places,
+  loadPicks = requestTodayPicks,
+  now = () => new Date(),
+  startOnOpen = false,
+}: TodayScreenProps) {
+  const [hunger, setHunger] = useState<Hunger>(DEFAULT_HUNGER);
+  const [mode, setMode] = useTodayMode();
+  const [status, setStatus] = useState<Status>("idle");
+  const [result, setResult] = useState<TodayPicksResult | null>(null);
+  const latest = useRef(0);
+  // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
+  const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
+
+  async function showPicks() {
+    const id = ++latest.current;
+    const isRefresh = status !== "idle";
+    setStatus("loading");
+    setResult(null);
+    try {
+      const answer = await loadPicks({ hunger, mode, isRefresh, utcOffsetMinutes: -now().getTimezoneOffset() });
+      if (id !== latest.current) return; // a newer request owns the screen
+      setResult(answer);
+      setStatus("ready");
+    } catch {
+      if (id !== latest.current) return;
+      setStatus("error");
+    }
+  }
+
+  // Once per screen, even when React runs effects twice (Strict Mode).
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startOnOpen || started.current) return;
+    started.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(TODAY_START_PARAM)) {
+      url.searchParams.delete(TODAY_START_PARAM);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    void showPicks();
+    // Only the first render's request starts this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
+
+  return (
+    <div className="flex flex-col pb-8">
+      <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
+      <p className="min-h-5 text-footnote text-label-secondary">{dayTime}</p>
+
+      <div className="mt-6 flex flex-col gap-4">
+        <HungerControl value={hunger} onChange={setHunger} />
+        {status === "idle" ? (
+          <>
+            <Button block onClick={showPicks}>
+              Show my picks
+            </Button>
+            <p className="text-footnote text-label-secondary">Tell us how hungry you are and we&apos;ll pick 6 dishes.</p>
+          </>
+        ) : (
+          <Button variant="bordered" block onClick={showPicks}>
+            Refresh picks
+          </Button>
+        )}
+      </div>
+
+      {status !== "idle" && (
+        <section aria-labelledby="today-picks-title" className="mt-8 flex flex-col gap-4">
+          <h2 id="today-picks-title" className="text-title-3 text-label">
+            Your picks
+          </h2>
+          {status === "error" ? (
+            <TodayErrorState onRetry={showPicks} />
+          ) : result?.empty ? (
+            <TodayEmptyState />
+          ) : (
+            <>
+              <ModeControl value={mode} onChange={setMode} />
+              {result && <TodayHomeNote home={result.home} />}
+              <ul className="flex flex-col gap-4">
+                {slots.map((pick, i) => (
+                  <li key={pick ? `${result?.sessionId}-${pick.slot}` : `placeholder-${i}`}>
+                    {pick ? <TodayCard pick={pick} places={places} /> : <TodayCardPlaceholder />}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

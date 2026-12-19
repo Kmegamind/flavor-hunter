@@ -171,6 +171,29 @@ describe("buildTodayPicks: 3 + 3 picks from eligible dishes (AC-02-04, AC-02-07)
   });
 });
 
+describe("buildTodayPicks: what each card needs for its diet tags and safety notes (AC-07-14, AC-07-15)", () => {
+  it("carries the user's dietary rules, the omit-on-request note and the dish's hidden-ingredient risks", async () => {
+    const askPork = mains("ASK", 20, {
+      dietary: { pork_free: "omit_on_request" },
+      hiddenIngredientRisks: "Broth may be made with pork bones",
+    });
+    const { deps } = fakeDeps(askPork, { rules: makeRules(["pork_free", "dairy_free"]) });
+    const r = await buildTodayPicks(USER, request(), deps);
+    expect(r.picks).toHaveLength(6);
+    for (const p of r.picks) {
+      expect(p.dietaryRules).toEqual(["pork_free", "dairy_free"]);
+      expect(p.notes).toEqual([{ rule: "pork_free", text: "Ask for it without the pork." }]);
+      expect(p.dish.hiddenIngredientRisks).toBe("Broth may be made with pork bones");
+    }
+  });
+
+  it("sends an empty rule list and a null risk when the user has no rules and the dish records none", async () => {
+    const { deps } = fakeDeps(mains("D", 20));
+    const r = await buildTodayPicks(USER, request(), deps);
+    expect(r.picks.every((p) => p.dietaryRules.length === 0 && p.dish.hiddenIngredientRisks === null)).toBe(true);
+  });
+});
+
 describe("buildTodayPicks: persisted per session", () => {
   it("stores hunger, mode, is_refresh and the picks with slot, segment, dish id and tag", async () => {
     const { deps, sessions } = fakeDeps(mains("D", 20));

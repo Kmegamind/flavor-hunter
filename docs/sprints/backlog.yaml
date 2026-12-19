@@ -2200,14 +2200,14 @@ issues:
       <!-- backlog-id: B-056 -->
       ## Context
 
-      Diet tags for the user's rules as symbol + word ('✓ Dairy-free', '⚠ Ask without the meat'), 'Skip the …' notes, and 'Check with the cook: {risk}.' for recorded hidden-ingredient risks; notes come from the eligibility result, never computed in the component.
+      Diet tags for the user's rules as symbol + word ('✓ No dairy', '⚠ Ask without the meat'), 'Skip the …' notes, and 'Check with the cook: {risk}.' for recorded hidden-ingredient risks; notes come from the eligibility result, never computed in the component.
 
       Feature PRDs: `docs/features/07-dietary-safety.md`
       Depends on: B-055
 
       ## Acceptance criteria
 
-      - **AC-07-14**: Given a card or detail for a user with rules, then diet tags show for the user's rules with symbol + word, never colour alone: "✓ Dairy-free", "⚠ Ask without the meat"; and for dishes with recorded hidden-ingredient risks, a note "Check with the cook: {risk}." **[safety]**
+      - **AC-07-14**: Given a card or detail for a user with rules, then diet tags show for the user's rules with symbol + word, never colour alone: "✓ No dairy", "⚠ Ask without the meat"; and for dishes with recorded hidden-ingredient risks, a note "Check with the cook: {risk}." **[safety]**
 
       ## Definition of done
 

@@ -4,6 +4,7 @@
 // and replace everything below the `import "server-only"` line with its output.
 import "server-only";
 
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -343,6 +344,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"study_profiles": {
+                  Row: {
+                    "completed_at": string | null,"favourites": (string)[],"heat": string | null,"homes": (string)[],"numbing": string | null,"onboarding_done_at": string | null,"onboarding_step": number,"rules": (string)[],"sample": Json | null,"sample_seed": number | null,"sampled_at": string | null,"skip_terms": (string)[],"study_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string | null,"favourites"?: (string)[],"heat"?: string | null,"homes"?: (string)[],"numbing"?: string | null,"onboarding_done_at"?: string | null,"onboarding_step"?: number,"rules"?: (string)[],"sample"?: Json | null,"sample_seed"?: number | null,"sampled_at"?: string | null,"skip_terms"?: (string)[],"study_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "completed_at"?: string | null,"favourites"?: (string)[],"heat"?: string | null,"homes"?: (string)[],"numbing"?: string | null,"onboarding_done_at"?: string | null,"onboarding_step"?: number,"rules"?: (string)[],"sample"?: Json | null,"sample_seed"?: number | null,"sampled_at"?: string | null,"skip_terms"?: (string)[],"study_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_profiles_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: true
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
                   ]
                 },"study_ratings": {
                   Row: {

@@ -5,7 +5,8 @@
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`). Without a
  * stack the tests are skipped, unless FH_REQUIRE_SUPABASE_TESTS=1 (CI). Serial: the first test counts every
- * participant row, so no other study test may add one meanwhile.
+ * participant row, so no other study test may add one meanwhile. e2e/study-rating.spec.ts runs in parallel and adds
+ * raters with the sentinel consent time OTHER_SPEC_CONSENT; their rows are left out of the counts.
  */
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
@@ -14,6 +15,8 @@ import pg from "pg";
 const DB_URL = process.env.FH_SUPABASE_DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const STUDY_TABLES = ["study_participants", "study_ratings", "study_annotations", "study_events"] as const;
 const WITHDRAW_LINK = "Withdraw from the study";
+/** The consent time of raters made by e2e/study-rating.spec.ts. */
+const OTHER_SPEC_CONSENT = "2001-01-01T00:00:00Z";
 
 function isLocal(url: string | undefined): boolean {
   try {
@@ -39,7 +42,11 @@ async function countRows(table: string, studyId?: string): Promise<number> {
   return withDb(async (db) => {
     const { rows } = studyId
       ? await db.query(`select count(*) as n from public.${table} where study_id = $1`, [studyId])
-      : await db.query(`select count(*) as n from public.${table}`);
+      : await db.query(
+          `select count(*) as n from public.${table} where study_id not in
+             (select study_id from public.study_participants where consent_at = $1)`,
+          [OTHER_SPEC_CONSENT],
+        );
     return Number(rows[0].n);
   });
 }

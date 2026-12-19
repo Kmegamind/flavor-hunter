@@ -6,8 +6,15 @@
  * the rows added here are removed afterwards. Without a local stack this does nothing.
  *
  * One made-up place ("XT") has no flag, so the location-icon place mark is covered too (AC-06-12).
+ *
+ * Issue #62: "Build my taste" builds the profile from the catalog snapshot, which needs an active `engine_config`
+ * row. When the stack has none, one is added with the default configuration and removed afterwards.
  */
 import pg from "pg";
+
+import { DEFAULT_ENGINE_CONFIG } from "../src/engine/profile/config";
+
+const E2E_ENGINE_VERSION = "e2e-default";
 
 const DB_URL = process.env.FH_SUPABASE_DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
@@ -34,6 +41,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | voi
   const db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
   const added: string[] = [];
+  let addedEngineConfig = false;
   try {
     for (const [iso2, name, source, flag, alts] of E2E_PLACES) {
       const { rowCount } = await db.query(
@@ -45,15 +53,24 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | voi
       );
       if (rowCount) added.push(iso2);
     }
+    const active = await db.query("select 1 from public.engine_config where is_active");
+    if (active.rowCount === 0) {
+      const { rowCount } = await db.query(
+        `insert into public.engine_config (version, config, is_active) values ($1, $2, true) on conflict do nothing`,
+        [E2E_ENGINE_VERSION, JSON.stringify({ ...DEFAULT_ENGINE_CONFIG, version: E2E_ENGINE_VERSION })],
+      );
+      addedEngineConfig = !!rowCount;
+    }
   } finally {
     await db.end();
   }
   return async () => {
-    if (added.length === 0) return;
+    if (added.length === 0 && !addedEngineConfig) return;
     const down = new pg.Client({ connectionString: DB_URL });
     await down.connect();
     try {
       await down.query("delete from public.places where iso2 = any ($1::text[])", [added]);
+      if (addedEngineConfig) await down.query("delete from public.engine_config where version = $1", [E2E_ENGINE_VERSION]);
     } finally {
       await down.end();
     }

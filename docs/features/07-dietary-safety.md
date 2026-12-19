@@ -48,7 +48,7 @@ same way. One shared eligibility function decides every surface, and automated t
 
 **Display and copy**
 
-- AC-07-14: Given a card or detail for a user with rules, then diet tags show for the user's rules with symbol + word, never colour alone: "✓ Dairy-free", "⚠ Ask without the meat"; and for dishes with recorded hidden-ingredient risks, a note "Check with the cook: {risk}." **[safety]**
+- AC-07-14: Given a card or detail for a user with rules, then diet tags show for the user's rules with symbol + word, never colour alone: "✓ No dairy", "⚠ Ask without the meat"; and for dishes with recorded hidden-ingredient risks, a note "Check with the cook: {risk}." **[safety]**
 - AC-07-15: Given any screen, then the app never claims a dish is "safe", "allergen-free" or "guaranteed"; Recipe and dish detail show "Check labels and ask the cook — we can't rule out cross-contact." **[safety]**
 - AC-07-16: Given the user's rules leave no eligible dish for a surface, then that surface shows its empty state ("Nothing fits all your rules right now" + "Review my rules"), never a dish that breaks a rule to fill the space. **[safety]**
 

@@ -16,7 +16,9 @@ function actions(): OnboardingFlowActions {
   return {
     save: vi.fn(async (input) => ({ ok: true as const, step: Math.min(input.step + 1, 4) as 2 | 3 | 4 })),
     back: vi.fn(async () => {}),
-    finish: vi.fn(async () => ({ ok: true as const })),
+    finish: vi.fn(async () => ({ ok: true as const, reveal: { displayName: null, tags: [] } })),
+    cards: vi.fn(async () => []),
+    complete: vi.fn(async () => ({ ok: true })),
     onFinished: vi.fn(),
   };
 }

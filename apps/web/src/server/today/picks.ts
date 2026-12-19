@@ -4,7 +4,7 @@ import type { EligibilityNote } from "../../engine/eligibility/eligibility";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, type TodayHome, type TodayPick } from "../../engine/today/rank-today";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
-import type { Dish, MealRole } from "../../engine/types";
+import type { DietaryRule, Dish, MealRole } from "../../engine/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
@@ -77,6 +77,8 @@ export interface TodayDishView {
   readonly makeTimeMin: number | null;
   readonly homeMakeDifficulty: 0 | 1 | 2 | 3 | null;
   readonly eatOutUs: 1 | 2 | 3 | 4 | 5 | null;
+  /** Catalog free text for the card's "Check with the cook" notes (AC-07-15); null when none are recorded. */
+  readonly hiddenIngredientRisks: string | null;
 }
 
 export interface TodayPickView {
@@ -84,6 +86,12 @@ export interface TodayPickView {
   readonly segment: Segment;
   readonly tag: ContextTag | null;
   readonly isHomePick: boolean;
+  /**
+   * The user's dietary rules the dish was checked against (`EligibleDishes.rules.dietary`), for the card's diet tags
+   * (AC-07-14). With `notes` and `dish.hiddenIngredientRisks` this is everything `dietSlots()` needs.
+   */
+  readonly dietaryRules: readonly DietaryRule[];
+  /** The dish's notes from `eligible()`, e.g. "Ask for it without the pork." (AC-07-04). */
   readonly notes: readonly EligibilityNote[];
   readonly dish: TodayDishView;
 }
@@ -137,6 +145,7 @@ function dishView(d: Dish): TodayDishView {
     makeTimeMin: d.makeTimeMin,
     homeMakeDifficulty: d.homeMakeDifficulty,
     eatOutUs: d.eatOutUs,
+    hiddenIngredientRisks: d.hiddenIngredientRisks,
   };
 }
 
@@ -183,6 +192,7 @@ export async function buildTodayPicks(
         segment: pick.segment,
         tag: contextTag(pick, context.history),
         isHomePick: pick.isHomePick,
+        dietaryRules: eligible.rules.dietary,
         notes: pick.notes,
         dish: dishView(pick.dish),
       };

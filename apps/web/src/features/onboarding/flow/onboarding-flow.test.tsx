@@ -3,11 +3,12 @@
  * Issue #54: the onboarding shell (DESIGN 6.2): step n of 4 with a progress bar (AC-01-01), Back keeps the answers
  * (AC-01-02), each Continue saves that step on the server (AC-01-03), a failed save keeps the answers (AC-01-22).
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_ANSWERS } from "./answers";
+import { DEFAULT_ANSWERS, type FavouriteAnswer } from "./answers";
 import { OnboardingFlow, type OnboardingFlowActions } from "./onboarding-flow";
+import { STEPS } from "./steps";
 
 // Step 1's place list asks GET /api/search/places (issue #55); here every request answers with no places.
 beforeEach(() => {
@@ -25,7 +26,18 @@ function actions(overrides: Partial<OnboardingFlowActions> = {}): OnboardingFlow
   return {
     save: vi.fn(async (input) => ({ ok: true as const, step: Math.min(input.step + 1, 4) as 2 | 3 | 4 })),
     back: vi.fn(async () => {}),
-    finish: vi.fn(async () => ({ ok: true as const })),
+    finish: vi.fn(async () => ({ ok: true as const, reveal: { displayName: "Mei", tags: ["Bright & sour", "Deep umami"] } })),
+    cards: vi.fn(async (favourites: readonly FavouriteAnswer[]) =>
+      favourites.map((favourite, i) => ({
+        favourite,
+        name: `Dish ${i + 1}`,
+        variantLabel: null,
+        place: i === 0 ? { iso2: "XT", displayName: "Testland", flag: null } : null,
+        tileHue: 0,
+        words: [],
+      })),
+    ),
+    complete: vi.fn(async () => ({ ok: true })),
     onFinished: vi.fn(),
     ...overrides,
   };
@@ -43,6 +55,13 @@ describe("OnboardingFlow", () => {
     expect(progress().getAttribute("aria-valuenow")).toBe("25");
     expect(screen.getByRole("heading", { level: 1, name: "Where's home?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("takes another set of step definitions (the rating study reuses the steps, AC-11-30)", () => {
+    const steps = { ...STEPS, 3: { ...STEPS[3], title: "Study rules", primaryLabel: "Next" } };
+    render(<OnboardingFlow initialStep={3} initialAnswers={DEFAULT_ANSWERS} actions={actions()} steps={steps} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Study rules" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
   });
 
   it("resumes at the step it is given, with its answers (AC-01-03)", () => {
@@ -135,20 +154,99 @@ describe("OnboardingFlow", () => {
     expect(continueButton().getAttribute("aria-disabled")).toBeNull();
   });
 
-  it("step 4's button reads Build my taste; it saves step 4, finishes and leaves (AC-01-20)", async () => {
+  const THREE: FavouriteAnswer[] = [{ dishId: "D1" }, { dishId: "D2" }, { dishId: "D3" }];
+  const atStep4 = { ...DEFAULT_ANSWERS, displayName: "Mei", favourites: THREE };
+  const buildButton = () => screen.getByRole("button", { name: "Build my taste" });
+
+  it("Build my taste saves step 4, builds the profile and shows the reveal (AC-01-20, AC-01-21)", async () => {
     const a = actions();
-    render(<OnboardingFlow initialStep={4} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build my taste" })));
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
     expect(a.save).toHaveBeenCalledWith({ step: 4, heat: "medium", numbing: "a_little" }, expect.any(Number));
-    await waitFor(() => expect(a.finish).toHaveBeenCalled());
-    expect(a.onFinished).toHaveBeenCalled();
+    expect(a.finish).toHaveBeenCalled();
+    expect(a.cards).toHaveBeenCalledWith(THREE);
+
+    // The reveal: "{Name}, you're a…", the identity tags, the three favourites and "Show my picks"; no Back, no
+    // progress bar (pushed with no back, DESIGN 6.2).
+    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
+    const tags = screen.getByRole("list", { name: "Your taste" });
+    expect(Array.from(tags.querySelectorAll("li")).map((li) => li.textContent)).toEqual(["Bright & sour", "Deep umami"]);
+    const favourites = screen.getByRole("list", { name: "Your favorites" });
+    expect(favourites.querySelectorAll("li")).toHaveLength(3);
+    expect(favourites.textContent).toContain("Dish 1");
+    expect(favourites.textContent).toContain("Testland");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(a.onFinished).not.toHaveBeenCalled();
+    expect(a.complete).not.toHaveBeenCalled();
   });
 
-  it("a failed finish keeps step 4 and shows the error (AC-01-22)", async () => {
-    const a = actions({ finish: vi.fn(async () => ({ ok: false as const })) });
-    render(<OnboardingFlow initialStep={4} initialAnswers={DEFAULT_ANSWERS} actions={a} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build my taste" })));
+  it("a flow without a reveal (the rating study) goes straight on after Build my taste (AC-11-30)", async () => {
+    const a = actions({ finish: vi.fn(async () => ({ ok: true as const })), cards: undefined, complete: undefined });
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    expect(a.finish).toHaveBeenCalled();
+    expect(a.onFinished).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("list", { name: "Your taste" })).toBeNull();
+  });
+
+  it("the reveal uses neutral wording without a name (AC-01-08)", async () => {
+    const a = actions({ finish: vi.fn(async () => ({ ok: true as const, reveal: { displayName: null, tags: ["Open to anything"] } })) });
+    render(<OnboardingFlow initialStep={4} initialAnswers={{ ...atStep4, displayName: "" }} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    expect(screen.getByRole("heading", { level: 1, name: "You're a…" })).toBeTruthy();
+  });
+
+  it("while building, the button is busy and reads Building your taste… (no overlay, option A)", async () => {
+    let release: (v: { ok: true; reveal: { displayName: null; tags: string[] } }) => void = () => {};
+    const a = actions({ finish: vi.fn(() => new Promise<{ ok: true; reveal: { displayName: null; tags: string[] } }>((r) => (release = r))) });
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    const busy = screen.getByRole("button", { name: "Building your taste…" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => release({ ok: true, reveal: { displayName: null, tags: [] } }));
+    expect(screen.getByRole("heading", { level: 1, name: "You're a…" })).toBeTruthy();
+  });
+
+  it("Show my picks finishes onboarding, then goes to Today (AC-01-23)", async () => {
+    const a = actions();
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show my picks" })));
+    expect(a.complete).toHaveBeenCalledTimes(1);
+    expect(a.onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed Show my picks stays on the reveal and says so", async () => {
+    const a = actions({ complete: vi.fn(async () => ({ ok: false })) });
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show my picks" })));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
     expect(a.onFinished).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the profile build fails", { finish: vi.fn(async () => ({ ok: false as const })) }],
+    ["the build throws (network)", { finish: vi.fn(async () => Promise.reject(new Error("offline"))) }],
+    ["the favourite rows fail", { cards: vi.fn(async () => Promise.reject(new Error("503"))) }],
+  ])("when %s: no reveal, the error with Try again, answers kept; Try again retries (AC-01-22)", async (_, broken) => {
+    const a = actions(broken as Partial<OnboardingFlowActions>);
+    render(<OnboardingFlow initialStep={4} initialAnswers={{ ...atStep4, heat: "hot" }} actions={a} />);
+    await act(async () => fireEvent.click(buildButton()));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
+    expect(screen.queryByRole("heading", { level: 1, name: /you're a/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Hot" }).getAttribute("aria-checked")).toBe("true");
+    expect(a.onFinished).not.toHaveBeenCalled();
+
+    // Try again (the primary button) saves step 4 again with the same answers and builds again.
+    const fixed = actions();
+    Object.assign(a, { finish: fixed.finish, cards: fixed.cards });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(a.save).toHaveBeenLastCalledWith({ step: 4, heat: "hot", numbing: "a_little" }, expect.any(Number));
+    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
   });
 });

@@ -1,9 +1,7 @@
-import type { ReactNode } from "react";
-
 import type { FlavourGrammar, GrammarIngredient } from "../../../engine/types";
 import type { DishCardModel, DishCardSlots } from "../../../features/dish-card/dish-card";
 import { metaLine, type MetaInput } from "../../../features/dish-card/meta";
-import { DietTagsStub, SafetyNotesStub } from "../../../features/dish-card/slots";
+import { dietSlots } from "../../../features/diet-tags/diet-tags";
 
 /**
  * Made-up sample cards for the dev-only /dev/card page (issue #64). No user data and no database read: every value
@@ -29,11 +27,6 @@ export interface CardFixture {
   readonly slots?: Partial<DishCardSlots>;
 }
 
-const dietAndNotes = (tags: Parameters<typeof DietTagsStub>[0]["tags"], notes: string[]): Partial<DishCardSlots> => {
-  const out: { dietTags: ReactNode; safetyNotes?: ReactNode } = { dietTags: <DietTagsStub tags={tags} /> };
-  if (notes.length > 0) out.safetyNotes = <SafetyNotesStub notes={notes} />;
-  return out;
-};
 
 export const COOK_CARDS: readonly CardFixture[] = [
   {
@@ -54,13 +47,7 @@ export const COOK_CARDS: readonly CardFixture[] = [
         { label: "Salty", level: 2, note: null },
       ],
     },
-    slots: dietAndNotes(
-      [
-        { kind: "contains", label: "Has meat" },
-        { kind: "fits", label: "Dairy-free" },
-      ],
-      [],
-    ),
+    slots: dietSlots({ rules: ["dairy_free"], notes: [], hiddenIngredientRisks: null }),
   },
   {
     id: "cook-fallback",
@@ -82,7 +69,11 @@ export const COOK_CARDS: readonly CardFixture[] = [
         { label: "Richness", level: 3, note: null },
       ],
     },
-    slots: dietAndNotes([{ kind: "fits", label: "Vegetarian" }], []),
+    slots: dietSlots({
+      rules: ["vegetarian", "peanut_free"],
+      notes: [{ limit: "skip", ingredient: "cilantro", text: "Skip the cilantro." }],
+      hiddenIngredientRisks: "Crusty bread may have sesame seeds",
+    }),
   },
 ];
 
@@ -105,13 +96,11 @@ export const EAT_OUT_CARDS: readonly CardFixture[] = [
         { label: "Sour", level: 1, note: null },
       ],
     },
-    slots: dietAndNotes(
-      [
-        { kind: "contains", label: "Has meat" },
-        { kind: "unknown", label: "Gluten" },
-      ],
-      ["Ask for it without the sausage."],
-    ),
+    slots: dietSlots({
+      rules: ["pork_free"],
+      notes: [{ rule: "pork_free", text: "Ask for it without the pork." }],
+      hiddenIngredientRisks: null,
+    }),
   },
   {
     id: "eat-no-meta",

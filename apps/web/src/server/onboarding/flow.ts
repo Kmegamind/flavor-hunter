@@ -261,10 +261,7 @@ export async function goBack(store: OnboardingStore, userId: string, from: numbe
   return step;
 }
 
-/**
- * Marks onboarding finished (AC-01-04). Issue #62 builds the profile and the reveal around this; until then the
- * flow calls it after step 4 is saved and lands on Today.
- */
+/** Marks onboarding finished (AC-01-04). "Show my picks" calls it through completeOnboarding (./finish.ts). */
 export async function finishOnboarding(store: OnboardingStore, userId: string): Promise<void> {
   await store.complete(userId);
 }

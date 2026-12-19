@@ -155,7 +155,8 @@ test.describe("onboarding rules and heat", () => {
     await expectNoAxeViolations(page);
 
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await expect(page).toHaveURL(/\/today$/);
+    // The reveal follows (issue #62, e2e/onboarding-finish.spec.ts); step 4 is saved by then.
+    await expect(page.getByRole("button", { name: "Show my picks" })).toBeVisible();
     expect(await storedHeat(email)).toEqual([{ level: 2, numbing: 1 }]);
   });
 
@@ -184,7 +185,7 @@ test.describe("onboarding rules and heat", () => {
     await page.getByRole("radio", { name: "Hot", exact: true }).click();
     await page.getByRole("radio", { name: "Bring the tingle" }).click();
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await expect(page).toHaveURL(/\/today$/);
+    await expect(page.getByRole("button", { name: "Show my picks" })).toBeVisible();
     expect(await storedHeat(email)).toEqual([{ level: 3, numbing: 2 }]);
   });
 });
