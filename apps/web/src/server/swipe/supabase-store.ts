@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { SwipeActionKind } from "../../engine/swipe/apply";
+import { setMyTasteBadge } from "../badge/my-taste-badge";
 import { getCatalogSnapshot } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { supabaseProfileStore } from "../profile/profile-service";
@@ -203,6 +204,7 @@ export function supabaseSwipeDeps(client: SupabaseClient): SwipeDeps {
     catalog: getCatalogSnapshot,
     store: (userId) => supabaseSwipeStore(client, userId),
     profileStore: (userId) => supabaseProfileStore(client, userId),
+    setMyTasteBadge: (userId) => setMyTasteBadge(client, userId),
   };
 }
 

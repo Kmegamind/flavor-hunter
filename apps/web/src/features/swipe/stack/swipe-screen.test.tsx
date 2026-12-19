@@ -147,6 +147,48 @@ describe("Swipe screen: failed save (AC-03-23)", () => {
   });
 });
 
+describe("Swipe screen: Picks Refreshed (issue #82; AC-03-17, AC-03-18)", () => {
+  const refreshed = {
+    steady: true,
+    lines: ["Your taste is steady. Your picks are still a good fit."],
+    band: null,
+  } as const;
+  const applied: SwipeApiResult = { ok: true, state: { kind: "applied", refresh: refreshed } };
+
+  it("opens the sheet as soon as the last card's answer arrives, with no step in between", async () => {
+    const fake = api({ act: vi.fn(async () => applied) });
+    render(<SwipeScreen initial={batch({ swiped: 1, canUndo: true })} api={fake} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
+    expect(screen.getByText(refreshed.lines[0])).toBeTruthy();
+  });
+
+  it("See new picks logs the choice and opens Today with picks loading", async () => {
+    const refreshedChoice = vi.fn(async () => {});
+    render(<SwipeScreen initial={{ kind: "applied", refresh: refreshed }} api={api({ refreshedChoice })} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "See new picks" })));
+    expect(refreshedChoice).toHaveBeenCalledWith("see_new_picks");
+    expect(push).toHaveBeenCalledWith("/today?start=1");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Keep swiping", "keep_swiping"],
+    ["Escape", "dismissed"],
+  ])("%s logs %s, closes the sheet and starts the next batch", async (how, choice) => {
+    const refreshedChoice = vi.fn(async () => {});
+    render(<SwipeScreen initial={{ kind: "applied", refresh: refreshed }} api={api({ refreshedChoice })} />);
+    await act(async () => {
+      if (how === "Escape") fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      else fireEvent.click(screen.getByRole("button", { name: how }));
+    });
+    expect(refreshedChoice).toHaveBeenCalledWith(choice);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("Swipe screen: the one-time tip (AC-03-21)", () => {
   it("shows on the first visit, goes away after the first action and stays away", async () => {
     const first = render(<SwipeScreen initial={batch({ firstVisit: true })} api={api()} />);

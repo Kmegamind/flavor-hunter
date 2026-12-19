@@ -161,10 +161,23 @@ describe("swipeView", () => {
     expect(swipeView({ kind: "rules_empty" }, dishes, places)).toEqual({ kind: "rules_empty" });
     expect(
       swipeView(
-        { kind: "applied", batchId: "b", refresh: { snapshotId: "s", steady: true, changedDims: [] } },
+        {
+          kind: "applied",
+          batchId: "b",
+          refresh: {
+            snapshotId: "s",
+            steady: true,
+            lines: ["Your taste is steady. Your picks are still a good fit."],
+            band: null,
+            changedDims: [],
+          },
+        },
         dishes,
         places,
       ),
-    ).toEqual({ kind: "applied", steady: true });
+    ).toEqual({
+      kind: "applied",
+      refresh: { steady: true, lines: ["Your taste is steady. Your picks are still a good fit."], band: null },
+    });
   });
 });
