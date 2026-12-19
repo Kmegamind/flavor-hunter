@@ -28,6 +28,8 @@ import {
 } from "./helpers";
 
 const CATALOG_COMMENT = /\bfh:catalog\b/;
+/** Server-only tables (no user data, no client access; issue #76): checked by server-only-tables.test.ts. */
+const SERVER_ONLY_COMMENT = /\bfh:server_only\b/;
 const DENIED = "42501"; // insufficient_privilege
 
 /** Every ordinary or partitioned table in `schemas` whose comment marks it as a catalog table, sorted. */
@@ -68,8 +70,11 @@ async function findCatalogViolations(db: pg.ClientBase): Promise<string[]> {
     const p = (msg: string) => problems.push(`${t.qualified}: ${msg}`);
     const isCatalog = CATALOG_COMMENT.test(t.comment ?? "");
     if (!isCatalog) {
-      if (!t.has_user_id) p("neither a user table (user_id column) nor a catalog table ('fh:catalog' comment)");
-      continue; // user tables are checked by rls-coverage.test.ts
+      // user tables are checked by rls-coverage.test.ts, fh:server_only tables by server-only-tables.test.ts
+      if (!t.has_user_id && !SERVER_ONLY_COMMENT.test(t.comment ?? "")) {
+        p("neither a user table (user_id column) nor a catalog table ('fh:catalog' comment)");
+      }
+      continue;
     }
     if (t.has_user_id) p("a catalog table must not hold user data (user_id column)");
     if (!t.rls) p("row level security is not enabled");
