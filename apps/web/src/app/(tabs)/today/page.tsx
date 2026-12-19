@@ -1,13 +1,60 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
+import type { TodayPlace } from "@/features/today/card-model";
+import { TodayScreen } from "@/features/today/today-screen";
 import { pageTitle } from "@/lib/site";
+import { supabaseEventStore } from "@/server/events/supabase-store";
+import { getPlaces } from "@/server/places/places";
+import { placeHitOf } from "@/server/search/places";
+import { createServerSupabaseClient } from "@/server/supabase/server";
+import { recordTodayOpened } from "@/server/today/opened";
+import { PlaceholderCard } from "@/ui";
 
 export const metadata: Metadata = { title: pageTitle("Today") };
 
 /**
- * Today tab (feature 02). A stub so the app shell has its three screens; the screen itself is built in issue 66.
- * Large title on its own row below the navigation bar row (DESIGN 5.1).
+ * Today tab (feature 02, issue #66). The screen itself is a client component (src/features/today/today-screen.tsx);
+ * this page reads, per request, what it needs from the server: the places table for the cards' place names and
+ * flags (AC-06-12), and logs today_opened.
  */
 export default function TodayPage() {
-  return <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>;
+  return (
+    <Suspense
+      fallback={
+        <>
+          <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
+          <div className="mt-6">
+            <PlaceholderCard lines={2} tile={false} />
+          </div>
+        </>
+      }
+    >
+      <OpenedToday />
+    </Suspense>
+  );
+}
+
+async function OpenedToday() {
+  await connection(); // per request, whatever the build-time environment
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase.auth.getClaims();
+  const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : null;
+  if (!userId) redirect("/welcome");
+
+  const [places] = await Promise.all([
+    getPlaces(supabase).then(
+      (index): TodayPlace[] => index.rows.map(placeHitOf),
+      (err: unknown): TodayPlace[] => {
+        // Cards then show the cuisine region with the map-pin mark; never a made-up place name.
+        console.error("Today could not read places:", err instanceof Error ? err.message : err);
+        return [];
+      },
+    ),
+    recordTodayOpened(supabaseEventStore(supabase), userId, { hasPicks: false }),
+  ]);
+
+  return <TodayScreen places={places} />;
 }
