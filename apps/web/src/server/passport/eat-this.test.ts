@@ -42,6 +42,7 @@ interface Log {
   source: string;
   eatenAt: string;
   undone: boolean;
+  key: string | null;
 }
 
 /** An in-memory meal log store with the stamps view's semantics. */
@@ -50,11 +51,14 @@ function fakeMealLogs(): MealLogStore & { logs: Log[] } {
   let n = 0;
   return {
     logs,
-    async insert(_userId, dishId, source) {
+    async insert(_userId, dishId, source, idempotencyKey = null) {
+      // Same semantics as the unique index on (user_id, idempotency_key): a known key returns the stored row.
+      const known = idempotencyKey === null ? undefined : logs.find((l) => l.key === idempotencyKey);
+      if (known) return { id: known.id, dishId: known.dishId, eatenAt: known.eatenAt, replayed: true };
       n += 1;
-      const log = { id: `00000000-0000-4000-b000-${String(n).padStart(12, "0")}`, dishId, source, eatenAt: `2026-12-18T12:00:${String(n).padStart(2, "0")}.000Z`, undone: false };
+      const log = { id: `00000000-0000-4000-b000-${String(n).padStart(12, "0")}`, dishId, source, eatenAt: `2026-12-18T12:00:${String(n).padStart(2, "0")}.000Z`, undone: false, key: idempotencyKey };
       logs.push(log);
-      return { id: log.id, dishId, eatenAt: log.eatenAt };
+      return { id: log.id, dishId, eatenAt: log.eatenAt, replayed: false };
     },
     async undo(_userId, id) {
       const log = logs.find((l) => l.id === id && !l.undone);
@@ -390,5 +394,57 @@ describe("Eat this on Today: events, badge and today's meals (issue #70)", () =>
     expect((await todaysMealsResponse(get("?since=2026-12-18T00:00:00.000Z"), signedOut)).status).toBe(401);
     expect((await todaysMealsResponse(get(""), deps)).status).toBe(400);
     expect((await todaysMealsResponse(get("?since=yesterday"), deps)).status).toBe(400);
+  });
+});
+
+describe("idempotency key (issue #193; AC-02-23, AC-02-24, AC-06-04)", () => {
+  const TAP_ID = "3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+  const OTHER_TAP_ID = "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
+  const post = (body: unknown) =>
+    new Request("http://localhost/api/eat-this", { method: "POST", body: JSON.stringify(body) });
+
+  it("a retry with the same key writes nothing new and answers with the first result", async () => {
+    const first = await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID });
+    const eventsAfterFirst = events.length;
+    const badgesAfterFirst = badgeSets.length;
+    const retry = await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID });
+    expect(mealLogs.logs).toHaveLength(1);
+    expect(retry).toEqual(first);
+    expect(retry.ok && retry.result).toMatchObject({ count: 1, newStamp: true, firstStamp: true, firstForPlace: true });
+    // No second eat_this / stamp_created event and no second badge write.
+    expect(events).toHaveLength(eventsAfterFirst);
+    expect(badgeSets).toHaveLength(badgesAfterFirst);
+  });
+
+  it("a retry answers with the first result even when it names another dish", async () => {
+    const first = await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID });
+    const retry = await eatThis(deps, USER, { dishId: "WE-NL-001/ref", source: "today", idempotencyKey: TAP_ID });
+    expect(mealLogs.logs).toHaveLength(1);
+    expect(retry).toEqual(first);
+  });
+
+  it("a new key, or no key, logs a new meal", async () => {
+    await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID });
+    const second = await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today", idempotencyKey: OTHER_TAP_ID });
+    await eatThis(deps, USER, { dishId: "EA-JP-001/ref", source: "today" });
+    expect(mealLogs.logs).toHaveLength(3);
+    expect(second.ok && second.result).toMatchObject({ count: 2, newStamp: false });
+  });
+
+  it("POST passes the key on; a repeat returns the same meal log id", async () => {
+    const a = await (await eatThisResponse(post({ dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID }), deps)).json();
+    const b = await (await eatThisResponse(post({ dishId: "EA-JP-001/ref", source: "today", idempotencyKey: TAP_ID }), deps)).json();
+    expect(b.result.mealLogId).toBe(a.result.mealLogId);
+    expect(b).toEqual(a);
+    expect(mealLogs.logs).toHaveLength(1);
+    expect(mealLogs.logs[0].key).toBe(TAP_ID);
+  });
+
+  it("POST refuses a key that is not a uuid", async () => {
+    for (const idempotencyKey of ["", "abc", 42, `${USER}:EA-JP-001/ref`]) {
+      const res = await eatThisResponse(post({ dishId: "EA-JP-001/ref", source: "today", idempotencyKey }), deps);
+      expect(res.status).toBe(400);
+    }
+    expect(mealLogs.logs).toHaveLength(0);
   });
 });

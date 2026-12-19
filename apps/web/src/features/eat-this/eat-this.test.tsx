@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider, TOAST_DURATION_MS } from "../../ui";
 import { hideTabBadge, liveTabBadges } from "../../lib/tab-badge";
 
-import type { EatThisApi, EatThisResponse } from "./api";
+import { newIdempotencyKey, type EatThisApi, type EatThisResponse } from "./api";
 import { EatThisButton } from "./eat-this-button";
 import { EatThisProvider } from "./eat-this-state";
 
@@ -204,6 +204,55 @@ describe("network failure (AC-02-25)", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(vibrate).not.toHaveBeenCalled();
     expect(liveTabBadges()).not.toContain("my-taste");
+  });
+});
+
+describe("idempotency key (issue #193)", () => {
+  const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+  const keys = (fake: ReturnType<typeof fakeApi>) =>
+    fake.calls.eat.map((b) => (b as { idempotencyKey: string }).idempotencyKey);
+
+  it("each tap sends a random uuid key with nothing else inside it", async () => {
+    const fake = await setup();
+    await tap();
+    const [key] = keys(fake);
+    expect(key).toMatch(UUID_V4);
+    expect(key).not.toContain(DISH.dishId);
+  });
+
+  it("the retry after a failed save reuses the tap's key", async () => {
+    const fake = await setup();
+    fake.answerEat(() => Promise.reject(new TypeError("Failed to fetch")));
+    await tap();
+    expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
+    fake.answerEat(async () => result());
+    await tap();
+    expect(fake.calls.eat).toHaveLength(2);
+    expect(keys(fake)[0]).toMatch(UUID_V4);
+    expect(keys(fake)[1]).toBe(keys(fake)[0]);
+    expect(button().textContent).toBe("Eating this");
+  });
+
+  it("builds the same kind of key without crypto.randomUUID (a page served over plain http)", () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: <T extends ArrayBufferView>(a: T) => real.getRandomValues(a as never) as T });
+    try {
+      const a = newIdempotencyKey();
+      expect(a).toMatch(UUID_V4);
+      expect(newIdempotencyKey()).not.toBe(a);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a new tap after Undo sends a new key", async () => {
+    const fake = await setup();
+    await tap();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    await tap();
+    expect(fake.calls.eat).toHaveLength(2);
+    expect(keys(fake)[1]).toMatch(UUID_V4);
+    expect(keys(fake)[1]).not.toBe(keys(fake)[0]);
   });
 });
 
