@@ -32,3 +32,25 @@ describe("tab bar live badge (AC-06-05)", () => {
     expect(liveTabBadges()).not.toContain("my-taste");
   });
 });
+
+describe("tab bar stored badge (AC-05-24)", () => {
+  it("opening My Taste clears the stored dot, and it stays gone on the other tabs", () => {
+    const { rerender } = render(<TabBar badged={["my-taste"]} />);
+    expect(screen.getByTestId("tab-badge")).toBeTruthy();
+    pathname = "/my-taste";
+    rerender(<TabBar badged={["my-taste"]} />);
+    expect(screen.queryByTestId("tab-badge")).toBeNull();
+    pathname = "/today";
+    rerender(<TabBar badged={["my-taste"]} />);
+    expect(screen.queryByTestId("tab-badge")).toBeNull();
+  });
+
+  it("a new stamp after the visit shows the dot again", () => {
+    pathname = "/my-taste";
+    const { rerender } = render(<TabBar badged={["my-taste"]} />);
+    pathname = "/today";
+    rerender(<TabBar badged={["my-taste"]} />);
+    act(() => showTabBadge("my-taste"));
+    expect(screen.getByTestId("tab-badge")).toBeTruthy();
+  });
+});
