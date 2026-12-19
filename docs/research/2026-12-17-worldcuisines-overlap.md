@@ -1,6 +1,6 @@
 # WorldCuisines food-kb vs our dish catalog — overlap check
 
-Date: 2026-12-17 · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 dishes) · External: WorldCuisines `food-kb` (2,414 dishes, text columns only)
+Date: 2026-12-17 (country comparison revised 2026-12-18, see the end) · Our catalog: `dishdn/dishes_v2_llm_draft_master.csv` (2,237 dishes) · External: WorldCuisines `food-kb` (2,414 dishes, text columns only)
 
 ## 1. What was done
 
@@ -139,7 +139,7 @@ Top countries of **unmatched main-like** WC dishes — the realistic expansion p
 
 | Our field | WC field | Comparable? | What we saw on the 623 matched pairs |
 |---|---|---|---|
-| country (`co` / region) | `countries`, `area` | **Yes, best field** | 585 same country, 10 same UN sub-region, 4 WC "Global", 4 we have no country, **20 disagree** |
+| country (`co` / region) | `countries`, `area` | **Yes, best field** | 582 same country, 13 same UN sub-region, 4 WC "Global", 4 we have no country, **20 disagree** |
 | `region` / `subregion` | `region1` (UN sub-region), `area` (cities/provinces) | Partly. Our regions are cuisine groupings ("Levant", "Iberia"); WC's are UN geography. `area` sometimes matches our subregion (e.g. Surabaya, Jakarta). | Mapped via country, not compared directly |
 | `meal_role` | `coarse_categories` (no course field) | **Roughly** | Our *main* ↔ WC main-like: 326 of 382 agree (85%); 55 of our mains are WC "other" (bread/pastry/snack, e.g. sandwiches, savoury pies). Our *dessert* ↔ WC sweet: 33 of 60; 26 of our desserts sit in WC "other" (sweet breads/pastries). Useful as a flag, not a rule. |
 | `canonical_name`, `variant_label` | `name`, `alias` (with language tags) | **Yes** | WC aliases are the main win: 71 of our dishes only match through a WC alias. WC aliases can be imported as search synonyms after review. |
@@ -230,7 +230,7 @@ All paths relative to `flavor hunter/flavor-hunter/`.
 To re-run (from `flavor hunter/flavor-hunter/`):
 
 ```bash
-analysis/.venv/bin/python -I analysis/worldcuisines_overlap/match.py
+uv run --project analysis --with rapidfuzz==3.14.7 python -I analysis/worldcuisines_overlap/match.py
 ```
 
 ```bash
@@ -238,3 +238,19 @@ analysis/.venv/bin/python -I analysis/worldcuisines_overlap/record_precision.py
 ```
 
 Caveats: our catalog is an LLM draft, so "our country" is itself unvalidated; the WC course guess is a keyword mapping made for this report; precision figures come from 50-pair samples (the brackets in §2 are Wilson 95% confidence intervals).
+
+## Revision 2026-12-18: country comparison
+
+The country check now compares each place as the two sources name it; the only grouping left in `match.py` is
+England / Scotland / Wales with the UK. Re-run with the same inputs (rapidfuzz 3.14.7, the version the pipeline pins):
+
+| | Before | After |
+|---|---|---|
+| Matched pairs (tiers 1–4), tier of each pair, best pair per dish | 884 | 884, identical |
+| Our unmatched dishes / WC unmatched dishes | 1,475 / 1,603 | identical |
+| Country agreement on the 623 strong pairs (tiers 1–3): same country / same UN sub-region | 585 / 10 | 582 / 13 |
+| `fuzzy_review` pairs: same country / same UN sub-region | 51 / 10 | 49 / 12 |
+| Pairs in the hand-checked precision sample whose country label changed | – | 0, so precision is unchanged |
+
+Country is only a tie-breaker and a sanity check, so no match, tier or precision figure in this report changed.
+`record_precision.py` was not re-run: its verdicts are tied to the sample drawn on 2026-12-17.
