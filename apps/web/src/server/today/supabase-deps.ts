@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TodayHome } from "../../engine/today/rank-today";
 import type { Dish } from "../../engine/types";
 import { getCatalogSnapshot, type CatalogSnapshot } from "../catalog/snapshot";
+import { todayRecheck } from "../eligibility/recheck";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { supabaseEventStore } from "../events/supabase-store";
 import { getFavourites, getHomes, latestProfileSnapshots } from "../repos/onboarding";
@@ -80,10 +81,12 @@ export function supabaseTodayPicksDeps(
   client: SupabaseClient,
   catalog: () => Promise<CatalogSnapshot> = getCatalogSnapshot,
 ): TodayPicksDeps {
+  const eligibility = supabaseEligibilityDeps(client, catalog);
+  const userContext = supabaseTodayUserContext(client, catalog);
   return {
-    eligibility: supabaseEligibilityDeps(client, catalog),
-    sessions: supabaseTodaySessionStore(client),
-    userContext: supabaseTodayUserContext(client, catalog),
+    eligibility,
+    sessions: supabaseTodaySessionStore(client, todayRecheck({ eligibility, userContext })),
+    userContext,
     events: supabaseEventStore(client),
   };
 }

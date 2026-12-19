@@ -154,6 +154,29 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
       return (data ?? []).length === 1;
     },
 
+    async setBatchCards(batchId, dishIds) {
+      const { data, error } = await client
+        .from("swipe_batches")
+        .update({ dish_ids: [...dishIds] })
+        .eq("user_id", userId)
+        .eq("id", batchId)
+        .is("completed_at", null)
+        .select(BATCH_COLUMNS)
+        .maybeSingle();
+      if (error) throw new Error(`removing cards from the swipe batch failed: ${error.message}`);
+      return data ? toBatch(data as BatchRow) : null;
+    },
+
+    async discardBatch(batchId) {
+      const { error } = await client
+        .from("swipe_batches")
+        .delete()
+        .eq("user_id", userId)
+        .eq("id", batchId)
+        .is("completed_at", null);
+      if (error) throw new Error(`discarding the swipe batch failed: ${error.message}`);
+    },
+
     async apply(batchId, signals, snapshot) {
       const { data, error } = await client.rpc("apply_swipe_batch", {
         p_batch_id: batchId,

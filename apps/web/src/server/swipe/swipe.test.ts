@@ -108,6 +108,16 @@ function memoryStore(seed: { ledger?: string[]; stamped?: string[] } = {}) {
       a.undoneAt = tick();
       return true;
     },
+    async setBatchCards(batchId, dishIds) {
+      const b = batches.find((x) => x.id === batchId && x.completedAt === null);
+      if (!b) return null;
+      b.dishIds = [...dishIds];
+      return { id: b.id, dishIds: b.dishIds, startedAt: b.startedAt, completedAt: null };
+    },
+    async discardBatch(batchId) {
+      const i = batches.findIndex((x) => x.id === batchId && x.completedAt === null);
+      if (i >= 0) batches.splice(i, 1);
+    },
     async apply(batchId, signals, snapshot) {
       if (failApply) throw new Error("database down");
       const b = batches.find((x) => x.id === batchId);
