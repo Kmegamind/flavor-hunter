@@ -4,7 +4,18 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button, Icon } from "../../../ui";
 
-import { STEP_COUNT, stepInput, type OnboardingAnswers, type StepInput, type StepNumber } from "./answers";
+import type { FavouriteCard } from "../favourites/card";
+import { Reveal } from "../reveal/reveal";
+import type { RevealData } from "../reveal/reveal-data";
+
+import {
+  STEP_COUNT,
+  stepInput,
+  type FavouriteAnswer,
+  type OnboardingAnswers,
+  type StepInput,
+  type StepNumber,
+} from "./answers";
 import { STEPS } from "./steps";
 
 /** AC-01-22: the one message for any failed save; the answers stay on screen. */
@@ -16,11 +27,18 @@ export interface OnboardingFlowActions {
   save(input: StepInput, durationMs: number): Promise<{ ok: true; step: StepNumber } | { ok: false; errorCode: string }>;
   /** Back from step `from` (the server remembers the step for resume). */
   back(from: StepNumber): Promise<void>;
-  /** After step 4 is saved: finish onboarding (#62 builds the profile and the reveal here). */
-  finish(): Promise<{ ok: boolean }>;
+  /** After step 4 is saved ("Build my taste"): build the first profile and return the reveal (AC-01-21). */
+  finish(): Promise<{ ok: true; reveal: RevealData } | { ok: false }>;
+  /** The rows for the saved favourites, shown on the reveal (null where a dish is gone). Throws when it fails. */
+  cards(favourites: readonly FavouriteAnswer[]): Promise<(FavouriteCard | null)[]>;
+  /** "Show my picks": mark onboarding finished and log onboarding_completed (AC-01-23). */
+  complete(): Promise<{ ok: boolean }>;
   /** Called once onboarding is finished (the app goes to Today). */
   onFinished(): void;
 }
+
+/** Step 4's button while the profile is being built (DESIGN 6.2: no overlay, option A). */
+export const BUILDING_LABEL = "Building your taste…";
 
 /**
  * The onboarding shell (issue #54, DESIGN 6.2): no tab bar; a navigation bar with Back from step 2 and a progress bar
@@ -43,6 +61,8 @@ export function OnboardingFlow({
   const [failed, setFailed] = useState(false);
   // A one-line note for the step just reached (step 2 after "Skip for now", AC-01-09); cleared on the next move.
   const [note, setNote] = useState<string | null>(null);
+  // Set once "Build my taste" succeeded: the reveal replaces the steps (AC-01-21).
+  const [revealed, setRevealed] = useState<{ reveal: RevealData; favourites: FavouriteCard[] } | null>(null);
   // When the current step appeared, for onboarding_step_completed.duration_ms.
   const shownAt = useRef(0);
   useEffect(() => {
@@ -66,12 +86,14 @@ export function OnboardingFlow({
         return;
       }
       if (step === STEP_COUNT) {
-        const finished = await actions.finish();
-        if (!finished.ok) {
+        // "Build my taste" (AC-01-21): the profile and the favourite rows together, within the 2 s budget. Either
+        // failing shows no reveal; every answer is already saved and stays on screen (AC-01-22).
+        const [built, cards] = await Promise.all([actions.finish(), actions.cards(answers.favourites)]);
+        if (!built.ok) {
           setFailed(true);
           return;
         }
-        actions.onFinished();
+        setRevealed({ reveal: built.reveal, favourites: cards.filter((c): c is FavouriteCard => c !== null) });
         return;
       }
       setStep(result.step);
@@ -93,7 +115,25 @@ export function OnboardingFlow({
     actions.back(from).catch(() => {});
   }
 
+  if (revealed) {
+    return (
+      <Reveal
+        reveal={revealed.reveal}
+        favourites={revealed.favourites}
+        errorMessage={SAVE_FAILED}
+        onShowPicks={async () => {
+          const done = await actions.complete();
+          if (done.ok) actions.onFinished();
+          return done.ok;
+        }}
+      />
+    );
+  }
+
   const percent = (step / STEP_COUNT) * 100;
+  // After a failed save the primary button is the "Try again" of AC-01-22 on step 4; it saves and builds again.
+  const primaryLabel =
+    step === STEP_COUNT && saving ? BUILDING_LABEL : step === STEP_COUNT && failed ? "Try again" : definition.primaryLabel;
 
   return (
     <>
@@ -146,7 +186,13 @@ export function OnboardingFlow({
             </p>
           )}
           <Button block disabled={!canContinue} aria-busy={saving || undefined} onClick={() => onPrimary()}>
-            {definition.primaryLabel}
+            {saving && step === STEP_COUNT && (
+              <span
+                aria-hidden="true"
+                className="size-4 animate-spin rounded-capsule border-2 border-fill border-t-label-secondary"
+              />
+            )}
+            {primaryLabel}
           </Button>
           {secondary && (
             <Button variant="plain" disabled={saving} onClick={() => onPrimary(secondary.note ?? null)}>
