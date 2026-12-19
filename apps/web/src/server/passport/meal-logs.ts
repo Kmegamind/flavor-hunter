@@ -30,8 +30,17 @@ export interface StampRow {
   readonly lastEatenAt: string;
 }
 
+/** A meal log as written by Eat this; `replayed` is true when the idempotency key was already stored (issue 193). */
+export interface InsertedMealLog extends MealLog {
+  readonly replayed: boolean;
+}
+
 export interface MealLogStore {
-  insert(userId: string, dishId: string, source: MealSource): Promise<MealLog>;
+  /**
+   * Writes one meal log. With an idempotency key the user has already used, writes nothing and returns the stored
+   * row with `replayed: true`; the unique index on (user_id, idempotency_key) guarantees this under concurrency.
+   */
+  insert(userId: string, dishId: string, source: MealSource, idempotencyKey?: string | null): Promise<InsertedMealLog>;
   /** Sets undone_at on a meal log that is not undone yet; null when there is none with that id for this user. */
   undo(userId: string, mealLogId: string): Promise<{ id: string; dishId: string } | null>;
   stamps(userId: string): Promise<StampRow[]>;
@@ -40,17 +49,39 @@ export interface MealLogStore {
 }
 
 const iso = (value: string) => new Date(value).toISOString();
+/** Postgres unique_violation. */
+const UNIQUE_VIOLATION = "23505";
 
 export function supabaseMealLogStore(client: SupabaseClient): MealLogStore {
   return {
-    async insert(userId, dishId, source) {
+    async insert(userId, dishId, source, idempotencyKey = null) {
+      const row = (r: { id: unknown; dish_id: unknown; eaten_at: unknown }, replayed: boolean) => ({
+        id: r.id as string,
+        dishId: r.dish_id as string,
+        eatenAt: iso(r.eaten_at as string),
+        replayed,
+      });
+      // The column is sent only with a key, so a request without one works on a database without the column.
+      const key = idempotencyKey ? { idempotency_key: idempotencyKey } : {};
       const { data, error } = await client
         .from("meal_logs")
-        .insert({ user_id: userId, dish_id: dishId, source })
+        .insert({ user_id: userId, dish_id: dishId, source, ...key })
         .select("id, dish_id, eaten_at")
         .single();
-      if (error || !data) throw new Error(`writing the meal log failed: ${error?.message ?? "no row"}`);
-      return { id: data.id as string, dishId: data.dish_id as string, eatenAt: iso(data.eaten_at as string) };
+      if (data && !error) return row(data, false);
+      // A key this user already used: the unique index refused the row, so read the first request's row instead.
+      // (A plain insert, not an upsert: PostgREST's on_conflict cannot name the partial index's predicate.)
+      if (idempotencyKey !== null && error?.code === UNIQUE_VIOLATION) {
+        const stored = await client
+          .from("meal_logs")
+          .select("id, dish_id, eaten_at")
+          .eq("user_id", userId)
+          .eq("idempotency_key", idempotencyKey)
+          .single();
+        if (stored.data && !stored.error) return row(stored.data, true);
+        throw new Error(`reading the stored meal log failed: ${stored.error?.message ?? "no row"}`);
+      }
+      throw new Error(`writing the meal log failed: ${error?.message ?? "no row"}`);
     },
     async undo(userId, mealLogId) {
       const { data, error } = await client

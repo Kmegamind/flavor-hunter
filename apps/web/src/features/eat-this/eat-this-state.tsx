@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useToast } from "../../ui";
 import { hideTabBadge, showTabBadge } from "../../lib/tab-badge";
 
-import { eatThisApi, type EatThisApi, type EatThisSource, type TodayCardContext } from "./api";
+import { eatThisApi, newIdempotencyKey, type EatThisApi, type EatThisSource, type TodayCardContext } from "./api";
 import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } from "./stamp-toast";
 
 /**
@@ -17,6 +17,9 @@ import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } fr
  *   saved. Only a saved meal shows a stamp: the stamp toast with Undo for 5 s, a light haptic and the My Taste badge
  *   for a new stamp (AC-06-05), then "You're now a {level}." when the stamp toast closes (AC-06-15).
  * - Network failure: the button returns to "Eat this" and the toast says "Couldn't save. Try again." (AC-02-25).
+ * - Idempotency (issue 193): each tap sends a fresh random key. A failed save keeps the dish's key, so the next tap
+ *   ("Try again") is a retry of the same tap: if the server had saved the meal and only the answer was lost, it
+ *   answers with that meal instead of logging a second one. A saved meal drops the key, so a tap after Undo is new.
  * - Undo: the meal log is undone on the server, which takes the stamp and the feedback prompt with it (both read only
  *   meals that are not undone); the button returns to "Eat this" and the level toast is dropped (AC-02-24).
  * - The rest of the local day: on mount the provider reads the meals eaten since local midnight, so a dish eaten
@@ -66,6 +69,8 @@ export function EatThisProvider({
   const toast = useToast();
   const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
   const entriesRef = useRef(entries);
+  // The key of a tap whose save failed, per dish, for its retry (issue 193).
+  const pendingKeys = useRef(new Map<string, string>());
   // When this screen opened, for `seconds_since_today_open`.
   const openedAt = useRef<number | null>(null);
 
@@ -121,11 +126,19 @@ export function EatThisProvider({
     (dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) => {
       if (entriesRef.current.has(dish.dishId)) return;
       put(dish.dishId, { status: "saving" });
+      const idempotencyKey = pendingKeys.current.get(dish.dishId) ?? newIdempotencyKey();
+      pendingKeys.current.set(dish.dishId, idempotencyKey);
       const seconds = openedAt.current === null ? 0 : Math.max(0, Math.round((Date.now() - openedAt.current) / 1000));
       api
-        .eat({ dishId: dish.dishId, source, ...(today ? { today: { ...today, secondsSinceTodayOpen: seconds } } : {}) })
+        .eat({
+          dishId: dish.dishId,
+          source,
+          ...(today ? { today: { ...today, secondsSinceTodayOpen: seconds } } : {}),
+          idempotencyKey,
+        })
         .then(
           (r) => {
+            pendingKeys.current.delete(dish.dishId);
             put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId });
             if (r.newStamp) {
               lightHaptic();

@@ -20,7 +20,8 @@ import {
  * AC-06-01): saving, viewing a recipe, swiping or sharing never call this. Feedback never touches meal logs, so a
  * "It was fine" or "Not for me" answer never removes a stamp (AC-06-06).
  *
- *   POST /api/eat-this        `{ dishId, source }`  log a meal; source is today / recipe / swipe / want_to_try
+ *   POST /api/eat-this        `{ dishId, source, idempotencyKey? }`  log a meal; source is today / recipe / swipe /
+ *                             want_to_try; idempotencyKey is the tap's random uuid (issue 193)
  *   POST /api/eat-this/undo   `{ mealLogId }`       the toast's Undo (AC-06-03)
  *   GET  /api/eat-this?since= the user's meals since the start of their local day (the button stays "Eating this"
  *                             for the rest of the day, AC-02-23; issue #70)
@@ -32,6 +33,12 @@ import {
  * card's context when tapped on Today) and `stamp_created` on every Eat this, `eat_this_undone` and `stamp_removed`
  * on every Undo, `level_up` when the stamped places reach the next level. A new stamp also turns on the My Taste tab
  * badge (AC-06-05, issue #70); a failed badge write never fails the meal either.
+ *
+ * Idempotency (issue 193; AC-02-23, AC-02-24, AC-06-04: one tap = one meal and at most one stamp): the client sends
+ * a fresh random key with each tap and reuses it when it retries that tap. A unique index on (user_id,
+ * idempotency_key) makes a repeat insert write nothing; the store then returns the stored row, and the answer is
+ * built from it as for the first request (same meal log id, same stamp toast data while no other meal of the user
+ * came in between). A repeat writes no event and no badge: those belong to the first request.
  * Dependencies are passed in, so this is tested without a database (eat-this.test.ts).
  */
 
@@ -145,12 +152,20 @@ async function afterFirstBatchOrNull(deps: EatThisDeps, userId: string): Promise
 export async function eatThis(
   deps: EatThisDeps,
   userId: string,
-  input: { dishId: string; source: MealSource; today?: EatThisTodayContext | null },
+  input: { dishId: string; source: MealSource; today?: EatThisTodayContext | null; idempotencyKey?: string | null },
 ): Promise<Outcome<EatThisResult, "not_eligible">> {
-  const dish = await deps.eligibleDish(userId, input.dishId);
-  if (!dish) return { ok: false, error: "not_eligible" };
+  const eligible = await deps.eligibleDish(userId, input.dishId);
+  if (!eligible) return { ok: false, error: "not_eligible" };
 
-  const log = await deps.mealLogs.insert(userId, dish.dishId, input.source);
+  const log = await deps.mealLogs.insert(userId, eligible.dishId, input.source, input.idempotencyKey ?? null);
+  // A repeated key answers with the first request's meal, even if the retry named another dish.
+  const dish: { dishId: string } & DishPlace =
+    log.dishId === eligible.dishId
+      ? eligible
+      : {
+          dishId: log.dishId,
+          ...((await deps.dishPlaces([log.dishId])).get(log.dishId) ?? { countryCode: null, region: "" }),
+        };
   const [records, places] = await Promise.all([stampRecords(deps, userId), deps.places()]);
   const after = summarizePassport(records, places);
   const before = summarizePassport(withoutOneMeal(records, dish.dishId), places);
@@ -160,6 +175,20 @@ export async function eatThis(
   const firstForPlace =
     place !== null && !before.groups.some((g) => g.kind === "place" && g.place.iso2 === place.iso2);
   const levelUp = after.level.level > before.level.level ? { level: after.level.level, name: after.level.name } : null;
+  const result: EatThisResult = {
+    mealLogId: log.id,
+    dishId: dish.dishId,
+    eatenAt: log.eatenAt,
+    count,
+    newStamp: count === 1,
+    firstStamp: before.nDishes === 0,
+    firstForPlace,
+    place,
+    level: after.level,
+    levelUp,
+    passport: after,
+  };
+  if (log.replayed) return { ok: true, result };
 
   const today = input.today ?? null;
   await emit(deps, userId, "eat_this", {
@@ -189,22 +218,7 @@ export async function eatThis(
     }
   }
 
-  return {
-    ok: true,
-    result: {
-      mealLogId: log.id,
-      dishId: dish.dishId,
-      eatenAt: log.eatenAt,
-      count,
-      newStamp: count === 1,
-      firstStamp: before.nDishes === 0,
-      firstForPlace,
-      place,
-      level: after.level,
-      levelUp,
-      passport: after,
-    },
-  };
+  return { ok: true, result };
 }
 
 /** Undo one Eat this (AC-06-03): its meal no longer counts toward the stamp, places or level. */
@@ -293,7 +307,7 @@ function unavailable(err: unknown): Response {
   return json({ error: "eat_this_unavailable" }, 503);
 }
 
-/** POST /api/eat-this with `{ dishId, source, today? }`. */
+/** POST /api/eat-this with `{ dishId, source, today?, idempotencyKey? }`. */
 export async function eatThisResponse(request: Request, deps: EatThisDeps): Promise<Response> {
   const userId = await deps.userId();
   if (!userId) return json({ error: "unauthorized" }, 401);
@@ -301,7 +315,10 @@ export async function eatThisResponse(request: Request, deps: EatThisDeps): Prom
   const dishId = body?.dishId;
   const source = body?.source;
   const today = parseTodayContext(body?.today);
+  const idempotencyKey = body?.idempotencyKey ?? null;
   if (
+    (idempotencyKey !== null && (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey))) ||
+
     typeof dishId !== "string" ||
     !DISH_ID.test(dishId) ||
     typeof source !== "string" ||
@@ -311,7 +328,12 @@ export async function eatThisResponse(request: Request, deps: EatThisDeps): Prom
     return json({ error: "bad_request" }, 400);
   }
   try {
-    const outcome = await eatThis(deps, userId, { dishId, source: source as MealSource, today });
+    const outcome = await eatThis(deps, userId, {
+      dishId,
+      source: source as MealSource,
+      today,
+      idempotencyKey: idempotencyKey as string | null,
+    });
     return outcome.ok ? json({ result: outcome.result }) : json({ error: outcome.error }, 409);
   } catch (err) {
     return unavailable(err);
