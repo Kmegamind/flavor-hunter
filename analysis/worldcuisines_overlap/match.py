@@ -1,7 +1,7 @@
 """Match our LLM-draft dish catalog against WorldCuisines food-kb (text columns).
 
 Run from the flavor-hunter/ folder:
-    analysis/.venv/bin/python -I analysis/worldcuisines_overlap/match.py
+    uv run --project analysis --with rapidfuzz==3.14.7 python -I analysis/worldcuisines_overlap/match.py
 
 Inputs (read-only):
     data/seed/catalog/dishes.csv                 our 2,237 dishes
@@ -14,7 +14,7 @@ Tiers (lower number = stronger):
     1 exact        normalised primary names equal (spaces/diacritics/punctuation ignored)
     2 alias        any alternative name on our side (paren-stripped, slash parts, name+variant)
                    equals the WC name or any WC alias
-    3 fuzzy_high   string score >= 90 AND country (or Greater-China / UK group) agrees
+    3 fuzzy_high   string score >= 90 AND country (or UK group) agrees
     4 fuzzy_review score >= 80, or >= 90 without country agreement
     5 related_contains  NOT the same dish: one name's words are a subset of the other's
                    ("Paella valenciana" vs "Paella", "Fried kibbeh" vs "Kibbeh"), with country agreement.
@@ -85,8 +85,7 @@ def variants_of(name: str) -> set:
 SYN = {"Türkiye": "Turkey", "South Korea": "Korea", "North Korea": "Korea", "Czechia": "Czech Republic",
        "Côte d’Ivoire": "Côte d'Ivoire", "North Macedonia": "Macedonia", "DR Congo": "Democratic Republic of the Congo",
        "England": "United Kingdom", "Scotland": "United Kingdom", "Wales": "United Kingdom",
-       "Guernsey": "United Kingdom", "Timor Leste": "Timor-Leste", "Brunei Darussalam": "Brunei",
-       "Hong Kong": "China", "Macau": "China", "Taiwan": "China"}
+       "Guernsey": "United Kingdom", "Timor Leste": "Timor-Leste", "Brunei Darussalam": "Brunei"}
 
 
 def canon_country(c: str) -> str:
