@@ -325,7 +325,7 @@ describe("app catalog tables are read-only", () => {
       it("a public table that is neither a user nor a catalog table", async () => {
         const v = await violationsWith("create table public.fh_probe_plain (id int)");
         expect(v).toContain(
-          "public.fh_probe_plain: neither a user table (user_id column), a catalog table ('fh:catalog' comment) nor a study table ('fh:study')",
+          "public.fh_probe_plain: neither a user table (user_id column), a catalog table ('fh:catalog'), a server-only table ('fh:server_only') nor a study table ('fh:study')",
         );
       });
 
