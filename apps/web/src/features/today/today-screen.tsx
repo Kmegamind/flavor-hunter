@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 
 import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
-import { Button } from "../../ui";
+import { Button, ToastProvider } from "../../ui";
+import type { TodayBoard } from "../card-menu/today-card-menu";
 import { ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
 
 import { requestTodayPicks } from "./api";
@@ -93,8 +94,12 @@ export function TodayScreen({
   }, []);
 
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
+  // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
+  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult) : undefined;
 
   return (
+    // One toast at a time for every card on the screen (DESIGN 5.11, AC-06-15).
+    <ToastProvider>
     <div className="flex flex-col pb-8">
       <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
       <p className="min-h-5 text-footnote text-label-secondary">{dayTime}</p>
@@ -131,7 +136,7 @@ export function TodayScreen({
               <ul className="flex flex-col gap-4">
                 {slots.map((pick, i) => (
                   <li key={pick ? `${result?.sessionId}-${pick.slot}` : `placeholder-${i}`}>
-                    {pick ? <TodayCard pick={pick} places={places} /> : <TodayCardPlaceholder />}
+                    {pick ? <TodayCard pick={pick} places={places} board={board} /> : <TodayCardPlaceholder />}
                   </li>
                 ))}
               </ul>
@@ -140,5 +145,19 @@ export function TodayScreen({
         </section>
       )}
     </div>
+    </ToastProvider>
   );
+}
+
+/** Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. */
+function cardBoard(sessionId: string, setResult: Dispatch<SetStateAction<TodayPicksResult | null>>): TodayBoard {
+  return {
+    sessionId,
+    replace: (slot, next) =>
+      setResult((r) =>
+        r?.sessionId === sessionId
+          ? { ...r, picks: [...r.picks.filter((p) => p.slot !== slot), ...(next ? [next] : [])].sort((a, b) => a.slot - b.slot) }
+          : r,
+      ),
+  };
 }

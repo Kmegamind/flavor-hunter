@@ -134,7 +134,8 @@ export function parseTodayPicksRequest(body: unknown): TodayPicksRequest | null 
   return { hunger: hunger as Hunger, mode: mode as TodayMode, isRefresh, utcOffsetMinutes };
 }
 
-function dishView(d: Dish): TodayDishView {
+/** A catalog dish as a card starts with it (also used by the card menu's Not for me replacement, issue #71). */
+export function dishView(d: Dish): TodayDishView {
   return {
     dishId: d.dishId,
     name: d.canonicalName,

@@ -2,7 +2,7 @@
 
 import type { TodayPickView } from "../../server/today/picks";
 import { PlaceholderCard } from "../../ui";
-import { TodayCardMenu } from "../card-menu/today-card-menu";
+import { TodayCardMenu, type TodayBoard } from "../card-menu/today-card-menu";
 import { dietSlots } from "../diet-tags/diet-tags";
 import { DishCard } from "../dish-card/dish-card";
 import { TodayEatThis } from "../eat-this/today-eat-this";
@@ -17,13 +17,22 @@ import { todayCardModel, type TodayPlace } from "./card-model";
  * Diet tags and safety notes (AC-07-14, AC-07-15) are drawn from what the server sent with the pick: the user's rules,
  * the eligibility notes and the dish's hidden-ingredient risks; nothing about rules is decided here.
  */
-export function TodayCard({ pick, places }: { pick: TodayPickView; places: readonly TodayPlace[] }) {
-  const menu = <TodayCardMenu pick={pick} />;
+export function TodayCard({
+  pick,
+  places,
+  board,
+}: {
+  pick: TodayPickView;
+  places: readonly TodayPlace[];
+  board?: TodayBoard;
+}) {
+  const card = todayCardModel(pick, places);
+  const menu = <TodayCardMenu pick={pick} place={card.place.name} board={board} />;
   return (
     // Cards fade in when they replace their placeholder (DESIGN 6.3 "Picks", motion 5; instant under Reduce Motion).
     <div className="transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
       <DishCard
-        card={todayCardModel(pick, places)}
+        card={card}
         slots={{
           reason: <TodayReason pick={pick} />,
           menu,
