@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Icon } from "../../../ui";
 
 import { STEP_COUNT, stepInput, type OnboardingAnswers, type StepInput, type StepNumber } from "./answers";
-import { STEPS } from "./steps";
+import { STEPS, type StepDefinition } from "./steps";
 
 /** AC-01-22: the one message for any failed save; the answers stay on screen. */
 export const SAVE_FAILED = "We couldn't save your answers. Try again.";
@@ -32,10 +32,13 @@ export function OnboardingFlow({
   initialStep,
   initialAnswers,
   actions,
+  steps = STEPS,
 }: {
   initialStep: StepNumber;
   initialAnswers: OnboardingAnswers;
   actions: OnboardingFlowActions;
+  /** The step definitions; the rating study passes its own versions of the same steps (#78). */
+  steps?: Readonly<Record<StepNumber, StepDefinition>>;
 }) {
   const [step, setStep] = useState<StepNumber>(initialStep);
   const [answers, setAnswers] = useState<OnboardingAnswers>(initialAnswers);
@@ -49,7 +52,7 @@ export function OnboardingFlow({
     shownAt.current = Date.now();
   }, [step]);
 
-  const definition = STEPS[step];
+  const definition = steps[step];
   const { Body } = definition;
   const canContinue = !saving && (definition.canContinue?.(answers) ?? true);
   const secondary = definition.secondary?.shown(answers) ? definition.secondary : null;

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ANSWERS } from "./answers";
 import { OnboardingFlow, type OnboardingFlowActions } from "./onboarding-flow";
+import { STEPS } from "./steps";
 
 // Step 1's place list asks GET /api/search/places (issue #55); here every request answers with no places.
 beforeEach(() => {
@@ -43,6 +44,13 @@ describe("OnboardingFlow", () => {
     expect(progress().getAttribute("aria-valuenow")).toBe("25");
     expect(screen.getByRole("heading", { level: 1, name: "Where's home?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("takes another set of step definitions (the rating study reuses the steps, AC-11-30)", () => {
+    const steps = { ...STEPS, 3: { ...STEPS[3], title: "Study rules", primaryLabel: "Next" } };
+    render(<OnboardingFlow initialStep={3} initialAnswers={DEFAULT_ANSWERS} actions={actions()} steps={steps} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Study rules" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
   });
 
   it("resumes at the step it is given, with its answers (AC-01-03)", () => {

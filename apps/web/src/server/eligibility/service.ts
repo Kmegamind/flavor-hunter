@@ -27,8 +27,11 @@ import { logEvent, type EventStore } from "../events/log-event";
  * dishes (row level security would otherwise read another user's rules as "no rules").
  */
 
-/** Surfaces that show dishes (AC-07-17); the value goes into the `eligibility_summary` event. */
-export const ELIGIBILITY_SURFACES = ["today", "swap", "swipe", "eat_this", "home_fallback", "group"] as const;
+/**
+ * Surfaces that show dishes (AC-07-17); the value goes into the `eligibility_summary` event. `study` is the rating
+ * study's dish sample (AC-11-31): a rater's "user id" there is their study id, with deps from src/server/study/.
+ */
+export const ELIGIBILITY_SURFACES = ["today", "swap", "swipe", "eat_this", "home_fallback", "group", "study"] as const;
 export type EligibilitySurface = (typeof ELIGIBILITY_SURFACES)[number];
 
 export interface EligibleDish {
