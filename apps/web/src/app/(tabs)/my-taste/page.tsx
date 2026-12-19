@@ -4,12 +4,15 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { ComfortZoneSection } from "@/features/bands/comfort-zone";
+import { RecentlyEaten } from "@/features/feedback/recent/recently-eaten";
 import { MyRulesSummaryRow } from "@/features/my-rules/summary-row";
 import type { MyTasteResult } from "@/features/my-taste/model";
 import { MyTasteScreen } from "@/features/my-taste/my-taste-screen";
 import { pageTitle } from "@/lib/site";
 import { loadComfortZone } from "@/server/bands/comfort-zone";
 import { supabaseComfortZoneDeps } from "@/server/bands/supabase-deps";
+import { loadRecentlyEaten } from "@/server/feedback/recent";
+import { supabaseRecentlyEatenDeps } from "@/server/feedback/supabase-deps";
 import { loadMyTaste, openMyTaste } from "@/server/my-taste/my-taste";
 import { cacheOwnerKey, sessionUserId, supabaseMyTasteDeps } from "@/server/my-taste/supabase-deps";
 import { createServerSupabaseClient } from "@/server/supabase/server";
@@ -53,7 +56,12 @@ async function OpenedMyTaste() {
     console.error("the comfort zone could not load:", err instanceof Error ? err.message : err);
     return "failed" as const;
   });
-  const [comfortZone, , result] = await Promise.all([
+  // Recently eaten (issue #85): feedback is reached here, never by a pop-up. A failed read hides the group.
+  const recent = loadRecentlyEaten(supabaseRecentlyEatenDeps(supabase), userId).catch((err: unknown) => {
+    console.error("Recently eaten could not load:", err instanceof Error ? err.message : err);
+    return [];
+  });
+  const [comfortZone, , result, recentMeals] = await Promise.all([
     bands,
     bands.then(() => openMyTaste(deps, userId)),
     loadMyTaste(deps, userId).then(
@@ -63,6 +71,7 @@ async function OpenedMyTaste() {
         return { ok: false };
       },
     ),
+    recent,
   ]);
   return (
     <MyTasteScreen
@@ -70,6 +79,7 @@ async function OpenedMyTaste() {
       cacheOwner={cacheOwnerKey(userId)}
       rulesRow={<MyRulesSummaryRow />}
       comfortZone={<ComfortZoneSection view={comfortZone === "failed" ? null : (comfortZone ?? { rows: [] })} />}
+      recentlyEaten={<RecentlyEaten meals={recentMeals} />}
     />
   );
 }

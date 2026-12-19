@@ -1,7 +1,5 @@
 import { Suspense } from "react";
 
-import { FeedbackPrompt } from "@/features/feedback/prompt/feedback-prompt";
-
 import { TabBarWithBadge } from "./my-taste-badge";
 import { TabBar } from "./tab-bar";
 
@@ -20,7 +18,6 @@ export default function TabsLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={<TabBar />}>
         <TabBarWithBadge />
       </Suspense>
-      <FeedbackPrompt />
     </>
   );
 }

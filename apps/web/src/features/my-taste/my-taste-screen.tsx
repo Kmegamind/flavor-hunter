@@ -27,6 +27,8 @@ export function MyTasteScreen(props: {
   rulesRow?: ReactNode;
   /** "Your comfort zone" (a slot: built in src/features/bands/, issue #88); shown only after onboarding. */
   comfortZone?: ReactNode;
+  /** "Recently eaten" in the Food passport section (a slot: built in src/features/feedback/recent/, issue #85). */
+  recentlyEaten?: ReactNode;
 }) {
   return (
     <ToastProvider>
@@ -40,11 +42,13 @@ function Screen({
   cacheOwner,
   rulesRow,
   comfortZone,
+  recentlyEaten,
 }: {
   result: MyTasteResult;
   cacheOwner: string | null;
   rulesRow?: ReactNode;
   comfortZone?: ReactNode;
+  recentlyEaten?: ReactNode;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -119,6 +123,7 @@ function Screen({
               ? "Tap Eat this on a pick to collect your first stamp."
               : `${view.nDishes} ${view.nDishes === 1 ? "dish" : "dishes"} from ${view.nPlaces} ${view.nPlaces === 1 ? "place" : "places"}`}
           </p>
+          {recentlyEaten && <div className="mt-4">{recentlyEaten}</div>}
         </StubSection>
       </div>
     </>

@@ -12,8 +12,7 @@ const MEAL = "00000000-0000-4000-b000-000000000001";
 
 function setup(options: { fail?: boolean } = {}) {
   const api = {
-    due: vi.fn(async () => null),
-    dismiss: vi.fn(async () => {}),
+    opened: vi.fn(async () => {}),
     answer: vi.fn(async () => {
       if (options.fail) throw new Error("offline");
       return { feedbackId: "fb-1" };
@@ -21,12 +20,13 @@ function setup(options: { fail?: boolean } = {}) {
     undo: vi.fn(async () => {}),
   } satisfies FeedbackApi;
   const onAnswered = vi.fn();
+  const onUndone = vi.fn();
   const view = render(
     <ToastProvider>
-      <FeedbackAnswers mealLogId={MEAL} api={api} onAnswered={onAnswered} />
+      <FeedbackAnswers mealLogId={MEAL} api={api} onAnswered={onAnswered} onUndone={onUndone} />
     </ToastProvider>,
   );
-  return { api, onAnswered, view };
+  return { api, onAnswered, onUndone, view };
 }
 
 const click = async (name: string) => {
@@ -43,21 +43,25 @@ describe("FeedbackAnswers", () => {
   });
 
   it("Loved it stores the answer, closes the sheet and says Added to Loved. with Undo (AC-04-05, AC-04-09)", async () => {
-    const { api, onAnswered } = setup();
+    const { api, onAnswered, onUndone } = setup();
     await click("Loved it");
     expect(api.answer).toHaveBeenCalledWith(MEAL, "loved", []);
-    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith({ rating: "loved", feedbackId: "fb-1" });
     expect(toast().textContent).toContain("Added to Loved.");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
     expect(api.undo).toHaveBeenCalledWith("fb-1");
+    expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
-  it("It was fine stores a neutral answer and closes the sheet with no list toast (AC-04-06)", async () => {
-    const { api, onAnswered } = setup();
+  it("It was fine stores a neutral answer, closes the sheet and says Noted. with Undo (AC-04-06)", async () => {
+    const { api, onAnswered, onUndone } = setup();
     await click("It was fine");
     expect(api.answer).toHaveBeenCalledWith(MEAL, "fine", []);
-    expect(onAnswered).toHaveBeenCalledTimes(1);
-    expect(toast().textContent).toBe("");
+    expect(onAnswered).toHaveBeenCalledWith({ rating: "fine", feedbackId: "fb-1" });
+    expect(toast().textContent).toContain("Noted.");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(api.undo).toHaveBeenCalledWith("fb-1");
+    expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
   it("Not for me asks What didn't work? with five toggle chips and an enabled Done (AC-04-07)", async () => {

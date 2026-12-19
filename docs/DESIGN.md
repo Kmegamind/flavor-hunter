@@ -612,12 +612,12 @@ Content reference (not look): [sheet](design/reference/light/picks-refreshed-she
 
 ### 6.7 Feedback sheet (feature 04)
 
-Medium-detent sheet (K10, AC-04-01–AC-04-09). Title "How was the {dish}?" (title-2), subtitle "It helps us pick better
+Medium-detent sheet (K10, AC-04-01–AC-04-09), opened only from a Recently eaten row (never on app open). Title "How was the {dish}?" (title-2), subtitle "It helps us pick better
 next time." (subheadline secondary, gap 4), then three full-width Bordered buttons, gap 12, height `--spacing-button`:
 "Loved it" (heart), "It was fine" (hand.thumbsup), "Not for me" (hand.thumbsdown, destructive text colour). No prominent
 button: the answers carry equal weight. Not for me → the same sheet shows "What didn't work?" (headline), toggle chips
 Too spicy, Too mild, Too heavy, Too sour, Not my thing (wrap, gap 8), and "Done" (Prominent, always enabled). Dismissing
-counts as shown (AC-04-03). Toasts per AC-04-05 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
+stores nothing (AC-04-03); It was fine shows "Noted." (AC-04-06). Toasts per AC-04-05 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
 [reasons](design/reference/light/feedback-not-for-me-reasons.png).
 
 ### 6.8 My Taste (features 05, 06)

@@ -16,7 +16,6 @@ import {
   type FeedbackRating,
   type FeedbackReason,
 } from "./answer";
-import type { FeedbackState } from "./due";
 
 const USER = "00000000-0000-4000-a000-000000000001";
 const MEAL = "00000000-0000-4000-b000-000000000001";
@@ -58,7 +57,9 @@ describe("signalsForAnswer: answers and reason chips map to scoped signals (04 E
 });
 
 /** In-memory signals, meal logs and feedback rows for one user. */
-function fakeWorld(state: FeedbackState = "shown") {
+type MealState = "pending" | "shown" | "answered" | "dismissed" | "expired";
+
+function fakeWorld(state: MealState = "pending") {
   const signals: ProfileSignal[] = [];
   const meal = { id: MEAL, dishId: DISH, state };
   const feedback: {
@@ -89,12 +90,12 @@ function fakeWorld(state: FeedbackState = "shown") {
     userId: async () => USER,
     feedback: {
       async claim(_u, mealLogId) {
-        if (mealLogId !== meal.id || meal.state !== "shown") return null;
+        if (mealLogId !== meal.id || meal.state === "answered") return null;
         meal.state = "answered";
         return { dishId: meal.dishId };
       },
       async release(_u, mealLogId) {
-        if (mealLogId === meal.id && meal.state === "answered") meal.state = "shown";
+        if (mealLogId === meal.id && meal.state === "answered") meal.state = "pending";
       },
       async insert(_u, row) {
         const id = nextId();
@@ -175,9 +176,10 @@ describe("answerFeedback", () => {
     expect(w.signals.map((s) => s.kind)).toEqual(["negative"]);
   });
 
-  it("refuses a meal log that is not waiting for an answer (not shown, already answered, someone else's)", async () => {
-    const w = fakeWorld("pending");
-    expect(await answerFeedback(w.deps, USER, { mealLogId: MEAL, rating: "loved", reasons: [] })).toEqual({
+  it("refuses a meal log that is unknown (or someone else's) or already answered", async () => {
+    const w = fakeWorld();
+    const other = MEAL.replace(/1$/, "9");
+    expect(await answerFeedback(w.deps, USER, { mealLogId: other, rating: "loved", reasons: [] })).toEqual({
       ok: false,
       error: "not_found",
     });
@@ -196,12 +198,19 @@ describe("answerFeedback", () => {
     };
     await expect(answerFeedback(w.deps, USER, { mealLogId: MEAL, rating: "loved", reasons: [] })).rejects.toThrow();
     expect(standing(w.signals)).toEqual([]);
-    expect(w.meal.state).toBe("shown");
+    expect(w.meal.state).toBe("pending");
+  });
+
+  it("a meal from the earlier automatic prompt (shown, dismissed or expired) can still be answered", async () => {
+    for (const state of ["shown", "dismissed", "expired"] as const) {
+      const w = fakeWorld(state);
+      expect((await answerFeedback(w.deps, USER, { mealLogId: MEAL, rating: "fine", reasons: [] })).ok).toBe(true);
+    }
   });
 });
 
 describe("undoFeedback (AC-04-09)", () => {
-  it("reverts the answer, its reasons and the list move; the prompt is not asked again", async () => {
+  it("reverts the answer, its reasons and the list move; the meal can be answered again", async () => {
     const w = fakeWorld();
     w.record({ kind: "positive", dishId: DISH, source: "card" }); // Save for later → Want to try
     const before = listsOf(w.signals);
@@ -213,8 +222,8 @@ describe("undoFeedback (AC-04-09)", () => {
     expect(u).toEqual({ ok: true, result: { feedbackId: r.result.feedbackId, mealLogId: MEAL } });
     expect(listsOf(w.signals)).toEqual(before);
     expect(w.feedback[0].undone).toBe(true);
-    // Shown, not pending: the due logic only ever asks pending meals.
-    expect(w.meal.state).toBe("shown");
+    // Back to unanswered: its Recently eaten row shows "How was it?" again.
+    expect(w.meal.state).toBe("pending");
     expect(w.events.map((e) => e.name)).toEqual(["feedback_submitted", "feedback_undone"]);
     expect(w.events[1].props).toEqual({ meal_log_id: MEAL });
   });

@@ -9,8 +9,10 @@ import type { FeedbackApi, FeedbackRating, FeedbackReason } from "../api";
  * The answers inside the "How was it?" sheet (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09,
  * AC-04-14; DESIGN 6.7). Three full-width Bordered buttons of equal weight; Not for me opens the optional "What didn't
  * work?" chips in the same sheet, with a Prominent Done that is always enabled. Each saved answer closes the sheet
- * (`onAnswered`); Loved it and Not for me then show a toast with Undo (needs a `ToastProvider` above). It was fine
- * changes no list and shows no toast (AC-04-06). Nothing on screen is a score, number or percentage (AC-04-14).
+ * (`onAnswered`) and shows a toast with Undo (needs a `ToastProvider` above): "Added to Loved.", "Noted." (It was
+ * fine changes no list, AC-04-06; the toast gives its signal the one-tap Undo of PRD rule 4) or "Got it. We'll show
+ * fewer dishes like this.". A successful Undo calls `onUndone`. Nothing on screen is a score, number or percentage
+ * (AC-04-14).
  */
 
 const REASONS: readonly { readonly reason: FeedbackReason; readonly label: string }[] = [
@@ -21,8 +23,9 @@ const REASONS: readonly { readonly reason: FeedbackReason; readonly label: strin
   { reason: "not_my_thing", label: "Not my thing" },
 ];
 
-const TOAST: Partial<Record<FeedbackRating, string>> = {
+const TOAST: Readonly<Record<FeedbackRating, string>> = {
   loved: "Added to Loved.",
+  fine: "Noted.",
   not_for_me: "Got it. We'll show fewer dishes like this.",
 };
 
@@ -30,10 +33,12 @@ export function FeedbackAnswers({
   mealLogId,
   api,
   onAnswered,
+  onUndone,
 }: {
   mealLogId: string;
-  api: FeedbackApi;
-  onAnswered: () => void;
+  api: Pick<FeedbackApi, "answer" | "undo">;
+  onAnswered: (answer: { rating: FeedbackRating; feedbackId: string }) => void;
+  onUndone?: () => void;
 }) {
   const toast = useToast();
   const [askingWhy, setAskingWhy] = useState(false);
@@ -54,16 +59,16 @@ export function FeedbackAnswers({
     try {
       const ordered = REASONS.map((r) => r.reason).filter((r) => chosen.includes(r));
       const { feedbackId } = await api.answer(mealLogId, rating, ordered);
-      onAnswered();
-      const message = TOAST[rating];
-      if (message) {
-        toast.show({
-          message,
-          onUndo: () => {
-            api.undo(feedbackId).catch(() => toast.show({ message: "Couldn't undo. Try again." }));
-          },
-        });
-      }
+      onAnswered({ rating, feedbackId });
+      toast.show({
+        message: TOAST[rating],
+        onUndo: () => {
+          api
+            .undo(feedbackId)
+            .then(() => onUndone?.())
+            .catch(() => toast.show({ message: "Couldn't undo. Try again." }));
+        },
+      });
     } catch {
       setFailed(true);
     } finally {

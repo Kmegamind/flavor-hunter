@@ -69,7 +69,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 **Eat this**
 
 - AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to try if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
-- AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, feedback prompt and button state are all reverted.
+- AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, its Recently eaten row and button state are all reverted.
 - AC-02-25: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
 
 **Overflow menu**

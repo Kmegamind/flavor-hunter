@@ -50,7 +50,7 @@ How that moment looks (audit §10 options A/B/C) is decided in DESIGN; this PRD 
 **Detail sheet**
 
 - AC-03-15: Given the user taps the card, then a sheet opens with a larger card, the full description, "What goes in" (ingredients grouped as base / main / finish), the three action buttons and an "I'm eating this now" text button.
-- AC-03-16: Given "I'm eating this now", then it counts as the card's action (strong positive), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, later feedback prompt).
+- AC-03-16: Given "I'm eating this now", then it counts as the card's action (strong positive), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, a Recently eaten row for feedback).
 
 **Picks Refreshed**
 

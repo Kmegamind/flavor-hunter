@@ -43,7 +43,7 @@ small, testable version.
 **Choosing and logging**
 
 - AC-10-11: Given any member taps "We're eating this", then the dish is marked chosen for the group and each member gets a prompt "Did you eat {dish}?" on their device; a member's Eat this (meal log and stamp) is created only when that member confirms. **[rule PRD §6.5]**
-- AC-10-12: Given members confirmed, then each gets their own "How was it?" prompt (04); feedback updates only that member's profile.
+- AC-10-12: Given members confirmed, then each can answer "How was it?" from their own Recently eaten (04); feedback updates only that member's profile.
 - AC-10-13: Given a member leaves the group, then their rules stop applying from the next "Find dishes for us", and nothing about them stays visible to others.
 - AC-10-14: Given the group session expires (24 h after creation or 6 h after a dish is chosen), then the invite stops working and the session becomes read-only history for its members.
 

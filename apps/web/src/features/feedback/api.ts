@@ -1,16 +1,17 @@
 import type { FeedbackRating, FeedbackReason } from "../../server/feedback/answer";
-import type { FeedbackPrompt } from "../../server/feedback/due";
+import type { RecentMeal } from "../../server/feedback/recent";
 
 /**
- * The "How was it?" prompt from the browser (issues #85, #86): POST /api/feedback/due, /dismiss, /answer and /undo
- * (src/server/feedback/). Each call throws on a network failure or a non-2xx answer.
+ * Feedback from the browser (issues #85, #86): POST /api/feedback/opened, /answer and /undo (src/server/feedback/).
+ * Each call throws on a network failure or a non-2xx answer.
  */
-export type { FeedbackPrompt, FeedbackRating, FeedbackReason };
+export type { FeedbackRating, FeedbackReason };
+/** One Recently eaten row as My Taste passes it to the browser. */
+export type RecentMealView = RecentMeal;
 
 export interface FeedbackApi {
-  /** The prompt to show for this app open, or null. */
-  due(): Promise<FeedbackPrompt | null>;
-  dismiss(mealLogId: string): Promise<void>;
+  /** The sheet was opened from Recently eaten (`feedback_opened`); a lost event is ignored. */
+  opened(mealLogId: string): Promise<void>;
   /** Stores an answer; returns the id Undo needs. */
   answer(mealLogId: string, rating: FeedbackRating, reasons: readonly FeedbackReason[]): Promise<{ feedbackId: string }>;
   undo(feedbackId: string): Promise<void>;
@@ -27,11 +28,8 @@ async function post<T>(url: string, body: unknown = {}): Promise<T> {
 }
 
 export const feedbackApi: FeedbackApi = {
-  async due() {
-    return (await post<{ prompt: FeedbackPrompt | null }>("/api/feedback/due")).prompt;
-  },
-  async dismiss(mealLogId) {
-    await post("/api/feedback/dismiss", { mealLogId });
+  async opened(mealLogId) {
+    await post("/api/feedback/opened", { mealLogId });
   },
   async answer(mealLogId, rating, reasons) {
     const { result } = await post<{ result: { feedbackId: string } }>("/api/feedback/answer", {

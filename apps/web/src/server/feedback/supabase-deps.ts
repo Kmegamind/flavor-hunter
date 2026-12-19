@@ -2,23 +2,23 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
-import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
 import { recordSignals, undoSignal } from "../signals/signals";
 import { createServerSupabaseClient } from "../supabase/server";
-import type { FeedbackAnswerDeps, FeedbackAnswerStore } from "./answer";
-import type { FeedbackDueDeps, FeedbackPromptStore } from "./due";
+import type { FeedbackAnswerDeps, FeedbackAnswerStore, FeedbackRating } from "./answer";
+import type { RecentlyEatenDeps, RecentlyEatenStore } from "./recent";
 
 /**
  * Feedback dependencies on a Supabase client acting as the signed-in user: row level security limits meal logs,
- * feedback, signals and events to the caller's own rows. Dish names come only from getEligibleDishes (surface
- * `eat_this`). Meal logs are only ever updated here (`feedback_state`), never created or undone: Eat this owns them
+ * feedback, signals and events to the caller's own rows; the catalog is readable by every signed-in user. Meal logs
+ * are only ever updated here (`feedback_state`), never created or undone: Eat this owns them
  * (src/server/passport/meal-logs.ts).
  */
 
 const iso = (value: string) => new Date(value).toISOString();
+/** Every state but `answered`: `shown`, `dismissed` and `expired` are left by the earlier automatic prompt. */
+const UNANSWERED = ["pending", "shown", "dismissed", "expired"];
 
 async function signedInUserId(client: SupabaseClient): Promise<string | null> {
   try {
@@ -29,42 +29,7 @@ async function signedInUserId(client: SupabaseClient): Promise<string | null> {
   }
 }
 
-export function supabaseFeedbackPromptStore(client: SupabaseClient): FeedbackPromptStore {
-  return {
-    async pending(userId) {
-      const { data, error } = await client
-        .from("meal_logs")
-        .select("id, dish_id, eaten_at")
-        .eq("user_id", userId)
-        .eq("feedback_state", "pending")
-        .is("undone_at", null)
-        .order("eaten_at", { ascending: true })
-        .limit(200);
-      if (error) throw new Error(`reading pending meal logs failed: ${error.message}`);
-      return (data ?? []).map((r) => ({
-        id: r.id as string,
-        dishId: r.dish_id as string,
-        eatenAt: iso(r.eaten_at as string),
-      }));
-    },
-    async setState(userId, ids, from, to) {
-      if (ids.length === 0) return [];
-      const { data, error } = await client
-        .from("meal_logs")
-        .update({ feedback_state: to })
-        .eq("user_id", userId)
-        .in("id", [...ids])
-        .eq("feedback_state", from)
-        .is("undone_at", null)
-        .select("id");
-      if (error) throw new Error(`updating the feedback state failed: ${error.message}`);
-      return (data ?? []).map((r) => r.id as string);
-    },
-  };
-}
-
 export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAnswerStore {
-  const prompts = supabaseFeedbackPromptStore(client);
   return {
     async claim(userId, mealLogId) {
       const { data, error } = await client
@@ -72,7 +37,7 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
         .update({ feedback_state: "answered" })
         .eq("user_id", userId)
         .eq("id", mealLogId)
-        .eq("feedback_state", "shown")
+        .in("feedback_state", UNANSWERED)
         .is("undone_at", null)
         .select("dish_id");
       if (error) throw new Error(`claiming the meal log failed: ${error.message}`);
@@ -80,7 +45,13 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
       return row ? { dishId: row.dish_id as string } : null;
     },
     async release(userId, mealLogId) {
-      await prompts.setState(userId, [mealLogId], "answered", "shown");
+      const { error } = await client
+        .from("meal_logs")
+        .update({ feedback_state: "pending" })
+        .eq("user_id", userId)
+        .eq("id", mealLogId)
+        .eq("feedback_state", "answered");
+      if (error) throw new Error(`releasing the meal log failed: ${error.message}`);
     },
     async insert(userId, row) {
       const { data, error } = await client
@@ -112,24 +83,57 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
   };
 }
 
-export function supabaseFeedbackDueDeps(
-  client: SupabaseClient,
-  eligibility: EligibilityDeps = supabaseEligibilityDeps(client),
-): FeedbackDueDeps {
+export function supabaseRecentlyEatenStore(client: SupabaseClient): RecentlyEatenStore {
+  return {
+    async meals(userId, sinceIso) {
+      const { data, error } = await client
+        .from("meal_logs")
+        .select("id, dish_id, eaten_at")
+        .eq("user_id", userId)
+        .is("undone_at", null)
+        .gte("eaten_at", sinceIso)
+        .order("eaten_at", { ascending: false })
+        .limit(50);
+      if (error) throw new Error(`reading recent meal logs failed: ${error.message}`);
+      return (data ?? []).map((r) => ({
+        id: r.id as string,
+        dishId: r.dish_id as string,
+        eatenAt: iso(r.eaten_at as string),
+        undone: false,
+      }));
+    },
+    async answers(userId, mealLogIds) {
+      if (mealLogIds.length === 0) return new Map();
+      const { data, error } = await client
+        .from("feedback")
+        .select("id, meal_log_id, rating")
+        .eq("user_id", userId)
+        .in("meal_log_id", [...mealLogIds])
+        .is("undone_at", null);
+      if (error) throw new Error(`reading feedback failed: ${error.message}`);
+      return new Map(
+        (data ?? []).map((r) => [
+          r.meal_log_id as string,
+          { rating: r.rating as FeedbackRating, feedbackId: r.id as string },
+        ]),
+      );
+    },
+    async dishNames(dishIds) {
+      if (dishIds.length === 0) return new Map();
+      // History, like Passport stamps: named from the catalog, not re-filtered by the user's current rules.
+      const { data, error } = await client.from("dishes").select("dish_id, canonical_name").in("dish_id", [...dishIds]);
+      if (error) throw new Error(`reading dishes failed: ${error.message}`);
+      return new Map((data ?? []).map((r) => [r.dish_id as string, r.canonical_name as string]));
+    },
+  };
+}
+
+export function supabaseRecentlyEatenDeps(client: SupabaseClient): RecentlyEatenDeps {
   const events = supabaseEventStore(client);
   return {
     userId: () => signedInUserId(client),
     now: () => new Date(),
-    prompts: supabaseFeedbackPromptStore(client),
-    async eligibleDishNames(userId, dishIds) {
-      const eligible = await getEligibleDishes(userId, "eat_this", eligibility);
-      return new Map(
-        dishIds.flatMap((id) => {
-          const entry = eligible.dishById.get(id);
-          return entry ? [[id, entry.dish.canonicalName] as const] : [];
-        }),
-      );
-    },
+    store: supabaseRecentlyEatenStore(client),
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });
     },
@@ -152,10 +156,10 @@ export function supabaseFeedbackAnswerDeps(client: SupabaseClient): FeedbackAnsw
 }
 
 /** The dependencies for the current request (route handlers). */
-export async function requestFeedbackDueDeps(): Promise<FeedbackDueDeps> {
-  return supabaseFeedbackDueDeps(await createServerSupabaseClient());
-}
-
 export async function requestFeedbackAnswerDeps(): Promise<FeedbackAnswerDeps> {
   return supabaseFeedbackAnswerDeps(await createServerSupabaseClient());
+}
+
+export async function requestRecentlyEatenDeps(): Promise<RecentlyEatenDeps> {
+  return supabaseRecentlyEatenDeps(await createServerSupabaseClient());
 }

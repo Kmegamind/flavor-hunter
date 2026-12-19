@@ -2,7 +2,7 @@ import "server-only";
 
 import type { ProfileSignal } from "../../engine/profile/types";
 import type { SignalInput } from "../signals/signals";
-import { json, readBody, unavailable, UUID } from "./due";
+import { json, readBody, unavailable, UUID } from "./http";
 
 /**
  * Answers to "How was it?" (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09, AC-04-14; 06-passport.md
@@ -11,8 +11,10 @@ import { json, readBody, unavailable, UUID } from "./due";
  *   POST /api/feedback/answer  `{ mealLogId, rating, reasons }`  store one answer
  *   POST /api/feedback/undo    `{ feedbackId }`                  the toast's Undo
  *
- * An answer is accepted only for a meal log whose prompt is on screen (`feedback_state` = `shown`); it moves to
- * `answered`. It writes one `feedback` row (rating and reasons, the ordinal outcome for model evaluation) and its
+ * The sheet opens from a Recently eaten row on My Taste (./recent.ts; the app never asks on its own). An answer is
+ * accepted for a meal log of the user's that is not undone and has no live answer; its `feedback_state` moves to
+ * `answered` (meal logs from the earlier automatic prompt, in `shown`, `dismissed` or `expired`, can be answered
+ * too). It writes one `feedback` row (rating and reasons, the ordinal outcome for model evaluation) and its
  * taste signals through the shared signals module (src/server/signals/signals.ts), source `feedback` (04 "Engine"):
  *
  *   loved       → positive            (the Loved list)
@@ -22,7 +24,7 @@ import { json, readBody, unavailable, UUID } from "./due";
  *     too_sour  → too_much(sour_citrus) and too_much(sour_ferment)          not_my_thing → nothing more
  *
  * The feedback row keeps the ids of the signals it wrote, so Undo reverts exactly those: the answer, its reasons and
- * any list move, and the meal log goes back to `shown` (asked, no answer standing), so the prompt is not asked again
+ * any list move, and the meal log goes back to `pending`, so its Recently eaten row shows "How was it?" again
  * (AC-04-09). Meal logs and stamps are never touched: the Passport records what was eaten, not what was liked
  * (AC-04-08, AC-06-06).
  *
@@ -100,9 +102,9 @@ export function listsOf(signals: readonly ProfileSignal[]): {
 }
 
 export interface FeedbackAnswerStore {
-  /** Moves the meal log from `shown` to `answered`; its dish id, or null when it is not waiting for an answer. */
+  /** Moves an unanswered meal log (not undone) to `answered`; its dish id, or null when there is none to answer. */
   claim(userId: string, mealLogId: string): Promise<{ dishId: string } | null>;
-  /** Moves the meal log from `answered` back to `shown` (Undo, or an answer that failed half way). */
+  /** Moves the meal log from `answered` back to `pending` (Undo, or an answer that failed half way). */
   release(userId: string, mealLogId: string): Promise<void>;
   insert(
     userId: string,

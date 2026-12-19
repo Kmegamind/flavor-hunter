@@ -1,10 +1,8 @@
 /**
  * Answers to "How was it?" (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09, AC-04-14; 06-passport.md
- * AC-06-06): Loved it, It was fine and Not for me with reason chips, each through the real POST /api/feedback/answer
- * and /api/feedback/undo; the test reads feedback, user_signals, meal_logs and the stamps view back.
- *
- * POST /api/feedback/due is answered by the test as in feedback-prompt.spec.ts (it needs an eligible catalog dish for
- * the name, and the local stack's catalog is empty).
+ * AC-06-06), opened from Recently eaten on My Taste: Loved it, It was fine and Not for me with reason chips, each
+ * through the real POST /api/feedback/answer and /api/feedback/undo; the test reads feedback, user_signals and the
+ * stamps view back, and checks that the row shows the answer and, after Undo, the button again.
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`).
  */
@@ -13,11 +11,14 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
 
+import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
+
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
 const DB_URL = process.env.FH_SUPABASE_DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const EMAIL_DOMAIN = "e2e-feedback-answers.flavor-hunter.test";
-const DISH = "FHTEST-E2E-FB2";
+/** A catalog dish the global setup makes sure exists (e2e/study-annotation-seed.ts). */
+const DISH = ANNOTATION_SET[2].dishId;
 
 function isLocal(url: string | undefined): boolean {
   try {
@@ -71,43 +72,35 @@ async function newUser(page: Page): Promise<string> {
   return withDb(async (db) => (await db.query("select id from auth.users where email = $1", [email])).rows[0].id);
 }
 
-/** A meal eaten two hours ago, waiting for its prompt. */
-async function dueMeal(userId: string): Promise<string> {
+/** A meal of DISH eaten `hours` ago (as Eat this would log it); returns its id. */
+async function eaten(userId: string, hours = 3): Promise<string> {
   return withDb(
     async (db) =>
       (
         await db.query(
           `insert into public.meal_logs (user_id, dish_id, source, eaten_at)
-           values ($1, $2, 'today', now() - interval '2 hours') returning id`,
-          [userId, DISH],
+           values ($1, $2, 'today', now() - make_interval(hours => $3)) returning id`,
+          [userId, DISH, hours],
         )
       ).rows[0].id,
   );
 }
 
-const stateOf = (mealLogId: string) =>
-  withDb(async (db) => (await db.query("select feedback_state from public.meal_logs where id = $1", [mealLogId])).rows[0].feedback_state);
+const dishName = () =>
+  withDb(async (db) => (await db.query("select canonical_name from public.dishes where dish_id = $1", [DISH])).rows[0].canonical_name as string);
 
-/** Answers POST /api/feedback/due like the server: the meal while pending (then shown), otherwise null. */
-async function routeDue(page: Page, mealLogId: string) {
-  let calls = 0;
-  await page.route("**/api/feedback/due", async (route) => {
-    calls++;
-    const shown = await withDb((db) =>
-      db.query("update public.meal_logs set feedback_state = 'shown' where id = $1 and feedback_state = 'pending' returning id", [
-        mealLogId,
-      ]),
-    );
-    await route.fulfill({
-      json: { prompt: shown.rowCount ? { mealLogId, dishId: DISH, dishName: "Test noodles" } : null },
-    });
-  });
-  return () => calls;
-}
-
-const sheet = (page: Page) => page.getByRole("dialog", { name: "How was the Test noodles?" });
-
+const recent = (page: Page) => page.getByRole("list", { name: "Recently eaten" });
+const row = (page: Page, name: string) => recent(page).getByRole("listitem").filter({ hasText: name });
 const toast = (page: Page) => page.locator("[data-toast]");
+
+/** Opens My Taste and the sheet from the meal's row. */
+async function openSheet(page: Page, name: string) {
+  await page.goto("/my-taste");
+  await row(page, name).getByRole("button", { name: "How was it?" }).click();
+  const sheet = page.getByRole("dialog", { name: `How was the ${name}?` });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
 
 const signalsOf = (userId: string) =>
   withDb(
@@ -136,15 +129,6 @@ const stampCount = (userId: string) =>
         ?.eat_count ?? 0,
   );
 
-async function openPrompt(page: Page) {
-  const userId = await newUser(page);
-  const mealLogId = await dueMeal(userId);
-  await routeDue(page, mealLogId);
-  await page.goto("/today");
-  await expect(sheet(page)).toBeVisible();
-  return { userId, mealLogId };
-}
-
 test.describe("How was it? answers", () => {
   test.skip(!hasStack && !required, "local Supabase stack not configured");
 
@@ -157,53 +141,69 @@ test.describe("How was it? answers", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Loved it: Added to Loved. with Undo; Undo reverts the answer (AC-04-05, AC-04-09, AC-04-14)", async ({ page }) => {
-    const { userId, mealLogId } = await openPrompt(page);
-    await expect(sheet(page)).not.toContainText(/\d|%/);
-    await sheet(page).getByRole("button", { name: "Loved it" }).click();
-    await expect(sheet(page)).toHaveCount(0);
+  test("Loved it: Added to Loved. with Undo; the row shows the answer; Undo brings the button back (AC-04-05, AC-04-09, AC-04-14)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await expect(sheet.getByText("It helps us pick better next time.")).toBeVisible();
+    await expect(sheet).not.toContainText(/%|\bscore\b/i);
+    await sheet.getByRole("button", { name: "Loved it" }).click();
+    await expect(sheet).toHaveCount(0);
     await expect(toast(page)).toContainText("Added to Loved.");
-    await expect(toast(page)).not.toContainText(/\d|%/);
+    await expect(row(page, name)).toContainText("Loved it");
     await expect
       .poll(() => signalsOf(userId))
       .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: false }]);
-    expect(await stateOf(mealLogId)).toBe("answered");
 
     await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
     await expect
       .poll(() => signalsOf(userId))
       .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: true }]);
     expect(await feedbackOf(userId)).toEqual([{ rating: "loved", reasons: [], undone: true }]);
-    expect(await stateOf(mealLogId)).toBe("shown");
 
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-    await expect(sheet(page)).toHaveCount(0);
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
   });
 
-  test("It was fine: a neutral answer, the sheet closes, the stamp stays (AC-04-06, AC-06-06)", async ({ page }) => {
-    const { userId } = await openPrompt(page);
-    await sheet(page).getByRole("button", { name: "It was fine" }).click();
-    await expect(sheet(page)).toHaveCount(0);
+  test("It was fine: a neutral answer, Noted. with Undo, the stamp stays (AC-04-06, AC-06-06)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "It was fine" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast(page)).toContainText("Noted.");
     await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: false }]);
     expect(await signalsOf(userId)).toEqual([{ kind: "neutral", dimension: null, source: "feedback", undone: false }]);
+    expect(await stampCount(userId)).toBe(1);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: true }]);
     expect(await stampCount(userId)).toBe(1);
   });
 
   test("Not for me: reasons, Done, the toast and Undo; the stamp stays (AC-04-07, AC-04-08, AC-04-09, AC-06-06)", async ({
     page,
   }) => {
-    const { userId } = await openPrompt(page);
-    await sheet(page).getByRole("button", { name: "Not for me" }).click();
-    await expect(sheet(page).getByText("What didn't work?", { exact: true })).toBeVisible();
-    await expect(sheet(page).getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
-    await sheet(page).getByRole("button", { name: "Too heavy" }).click();
-    await sheet(page).getByRole("button", { name: "Too sour" }).click();
-    await expect(sheet(page).getByRole("button", { name: "Too sour" })).toHaveAttribute("aria-pressed", "true");
-    await sheet(page).getByRole("button", { name: "Done" }).click();
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Not for me" }).click();
+    await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
+    await sheet.getByRole("button", { name: "Too heavy" }).click();
+    await sheet.getByRole("button", { name: "Too sour" }).click();
+    await expect(sheet.getByRole("button", { name: "Too sour" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Done" }).click();
 
-    await expect(sheet(page)).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
     await expect(toast(page)).toContainText("Got it. We'll show fewer dishes like this.");
+    await expect(row(page, name)).toContainText("Not for me");
     await expect
       .poll(() => feedbackOf(userId))
       .toEqual([{ rating: "not_for_me", reasons: ["too_heavy", "too_sour"], undone: false }]);
