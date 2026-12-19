@@ -16,6 +16,7 @@ const pick = (slot: number, name: string): TodayPickView => ({
   segment: slot <= 3 ? "cook" : "eat",
   tag: null,
   isHomePick: false,
+  dietaryRules: [],
   notes: [],
   dish: {
     dishId: `d${slot}`,
@@ -27,6 +28,7 @@ const pick = (slot: number, name: string): TodayPickView => ({
     makeTimeMin: null,
     homeMakeDifficulty: null,
     eatOutUs: null,
+    hiddenIngredientRisks: null,
   },
 });
 
@@ -146,5 +148,30 @@ describe("Today screen", () => {
     await act(async () => calls[1].resolve(result([1, 2, 3].map((s) => pick(s, `New ${s}`)))));
     await act(async () => calls[0].resolve(result([1, 2, 3].map((s) => pick(s, `Old ${s}`)))));
     expect(cardNames()).toEqual(["New 1", "New 2", "New 3"]);
+  });
+
+  it("shows each card's diet tags and safety notes from the pick (AC-07-14, AC-07-15)", async () => {
+    const { load, calls } = deferredLoader();
+    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show my picks" }));
+    const ask: TodayPickView = {
+      ...pick(1, "Ask dish"),
+      dietaryRules: ["pork_free", "dairy_free"],
+      notes: [{ rule: "pork_free", text: "Ask for it without the pork." }],
+      dish: { ...pick(1, "Ask dish").dish, hiddenIngredientRisks: "Broth may be made with pork bones" },
+    };
+    await act(async () => calls[0].resolve(result([ask, pick(2, "Dish 2"), pick(3, "Dish 3")])));
+
+    const [first, second] = screen.getAllByRole("article");
+    const tags = within(first).getByRole("list", { name: "Diet" });
+    expect(within(tags).getAllByRole("listitem").map((t) => t.textContent)).toEqual(["Ask without the pork", "No dairy"]);
+    const notes = within(first).getByRole("list", { name: "Notes" });
+    expect(within(notes).getAllByRole("listitem").map((n) => n.textContent)).toEqual([
+      "Ask for it without the pork.",
+      "Check with the cook: broth may be made with pork bones.",
+    ]);
+    // A pick with no rules, notes or risks shows neither part.
+    expect(within(second).queryByRole("list", { name: "Diet" })).toBeNull();
+    expect(within(second).queryByRole("list", { name: "Notes" })).toBeNull();
   });
 });

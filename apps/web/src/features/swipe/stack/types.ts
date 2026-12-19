@@ -1,3 +1,4 @@
+import type { DietDisplayInput } from "../../diet-tags/model";
 import type { DishCardModel } from "../../dish-card/dish-card";
 
 /**
@@ -17,6 +18,11 @@ export interface SwipeDeckCard {
   /** The live action on this card, or null when it is still to swipe. */
   readonly action: SwipeActionKind | null;
   readonly card: DishCardModel;
+  /**
+   * The card's diet tags and safety notes input (AC-07-14, AC-07-15), from the eligibility result: the user's dietary
+   * rules, the dish's notes from `eligible()` and its hidden-ingredient risks.
+   */
+  readonly diet: DietDisplayInput;
 }
 
 export interface SwipeBatchView {

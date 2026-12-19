@@ -57,6 +57,22 @@ async function watchMotion(page: Page) {
 const motions = (page: Page) =>
   page.evaluate(() => (window as unknown as { __motion: { motion: string; frames: string[] }[] }).__motion);
 
+test("every card shows its diet tags and safety notes (AC-07-14, AC-07-15)", async ({ page }) => {
+  await open(page);
+  const card = top(page);
+  await expect(card.getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText(["No pork", "No dairy"]);
+  await expect(card.getByText("Check with the cook: dashi is made with fish.")).toBeVisible();
+
+  // The next card is eligible only because the pork can be left out: the ask tag and the note show.
+  await page.getByRole("button", { name: "Nope" }).click();
+  await expect(card).toHaveAttribute("data-dish-name", "Stamppot");
+  await expect(card.getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText([
+    "Ask without the pork",
+    "No dairy",
+  ]);
+  await expect(card.getByText("Ask for it without the pork.")).toBeVisible();
+});
+
 test("the card shows its parts in the Today card's order, with the next card peeking behind (AC-03-06)", async ({
   page,
 }) => {
@@ -65,7 +81,17 @@ test("the card shows its parts in the Today card's order, with the next card pee
   const parts = await card
     .locator("[data-part]:visible")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-part")));
-  expect(parts).toEqual(["tile", "origin", "name", "native-name", "description", "meta", "flavour"]);
+  expect(parts).toEqual([
+    "tile",
+    "origin",
+    "name",
+    "native-name",
+    "description",
+    "meta",
+    "flavour",
+    "diet-tags",
+    "safety-notes",
+  ]);
   await expect(card.locator('[lang="ja"]')).toHaveCount(1);
   await expect(card.getByRole("button")).toHaveCount(0);
   await expect(top(page).getByRole("button", { name: "Details for Oyakodon" })).toBeVisible();

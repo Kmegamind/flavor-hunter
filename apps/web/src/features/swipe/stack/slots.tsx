@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { DishCard } from "../../dish-card/dish-card";
 import { Button, buttonClasses, ContentUnavailable, Sheet } from "../../../ui";
+import { swipeCardSlots } from "./card-slots";
 import type { SwipeDeckCard } from "./types";
 
 /**
@@ -36,7 +37,7 @@ export function DetailSheetStub({ card, onClose }: { card: SwipeDeckCard | null;
     <Sheet open={card !== null} onClose={onClose} title={card?.card.name ?? ""} done>
       {card && (
         <div data-slot="detail" className="[&_[data-part]:empty]:hidden">
-          <DishCard card={card.card} slots={{ reason: false, actions: false, swaps: false }} />
+          <DishCard card={card.card} slots={swipeCardSlots(card)} />
         </div>
       )}
     </Sheet>

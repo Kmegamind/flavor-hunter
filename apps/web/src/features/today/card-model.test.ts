@@ -15,6 +15,7 @@ const pick = (over: Partial<TodayPickView> = {}, dish: Partial<TodayPickView["di
   segment: "cook",
   tag: null,
   isHomePick: false,
+  dietaryRules: [],
   notes: [],
   dish: {
     dishId: "d1",
@@ -26,6 +27,7 @@ const pick = (over: Partial<TodayPickView> = {}, dish: Partial<TodayPickView["di
     makeTimeMin: 25,
     homeMakeDifficulty: 1,
     eatOutUs: 4,
+    hiddenIngredientRisks: null,
     ...dish,
   },
   ...over,

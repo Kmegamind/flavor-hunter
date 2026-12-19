@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { DishCard } from "../../dish-card/dish-card";
+import { swipeCardSlots } from "./card-slots";
 import { Icon } from "../../../ui";
 import {
   ACTION_OF,
@@ -312,7 +313,7 @@ export function SwipeStack({
             data-part="peek"
             className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden"
           >
-            <DishCard card={next.card} slots={{ reason: false, actions: false, swaps: false }} />
+            <DishCard card={next.card} slots={swipeCardSlots(next)} />
           </div>
         )}
         <div
@@ -329,7 +330,7 @@ export function SwipeStack({
           style={style}
           className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden"
         >
-          <DishCard card={top.card} slots={{ reason: false, actions: false, swaps: false }} />
+          <DishCard card={top.card} slots={swipeCardSlots(top)} />
           {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
           <button
             type="button"

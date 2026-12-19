@@ -3,6 +3,7 @@
 import type { TodayPickView } from "../../server/today/picks";
 import { PlaceholderCard } from "../../ui";
 import { TodayCardMenu } from "../card-menu/today-card-menu";
+import { dietSlots } from "../diet-tags/diet-tags";
 import { DishCard } from "../dish-card/dish-card";
 import { TodayEatThis } from "../eat-this/today-eat-this";
 import { TodayReason } from "../reasons/today-reason";
@@ -13,6 +14,8 @@ import { todayCardModel, type TodayPlace } from "./card-model";
 /**
  * One Today card (issue #66, AC-02-14): the shared dish card with its Today slots. Each slot lives in its own
  * feature folder (reasons/, eat-this/, card-menu/, swaps/), so the issues that build them never edit this file.
+ * Diet tags and safety notes (AC-07-14, AC-07-15) are drawn from what the server sent with the pick: the user's rules,
+ * the eligibility notes and the dish's hidden-ingredient risks; nothing about rules is decided here.
  */
 export function TodayCard({ pick, places }: { pick: TodayPickView; places: readonly TodayPlace[] }) {
   const menu = <TodayCardMenu pick={pick} />;
@@ -26,6 +29,11 @@ export function TodayCard({ pick, places }: { pick: TodayPickView; places: reado
           menu,
           actions: <TodayEatThis pick={pick} menu={menu} />,
           swaps: <TodaySwaps pick={pick} />,
+          ...dietSlots({
+            rules: pick.dietaryRules,
+            notes: pick.notes,
+            hiddenIngredientRisks: pick.dish.hiddenIngredientRisks,
+          }),
         }}
       />
     </div>

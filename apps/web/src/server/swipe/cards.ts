@@ -4,6 +4,7 @@ import type { FlavourRowModel } from "../../features/dish-card/dish-card";
 import type { SwipeDeckCard, SwipeView } from "../../features/swipe/stack/types";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourGrammar, MealRole } from "../../engine/types";
+import type { EligibleDishes } from "../eligibility/service";
 import { FLAVOUR_WORDS, flavourWords } from "../favourites/flavour-words";
 import { placeName, type PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
@@ -14,6 +15,10 @@ import type { SwipeCard, SwipeState } from "./swipe";
  * batch order, the shared dish card's model. Batch dishes come only from getEligibleDishes (src/server/swipe/swipe.ts);
  * this file only dresses them. Place name and flag come from the places table (AC-06-12); a dish with no country shows
  * its cuisine region with the PlaceMark fallback.
+ *
+ * Diet tags and safety notes (AC-07-14, AC-07-15): each card carries the user's dietary rules, the dish's notes from
+ * `eligible()` and its hidden-ingredient risks, all read from the eligibility result (`getEligibleDishes(userId,
+ * "swipe")`), never decided here. A batch dish that result no longer hands out (it now breaks a rule) is left out.
  *
  * Until AI enrichment (feature 08, issue #98) exists, a card shows catalog text only (AC-03-22): no native name and a
  * plain one-line description from the dish's course and place. Swipe cards have no context tag and no "Why this".
@@ -59,14 +64,20 @@ function tileHue(seed: string): number {
   return hash % 360;
 }
 
-export function swipeDeck(
-  cards: readonly SwipeCard[],
-  dishById: ReadonlyMap<string, Dish>,
-  places: PlaceIndex,
-): SwipeDeckCard[] {
+/** What the deck needs from `getEligibleDishes(userId, "swipe")`; an `EligibleDishes` result is one. */
+export interface SwipeEligibility {
+  readonly rules: Pick<EligibleDishes["rules"], "dietary">;
+  readonly dishById: EligibleDishes["dishById"];
+}
+
+/** For the end states, which show no cards. */
+export const NO_ELIGIBLE_DISHES: SwipeEligibility = { rules: { dietary: [] }, dishById: new Map() };
+
+export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibility, places: PlaceIndex): SwipeDeckCard[] {
   return cards.flatMap((c): SwipeDeckCard[] => {
-    const dish = dishById.get(c.dishId);
-    if (!dish) return [];
+    const entry = eligibility.dishById.get(c.dishId);
+    if (!entry) return [];
+    const { dish } = entry;
     const row = dish.countryCode ? places.byCode.get(dish.countryCode) : undefined;
     const hit = row ? placeHitOf(row) : null;
     const named = placeName(places, dish.countryCode);
@@ -90,19 +101,24 @@ export function swipeDeck(
           reason: "",
           flavourRows: flavourRows(dish),
         },
+        diet: {
+          rules: eligibility.rules.dietary,
+          notes: entry.notes,
+          hiddenIngredientRisks: dish.hiddenIngredientRisks,
+        },
       },
     ];
   });
 }
 
 /** The Swipe screen's first view from the service's state (src/server/swipe/swipe.ts getSwipeState). */
-export function swipeView(state: SwipeState, dishById: ReadonlyMap<string, Dish>, places: PlaceIndex): SwipeView {
+export function swipeView(state: SwipeState, eligibility: SwipeEligibility, places: PlaceIndex): SwipeView {
   if (state.kind === "out_of_cards") return { kind: "out_of_cards" };
   if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
   return {
     kind: "batch",
     batchId: state.batchId,
-    cards: swipeDeck(state.cards, dishById, places),
+    cards: swipeDeck(state.cards, eligibility, places),
     total: state.total,
     swiped: state.swiped,
     canUndo: state.canUndo,

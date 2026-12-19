@@ -75,14 +75,19 @@ async function newUser(page: Page): Promise<string> {
   return email;
 }
 
-/** A made-up pick as POST /api/today/picks answers it (src/server/today/picks.ts TodayPickView). */
+/**
+ * A made-up pick as POST /api/today/picks answers it (src/server/today/picks.ts TodayPickView), for a user with No pork
+ * and No dairy. Slot 2 is eligible only because the pork can be left out, so it carries the eligibility note and a
+ * hidden-ingredient risk (AC-07-14, AC-07-15).
+ */
 function pick(slot: number, name: string, countryCode: string | null = "JP") {
   return {
     slot,
     segment: slot <= 3 ? "cook" : "eat",
     tag: slot === 1 ? "taste_of_home" : null,
     isHomePick: slot === 1,
-    notes: [],
+    dietaryRules: ["pork_free", "dairy_free"],
+    notes: slot === 2 ? [{ rule: "pork_free", text: "Ask for it without the pork." }] : [],
     dish: {
       dishId: `e2e-dish-${slot}-${name.toLowerCase().replace(/\W+/g, "-")}`,
       name,
@@ -93,6 +98,7 @@ function pick(slot: number, name: string, countryCode: string | null = "JP") {
       makeTimeMin: slot <= 3 ? 20 + slot * 5 : null,
       homeMakeDifficulty: slot <= 3 ? 1 : null,
       eatOutUs: slot > 3 ? 4 : null,
+      hiddenIngredientRisks: slot === 2 ? "Broth may be made with pork bones" : null,
     },
   };
 }
@@ -206,6 +212,18 @@ test.describe("Today screen", () => {
     await expect(cards(page).first().locator('[data-part="origin"]')).toHaveText(/Origin: .+ Japan$/);
     await expect(cards(page).first().locator('[data-part="tag"]')).toHaveText("Taste of home");
     await expect(cards(page).first().locator('[data-part="meta"]')).toHaveText("25 min · Easy");
+    // Diet tags and safety notes on every card (AC-07-14, AC-07-15): "No ..." tags; the ask tag and notes on slot 2.
+    await expect(cards(page).first().getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText([
+      "No pork",
+      "No dairy",
+    ]);
+    const second = cards(page).nth(1);
+    await expect(second.getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText([
+      "Ask without the pork",
+      "No dairy",
+    ]);
+    await expect(second.getByText("Ask for it without the pork.")).toBeVisible();
+    await expect(second.getByText("Check with the cook: broth may be made with pork bones.")).toBeVisible();
     // A place with no flag: the name from the places table and the map-pin mark.
     await expect(cards(page).nth(2).locator('[data-part="origin"]')).toHaveText(/Testland, North$/);
 

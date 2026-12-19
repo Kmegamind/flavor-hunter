@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import type { DietDisplayInput } from "../../../features/diet-tags/model";
 import type { DishCardModel } from "../../../features/dish-card/dish-card";
 import { SwipeScreen, type SwipeApi, type SwipeApiState } from "../../../features/swipe/stack/swipe-screen";
 import type { SwipeDeckCard } from "../../../features/swipe/stack/types";
@@ -9,7 +10,8 @@ import type { SwipeDeckCard } from "../../../features/swipe/stack/types";
 /**
  * Made-up cards and an in-memory Swipe API for /dev/swipe (issue #73). Place names and flags stand in for places-table
  * rows (JP and NL as in the e2e places seed, and the made-up "Testland" with no flag). Every action the API receives
- * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags.
+ * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. Each card's diet
+ * input stands in for the eligibility result for a made-up user with No pork and No dairy (AC-07-14, AC-07-15).
  */
 
 const card = (over: Partial<DishCardModel> & Pick<DishCardModel, "name">): DishCardModel => ({
@@ -54,6 +56,19 @@ const CARDS: readonly DishCardModel[] = [
   card({ name: "Test pie", description: "A dessert from Testland.", tileHue: 300 }),
 ];
 
+const RULES: DietDisplayInput["rules"] = ["pork_free", "dairy_free"];
+
+const DIETS: readonly DietDisplayInput[] = [
+  { rules: RULES, notes: [], hiddenIngredientRisks: "Dashi is made with fish" },
+  {
+    rules: RULES,
+    notes: [{ rule: "pork_free", text: "Ask for it without the pork." }],
+    hiddenIngredientRisks: null,
+  },
+  { rules: RULES, notes: [], hiddenIngredientRisks: null },
+  { rules: RULES, notes: [], hiddenIngredientRisks: null },
+];
+
 export function DevSwipe() {
   const [log, setLog] = useState<string[]>([]);
   const api = useMemo<SwipeApi>(() => {
@@ -88,7 +103,7 @@ export function DevSwipe() {
   const initial = {
     kind: "batch" as const,
     batchId: "dev",
-    cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c })),
+    cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i] })),
     total: CARDS.length,
     swiped: 0,
     canUndo: false,

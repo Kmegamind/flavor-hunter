@@ -6,9 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { makeDish } from "../../engine/eligibility/test-fixtures";
+import { eligible } from "../../engine/eligibility/eligibility";
+import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
+import type { Dish, UserRules } from "../../engine/types";
+import type { EligibleDish } from "../eligibility/service";
 import { placeIndex } from "../places/places";
-import { swipeDeck, swipeView } from "./cards";
+import { swipeDeck, swipeView, type SwipeEligibility } from "./cards";
 import type { SwipeCard } from "./swipe";
 
 const TESTLAND = { iso2: "XT", display_name: "Testland", flag_emoji: null, alt_names: [] };
@@ -17,7 +20,16 @@ const places = placeIndex([TESTLAND, FLAGGED]);
 
 const flavour = (over: Record<string, number>) => ({ ...makeDish().flavour, ...over });
 
-const dishes = new Map(
+/** What getEligibleDishes hands out for `list` under `rules`: only the dishes `eligible()` passes, with its notes. */
+function eligibilityOf(list: readonly Dish[], rules: UserRules = makeRules()): SwipeEligibility {
+  const passed = list.flatMap((dish): EligibleDish[] => {
+    const result = eligible(dish, rules);
+    return result.ok ? [{ dish, notes: result.notes }] : [];
+  });
+  return { rules, dishById: new Map(passed.map((e) => [e.dish.dishId, e])) };
+}
+
+const dishes = eligibilityOf(
   [
     makeDish({
       dishId: "D-1",
@@ -35,7 +47,7 @@ const dishes = new Map(
     }),
     makeDish({ dishId: "D-2", canonicalName: "Test cake", mealRole: "dessert", countryCode: "JP" }),
     makeDish({ dishId: "D-3", canonicalName: "Placeless stew", countryCode: null }),
-  ].map((d) => [d.dishId, d]),
+  ],
 );
 
 const card = (position: number, dishId: string, action: SwipeCard["action"] = null): SwipeCard => ({
@@ -82,6 +94,32 @@ describe("swipeDeck", () => {
   it("carries each card's live action, so the client knows which cards are left", () => {
     const deck = swipeDeck([card(1, "D-1", "nope"), card(2, "D-2")], dishes, places);
     expect(deck.map((c) => c.action)).toEqual(["nope", null]);
+  });
+});
+
+describe("swipeDeck: diet tags and safety notes (AC-07-14, AC-07-15)", () => {
+  const porkOnRequest = makeDish({
+    dishId: "ASK-1",
+    canonicalName: "Pork-topped noodles",
+    dietary: { pork_free: "omit_on_request" },
+    hiddenIngredientRisks: "Broth may be made with pork bones",
+  });
+  const porkInside = makeDish({ dishId: "PORK-1", canonicalName: "Pork stew", dietary: { pork_free: "not_compatible" } });
+
+  it("carries the user's dietary rules, the omit-on-request note and the risk text from the eligibility result", () => {
+    const rules = makeRules(["pork_free", "dairy_free"]);
+    const [c] = swipeDeck([card(1, "ASK-1")], eligibilityOf([porkOnRequest], rules), places);
+    expect(c.diet).toEqual({
+      rules: ["pork_free", "dairy_free"],
+      notes: [{ rule: "pork_free", text: "Ask for it without the pork." }],
+      hiddenIngredientRisks: "Broth may be made with pork bones",
+    });
+  });
+
+  it("leaves out a batch dish the eligibility result no longer hands out (it now breaks a rule)", () => {
+    const rules = makeRules(["pork_free"]);
+    const deck = swipeDeck([card(1, "PORK-1"), card(2, "ASK-1")], eligibilityOf([porkInside, porkOnRequest], rules), places);
+    expect(deck.map((c) => c.dishId)).toEqual(["ASK-1"]);
   });
 });
 
