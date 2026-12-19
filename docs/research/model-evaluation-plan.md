@@ -144,6 +144,12 @@ me" dish in 5th gives 0.746 (−0.018). A random order of the same list averages
 
 ## 6. Sample size and what it can show
 
+**Stage 1, owner pilot (owner decision 2026-12-19, §11).** The owner rates first, alone, through the same rating
+tool and the same session (onboarding answers, about 30 dishes). With one rater this is the "fewer than 8 analysable
+evaluation users" case below: descriptive numbers only, no CI, no verdict, and nothing in the ranking changes. The
+pilot rater is not part of any later evaluation set. Stage 2, inviting 20-30 raters as described below, happens only
+if the owner decides to after the pilot; the 4-week window starts on the day the first invited rater gets the link.
+
 - **Planned maximum: 30 raters** (AC-11-28), about 10 development and 20 evaluation. Target: at least 15 evaluation
   users over the 6-dish line (#79); a recruitment target, not a condition for scoring.
 - **Collection window:** 4 weeks from the day the rating tool goes live, stopping early when 30 raters have
@@ -272,7 +278,7 @@ After it exists, nothing in §2 to §8 changes. Any analysis not in this plan is
 
 | Date | Change | Why |
 |---|---|---|
-| | (none) | |
+| 2026-12-19 | Stage 1 is an owner pilot: the owner rates alone first, results are descriptive only (no CI, no verdict, ranking unchanged); recruiting 20-30 raters (stage 2) is optional and decided after the pilot; the 4-week window starts with the first invited rater; the pilot rater is excluded from any later evaluation set. | The owner wants to try the tool before asking friends. No evaluation result exists yet, so this is a change before the freeze, not after seeing data. |
 
 ## 12. Freeze record
 
