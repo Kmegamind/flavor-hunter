@@ -433,3 +433,15 @@ describe("buildTodayPicks: swap chips on each card (issue #84, AC-02-20)", () =>
     for (const p of r.picks) expect((p.swaps ?? []).map((c) => c.kind)).not.toContain("spicier");
   });
 });
+
+describe("buildTodayPicks: template reason facts on each card (issue #83, AC-02-18)", () => {
+  it("sends words for the template at once, with no taste numbers", async () => {
+    const crisp = flavour({ fracturability: 0.9 }, 0.3);
+    const { deps } = fakeDeps(mains("D", 20, { flavour: crisp }));
+    const r = await buildTodayPicks(USER, request(), deps);
+    expect(r.picks).toHaveLength(6);
+    for (const p of r.picks) {
+      expect(p.reasonFacts).toEqual({ texture: "crisp", ingredient: "rice", flavor: null, stillLearning: true });
+    }
+  });
+});

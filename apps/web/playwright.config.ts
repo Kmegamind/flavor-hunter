@@ -38,5 +38,8 @@ export default defineConfig({
     url: BASE_URL,
     reuseExistingServer: !isCI,
     timeout: 180_000,
+    // Never reach the real DeepSeek API from e2e, even when the shell exports a key: Today cards ask
+    // POST /api/reasons on their own (issue #83). Specs that need an AI answer mock the route in the browser.
+    env: { DEEPSEEK_API_KEY: "" },
   },
 });

@@ -389,6 +389,11 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     }),
     patch: { output: { reasons: ["Planted by another user."] } },
   },
+  // Issue #83: "Report this reason" (AC-08-14).
+  "public.reason_reports": {
+    row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, text: "Crisp and bright. We're still learning your taste." }),
+    patch: { text: "Changed by another user" },
+  },
 };
 
 /** Insert a row as the `postgres` role (bypasses RLS). */

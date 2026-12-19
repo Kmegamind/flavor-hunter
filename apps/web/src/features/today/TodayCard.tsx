@@ -34,7 +34,7 @@ export function TodayCard({
       <DishCard
         card={card}
         slots={{
-          reason: <TodayReason pick={pick} />,
+          reason: <TodayReason pick={pick} place={card.place.name} />,
           menu,
           actions: <TodayEatThis pick={pick} menu={menu} />,
           swaps: <TodaySwaps pick={pick} board={board} />,
