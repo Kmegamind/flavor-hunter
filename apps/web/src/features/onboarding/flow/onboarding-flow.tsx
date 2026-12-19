@@ -16,7 +16,7 @@ import {
   type StepInput,
   type StepNumber,
 } from "./answers";
-import { STEPS } from "./steps";
+import { STEPS, type StepDefinition } from "./steps";
 
 /** AC-01-22: the one message for any failed save; the answers stay on screen. */
 export const SAVE_FAILED = "We couldn't save your answers. Try again.";
@@ -27,12 +27,15 @@ export interface OnboardingFlowActions {
   save(input: StepInput, durationMs: number): Promise<{ ok: true; step: StepNumber } | { ok: false; errorCode: string }>;
   /** Back from step `from` (the server remembers the step for resume). */
   back(from: StepNumber): Promise<void>;
-  /** After step 4 is saved ("Build my taste"): build the first profile and return the reveal (AC-01-21). */
-  finish(): Promise<{ ok: true; reveal: RevealData } | { ok: false }>;
+  /**
+   * After step 4 is saved ("Build my taste"): build the first profile and return the reveal (AC-01-21). A flow with
+   * no reveal (the rating study, AC-11-30) returns `{ ok: true }` without one and goes straight to `onFinished`.
+   */
+  finish(): Promise<{ ok: true; reveal?: RevealData } | { ok: false }>;
   /** The rows for the saved favourites, shown on the reveal (null where a dish is gone). Throws when it fails. */
-  cards(favourites: readonly FavouriteAnswer[]): Promise<(FavouriteCard | null)[]>;
+  cards?(favourites: readonly FavouriteAnswer[]): Promise<(FavouriteCard | null)[]>;
   /** "Show my picks": mark onboarding finished and log onboarding_completed (AC-01-23). */
-  complete(): Promise<{ ok: boolean }>;
+  complete?(): Promise<{ ok: boolean }>;
   /** Called once onboarding is finished (the app goes to Today). */
   onFinished(): void;
 }
@@ -50,10 +53,13 @@ export function OnboardingFlow({
   initialStep,
   initialAnswers,
   actions,
+  steps = STEPS,
 }: {
   initialStep: StepNumber;
   initialAnswers: OnboardingAnswers;
   actions: OnboardingFlowActions;
+  /** The step definitions; the rating study passes its own versions of the same steps (#78). */
+  steps?: Readonly<Record<StepNumber, StepDefinition>>;
 }) {
   const [step, setStep] = useState<StepNumber>(initialStep);
   const [answers, setAnswers] = useState<OnboardingAnswers>(initialAnswers);
@@ -69,7 +75,7 @@ export function OnboardingFlow({
     shownAt.current = Date.now();
   }, [step]);
 
-  const definition = STEPS[step];
+  const definition = steps[step];
   const { Body } = definition;
   const canContinue = !saving && (definition.canContinue?.(answers) ?? true);
   const secondary = definition.secondary?.shown(answers) ? definition.secondary : null;
@@ -88,9 +94,16 @@ export function OnboardingFlow({
       if (step === STEP_COUNT) {
         // "Build my taste" (AC-01-21): the profile and the favourite rows together, within the 2 s budget. Either
         // failing shows no reveal; every answer is already saved and stays on screen (AC-01-22).
-        const [built, cards] = await Promise.all([actions.finish(), actions.cards(answers.favourites)]);
+        const [built, cards] = await Promise.all([
+          actions.finish(),
+          actions.cards ? actions.cards(answers.favourites) : Promise.resolve([]),
+        ]);
         if (!built.ok) {
           setFailed(true);
+          return;
+        }
+        if (!built.reveal) {
+          actions.onFinished();
           return;
         }
         setRevealed({ reveal: built.reveal, favourites: cards.filter((c): c is FavouriteCard => c !== null) });
@@ -122,7 +135,7 @@ export function OnboardingFlow({
         favourites={revealed.favourites}
         errorMessage={SAVE_FAILED}
         onShowPicks={async () => {
-          const done = await actions.complete();
+          const done = actions.complete ? await actions.complete() : { ok: true };
           if (done.ok) actions.onFinished();
           return done.ok;
         }}

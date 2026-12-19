@@ -139,6 +139,13 @@ describe("HomeStep", () => {
     expect(await findInPlaces("Mexico")).toBeTruthy();
   });
 
+  it("can leave out the first name field (the rating study collects no name, AC-11-30)", async () => {
+    render(<HomeStep answers={DEFAULT_ANSWERS} onChange={() => {}} search={fakeSearch()} askName={false} />);
+    expect(await findInPlaces("Japan")).toBeTruthy();
+    expect(screen.queryByText("Your name")).toBeNull();
+    expect(screen.queryByLabelText("First name (optional)")).toBeNull();
+  });
+
   it("Continue needs a place; without one only Skip for now moves on (AC-01-09)", () => {
     expect(homeStepCanContinue(DEFAULT_ANSWERS)).toBe(false);
     expect(homeStepCanContinue({ ...DEFAULT_ANSWERS, homes: ["JP"] })).toBe(true);

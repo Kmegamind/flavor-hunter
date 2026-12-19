@@ -23,7 +23,16 @@ export function homeStepCanContinue(answers: OnboardingAnswers): boolean {
   return answers.homes.length > 0;
 }
 
-export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyProps & { search?: PlaceSearch }) {
+export function HomeStep({
+  answers,
+  onChange,
+  search = fetchPlaces,
+  askName = true,
+}: StepBodyProps & {
+  search?: PlaceSearch;
+  /** False leaves out the first name field (the rating study collects no name, #78). */
+  askName?: boolean;
+}) {
   const nameId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -98,24 +107,26 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
 
   return (
     <>
-      <section className="flex flex-col">
-        <h2 className="px-4 pb-1.5 text-footnote text-label-secondary">Your name</h2>
-        <div className="rounded-card bg-surface px-4">
-          <label htmlFor={nameId} className="sr-only">
-            First name (optional)
-          </label>
-          <input
-            id={nameId}
-            type="text"
-            autoComplete="given-name"
-            placeholder="First name (optional)"
-            maxLength={80}
-            value={answers.displayName}
-            onChange={(e) => onChange({ displayName: e.target.value })}
-            className="h-touch w-full bg-transparent text-body text-label outline-none placeholder:text-label-secondary"
-          />
-        </div>
-      </section>
+      {askName && (
+        <section className="flex flex-col">
+          <h2 className="px-4 pb-1.5 text-footnote text-label-secondary">Your name</h2>
+          <div className="rounded-card bg-surface px-4">
+            <label htmlFor={nameId} className="sr-only">
+              First name (optional)
+            </label>
+            <input
+              id={nameId}
+              type="text"
+              autoComplete="given-name"
+              placeholder="First name (optional)"
+              maxLength={80}
+              value={answers.displayName}
+              onChange={(e) => onChange({ displayName: e.target.value })}
+              className="h-touch w-full bg-transparent text-body text-label outline-none placeholder:text-label-secondary"
+            />
+          </div>
+        </section>
+      )}
 
       <div className="flex items-center gap-2">
         <div className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-fill px-2 text-label-secondary">
@@ -188,7 +199,11 @@ export function HomeStep({ answers, onChange, search = fetchPlaces }: StepBodyPr
               key={p.iso2}
               leading={<PlaceMark flag={p.flag} className="text-title-3" />}
               title={p.displayName}
-              selection={{ kind: "checkbox", checked: chosen.has(p.iso2), onCheckedChange: (on) => setHome(p.iso2, on) }}
+              selection={{
+                kind: "checkbox",
+                checked: chosen.has(p.iso2),
+                onCheckedChange: (on) => setHome(p.iso2, on),
+              }}
             />
           ))}
         </ListSection>

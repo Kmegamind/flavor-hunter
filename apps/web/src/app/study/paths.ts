@@ -2,6 +2,7 @@
 export const STUDY_PATHS = {
   consent: "/study",
   start: "/study/start",
+  rate: "/study/rate",
   withdraw: "/study/withdraw",
   withdrawn: "/study/withdrawn",
 } as const;
