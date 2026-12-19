@@ -8,6 +8,7 @@ import type { DietaryRule, Dish, MealRole } from "../../engine/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
+import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./states";
 
 /**
  * Today picks on the server (issue #63, docs/features/02-today.md AC-02-03, AC-02-04).
@@ -239,6 +240,10 @@ export async function buildTodayPicks(
     const warn = deps.warn ?? ((m: string) => console.warn(m));
     warn(`picks_shown not logged: ${error instanceof Error ? error.message : String(error)}`);
   }
+  // Issue #67: nothing fits the rules (AC-02-30, AC-07-16).
+  if (ranked.nEligible === 0) {
+    await logTodayEmpty(deps.events, userId, eligible.rules, eligible.engineVersion, deps.warn ?? ((m) => console.warn(m)));
+  }
 
   return {
     sessionId: session.id,
@@ -275,6 +280,7 @@ export async function todayPicksResponse(request: Request, deps: TodayPicksDeps)
   } catch (err) {
     // Server log only; the client never sees internals.
     console.error("today picks failed", err instanceof Error ? err.message : err);
+    await logTodayError(deps.events, userId, TODAY_ERROR_PICKS_UNAVAILABLE, deps.warn ?? ((m) => console.warn(m))); // #67
     return json({ error: "picks_unavailable" }, 503);
   }
 }
