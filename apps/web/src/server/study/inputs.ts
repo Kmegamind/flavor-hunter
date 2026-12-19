@@ -45,8 +45,9 @@ export function studyFavouritesDeps(studyId: string | null): FavouritesDeps {
 
 /** The study id of the rater making this request (checked against the participants), or null. */
 export async function requestStudyId(): Promise<string | null> {
-  const client = createAdminClient();
-  return currentParticipant(supabaseStudyStore(client), (await cookies()).get(STUDY_COOKIE)?.value);
+  // Per request: read the cookie before anything else, so the route is never prerendered at build time.
+  const cookieValue = (await cookies()).get(STUDY_COOKIE)?.value;
+  return currentParticipant(supabaseStudyStore(createAdminClient()), cookieValue);
 }
 
 export async function studyDishSearchResponse(request: Request): Promise<Response> {
