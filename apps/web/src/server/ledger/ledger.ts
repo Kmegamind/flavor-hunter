@@ -1,0 +1,131 @@
+import "server-only";
+
+import type { ProfileSignal, SignalSource } from "../../engine/profile/types";
+import { tileHue, tileSeed } from "../../features/onboarding/favourites/card";
+import {
+  LEDGER_LISTS,
+  type LedgerCounts,
+  type LedgerList,
+  type LedgerRowView,
+  type LedgerSource,
+} from "../../features/ledger/model";
+import { listsOf } from "../feedback/answer";
+import type { PlaceIndex } from "../places/places";
+import { placeHitOf } from "../search/places";
+
+/**
+ * The ledger on the server (issue #90; docs/features/05-my-taste.md AC-05-17, AC-05-18, AC-05-22): the counts on My
+ * Taste and the rows of one list, newest first.
+ *
+ * There is no ledger table: which dish is on which list comes only from `listsOf` (src/server/feedback/answer.ts), the
+ * one place that applies the list rules ("Loved removes the dish from Want to try", Not for me outranks both). This
+ * module adds what the screens need on top: when the dish went on the list and from which surface (the newest standing
+ * signal that puts it there), and its name and place.
+ *
+ * Lists are history, like Passport stamps: rows are not re-filtered by the user's current rules. Nothing here offers an
+ * action to eat or cook a dish; any later row action that does (issue 103) must go through getEligibleDishes.
+ * A dish id the catalog no longer has is left out of both the rows and the counts, so the two always agree.
+ *
+ * Events (through logEvent; a lost event never fails the screen): `ledger_list_opened` with `list`.
+ */
+
+/** A catalog dish as a list row needs it. */
+export interface LedgerDish {
+  readonly name: string;
+  readonly countryCode: string | null;
+  readonly region: string;
+}
+
+export interface LedgerDeps {
+  /** The user's standing signals (undone ones may be included; they are skipped). */
+  signals(userId: string): Promise<readonly ProfileSignal[]>;
+  /** These catalog dishes; ids the catalog lacks are left out. */
+  dishes(dishIds: readonly string[]): Promise<ReadonlyMap<string, LedgerDish>>;
+  places(): Promise<PlaceIndex>;
+  logEvent(userId: string, eventName: string, props: Record<string, unknown>): Promise<void>;
+}
+
+export interface LedgerEntry {
+  readonly dishId: string;
+  readonly at: string;
+  readonly source: LedgerSource;
+}
+
+const SOURCE_OF: Readonly<Record<SignalSource, LedgerSource>> = {
+  swipe: "swipe",
+  card: "today",
+  feedback: "feedback",
+};
+
+/** Which standing signals put a dish on each list (the same tests as listsOf). */
+const QUALIFIES: Readonly<Record<LedgerList, (s: ProfileSignal) => boolean>> = {
+  loved: (s) => s.kind === "positive" && s.source === "feedback",
+  want_to_try: (s) => s.kind === "positive" && s.source !== "feedback",
+  not_for_me: (s) => s.kind === "negative",
+};
+
+const newestFirst = (a: LedgerEntry, b: LedgerEntry) =>
+  a.at < b.at ? 1 : a.at > b.at ? -1 : a.dishId < b.dishId ? -1 : a.dishId > b.dishId ? 1 : 0;
+
+/** Pure: the three lists from the user's signals, each newest first, with each row's date and source. */
+export function ledgerEntries(signals: readonly ProfileSignal[]): Record<LedgerList, LedgerEntry[]> {
+  const live = signals.filter((s) => s.undoneAt === null);
+  const { loved, wantToTry, notForMe } = listsOf(live);
+  const members: Record<LedgerList, readonly string[]> = { loved, want_to_try: wantToTry, not_for_me: notForMe };
+
+  const entries = (list: LedgerList): LedgerEntry[] =>
+    members[list]
+      .map((dishId) => {
+        const newest = live
+          .filter((s) => s.dishId === dishId && QUALIFIES[list](s))
+          .reduce((a, b) => (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && b.id > a.id) ? b : a));
+        return { dishId, at: newest.createdAt, source: SOURCE_OF[newest.source] };
+      })
+      .sort(newestFirst);
+
+  return Object.fromEntries(LEDGER_LISTS.map((l) => [l, entries(l)])) as Record<LedgerList, LedgerEntry[]>;
+}
+
+async function catalogEntries(deps: LedgerDeps, userId: string, lists: readonly LedgerList[]) {
+  const all = ledgerEntries(await deps.signals(userId));
+  const ids = [...new Set(lists.flatMap((l) => all[l].map((e) => e.dishId)))];
+  const dishes = ids.length > 0 ? await deps.dishes(ids) : new Map<string, LedgerDish>();
+  const inCatalog = (l: LedgerList) => all[l].filter((e) => dishes.has(e.dishId));
+  return { inCatalog, dishes };
+}
+
+/** The number of rows each list shows (AC-05-17). */
+export async function loadLedgerCounts(deps: LedgerDeps, userId: string): Promise<LedgerCounts> {
+  const { inCatalog } = await catalogEntries(deps, userId, LEDGER_LISTS);
+  return Object.fromEntries(LEDGER_LISTS.map((l) => [l, inCatalog(l).length])) as unknown as LedgerCounts;
+}
+
+/** The rows of one list, newest first (AC-05-17, AC-05-18). */
+export async function loadLedgerList(deps: LedgerDeps, userId: string, list: LedgerList): Promise<LedgerRowView[]> {
+  const { inCatalog, dishes } = await catalogEntries(deps, userId, [list]);
+  const entries = inCatalog(list);
+  if (entries.length === 0) return [];
+  const places = await deps.places();
+  return entries.map((e) => {
+    const dish = dishes.get(e.dishId)!;
+    const row = dish.countryCode ? places.byCode.get(dish.countryCode) : undefined;
+    const hit = row ? placeHitOf(row) : null;
+    return {
+      dishId: e.dishId,
+      name: dish.name,
+      place: hit ? { name: hit.displayName, flag: hit.flag } : { name: dish.region, flag: null },
+      tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
+      at: e.at,
+      source: e.source,
+    };
+  });
+}
+
+/** Log `ledger_list_opened`; a lost event never fails the screen. */
+export async function openLedgerList(deps: LedgerDeps, userId: string, list: LedgerList): Promise<void> {
+  try {
+    await deps.logEvent(userId, "ledger_list_opened", { list });
+  } catch (err) {
+    console.error("ledger_list_opened event failed", err instanceof Error ? err.name : "unknown");
+  }
+}

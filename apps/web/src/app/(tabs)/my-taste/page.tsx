@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { ComfortZoneSection } from "@/features/bands/comfort-zone";
+import { LedgerListsSection } from "@/features/ledger/lists-section";
 import { MyRulesSummaryRow } from "@/features/my-rules/summary-row";
 import type { MyTasteResult } from "@/features/my-taste/model";
 import { MyTasteScreen } from "@/features/my-taste/my-taste-screen";
@@ -70,6 +71,7 @@ async function OpenedMyTaste() {
       cacheOwner={cacheOwnerKey(userId)}
       rulesRow={<MyRulesSummaryRow />}
       comfortZone={<ComfortZoneSection view={comfortZone === "failed" ? null : (comfortZone ?? { rows: [] })} />}
+      lists={<LedgerListsSection />}
     />
   );
 }
