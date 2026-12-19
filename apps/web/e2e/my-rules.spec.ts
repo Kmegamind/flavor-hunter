@@ -206,12 +206,6 @@ test.describe("My rules", () => {
     await expect(page).toHaveURL(/\/my-taste$/);
 
     const row = page.getByRole("link", { name: /^My rules/ });
-    // My Taste itself is issue #87, which places this row; until it is merged with it the page is a stub.
-    const placed = await row.waitFor({ timeout: 5_000 }).then(
-      () => true,
-      () => false,
-    );
-    test.skip(!placed, "My Taste does not place the My rules row yet (issue #87)");
     await expect(row).toContainText("Medium heat · Vegan");
     await row.click();
     await expect(page).toHaveURL(/\/my-taste\/rules$/);

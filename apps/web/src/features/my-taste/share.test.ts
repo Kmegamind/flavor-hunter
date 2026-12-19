@@ -10,8 +10,20 @@ describe("identity card share text (AC-05-04, AC-09-10)", () => {
   });
 
   it("names the one tag when there is only one", () => {
+    expect(identityShareText({ tags: ["Garlic first"], level: { level: 1, name: "Homebody" } })).toBe(
+      "I'm a Garlic first eater. Level 1 · Homebody on Flavor Hunter.",
+    );
+  });
+
+  it("says \"I'm open to anything.\" for the no-standout tag, not \"a Open to anything eater\"", () => {
     expect(identityShareText({ tags: ["Open to anything"], level: { level: 1, name: "Homebody" } })).toBe(
-      "I'm a Open to anything eater. Level 1 · Homebody on Flavor Hunter.",
+      "I'm open to anything. Level 1 · Homebody on Flavor Hunter.",
+    );
+  });
+
+  it("uses \"an\" before a tag that starts with a vowel", () => {
+    expect(identityShareText({ tags: ["Easy on garlic"], level: { level: 2, name: "Wanderer" } })).toBe(
+      "I'm an Easy on garlic eater. Level 2 · Wanderer on Flavor Hunter.",
     );
   });
 
