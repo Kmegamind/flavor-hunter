@@ -1,0 +1,153 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useState } from "react";
+
+import { ToastProvider, useToast } from "../../../ui";
+import type { SwipeChoice } from "../gesture";
+import { DetailSheetStub, OutOfCardsStub, PicksRefreshedStub, ProgressStub, UnavailableStub, UndoStub } from "./slots";
+import { SwipeStack, type StackInput } from "./swipe-stack";
+import type { SwipeDeckCard, SwipeView } from "./types";
+
+/**
+ * The Swipe screen (issue #73; docs/features/03-swipe.md; DESIGN 6.5): inline title, progress, the card stack with its
+ * buttons, and the batch's end states. The server page builds the first view (src/app/(tabs)/swipe/page.tsx); each
+ * swipe and undo goes to /api/swipe (issue #72) and the reply moves the deck. A new batch (Keep swiping) or a stale
+ * batch (another tab moved on) reloads the page from the server.
+ */
+
+/** What the Swipe API answers (src/server/swipe/swipe.ts SwipeState), as far as the screen reads it. */
+export type SwipeApiState =
+  | {
+      readonly kind: "batch";
+      readonly batchId: string;
+      readonly cards: readonly { readonly position: number; readonly action: SwipeDeckCard["action"] }[];
+      readonly swiped: number;
+      readonly canUndo: boolean;
+    }
+  | { readonly kind: "applied"; readonly refresh: { readonly steady: boolean } }
+  | { readonly kind: "out_of_cards" };
+
+export type SwipeApiResult =
+  { readonly ok: true; readonly state: SwipeApiState } | { readonly ok: false; readonly stale: boolean };
+
+export interface SwipeApi {
+  act(body: { batchId: string; position: number; action: SwipeChoice; input: StackInput }): Promise<SwipeApiResult>;
+  undo(batchId: string): Promise<SwipeApiResult>;
+}
+
+async function post(url: string, body: unknown): Promise<SwipeApiResult> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return { ok: true, state: (await res.json()) as SwipeApiState };
+    return { ok: false, stale: res.status === 409 };
+  } catch {
+    return { ok: false, stale: false };
+  }
+}
+
+export const fetchSwipeApi: SwipeApi = {
+  act: (body) => post("/api/swipe/actions", body),
+  undo: (batchId) => post("/api/swipe/undo", { batchId }),
+};
+
+export const SAVE_FAILED = "Couldn't save that swipe. Try again.";
+
+export function SwipeScreen({ initial, api = fetchSwipeApi }: { initial: SwipeView; api?: SwipeApi }) {
+  return (
+    <ToastProvider>
+      <SwipeScreenBody initial={initial} api={api} />
+    </ToastProvider>
+  );
+}
+
+function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [view, setView] = useState<SwipeView>(initial);
+  const [detail, setDetail] = useState<SwipeDeckCard | null>(null);
+
+  const reload = useCallback(() => router.refresh(), [router]);
+
+  /** Applies an API answer to the view; false when the action did not go through. */
+  const take = useCallback(
+    (result: SwipeApiResult): boolean => {
+      if (!result.ok) {
+        if (result.stale) reload();
+        else toast.show({ message: SAVE_FAILED });
+        return false;
+      }
+      const state = result.state;
+      setView((current) => {
+        if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
+        if (state.kind === "out_of_cards") return state;
+        if (current.kind !== "batch" || current.batchId !== state.batchId) return current;
+        const actions = new Map(state.cards.map((c) => [c.position, c.action]));
+        return {
+          ...current,
+          swiped: state.swiped,
+          canUndo: state.canUndo,
+          cards: current.cards.map((c) => ({ ...c, action: actions.get(c.position) ?? null })),
+        };
+      });
+      if (state.kind === "batch" && view.kind === "batch" && state.batchId !== view.batchId) reload();
+      return true;
+    },
+    [reload, toast, view],
+  );
+
+  const batch = view.kind === "batch" ? view : null;
+  const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
+
+  const onCommit = useCallback(
+    async (action: SwipeChoice, input: StackInput) => {
+      if (!batch) return false;
+      const top = batch.cards.find((c) => c.position > batch.swiped);
+      if (!top) return false;
+      return take(await api.act({ batchId: batch.batchId, position: top.position, action, input }));
+    },
+    [api, batch, take],
+  );
+
+  const onUndo = useCallback(async () => {
+    if (!batch || !batch.canUndo) return;
+    take(await api.undo(batch.batchId));
+  }, [api, batch, take]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="grid h-navbar grid-cols-3 items-center">
+        <span />
+        <h1 className="text-center text-headline text-label">Swipe</h1>
+        <div className="flex justify-end">
+          {batch && <UndoStub canUndo={batch.canUndo} onUndo={() => void onUndo()} />}
+        </div>
+      </div>
+
+      {batch && remaining.length > 0 && (
+        <>
+          <ProgressStub swiped={batch.swiped} total={batch.total} />
+          <div className="mt-4 flex min-h-0 flex-1 flex-col">
+            <SwipeStack
+              cards={remaining}
+              onCommit={onCommit}
+              onOpenDetail={setDetail}
+              onUndo={() => void onUndo()}
+              keyboard={detail === null}
+            />
+          </div>
+          <DetailSheetStub card={detail} onClose={() => setDetail(null)} />
+        </>
+      )}
+      {view.kind === "applied" && <PicksRefreshedStub steady={view.steady} onKeepSwiping={reload} />}
+      {(view.kind === "out_of_cards" || (batch && remaining.length === 0)) && (
+        <OutOfCardsStub onBack={() => router.push("/today")} />
+      )}
+      {view.kind === "unavailable" && <UnavailableStub onRetry={reload} />}
+    </div>
+  );
+}

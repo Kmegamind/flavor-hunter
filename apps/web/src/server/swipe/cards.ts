@@ -1,0 +1,110 @@
+import "server-only";
+
+import type { FlavourRowModel } from "../../features/dish-card/dish-card";
+import type { SwipeDeckCard, SwipeView } from "../../features/swipe/stack/types";
+import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
+import type { Dish, FlavourGrammar, MealRole } from "../../engine/types";
+import { FLAVOUR_WORDS, flavourWords } from "../favourites/flavour-words";
+import { placeName, type PlaceIndex } from "../places/places";
+import { placeHitOf } from "../search/places";
+import type { SwipeCard, SwipeState } from "./swipe";
+
+/**
+ * The Swipe deck's card models (issue #73; docs/features/03-swipe.md AC-03-06; DESIGN 5.8): for each batch card, in
+ * batch order, the shared dish card's model. Batch dishes come only from getEligibleDishes (src/server/swipe/swipe.ts);
+ * this file only dresses them. Place name and flag come from the places table (AC-06-12); a dish with no country shows
+ * its cuisine region with the PlaceMark fallback.
+ *
+ * Until AI enrichment (feature 08, issue #98) exists, a card shows catalog text only (AC-03-22): no native name and a
+ * plain one-line description from the dish's course and place. Swipe cards have no context tag and no "Why this".
+ */
+
+/** Course words for the plain description ("A main dish from ..."). */
+const COURSE_WORDS: Readonly<Record<MealRole, string>> = {
+  main: "main dish",
+  snack: "snack",
+  dessert: "dessert",
+  side: "side dish",
+  "small plate": "small plate",
+  seasonal: "seasonal dish",
+};
+
+/** The most ingredients the one-line ingredients list names. */
+export const MAX_INGREDIENTS = 6;
+
+const WORD_DIMENSION = new Map<string, TagDimension>(TAG_DIMENSIONS.map((d) => [FLAVOUR_WORDS[d], d]));
+
+/** Base, then main, then finish ingredients, as one line ("Soy sauce, chicken, egg"). Null when none are known. */
+function ingredientsLine(grammar: FlavourGrammar): string | null {
+  const names = [...grammar.base, ...grammar.body, ...grammar.accent].map((i) => i.ingredient.trim()).filter(Boolean);
+  const unique = [...new Set(names)].slice(0, MAX_INGREDIENTS);
+  if (unique.length === 0) return null;
+  const line = unique.join(", ");
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+/** Up to 3 flavour words (the favourites rule, AC-01-11) as card rows, each with its 0-5 level. */
+function flavourRows(dish: Dish): FlavourRowModel[] {
+  return flavourWords(dish.flavour).map((label) => {
+    const value = dish.flavour[WORD_DIMENSION.get(label)!];
+    const level = Math.max(1, Math.min(5, Math.round(value * 5))) as FlavourRowModel["level"];
+    return { label, level, note: null };
+  });
+}
+
+/** A stable tile hue (0-359) from the place code or, without one, the region (DESIGN 4.6). */
+function tileHue(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return hash % 360;
+}
+
+export function swipeDeck(
+  cards: readonly SwipeCard[],
+  dishById: ReadonlyMap<string, Dish>,
+  places: PlaceIndex,
+): SwipeDeckCard[] {
+  return cards.flatMap((c): SwipeDeckCard[] => {
+    const dish = dishById.get(c.dishId);
+    if (!dish) return [];
+    const row = dish.countryCode ? places.byCode.get(dish.countryCode) : undefined;
+    const hit = row ? placeHitOf(row) : null;
+    const named = placeName(places, dish.countryCode);
+    const place = hit && named ? { name: named, flag: hit.flag } : { name: dish.region, flag: null };
+    const course = COURSE_WORDS[dish.mealRole];
+    const ingredients = ingredientsLine(dish.flavourGrammar);
+    return [
+      {
+        position: c.position,
+        dishId: c.dishId,
+        action: c.action,
+        card: {
+          name: dish.variantLabel ? `${dish.canonicalName} (${dish.variantLabel})` : dish.canonicalName,
+          nativeName: null,
+          description: named ? `A ${course} from ${named}.` : `A ${course}.`,
+          emoji: null,
+          tileHue: tileHue(dish.countryCode ?? dish.region),
+          place,
+          tag: null,
+          meta: ingredients ? { icon: "basket", text: ingredients } : null,
+          reason: "",
+          flavourRows: flavourRows(dish),
+        },
+      },
+    ];
+  });
+}
+
+/** The Swipe screen's first view from the service's state (src/server/swipe/swipe.ts getSwipeState). */
+export function swipeView(state: SwipeState, dishById: ReadonlyMap<string, Dish>, places: PlaceIndex): SwipeView {
+  if (state.kind === "out_of_cards") return { kind: "out_of_cards" };
+  if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
+  return {
+    kind: "batch",
+    batchId: state.batchId,
+    cards: swipeDeck(state.cards, dishById, places),
+    total: state.total,
+    swiped: state.swiped,
+    canUndo: state.canUndo,
+  };
+}
