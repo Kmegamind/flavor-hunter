@@ -21,7 +21,13 @@ import { IDENTITY_SHARE_TITLE, identityShareText } from "./share";
  * "Couldn't refresh" under the title and Try again, or "Couldn't load your taste." with Try again when there is none.
  * Try again re-renders the page on the server.
  */
-export function MyTasteScreen(props: { result: MyTasteResult; cacheOwner: string | null; rulesRow?: ReactNode }) {
+export function MyTasteScreen(props: {
+  result: MyTasteResult;
+  cacheOwner: string | null;
+  rulesRow?: ReactNode;
+  /** "Your comfort zone" (a slot: built in src/features/bands/, issue #88); shown only after onboarding. */
+  comfortZone?: ReactNode;
+}) {
   return (
     <ToastProvider>
       <Screen {...props} />
@@ -29,7 +35,17 @@ export function MyTasteScreen(props: { result: MyTasteResult; cacheOwner: string
   );
 }
 
-function Screen({ result, cacheOwner, rulesRow }: { result: MyTasteResult; cacheOwner: string | null; rulesRow?: ReactNode }) {
+function Screen({
+  result,
+  cacheOwner,
+  rulesRow,
+  comfortZone,
+}: {
+  result: MyTasteResult;
+  cacheOwner: string | null;
+  rulesRow?: ReactNode;
+  comfortZone?: ReactNode;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [cached, setCached] = useState<MyTasteView | null>(null);
@@ -82,11 +98,12 @@ function Screen({ result, cacheOwner, rulesRow }: { result: MyTasteResult; cache
       <div className="mt-4 flex flex-col gap-8 pb-8">
         <IdentityCard view={view} onShare={live ? () => void share() : undefined} />
 
-        {view.onboarded && (
-          <StubSection title="Your comfort zone">
-            <p className="px-1 text-footnote text-label-secondary">Coming soon.</p>
-          </StubSection>
-        )}
+        {view.onboarded &&
+          (comfortZone ?? (
+            <StubSection title="Your comfort zone">
+              <p className="px-1 text-footnote text-label-secondary">Coming soon.</p>
+            </StubSection>
+          ))}
 
         {rulesRow}
 
