@@ -72,8 +72,9 @@ const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promis
     ? new Response(JSON.stringify({ meals: [] }), { status: 200 })
     : new Response(JSON.stringify({ mode: "eat_out" }), { status: 200 }),
 );
-/** The calls to anything but the Eat this routes. */
-const modeCalls = () => fetchMock.mock.calls.filter(([input]) => !String(input).startsWith("/api/eat-this"));
+/** The calls to anything but the Eat this and Why this (issue #83) routes. */
+const modeCalls = () =>
+  fetchMock.mock.calls.filter(([input]) => !/^\/api\/(eat-this|reasons)/.test(String(input)));
 beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
