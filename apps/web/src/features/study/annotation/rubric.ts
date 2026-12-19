@@ -55,26 +55,26 @@ export const ANNOTATION_DIMENSIONS: readonly AnnotationDimension[] = [
     key: "sour_ferment",
     label: "Sour (vinegar or fermented)",
     definition: "Sourness from vinegar or lactic fermentation: vinegar, kimchi, sauerkraut, yogurt, sour cream.",
-    ...anchors("A burger with one pickle slice", "Sauerkraut straight from the jar"),
+    ...anchors("Sourdough bread", "Sauerkraut straight from the jar"),
   },
   {
     key: "umami",
     label: "Umami",
     definition: "Savory depth from stock, aged cheese, soy sauce, fish sauce, tomato paste or mushrooms.",
-    ...anchors("Pasta with butter", "Aged Parmesan cheese"),
+    ...anchors("Clear chicken broth, lightly seasoned", "Aged Parmesan cheese"),
   },
   {
     key: "richness",
     label: "Richness",
     definition: "How much fat coats the mouth and fills you up. This is not thickness.",
-    ...anchors("Clear vegetable broth", "Duck confit"),
+    ...anchors("Lightly buttered toast", "Duck confit"),
   },
   {
     key: "chili_heat",
     label: "Chili heat",
     definition:
       "Burning heat from chili, black pepper, mustard or wasabi. The numbing of Sichuan pepper does not count: note it instead.",
-    ...anchors("Pepperoni pizza with a few chili flakes", "Habanero hot sauce on its own"),
+    ...anchors("Mild tomato salsa", "A raw habanero slice"),
   },
   {
     key: "warm_earthy_spice",
