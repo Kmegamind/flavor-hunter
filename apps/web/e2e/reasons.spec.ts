@@ -76,7 +76,7 @@ const aiText = (slot: number) =>
   `Crisp pork belly number ${slot}, lacquered in a sticky soy glaze and cut into thick slices that stay juicy inside. ` +
   `It sits right next to the noodles you picked as a favorite.`;
 
-/** A made-up pick as POST /api/today/picks answers it (country XT: no places row, so the card shows the region). */
+/** A made-up pick as POST /api/today/picks answers it (no country, so the card and its template show the region). */
 function pick(slot: number) {
   return {
     slot,
@@ -89,7 +89,7 @@ function pick(slot: number) {
       dishId: `e2e-reasons-${slot}`,
       name: `Dish ${slot}`,
       variantLabel: null,
-      countryCode: "XT",
+      countryCode: null,
       region: "Testland",
       mealRole: "main",
       makeTimeMin: null,

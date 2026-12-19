@@ -77,6 +77,11 @@ export function requestReason(dishId: string) {
   timer ??= setTimeout(() => void flush(), 0);
 }
 
+/** Ask for the reasons of every pick on the board, shown or not (both segments): one call for the six (AC-08-10). */
+export function requestReasons(dishIds: readonly string[]) {
+  for (const id of dishIds) requestReason(id);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

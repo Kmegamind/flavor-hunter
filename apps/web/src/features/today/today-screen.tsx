@@ -8,6 +8,7 @@ import type { TodayMode } from "../../server/today/sessions";
 import { Button, ToastProvider } from "../../ui";
 import type { TodayBoard } from "../card-menu/today-card-menu";
 import { EatThisProvider } from "../eat-this/eat-this-state";
+import { requestReasons } from "../reasons/store";
 import { homePickSegment, ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
 
 import { requestTodayPicks } from "./api";
@@ -77,6 +78,8 @@ export function TodayScreen({
       if (id !== latest.current) return; // a newer request owns the screen
       setResult(answer);
       setStatus("ready");
+      // Why this for all six picks in one call, the other segment's too (issue #83, AC-08-10).
+      requestReasons(answer.picks.map((p) => p.dish.dishId));
     } catch {
       if (id !== latest.current) return;
       setStatus("error");
