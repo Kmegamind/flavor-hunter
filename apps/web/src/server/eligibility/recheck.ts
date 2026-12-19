@@ -18,6 +18,10 @@ import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "./
  *   - Swipe (src/server/swipe/swipe.ts `readOpenBatch`): a remaining (unswiped) card that is no longer eligible
  *     leaves the batch; cards already swiped stay, since they have been shown and acted on.
  *
+ * Swaps (`public.swaps`, issue #84): no server path reads swapped-in dishes yet. Whatever reads them back for the
+ * client must re-check them on every read the same way (a swapped-in dish not in getEligibleDishes is dropped and
+ * the slot falls back to the re-checked pick from `latestSince`), with a [safety] test for it.
+ *
  * "Eligible" is only ever what getEligibleDishes hands out: a dish that breaks a rule, has unknown composition for
  * it, or has left the catalog is not in that list and is dropped. Nothing here filters dishes on its own.
  */
