@@ -1,6 +1,7 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, publish, all, export-catalog.
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, publish, all, export-catalog,
+export-study.
 """
 
 import argparse
@@ -43,6 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
                            help="write the published catalog (dim_dish + dish_dietary marts) as JSON for the "
                                 "web app's 8,192 rule-set eligibility test")
     p_exp.add_argument("--out", required=True, help="output JSON file (a build artefact: keep it out of git)")
+    p_study = sub.add_parser("export-study",
+                             help="write the model-study export (flavor-hunter-eval-export/1): random study ids "
+                                  "only, no user id, email or typed text (AC-09-17)")
+    p_study.add_argument("--out", help="output JSON file; inside the repo it must be git-ignored "
+                                       "(default data/staging/model_eval/study-export.json)")
+    p_study.add_argument("--test-study-id", action="append", default=[],
+                         help="mark this rater's study id as a test session (repeatable)")
+    p_study.add_argument("--engine-version", help="engine_config version to export (default: the active one)")
     for p in (p_run, p_fetch, p_all):
         p.add_argument("--refresh", action="store_true", help="re-download even if raw files exist")
         p.add_argument("--offline", action="store_true", help="never use the network; fail if files missing")
@@ -53,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_dbt, p_pub, p_all, p_exp):
+    for p in (p_mig, p_load, p_dbt, p_pub, p_all, p_exp, p_study):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -175,6 +184,14 @@ def main(argv: list[str] | None = None) -> int:
             summary = export_catalog(url, args.out)
             counts = ", ".join(f"{k} {v:,}" for k, v in summary["status_counts"].items())
             print(f"export-catalog: {summary['n_dishes']:,} dishes x 13 rules written to {summary['out']} ({counts})")
+            return 0
+        if args.cmd == "export-study":
+            from flavor_pipeline import study_export as se
+
+            s = se.export_study(url, args.out or se.DEFAULT_OUT, args.test_study_id, args.engine_version)
+            print(f"export-study: {s['participants']} raters, {s['ratings']} ratings, {s['app_users']} app users, "
+                  f"{s['app_feedback']} feedback answers, {s['app_signals']} signals, {s['dishes']:,} dishes "
+                  f"(engine {s['engine_version']}) written to {s['out']}")
             return 0
         from flavor_pipeline.dbt import run_dbt
 
