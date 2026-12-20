@@ -144,7 +144,8 @@ test.describe("Recently eaten on My Taste", () => {
 
   test("no sheet appears on app open; the meal waits in Recently eaten (AC-04-01, AC-04-02)", async ({ page }) => {
     const userId = await newUser(page);
-    await eaten(userId, 3);
+    // Eaten just now, so the row says "Today" whatever the clock (3 hours ago is yesterday just after midnight).
+    await eaten(userId, 0);
     const name = await dishName();
 
     await page.goto("/today");
