@@ -18,6 +18,7 @@ import type { ProfileStore } from "../profile/profile-service";
 import type { SignalInput } from "../signals/signals";
 import {
   getSwipeState,
+  recordDetailOpened,
   recordSwipe,
   SwipeError,
   undoLastSwipe,
@@ -338,6 +339,40 @@ describe("resume and pending actions (AC-03-05, AC-03-11)", () => {
     await expect(recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" })).rejects.toBeInstanceOf(
       SwipeError,
     );
+  });
+});
+
+describe("the detail sheet (AC-03-15, AC-03-16; issue #81)", () => {
+  it("logs swipe_detail_opened with the card's dish, read from the batch on the server", async () => {
+    const { deps, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordDetailOpened(deps, { batchId: state.batchId, position: 1 });
+    expect(named("swipe_detail_opened").map((e) => e.props)).toEqual([{ dish_id: state.cards[0]!.dishId }]);
+  });
+
+  it("logs nothing for a card that is not in the batch in progress, or for a signed-out user", async () => {
+    const { deps, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await expect(recordDetailOpened(deps, { batchId: state.batchId, position: 11 })).rejects.toMatchObject({ code: "stale" });
+    const other = "00000000-0000-4000-8000-0000000000ff";
+    await expect(recordDetailOpened(deps, { batchId: other, position: 1 })).rejects.toMatchObject({ code: "stale" });
+    const signedOut = setup({ signedIn: false });
+    await expect(recordDetailOpened(signedOut.deps, { batchId: state.batchId, position: 1 })).rejects.toMatchObject({
+      code: "signed_out",
+    });
+    expect(named("swipe_detail_opened")).toEqual([]);
+  });
+
+  it("stores I'm eating this now as the card's eat action with input sheet (AC-03-16)", async () => {
+    const { deps, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    const after = await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "eat", input: "sheet" });
+    expect(after.kind === "batch" && after.swiped).toBe(1);
+    expect(after.kind === "batch" && after.cards[0]!.action).toBe("eat");
+    expect(named("swipe_action")[0]?.props).toMatchObject({ action: "eat", input: "sheet" });
   });
 });
 

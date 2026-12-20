@@ -531,7 +531,7 @@ flowchart LR
 **Exit criteria**
 
 - [ ] Picks Refreshed shows within 1.5 s and sets the badge
-- [ ] 'How was it?' appears after 1 h and feeds signals; Undo exact
+- [ ] 'How was it?' is answered from Recently eaten on My Taste (no pop-up on app open, decision 2026-12-19) and feeds signals; Undo exact
 - [ ] AI reasons replace templates without layout shift; banned terms filtered
 - [ ] My Taste shows identity, bands, rules, ledger and Passport in light and dark
 - [ ] Recipe checker flags 100 % of the fixture violations

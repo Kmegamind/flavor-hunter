@@ -4,13 +4,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { ToastProvider, useToast } from "../../../ui";
-import type { SwipeChoice } from "../gesture";
+import { eatThisApi, type EatThisApi } from "../../eat-this/api";
+import { EatThisProvider } from "../../eat-this/eat-this-state";
+import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
 import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "../states/swipe-states";
 import { useSwipeTip } from "../states/tip";
-import { DetailSheetStub, PicksRefreshedStub, UnavailableStub } from "./slots";
-import { SwipeStack, type StackInput } from "./swipe-stack";
-import type { SwipeDeckCard, SwipeView } from "./types";
+import { PicksRefreshedStub, UnavailableStub } from "./slots";
+import { SwipeStack } from "./swipe-stack";
+import type { SwipeActionKind, SwipeDeckCard, SwipeInputKind, SwipeView } from "./types";
 
 /**
  * The Swipe screen (issue #73; docs/features/03-swipe.md; DESIGN 6.5): inline title, progress, the card stack with its
@@ -35,8 +37,10 @@ export type SwipeApiResult =
   { readonly ok: true; readonly state: SwipeApiState } | { readonly ok: false; readonly stale: boolean };
 
 export interface SwipeApi {
-  act(body: { batchId: string; position: number; action: SwipeChoice; input: StackInput }): Promise<SwipeApiResult>;
+  act(body: { batchId: string; position: number; action: SwipeActionKind; input: SwipeInputKind }): Promise<SwipeApiResult>;
   undo(batchId: string): Promise<SwipeApiResult>;
+  /** The detail sheet of a card opened (`swipe_detail_opened`, issue #81); fire and forget, never blocks the sheet. */
+  detailOpened?(body: { batchId: string; position: number }): Promise<void>;
 }
 
 async function post(url: string, body: unknown): Promise<SwipeApiResult> {
@@ -56,6 +60,17 @@ async function post(url: string, body: unknown): Promise<SwipeApiResult> {
 export const fetchSwipeApi: SwipeApi = {
   act: (body) => post("/api/swipe/actions", body),
   undo: (batchId) => post("/api/swipe/undo", { batchId }),
+  async detailOpened(body) {
+    try {
+      await fetch("/api/swipe/detail", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      // An event only: a lost one never gets in the user's way.
+    }
+  },
 };
 
 export const SAVE_FAILED = "Couldn't save that swipe. Try again.";
@@ -65,10 +80,21 @@ import { MY_RULES_HREF } from "../../../lib/routes";
 
 export { MY_RULES_HREF };
 
-export function SwipeScreen({ initial, api = fetchSwipeApi }: { initial: SwipeView; api?: SwipeApi }) {
+export function SwipeScreen({
+  initial,
+  api = fetchSwipeApi,
+  eatApi = eatThisApi,
+}: {
+  initial: SwipeView;
+  api?: SwipeApi;
+  /** Stand-in for the Eat this routes (tests, /dev/swipe); "I'm eating this now" runs the shared Eat this flow. */
+  eatApi?: EatThisApi;
+}) {
   return (
     <ToastProvider>
-      <SwipeScreenBody initial={initial} api={api} />
+      <EatThisProvider api={eatApi}>
+        <SwipeScreenBody initial={initial} api={api} />
+      </EatThisProvider>
     </ToastProvider>
   );
 }
@@ -120,7 +146,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
   const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
 
   const onCommit = useCallback(
-    async (action: SwipeChoice, input: StackInput) => {
+    async (action: SwipeActionKind, input: SwipeInputKind) => {
       if (!batch) return false;
       const top = batch.cards.find((c) => c.position > batch.swiped);
       if (!top) return false;
@@ -130,6 +156,23 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
       return saved;
     },
     [api, batch, take, tip],
+  );
+
+  const openDetail = useCallback(
+    (card: SwipeDeckCard) => {
+      setDetail(card);
+      if (batch) void api.detailOpened?.({ batchId: batch.batchId, position: card.position });
+    },
+    [api, batch],
+  );
+
+  /** An action from the detail sheet (AC-03-15, -16): the sheet closes and the card's swipe is recorded as `sheet`. */
+  const onDetailAction = useCallback(
+    async (action: DetailAction) => {
+      setDetail(null);
+      return onCommit(action, "sheet");
+    },
+    [onCommit],
   );
 
   const onUndo = useCallback(async () => {
@@ -154,13 +197,13 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
             <SwipeStack
               cards={remaining}
               onCommit={onCommit}
-              onOpenDetail={setDetail}
+              onOpenDetail={openDetail}
               onUndo={() => void onUndo()}
               keyboard={detail === null}
               tip={tip.show ? <SwipeTip onDismiss={tip.dismiss} /> : null}
             />
           </div>
-          <DetailSheetStub card={detail} onClose={() => setDetail(null)} />
+          <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />
         </>
       )}
       {view.kind === "applied" && <PicksRefreshedStub steady={view.steady} onKeepSwiping={reload} />}

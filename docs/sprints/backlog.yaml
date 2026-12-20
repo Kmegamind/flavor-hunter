@@ -2416,7 +2416,7 @@ issues:
       ## Acceptance criteria
 
       - **AC-02-23**: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to try if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
-      - **AC-02-24**: Given the user taps Undo on that toast, then the meal log, stamp, feedback prompt and button state are all reverted.
+      - **AC-02-24**: Given the user taps Undo on that toast, then the meal log, stamp, its Recently eaten row and button state are all reverted.
       - **AC-02-25**: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
       - **AC-06-04**: Given the first stamp from a place the user has never stamped (and it is not their first stamp ever), then the toast reads "Stamped! {flag} First stamp from {place}."; otherwise "Stamped! {Dish} added to your Passport."
       - **AC-06-05**: Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and the new stamp appears with a short fade (no custom spring; audit A16).
@@ -2870,7 +2870,7 @@ issues:
       ## Acceptance criteria
 
       - **AC-03-15**: Given the user taps the card, then a sheet opens with a larger card, the full description, "What goes in" (ingredients grouped as base / main / finish), the three action buttons and an "I'm eating this now" text button.
-      - **AC-03-16**: Given "I'm eating this now", then it counts as the card's action (strong positive), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, later feedback prompt).
+      - **AC-03-16**: Given "I'm eating this now", then it counts as the card's action (strong positive), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, a Recently eaten row for feedback).
 
       ## Definition of done
 
@@ -3024,7 +3024,7 @@ issues:
 
       Sprint 5, wave 1. Can run at the same time as: B-072, B-073, B-074, B-076, B-077, B-078, B-079, B-080, B-081, B-082, B-083, B-084, B-085, B-086, B-087. Touch only the files above; shared files (`layout.tsx`, `src/ui/`, `package.json`, `ci.yml`, `cli.py`, `docs/decisions.md`, `docs/build-log.md`, `supabase/README.md`) belong to the issues that list them.
   - id: B-076
-    title: "feat(web): \"How was it?\" prompt — due logic, once only, expiry"
+    title: "feat(web): \"How was it?\" prompt — due logic, once only, expiry (rewritten 2026-12-19: Recently eaten on My Taste)"
     labels: ["area:web", "type:feature"]
     milestone: "Sprint 5"
     depends_on: [B-060, B-026]
@@ -3034,35 +3034,35 @@ issues:
       <!-- backlog-id: B-076 -->
       ## Context
 
-      On app open at or after Eat this + 1 h, a medium sheet asks about the oldest due meal; never twice for a meal log; dropped silently after 7 days. No push notifications (Q17).
+      Rewritten 2026-12-19 (owner decision): no automatic sheet on app open. My Taste → Passport lists Recently eaten meals (7 days, newest first, at most 10), each with a "How was it?" button that opens the feedback sheet. No badge, reminder or push notification (Q17).
 
       Feature PRDs: `docs/features/04-feedback.md`
       Depends on: B-060, B-026
 
       ## Acceptance criteria
 
-      - **AC-04-01**: Given the user tapped Eat this on a dish at time T and did not undo it, when they open the app at or after T + 1 h, then a medium sheet asks "How was the {dish name}?" with the subtitle "It helps us pick better next time." and three full-width buttons: Loved it, It was fine, Not for me.
-      - **AC-04-02**: Given several dishes are due, then only the oldest due one is asked per app open; the others wait for later opens.
-      - **AC-04-03**: Given the sheet was shown once for a meal log, then it is never shown again for that meal log, whatever the user does (answer, dismiss by swipe-down, or close the app).
-      - **AC-04-04**: Given a prompt is due but older than 7 days, then it is dropped silently (recorded as `expired`).
+      - **AC-04-01** (rewritten 2026-12-19, owner decision): Given My Taste, then the Passport section lists Recently eaten meals (last 7 days, not undone, newest first, at most 10); each row shows the dish name and day and a "How was it?" button, or the answer already given; tapping it opens the feedback sheet: "How was the {dish name}?" with the subtitle "It helps us pick better next time." and three full-width buttons: Loved it, It was fine, Not for me (same answers, reasons, toasts and Undo as AC-04-05 to AC-04-09).
+      - **AC-04-02** (rewritten 2026-12-19, replaces the automatic prompt on app open): Given the user opens the app, then no feedback sheet, badge or reminder appears on its own; feedback is reached only from Recently eaten.
+      - **AC-04-03** (rewritten 2026-12-19): Given the sheet is closed without an answer (swipe down, scrim, Escape), then nothing is stored and the row keeps its "How was it?" button; given an answer, the row shows it (Loved it, It was fine or Not for me) instead of the button.
+      - **AC-04-04** (rewritten 2026-12-19, replaces the 7-day prompt expiry): Given a meal eaten more than 7 days ago, then it is no longer listed in Recently eaten; its stamp and any answer stay, and nothing is recorded.
 
       ## Definition of done
 
-      - [ ] Vitest `src/server/feedback/due.test.ts` with a fake clock: 59 min not due, 60 min due, oldest first, 7-day expiry recorded
-      - [ ] Playwright: sheet shows once and never again after dismiss
-      - [ ] Events: `feedback_prompt_shown`, `feedback_dismissed`, `feedback_expired`
+      - [ ] Vitest `src/server/feedback/recent.test.ts`: 7-day window, undone excluded, at most 10, answered rows show the answer
+      - [ ] Playwright `e2e/feedback-recent.spec.ts`: open from My Taste, answer, Undo; no sheet on app open
+      - [ ] Events: `feedback_opened` (`source`: `recently_eaten`)
       - [ ] Checks: `cd apps/web && npm run lint && npm test && npm run build && npm run test:e2e`
       - [ ] Decisions and new dependencies listed in the PR description (the sprint-close issue copies them to `docs/decisions.md`)
 
       ## Files likely touched
 
-      - `apps/web/src/features/feedback/prompt/`
-      - `apps/web/src/server/feedback/due.ts`
-      - `apps/web/e2e/feedback-prompt.spec.ts`
+      - `apps/web/src/features/feedback/recent/`
+      - `apps/web/src/server/feedback/recent.ts`
+      - `apps/web/e2e/feedback-recent.spec.ts`
 
       ## Analytics events
 
-      `feedback_prompt_shown`, `feedback_dismissed`, `feedback_expired` (names and props as in the feature PRD; written through `logEvent`)
+      `feedback_opened` (names and props as in the feature PRD; written through `logEvent`)
 
       ## Parallel work
 
@@ -3086,10 +3086,10 @@ issues:
       ## Acceptance criteria
 
       - **AC-04-05**: Given the user taps Loved it, then the dish goes to the Loved list (removed from Want to try if present), the sheet closes, and a toast says "Added to Loved." with Undo for 5 s.
-      - **AC-04-06**: Given the user taps It was fine, then the answer is stored as a neutral observation (it is informative, not missing and not negative), the dish keeps its stamp, the sheet closes, and no list changes.
+      - **AC-04-06**: Given the user taps It was fine, then the answer is stored as a neutral observation (it is informative, not missing and not negative), the dish keeps its stamp, the sheet closes, no list changes, and a toast says "Noted." with Undo for 5 s (PRD rule 4).
       - **AC-04-07**: Given the user taps Not for me, then the sheet shows the optional question "What didn't work?" with toggle chips Too spicy, Too mild, Too heavy, Too sour, Not my thing, and a Done button. Done is enabled with zero chips selected.
       - **AC-04-08**: Given Done, then the dish goes to the Not for me list with the selected reasons, keeps its Passport stamp (the Passport records what was eaten, not what was liked), and a toast says "Got it. We'll show fewer dishes like this." with Undo for 5 s.
-      - **AC-04-09**: Given Undo on any feedback toast, then the answer, its reasons and any list move are fully reverted, and the prompt is not shown again.
+      - **AC-04-09**: Given Undo on any feedback toast, then the answer, its reasons and any list move are fully reverted, and the row in Recently eaten shows its "How was it?" button again.
       - **AC-04-14**: Given "It was fine" or "Loved it", then no wording on screen ever shows a score, rating number or percentage.
       - **AC-06-06**: Given feedback "It was fine" or "Not for me" on an eaten dish, then the stamp stays. _(also in B-060)_
 
@@ -4062,7 +4062,7 @@ issues:
       <!-- backlog-id: B-101 -->
       ## Context
 
-      End-to-end on the local stack: sign up → onboarding → Today → Eat this → Swipe 10 → Picks Refreshed → My Taste / Passport → next-day 'How was it?' (fake clock). A second browser context signed in as the same user sees the same answers, rules, profile, ledger, Passport and batch in progress.
+      End-to-end on the local stack: sign up → onboarding → Today → Eat this → Swipe 10 → Picks Refreshed → My Taste / Passport → 'How was it?' from Recently eaten. A second browser context signed in as the same user sees the same answers, rules, profile, ledger, Passport and batch in progress.
 
       Feature PRDs: `docs/features/09-account-privacy.md`
       Depends on: B-053, B-061, B-073, B-082, B-078, B-077
@@ -4254,7 +4254,7 @@ issues:
       - **AC-10-09**: Given each pick, then the card shows the Today card anatomy plus "Fits everyone's rules" and one short line per member in plain words ("Ana: close to the laksa you loved"), with no scores.
       - **AC-10-10**: Given no dish satisfies everyone, then the screen says "Nothing fits everyone's rules right now." and offers "Show dishes for most of us" only if the host confirms; those picks still pass every member's strict rules and only relax the enjoyment guard. **[safety]**
       - **AC-10-11**: Given any member taps "We're eating this", then the dish is marked chosen for the group and each member gets a prompt "Did you eat {dish}?" on their device; a member's Eat this (meal log and stamp) is created only when that member confirms. **[rule PRD §6.5]**
-      - **AC-10-12**: Given members confirmed, then each gets their own "How was it?" prompt (04); feedback updates only that member's profile.
+      - **AC-10-12**: Given members confirmed, then each can answer "How was it?" from their own Recently eaten (04); feedback updates only that member's profile.
       - **AC-10-13**: Given a member leaves the group, then their rules stop applying from the next "Find dishes for us", and nothing about them stays visible to others.
       - **AC-10-14**: Given the group session expires (24 h after creation or 6 h after a dish is chosen), then the invite stops working and the session becomes read-only history for its members.
       - **AC-10-15**: Given CI, then a test builds groups from synthetic members covering every pair of the 13 rules and confirms zero picks violate any member's rule or heat ceiling. **[safety]**

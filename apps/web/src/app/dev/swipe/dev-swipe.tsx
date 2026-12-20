@@ -4,13 +4,15 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 
 import type { DietDisplayInput } from "../../../features/diet-tags/model";
 import type { DishCardModel } from "../../../features/dish-card/dish-card";
+import type { EatThisApi } from "../../../features/eat-this/api";
 import { SwipeScreen, type SwipeApi, type SwipeApiState } from "../../../features/swipe/stack/swipe-screen";
-import type { SwipeDeckCard, SwipeView } from "../../../features/swipe/stack/types";
+import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swipe/stack/types";
 
 /**
  * Made-up cards and an in-memory Swipe API for /dev/swipe (issue #73). Place names and flags stand in for places-table
  * rows (JP and NL as in the e2e places seed, and the made-up "Testland" with no flag). Every action the API receives
- * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. Each card's diet
+ * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. The detail sheet
+ * (issue #81) adds "detail 1" when it opens, and an in-memory Eat this API lists "meal DEV-1 swipe" and "undo meal". Each card's diet
  * input stands in for the eligibility result for a made-up user with No pork and No dairy (AC-07-14, AC-07-15).
  *
  * `?state=` picks a state for the e2e state tests (issue #74): `first-visit` (the one-time tip), `save-fails` (the
@@ -65,6 +67,16 @@ const CARDS: readonly DishCardModel[] = [
 
 const RULES: DietDisplayInput["rules"] = ["pork_free", "dairy_free"];
 
+const item = (name: string, optional = false) => ({ name, optional });
+
+/** "What goes in" per card (AC-03-15); the last card has none, so the sheet leaves the section out. */
+const GOES_IN: readonly WhatGoesIn[] = [
+  { base: [item("Soy sauce"), item("Dashi")], main: [item("Chicken"), item("Egg"), item("Rice")], finish: [item("Mitsuba", true)] },
+  { base: [], main: [item("Potato"), item("Kale"), item("Sausage")], finish: [] },
+  { base: [item("Onion")], main: [item("Beans")], finish: [] },
+  { base: [], main: [], finish: [] },
+];
+
 const DIETS: readonly DietDisplayInput[] = [
   { rules: RULES, notes: [], hiddenIngredientRisks: "Dashi is made with fish" },
   {
@@ -108,6 +120,9 @@ export function DevSwipe() {
         setLog((l) => [...l, `${position} ${action} ${input}`]);
         return { ok: true, state: state() };
       },
+      async detailOpened({ position }) {
+        setLog((l) => [...l, `detail ${position}`]);
+      },
       async undo() {
         const last = actions.findLastIndex((a) => a !== null);
         if (last < 0) return { ok: false, stale: true };
@@ -118,6 +133,31 @@ export function DevSwipe() {
     };
   }, [saveFails]);
 
+  // Eat this in memory: every meal is a new stamp, so the toast reads "Stamped! {dish} added to your Passport."
+  const eatApi = useMemo<EatThisApi>(
+    () => ({
+      async eat({ dishId, source }) {
+        setLog((l) => [...l, `meal ${dishId} ${source}`]);
+        return {
+          mealLogId: `00000000-0000-4000-b000-${dishId.replace(/\D/g, "").padStart(12, "0")}`,
+          dishId,
+          newStamp: true,
+          firstStamp: false,
+          firstForPlace: false,
+          place: null,
+          levelUp: null,
+        };
+      },
+      async undo() {
+        setLog((l) => [...l, "undo meal"]);
+      },
+      async todaysMeals() {
+        return [];
+      },
+    }),
+    [],
+  );
+
   // One object per scenario: the screen takes a new `initial` as a new view from the server.
   const initial = useMemo((): SwipeView => {
     if (view === "out-of-cards") return { kind: "out_of_cards" };
@@ -125,7 +165,7 @@ export function DevSwipe() {
     return {
       kind: "batch",
       batchId: "dev",
-      cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i]! })),
+      cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i]!, whatGoesIn: GOES_IN[i]! })),
       total: CARDS.length,
       swiped: 0,
       canUndo: false,
@@ -135,7 +175,7 @@ export function DevSwipe() {
 
   return (
     <>
-      <SwipeScreen initial={initial} api={api} />
+      <SwipeScreen initial={initial} api={api} eatApi={eatApi} />
       <ol data-testid="swipe-log" data-scenario={scenario ?? undefined} aria-label="Recorded swipes" className="sr-only">
         {log.map((entry, i) => (
           <li key={i}>{entry}</li>

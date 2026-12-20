@@ -4,6 +4,7 @@ import { SWIPE_ACTION_KINDS, type SwipeActionKind } from "../../engine/swipe/app
 import { BATCH_SIZE } from "../../engine/swipe/batch";
 import {
   getSwipeState,
+  recordDetailOpened,
   recordSwipe,
   SWIPE_INPUTS,
   SwipeError,
@@ -20,6 +21,8 @@ import {
  *                            data, or `out_of_cards`
  *   POST /api/swipe/actions  `{ batchId, position, action, input }`: one swipe on the next card (1-based position)
  *   POST /api/swipe/undo     `{ batchId }`: undo the last swipe of the batch in progress
+ *   POST /api/swipe/detail   `{ batchId, position }`: the detail sheet of that card opened (`swipe_detail_opened`,
+ *                            issue #81); 204, nothing to read back
  *
  * Errors: 400 bad request, 401 signed out, 409 when the batch or card is no longer the current one (another tab
  * moved on, the batch was applied, or there is nothing to undo); the client reloads with GET.
@@ -78,4 +81,23 @@ export async function swipeUndoResponse(request: Request, deps: SwipeDeps): Prom
   const batchId = body?.batchId;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
   return respond(() => undoLastSwipe(deps, { batchId }));
+}
+
+export async function swipeDetailResponse(request: Request, deps: SwipeDeps): Promise<Response> {
+  const body = await readBody(request);
+  if (body === null) return badRequest("expected a JSON object");
+  const { batchId, position } = body;
+  if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
+    return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);
+  }
+  try {
+    await recordDetailOpened(deps, { batchId, position });
+    return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    if (error instanceof SwipeError) {
+      return json({ error: error.code, message: error.message }, error.code === "signed_out" ? 401 : 409);
+    }
+    throw error;
+  }
 }

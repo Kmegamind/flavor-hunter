@@ -9,10 +9,13 @@
  *
  * Issue #62: "Build my taste" builds the profile from the catalog snapshot, which needs an active `engine_config`
  * row. When the stack has none, one is added with the default configuration and removed afterwards.
+ *
+ * Issue #95: the annotation study's dishes (e2e/study-annotation-seed.ts), before the first request reads the catalog.
  */
 import pg from "pg";
 
 import { DEFAULT_ENGINE_CONFIG } from "../src/engine/profile/config";
+import { removeAnnotationDishes, seedAnnotationDishes } from "./study-annotation-seed";
 
 const E2E_ENGINE_VERSION = "e2e-default";
 
@@ -42,6 +45,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | voi
   await db.connect();
   const added: string[] = [];
   let addedEngineConfig = false;
+  let addedDishes: string[] = [];
   try {
     for (const [iso2, name, source, flag, alts] of E2E_PLACES) {
       const { rowCount } = await db.query(
@@ -61,14 +65,16 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | voi
       );
       addedEngineConfig = !!rowCount;
     }
+    addedDishes = await seedAnnotationDishes(db);
   } finally {
     await db.end();
   }
   return async () => {
-    if (added.length === 0 && !addedEngineConfig) return;
+    if (added.length === 0 && !addedEngineConfig && addedDishes.length === 0) return;
     const down = new pg.Client({ connectionString: DB_URL });
     await down.connect();
     try {
+      await removeAnnotationDishes(down, addedDishes);
       await down.query("delete from public.places where iso2 = any ($1::text[])", [added]);
       if (addedEngineConfig) await down.query("delete from public.engine_config where version = $1", [E2E_ENGINE_VERSION]);
     } finally {

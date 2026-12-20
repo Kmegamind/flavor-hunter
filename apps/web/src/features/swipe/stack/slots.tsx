@@ -2,29 +2,13 @@
 
 import Link from "next/link";
 
-import { DishCard } from "../../dish-card/dish-card";
-import { Button, buttonClasses, ContentUnavailable, Sheet } from "../../../ui";
-import { swipeCardSlots } from "./card-slots";
-import type { SwipeDeckCard } from "./types";
+import { Button, buttonClasses, ContentUnavailable } from "../../../ui";
 
 /**
  * Stub slots of the Swipe screen (issue #73). Each part below is built by its own issue and replaces the stub here:
- * the detail sheet with "I'm eating this now" (#81) and the Picks Refreshed moment (feature 03 AC-03-17, -18). Until
- * then these show the part's place and words. Progress, Undo and the states live in ../progress and ../states (#74).
+ * the Picks Refreshed moment (feature 03 AC-03-17, -18). Until then it shows the part's place and words. Progress,
+ * Undo and the states live in ../progress and ../states (#74); the detail sheet in ../detail (#81).
  */
-
-/** The dish detail sheet (AC-03-15); its "What goes in" and actions come with #81. */
-export function DetailSheetStub({ card, onClose }: { card: SwipeDeckCard | null; onClose: () => void }) {
-  return (
-    <Sheet open={card !== null} onClose={onClose} title={card?.card.name ?? ""} done>
-      {card && (
-        <div data-slot="detail" className="[&_[data-part]:empty]:hidden">
-          <DishCard card={card.card} slots={swipeCardSlots(card)} />
-        </div>
-      )}
-    </Sheet>
-  );
-}
 
 /** Picks Refreshed (AC-03-18) after card 10; the change lines and band animation come with their own issue. */
 export function PicksRefreshedStub({ steady, onKeepSwiping }: { steady: boolean; onKeepSwiping: () => void }) {

@@ -217,14 +217,14 @@ isOneToOne: false
                   ]
                 },"feedback": {
                   Row: {
-                    "answered_at": string,"id": string,"meal_log_id": string,"rating": string,"reasons": (string)[],"undone_at": string | null,"user_id": string
+                    "answered_at": string,"id": string,"meal_log_id": string,"rating": string,"reasons": (string)[],"signal_ids": (string)[],"undone_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "answered_at"?: string,"id"?: string,"meal_log_id": string,"rating": string,"reasons"?: (string)[],"undone_at"?: string | null,"user_id": string
+                    "answered_at"?: string,"id"?: string,"meal_log_id": string,"rating": string,"reasons"?: (string)[],"signal_ids"?: (string)[],"undone_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "answered_at"?: string,"id"?: string,"meal_log_id"?: string,"rating"?: string,"reasons"?: (string)[],"undone_at"?: string | null,"user_id"?: string
+                    "answered_at"?: string,"id"?: string,"meal_log_id"?: string,"rating"?: string,"reasons"?: (string)[],"signal_ids"?: (string)[],"undone_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -290,6 +290,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"study_annotation_dishes": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"eaten": boolean,"note": string | null,"rubric_version": string,"study_id": string,"sure": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"eaten": boolean,"note"?: string | null,"rubric_version": string,"study_id": string,"sure"?: number | null
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"eaten"?: boolean,"note"?: string | null,"rubric_version"?: string,"study_id"?: string,"sure"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_annotation_dishes_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
                   ]
                 },"study_annotations": {
                   Row: {

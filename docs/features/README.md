@@ -82,7 +82,7 @@ Each question also appears, with its reasoning, in the named file. Defaults appl
 | Q14 | Free-text "Skip" ingredients (prototype only) | **Keep** as flexible no-gos: non-optional match hides the dish, optional match shows "Skip the …" | 01, 07 |
 | Q15 | Favourites: grid of 12 (design.md §13) or search + AI lookup, exactly 3 (prototype)? | **Prototype**: search + AI lookup, Continue at 3 | 01 |
 | Q16 | Is there an opt-in to see dishes with unknown composition? | **No** opt-in in v1 | 07 |
-| Q17 | "How was it?" timing (PRD open question 1) | Next app open ≥ 1 h after Eat this; no push notifications in v1 | 04 |
+| Q17 | "How was it?" timing (PRD open question 1) | Decided 2026-12-19: no automatic prompt and no notifications; asked from Recently eaten on My Taste | 04 |
 | Q18 | Want to try dishes eaten outside the app (PRD open question 2) | Add **Eat this** on Want to try rows (still the only logging action) | 05, 06 |
 | Q19 | What does "Start over" erase? | Taste answers, signals, ledger, Passport, rules; keeps the account | 09 |
 | Q20 | Sign in before or after onboarding? | **Before** (cover → sign in → onboarding) | 01, 09 |
