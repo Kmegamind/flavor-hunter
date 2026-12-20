@@ -4,6 +4,8 @@
  * There is no Curious list (Q2): Curious stays a hidden signal.
  */
 
+import type { SwipeDeckCard } from "../swipe/stack/types";
+
 export const LEDGER_LISTS = ["loved", "want_to_try", "not_for_me"] as const;
 export type LedgerList = (typeof LEDGER_LISTS)[number];
 
@@ -70,6 +72,12 @@ export interface LedgerRowView {
   /** When the dish went on this list (ISO 8601). */
   readonly at: string;
   readonly source: LedgerSource;
+  /**
+   * The dish card for the row's actions (issue 103: Loved opens the detail sheet and offers Cook, Want to try offers
+   * Eat this). Set only when getEligibleDishes hands the dish out for this user now; null on Not for me rows and for a
+   * dish that no longer fits the user's rules, which stays on the list as history with Remove only.
+   */
+  readonly card: SwipeDeckCard | null;
 }
 
 /** "Dec 18", or "Dec 18, 2025" outside the current year, in the given time zone (undefined: the device's). */

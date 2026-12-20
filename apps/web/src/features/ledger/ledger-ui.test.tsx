@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 /** Issue #90: the "Your lists" section (AC-05-17) and the list screens (AC-05-18, AC-05-22). */
 import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { ToastProvider } from "../../ui";
 
 import { LedgerListScreen } from "./lists/list-screen";
 import { LedgerListsSectionView } from "./lists-section-view";
@@ -50,6 +53,7 @@ const ROWS: LedgerRowView[] = [
     tileHue: 12,
     at: "2026-12-04T10:00:00.000Z",
     source: "swipe",
+    card: null,
   },
   {
     dishId: "d-xt",
@@ -58,12 +62,16 @@ const ROWS: LedgerRowView[] = [
     tileHue: 200,
     at: "2026-12-02T10:00:00.000Z",
     source: "today",
+    card: null,
   },
 ];
 
+/** The list screen shows toasts for its row actions (issue 103), so it needs a ToastProvider. */
+const renderScreen = (ui: ReactElement) => render(<ToastProvider>{ui}</ToastProvider>);
+
 describe("LedgerListScreen (AC-05-18, AC-05-22)", () => {
   it("shows the list title, a back link and one row per dish in the given order with place and source", () => {
-    render(<LedgerListScreen list="want_to_try" rows={ROWS} />);
+    renderScreen(<LedgerListScreen list="want_to_try" rows={ROWS} />);
     expect(screen.getByRole("heading", { level: 1, name: "Want to try" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /My Taste/ }).getAttribute("href")).toBe("/my-taste");
     const items = screen.getAllByRole("listitem");
@@ -77,7 +85,7 @@ describe("LedgerListScreen (AC-05-18, AC-05-22)", () => {
   });
 
   it("shows the date on Loved rows", () => {
-    render(<LedgerListScreen list="loved" rows={[{ ...ROWS[0], source: "feedback" }]} />);
+    renderScreen(<LedgerListScreen list="loved" rows={[{ ...ROWS[0], source: "feedback" }]} />);
     const time = screen.getByRole("listitem").querySelector("time");
     expect(time?.getAttribute("datetime")).toBe("2026-12-04T10:00:00.000Z");
     expect(time?.textContent).toMatch(/^Dec [34]$/);
@@ -88,13 +96,13 @@ describe("LedgerListScreen (AC-05-18, AC-05-22)", () => {
     ["want_to_try", "Swipe right or save a pick to keep it here."],
     ["not_for_me", "Nothing here. Dishes you turn down show up here, and you can bring them back."],
   ] as const)("an empty %s list shows exactly one line", (list, line) => {
-    render(<LedgerListScreen list={list} rows={[]} />);
+    renderScreen(<LedgerListScreen list={list} rows={[]} />);
     expect(screen.getByText(line).textContent).toBe(line);
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
 
   it("says so when the list could not be read", () => {
-    render(<LedgerListScreen list="loved" rows={[]} failed />);
+    renderScreen(<LedgerListScreen list="loved" rows={[]} failed />);
     expect(screen.getByText("Couldn't load this list. Go back and try again.")).toBeTruthy();
     expect(screen.queryByText("Dishes you loved after eating them show up here.")).toBeNull();
   });

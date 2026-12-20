@@ -4,7 +4,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
+import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import type { ProfileSignal, SignalKind, SignalSource } from "../../engine/profile/types";
+import { DIETARY_RULES, type Dish, type UserRules } from "../../engine/types";
+import type { EligibilityDeps } from "../eligibility/service";
 import { placeIndex } from "../places/places";
 import {
   ledgerEntries,
@@ -36,8 +40,30 @@ const DISHES: Record<string, LedgerDish> = {
   "d-none": { name: "Test flatbread", countryCode: null, region: "Testregion" },
 };
 
+/** The real getEligibleDishes runs over this in-memory catalog (the user is always "u1"). */
+function eligibilityOf(catalog: readonly Dish[], rules: UserRules = makeRules()): EligibilityDeps {
+  return {
+    sessionUserId: async () => "u1",
+    userRules: async () => rules,
+    catalog: async () => ({
+      engineVersion: "test-v1",
+      engineConfig: DEFAULT_ENGINE_CONFIG,
+      dishes: catalog,
+      dishById: new Map(catalog.map((d) => [d.dishId, d])),
+      regionPriors: [],
+      loadMs: 1,
+    }),
+    events: { lastEvent: async () => null, insert: async () => {} },
+  };
+}
+
+const CATALOG = Object.entries(DISHES).map(([dishId, d]) =>
+  makeDish({ dishId, canonicalName: d.name, countryCode: d.countryCode, region: d.region }),
+);
+
 function deps(signals: ProfileSignal[], over: Partial<LedgerDeps> = {}): LedgerDeps {
   return {
+    eligibility: eligibilityOf(CATALOG),
     signals: async () => signals,
     dishes: async (ids) => new Map(ids.filter((id) => id in DISHES).map((id) => [id, DISHES[id]])),
     places: async () =>
@@ -142,6 +168,64 @@ describe("loadLedgerList (AC-05-18)", () => {
       ["d-jp", "Test ramen", { name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" }, "2026-12-01T10:00:00.000Z", "swipe"],
     ]);
     for (const r of rows) expect(r.tileHue).toBeGreaterThanOrEqual(0);
+  });
+
+  it("gives Loved and Want to try rows the dish card for their actions; Not for me rows get none (AC-05-19, -20)", async () => {
+    const signals = [
+      signal("positive", "d-jp", "feedback", "2026-12-01T10:00:00.000Z"),
+      signal("positive", "d-nl", "swipe", "2026-12-02T10:00:00.000Z"),
+      signal("negative", "d-xt", "card", "2026-12-03T10:00:00.000Z"),
+    ];
+    const [loved] = await loadLedgerList(deps(signals), "u1", "loved");
+    expect(loved.card?.dishId).toBe("d-jp");
+    expect(loved.card?.card.name).toBe("Test ramen");
+    const [want] = await loadLedgerList(deps(signals), "u1", "want_to_try");
+    expect(want.card?.dishId).toBe("d-nl");
+    const eligibility = eligibilityOf(CATALOG);
+    const catalog = vi.spyOn(eligibility, "catalog");
+    const [notForMe] = await loadLedgerList(deps(signals, { eligibility }), "u1", "not_for_me");
+    expect(notForMe.card).toBeNull();
+    expect(catalog).not.toHaveBeenCalled();
+  });
+
+  it.each(DIETARY_RULES)(
+    "keeps a row that breaks %s or is unknown for it as history, with no card, so it offers no Cook or Eat this",
+    async (rule) => {
+      const catalog = [
+        makeDish({ dishId: "SAFE/ref", canonicalName: "Safe" }),
+        makeDish({ dishId: "BREAKS/ref", canonicalName: "Breaks", dietary: { [rule]: "not_compatible" } }),
+        makeDish({ dishId: "UNKNOWN/ref", canonicalName: "Unknown", dietary: { [rule]: "unknown" } }),
+      ];
+      const names = new Map(catalog.map((d): [string, LedgerDish] => [d.dishId, { name: d.canonicalName, countryCode: null, region: "R" }]));
+      const signals = ["SAFE/ref", "BREAKS/ref", "UNKNOWN/ref"].flatMap((id, i) => [
+        signal("positive", id, "swipe", `2026-12-0${i + 1}T10:00:00.000Z`),
+        signal("positive", id, "feedback", `2026-12-0${i + 1}T11:00:00.000Z`),
+      ]);
+      const d = deps(signals, { eligibility: eligibilityOf(catalog, makeRules([rule])), dishes: async () => names });
+
+      const rows = await loadLedgerList(d, "u1", "loved");
+
+      expect(rows.map((r) => [r.dishId, r.card?.dishId ?? null])).toEqual([
+        ["UNKNOWN/ref", null],
+        ["BREAKS/ref", null],
+        ["SAFE/ref", "SAFE/ref"],
+      ]);
+    },
+  );
+
+  it("still shows the rows, without actions, when the eligible dishes cannot be read (fails closed)", async () => {
+    const eligibility = eligibilityOf(CATALOG);
+    eligibility.userRules = async () => {
+      throw new Error("down");
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = await loadLedgerList(
+      deps([signal("positive", "d-jp", "swipe", "2026-12-01T10:00:00.000Z")], { eligibility }),
+      "u1",
+      "want_to_try",
+    );
+    error.mockRestore();
+    expect(rows.map((r) => [r.dishId, r.card])).toEqual([["d-jp", null]]);
   });
 
   it("does not read the catalog when the list is empty", async () => {

@@ -9,9 +9,12 @@ import {
   type LedgerRowView,
   type LedgerSource,
 } from "../../features/ledger/model";
+import type { SwipeDeckCard } from "../../features/swipe/stack/types";
+import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { listsOf } from "../feedback/answer";
 import type { PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
+import { swipeDeck } from "../swipe/cards";
 
 /**
  * The ledger on the server (issue #90; docs/features/05-my-taste.md AC-05-17, AC-05-18, AC-05-22): the counts on My
@@ -22,8 +25,10 @@ import { placeHitOf } from "../search/places";
  * module adds what the screens need on top: when the dish went on the list and from which surface (the newest standing
  * signal that puts it there), and its name and place.
  *
- * Lists are history, like Passport stamps: rows are not re-filtered by the user's current rules. Nothing here offers an
- * action to eat or cook a dish; any later row action that does (issue 103) must go through getEligibleDishes.
+ * Lists are history, like Passport stamps: rows are not re-filtered by the user's current rules. The row actions that
+ * eat or cook a dish (issue 103: Cook and the detail sheet on Loved, Eat this on Want to try) need the row's `card`,
+ * which only a dish getEligibleDishes(userId, "eat_this") hands out gets; a dish that no longer fits the user's rules
+ * keeps its row with Remove only. Not for me rows never get a card (their only action is Undo).
  * A dish id the catalog no longer has is left out of both the rows and the counts, so the two always agree.
  *
  * Events (through logEvent; a lost event never fails the screen): `ledger_list_opened` with `list`.
@@ -42,6 +47,8 @@ export interface LedgerDeps {
   /** These catalog dishes; ids the catalog lacks are left out. */
   dishes(dishIds: readonly string[]): Promise<ReadonlyMap<string, LedgerDish>>;
   places(): Promise<PlaceIndex>;
+  /** For the row cards of Loved and Want to try (getEligibleDishes on the `eat_this` surface). */
+  eligibility: EligibilityDeps;
   logEvent(userId: string, eventName: string, props: Record<string, unknown>): Promise<void>;
 }
 
@@ -100,12 +107,41 @@ export async function loadLedgerCounts(deps: LedgerDeps, userId: string): Promis
   return Object.fromEntries(LEDGER_LISTS.map((l) => [l, inCatalog(l).length])) as unknown as LedgerCounts;
 }
 
-/** The rows of one list, newest first (AC-05-17, AC-05-18). */
+/**
+ * The action cards of these dishes, by dish id: only dishes eligible for the user now. Fails closed: when the eligible
+ * dishes cannot be read, no row gets a card (the rows still show, with Remove only).
+ */
+async function actionCards(
+  deps: LedgerDeps,
+  userId: string,
+  dishIds: readonly string[],
+  places: PlaceIndex,
+): Promise<ReadonlyMap<string, SwipeDeckCard>> {
+  try {
+    const eligible = await getEligibleDishes(userId, "eat_this", deps.eligibility);
+    const cards = dishIds.map((dishId, i) => ({ position: i + 1, dishId, mealRole: null, action: null }));
+    return new Map(swipeDeck(cards, eligible, places).map((c) => [c.dishId, c]));
+  } catch (err) {
+    console.error("ledger row actions unavailable:", err instanceof Error ? err.message : err);
+    return new Map();
+  }
+}
+
+/** The rows of one list, newest first (AC-05-17, AC-05-18), with the action card of each eligible dish (issue 103). */
 export async function loadLedgerList(deps: LedgerDeps, userId: string, list: LedgerList): Promise<LedgerRowView[]> {
   const { inCatalog, dishes } = await catalogEntries(deps, userId, [list]);
   const entries = inCatalog(list);
   if (entries.length === 0) return [];
   const places = await deps.places();
+  const cards =
+    list === "not_for_me"
+      ? new Map<string, SwipeDeckCard>()
+      : await actionCards(
+          deps,
+          userId,
+          entries.map((e) => e.dishId),
+          places,
+        );
   return entries.map((e) => {
     const dish = dishes.get(e.dishId)!;
     const row = dish.countryCode ? places.byCode.get(dish.countryCode) : undefined;
@@ -117,6 +153,7 @@ export async function loadLedgerList(deps: LedgerDeps, userId: string, list: Led
       tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
       at: e.at,
       source: e.source,
+      card: cards.get(e.dishId) ?? null,
     };
   });
 }
