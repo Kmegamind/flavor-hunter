@@ -222,3 +222,47 @@ describe("Swipe screen: enrichment arrives in place (AC-03-22)", () => {
     expect(card.textContent).toContain("A slow bean stew.");
   });
 });
+
+describe("Swipe screen: AI enrichment (issue #98; AC-08-23, AC-03-22)", () => {
+  const PAD_THAI = "\u0e1c\u0e31\u0e14\u0e44\u0e17\u0e22";
+  type Answer = Awaited<ReturnType<NonNullable<SwipeApi["enrich"]>>>;
+
+  it("asks once for the whole batch and updates the card in place when the answer arrives", async () => {
+    let answer!: (value: Answer) => void;
+    const enrich = vi.fn<NonNullable<SwipeApi["enrich"]>>(() => new Promise<Answer>((r) => (answer = r)));
+    render(<SwipeScreen initial={batch()} api={api({ enrich })} />);
+    const card = screen.getByTestId("swipe-top-card");
+    // catalog text at once, no loader
+    expect(card.textContent).toContain("A main dish.");
+    expect(card.querySelector("[aria-busy='true'], [role='progressbar']")).toBeNull();
+    expect(enrich).toHaveBeenCalledOnce();
+    expect(enrich).toHaveBeenCalledWith(["D-1", "D-2"]);
+
+    await act(async () =>
+      answer([
+        {
+          dishId: "D-1",
+          nativeName: { text: PAD_THAI, lang: "th", source: "generated" },
+          description: { text: "Rice noodles with tamarind.", source: "generated" },
+        },
+        { dishId: "D-2", nativeName: null, description: null },
+      ]),
+    );
+    expect(screen.getByTestId("swipe-top-card")).toBe(card);
+    expect(card.textContent).toContain("Rice noodles with tamarind.");
+    expect(card.textContent).not.toContain("A main dish.");
+    const native = card.querySelector("[data-part='native-name']");
+    expect(native?.textContent).toBe(PAD_THAI);
+    expect(native?.getAttribute("lang")).toBe("th");
+  });
+
+  it("keeps catalog text when enrichment fails", async () => {
+    const enrich = vi.fn(async (): Promise<Answer> => {
+      throw new Error("down");
+    });
+    render(<SwipeScreen initial={batch()} api={api({ enrich })} />);
+    await act(async () => {});
+    expect(enrich).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("swipe-top-card").textContent).toContain("A main dish.");
+  });
+});

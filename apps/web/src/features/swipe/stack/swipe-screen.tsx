@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { Enrichment } from "../../../server/ai/enrich/enrich";
 
 import { ToastProvider, useToast } from "../../../ui";
 import { eatThisApi, type EatThisApi } from "../../eat-this/api";
@@ -46,6 +48,22 @@ export interface SwipeApi {
   detailOpened?(body: { batchId: string; position: number }): Promise<void>;
   /** The answer to the Picks Refreshed sheet (`picks_refreshed_choice`, issue #82); fire and forget. */
   refreshedChoice?(choice: PicksRefreshedChoice): Promise<void>;
+  /** Native names and descriptions for the batch's cards (issue #98, AC-08-23); throws on failure (catalog text stays). */
+  enrich?(dishIds: readonly string[]): Promise<readonly Enrichment[]>;
+}
+
+/** Cards with their enrichment applied: a native name and description replace the catalog text in place (AC-03-22). */
+function withEnrichment(view: SwipeView, enrichment: ReadonlyMap<string, Enrichment>): SwipeView {
+  if (view.kind !== "batch" || enrichment.size === 0) return view;
+  return {
+    ...view,
+    cards: view.cards.map((c) => {
+      const e = enrichment.get(c.dishId);
+      if (!e) return c;
+      const nativeName = e.nativeName ? { text: e.nativeName.text, lang: e.nativeName.lang } : c.card.nativeName;
+      return { ...c, card: { ...c.card, nativeName, description: e.description?.text ?? c.card.description } };
+    }),
+  };
 }
 
 async function post(url: string, body: unknown): Promise<SwipeApiResult> {
@@ -88,6 +106,16 @@ export const fetchSwipeApi: SwipeApi = {
     } catch {
       // An event only, as above.
     }
+  },
+  async enrich(dishIds) {
+    const res = await fetch("/api/enrich", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dishIds }),
+    });
+    if (!res.ok) throw new Error(`/api/enrich answered ${res.status}`);
+    const body = (await res.json()) as { enrichment?: Enrichment[] };
+    return Array.isArray(body.enrichment) ? body.enrichment : [];
   },
 };
 
@@ -164,7 +192,26 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
     [reload, toast, view],
   );
 
-  const batch = view.kind === "batch" ? view : null;
+  // AI enrichment (issue #98, AC-08-23): one request per batch, when the batch is shown; cards show catalog text until
+  // it arrives and then update in place. Kept apart from `view` so a reload of the same batch keeps it.
+  const [enrichment, setEnrichment] = useState<ReadonlyMap<string, Enrichment>>(new Map());
+  const enrichedBatch = useRef<string | null>(null);
+  const batchId = view.kind === "batch" ? view.batchId : null;
+  useEffect(() => {
+    if (!batchId || view.kind !== "batch" || !api.enrich || enrichedBatch.current === batchId) return;
+    enrichedBatch.current = batchId;
+    api.enrich(view.cards.map((c) => c.dishId)).then(
+      (answers) => setEnrichment(new Map(answers.map((e) => [e.dishId, e]))),
+      () => {
+        // Enrichment is an extra: the cards keep their catalog text.
+      },
+    );
+    // Once per batch: the cards of one batch do not change, only their actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, batchId]);
+  const shownView = useMemo(() => withEnrichment(view, enrichment), [view, enrichment]);
+
+  const batch = shownView.kind === "batch" ? shownView : null;
   const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
 
   const onCommit = useCallback(
