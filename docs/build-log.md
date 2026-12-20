@@ -1444,6 +1444,22 @@ The human annotation study (audit §7b, AC-11-21) needs 3–5 raters per dish; o
 Treat it as a labelled pilot: pre-register the metrics and a screening flag (ρ CI upper bound < 0.5 "LLM likely
 off", lower bound ≥ 0.5 "agrees", else "unclear") in a commit of its own before computing anything, rescale the LLM
 explicitly (×10; temperature to round(4 × mean)), and write only per-dimension aggregates to the repo.
+## 45 · 2026-12-20 · How do we make the human taste ratings more reliable and shorter?
+Area: data science
+
+**Q: What was the situation?**
+The human annotation study (7b) asked raters for a 0–10 number per dish and dimension on 40 dishes. The owner's own
+pilot (37 dishes) showed it is long and that a lone number is hard to keep consistent.
+
+**Q: What problems did it raise?**
+Rating scales suffer from per-rater scale use and drift; 40 dishes × 15 dimensions does not fit one sitting on a phone.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep 0–10; best–worst scaling; or band + order. The owner chose band + order per dimension (5 bands with the frozen
+anchors as examples, then order inside each band; the 0–10 score follows from band and position): comparative
+judgements are more reliable, and unlike best–worst scaling it gives absolute scores directly. The sample shrinks
+to 20, picked from the 40 by a rule pre-registered before it was run: an exact integer program over catalog and
+LLM data only (never the owner's ratings), seeded tie-break. The owner's 0–10 scores stay as a method baseline.
 
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
@@ -1461,3 +1477,13 @@ aroma aligned and texture the weak spot, without over-claiming from one rater.
 
 **Evidence:** [`research/2026-12-20-annotation-pilot.md`](research/2026-12-20-annotation-pilot.md),
 `analysis/annotation_pilot/outputs/`.
+| Dishes per rater | 40 | 20 (14 mains + 6 others, 17 regions, 3 unfamiliar extremes) |
+| Dimensions with enough range (dishes at 0 and at ≥ 0.5) | 17 of 17, ≥ 3 each | 17 of 17, ≥ 2 each (zeros exempt for salty, hardness, adhesiveness, as before) |
+| ρ ≈ 0.6, 95% CI half-width | 0.22 | 0.33 (the honest cost of a shorter session) |
+| Analysis tests | 70 | 86 |
+
+**Q: How would I describe it in one line?**
+Redesigned a human labelling study from absolute ratings to band-then-rank comparisons and pre-registered a
+deterministic, constraint-optimal 20-item sample (integer programming), stating the power cost up front.
+
+**Evidence:** `docs/research/2026-12-20-annotation-v2-protocol.md`, `analysis/annotation_v2/`.

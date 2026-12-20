@@ -13,3 +13,6 @@ Statistics scripts and notebooks. Write-ups go to `docs/research/`.
 - `annotation_pilot/`: single-rater pilot of the human annotation study, the owner's scores against the LLM 3-run
   mean (report: `docs/research/2026-12-20-annotation-pilot.md`). Inputs are passed as arguments (the owner export is
   study data and stays outside the repo); `outputs/` holds per-dimension aggregates only.
+- `annotation_v2/`: picks the 20 dishes of the human annotation study v2 from the planned 40 (pre-registered rule
+  in `docs/research/2026-12-20-annotation-v2-protocol.md`); `select_sample.py` writes the sample and its coverage
+  table to `outputs/`.
