@@ -1426,3 +1426,42 @@ Delivered the learning loop, a fail-closed recipe checker, an idempotent meal lo
 harness in 3 wave PRs and 3 owner-reviewed safety PRs, and brought the live database level with `main`.
 
 **Evidence:** [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md), PRs #190, #194, #196–#202.
+
+## 44 · 2026-12-20 · Should Today rank by more than taste fit?
+Area: data science, product
+
+**Q: What was the situation?**
+Today scores dishes by taste fit, hunger and a few slot rules. It has no dish-level prior, so for a brand-new user a
+dish few people warm to quickly competes equally with crowd-pleasers. The owner proposed a prior weighted by what we
+learn about each user.
+
+**Q: What problems did it raise?**
+Any prior must respect "every culture at full size" and "steer with food", and must never weaken dietary filters.
+The frozen evaluation study mostly measures dishes people have already eaten, so it cannot judge a change aimed at
+unfamiliar dishes.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+[`research/2026-12-20-recommendation-rules.md`](research/2026-12-20-recommendation-rules.md) compares five options
+with evidence from 16 products and the research literature:
+
+1. taste fit only;
+2. a fixed fame prior;
+3. a challenge prior with learned openness and a level-3 cap;
+4. a bandit stretch slot;
+5. hide challenging dishes by default, with an opt-in rule.
+
+Proposed, not decided: the third option, staged. It uses a 0–3 challenge rubric that names no place, exempts home
+picks and keeps fame out of the score. Eight open decisions wait for the owner.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Written rubric for "acquired taste" dishes | none (binary `gated` flag on 126 of 2,237 dishes) | 0–3 rubric proposed, based on ingredients and preparation only |
+| Measured fame bias | unknown | Wikidata covers 1,273 of 2,237 dishes (57 %); median fame per cuisine region ranges from 4 to 27 language editions |
+| Pre-written criteria for a ranking prior | none | 5 exploratory checks (E1–E5) |
+
+**Q: How would I describe it in one line?**
+Compared five ranking strategies for new users and challenging foods, measured how a fame prior would favour some
+cultures, and proposed a staged guardrail that treats every culture alike, with checks written before any data.
+
+**Evidence:** `docs/research/2026-12-20-recommendation-rules.md`.
