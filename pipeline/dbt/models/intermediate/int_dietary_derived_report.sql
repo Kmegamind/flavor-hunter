@@ -15,6 +15,8 @@ select
     count(*) filter (where source = 'implied' and implied_from like '%vegan%') as n_implied_with_vegan,
     count(*) filter (where source = 'implied' and implied_from like '%vegetarian%') as n_implied_with_vegetarian,
     count(*) filter (where source = 'implied' and implied_from like '%fish_free%') as n_implied_with_fish_free,
-    count(*) filter (where is_implied_blocked) as n_implied_blocked
+    count(*) filter (where is_implied_blocked) as n_implied_blocked,
+    count(*) filter (where source = 'llm_draft' and status = 'compatible') as n_llm_draft_compatible,
+    count(*) filter (where source = 'llm_draft' and status = 'not_compatible') as n_llm_draft_not_compatible
 from {{ ref('int_dietary_derived') }}
 group by rule

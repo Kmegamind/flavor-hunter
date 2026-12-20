@@ -1,5 +1,6 @@
--- AC-07-08, AC-11-13 [safety]: before labelling, shellfish / egg / soy are `unknown`, except `not_compatible` where a
--- required grammar ingredient matches the rule's lexicon, and `compatible` implied by a definition.
+-- AC-07-08, AC-11-13 [safety]: shellfish / egg / soy are `unknown`, except `not_compatible` where a required grammar
+-- ingredient matches the rule's lexicon, `compatible` implied by a definition, and a gated LLM label without a
+-- required hit (#96; checked in detail by assert_llm_labels_applied_safely.sql).
 -- Fails both ways: a value without that evidence, and a matching required ingredient that did not set
 -- `not_compatible`.
 with new_rules as (
@@ -20,5 +21,6 @@ where n.label = 'unknown'
   and not (
         (n.status = 'not_compatible' and n.source = 'ingredients' and r.dish_id is not null)
      or (n.status = 'compatible' and n.source = 'implied' and r.dish_id is null)
+     or (n.status in ('compatible', 'not_compatible') and n.source = 'llm_draft' and r.dish_id is null)
      or (n.status = 'unknown' and n.source = 'label' and r.dish_id is null)
   )

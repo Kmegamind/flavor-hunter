@@ -155,11 +155,13 @@ models:
               arguments:
                 values: [not_compatible, variant_only, unknown, omit_on_request, compatible]
       - name: status_source
-        description: "`label` (catalog value), `ingredients` (a required ingredient matches) or `implied` (Q26)."
+        description: >-
+          `label` (catalog value), `ingredients` (a required ingredient matches), `implied` (Q26) or `llm_draft`
+          (a gated LLM shellfish / egg / soy label, #96).
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [label, ingredients, implied]}
+              arguments: {values: [label, ingredients, implied, llm_draft]}
       - name: derived_from
         data_tests: [not_null]
       - name: labelled_status
