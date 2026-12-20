@@ -138,6 +138,34 @@ describe("Swipe detail sheet (AC-03-15)", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("region", { name: "What goes in" })).toBeNull();
   });
 
+  it("shows no Origin section for an unlabelled dish", async () => {
+    const { sheet } = await openSheet();
+    expect(within(sheet).queryByRole("region", { name: "Origin" })).toBeNull();
+  });
+
+  it("shows the Origin section of a fusion dish after the card, before What goes in", async () => {
+    const first = deckCard(1, "Test stew");
+    const fusion = {
+      ...first,
+      card: {
+        ...first.card,
+        originKind: "fusion" as const,
+        inspiredBy: [{ name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" }],
+        originStory: "First cooked in a harbour canteen.",
+        originBlurb: null,
+      },
+    };
+    render(<SwipeScreen initial={{ ...view, cards: [fusion] }} api={fakes().swipe} eatApi={fakes().eat} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Details for Test stew" })));
+    const sheet = screen.getByRole("dialog", { name: "Test stew" });
+    const origin = within(sheet).getByRole("region", { name: "Origin" });
+    expect(origin.textContent).toContain("inspired by");
+    expect(origin.textContent).toContain("First cooked in a harbour canteen.");
+    const regions = within(sheet).getAllByRole("region").map((r) => r.getAttribute("aria-labelledby"));
+    const names = regions.map((id) => document.getElementById(id!)!.textContent);
+    expect(names).toEqual(["Origin", "What goes in"]);
+  });
+
   it("an action button in the sheet is the card's swipe, with input sheet, and closes the sheet", async () => {
     const { f, sheet } = await openSheet();
     await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "Want to try" })));

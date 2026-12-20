@@ -69,6 +69,27 @@ describe("swipeDeck", () => {
     expect(deck[1].card.description).toBe("A dessert from Japan.");
   });
 
+  it("has no origin until the catalog labels one (option B, null defaults)", () => {
+    const [{ card: c }] = swipeDeck([card(1, "D-1")], dishes, places);
+    expect(c.originKind).toBeNull();
+    expect(c.inspiredBy).toEqual([]);
+    expect(c.originStory).toBeNull();
+    expect(c.originBlurb).toBeNull();
+  });
+
+  it("carries a labelled origin, naming the inspiring places from the places table", () => {
+    const origin = { kind: "shared" as const, inspiredBy: ["JP", "QQ", "XT"], story: null, blurb: "Eaten all over." };
+    const labelled = eligibilityOf([makeDish({ dishId: "D-9", canonicalName: "Shared soup", countryCode: null, origin })]);
+    const [{ card: c }] = swipeDeck([card(1, "D-9")], labelled, places);
+    expect(c.originKind).toBe("shared");
+    expect(c.inspiredBy).toEqual([
+      { name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },
+      { name: "Testland", flag: null },
+    ]);
+    expect(c.originStory).toBeNull();
+    expect(c.originBlurb).toBe("Eaten all over.");
+  });
+
   it("shows an ingredients line (base, then main, then finish) and up to 3 flavour words, strongest first", () => {
     const [{ card: c }] = swipeDeck([card(1, "D-1")], dishes, places);
     expect(c.meta).toEqual({ icon: "basket", text: "Soy sauce, chicken, egg, scallion" });

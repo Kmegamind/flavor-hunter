@@ -57,6 +57,36 @@ test("the card reads origin, name, native name with lang and the parts in order"
   await expect(card.getByRole("button", { name: "More for Oyakodon" })).toBeVisible();
 });
 
+test.describe("origin kinds (owner decision 2026-12-20, option B)", () => {
+  test.use({ deviceScaleFactor: 1 });
+
+  test("a fusion card adds one word, a shared card lists its places, the detail tells the story", async ({ page }) => {
+    await page.goto("/dev/card");
+    const fusion = page.getByTestId("origin-fusion").locator('[data-part="origin"]');
+    await expect(fusion).toHaveText(/United States · Fusion\. Fusion dish\.$/);
+    const shared = page.getByTestId("origin-shared").locator('[data-part="origin"]');
+    await expect(shared).toHaveText(/^Origin: Eaten across .+ Mexico, .+ United States, .+ Japan$/);
+    // Still one line: no taller than a plain place line.
+    const plain = (await page.getByTestId("cook-time").locator('[data-part="origin"]').boundingBox())!;
+    for (const line of [fusion, shared]) expect((await line.boundingBox())!.height).toBe(plain.height);
+    const origin = page.getByTestId("origin-fusion-detail").getByRole("region", { name: "Origin" });
+    await expect(origin).toContainText("Fusion · inspired by");
+    await expect(origin).toContainText("Food trucks on the West Coast");
+  });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${colorScheme}: fusion card, shared card and Origin block screenshots`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme });
+      await page.goto("/dev/card");
+      for (const id of ["origin-fusion", "origin-shared", "origin-fusion-detail"]) {
+        const name = `${id}-${colorScheme}`;
+        const shot = await page.getByTestId(id).screenshot({ path: testInfo.outputPath(`${name}.png`) });
+        await testInfo.attach(name, { body: shot, contentType: "image/png" });
+      }
+    });
+  }
+});
+
 test("meta lines: key-ingredient fallback, findability, and none when the field is empty", async ({ page }) => {
   await page.goto("/dev/card");
   await expect(page.getByTestId("cook-fallback").locator('[data-part="meta"]')).toHaveText("7 key ingredients · Some effort");

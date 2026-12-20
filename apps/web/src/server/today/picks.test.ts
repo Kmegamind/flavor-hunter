@@ -17,6 +17,7 @@ import type { EligibilityDeps } from "../eligibility/service";
 import type { AppEventRow, EventStore } from "../events/log-event";
 import {
   buildTodayPicks,
+  dishView,
   localDayStart,
   parseTodayPicksRequest,
   TODAY_PICKS_BUDGET_MS,
@@ -443,5 +444,13 @@ describe("buildTodayPicks: template reason facts on each card (issue #83, AC-02-
     for (const p of r.picks) {
       expect(p.reasonFacts).toEqual({ texture: "crisp", ingredient: "rice", flavor: null, stillLearning: true });
     }
+  });
+});
+
+describe("dishView origin (option B)", () => {
+  it("is null while the catalog has no origin, and passes a labelled origin through", () => {
+    expect(dishView(makeDish()).origin).toBeNull();
+    const origin = { kind: "modern" as const, inspiredBy: ["JP"], story: "New.", blurb: null };
+    expect(dishView(makeDish({ origin })).origin).toEqual(origin);
   });
 });

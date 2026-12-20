@@ -171,3 +171,91 @@ describe("dish card (AC-02-14)", () => {
     expect(within(actions).queryByRole("button", { name: "More for Oyakodon" })).toBeNull();
   });
 });
+
+/** What a screen reader reads in `el`: its text without aria-hidden parts, spaces collapsed. */
+function spoken(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** What a sighted reader sees in `el`: its text without screen-reader-only parts, spaces collapsed. */
+function visible(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+const FLAG_NL = "\u{1F1F3}\u{1F1F1}";
+const JP = { name: "Japan", flag: FLAG_JP };
+const NL = { name: "Netherlands", flag: FLAG_NL };
+const XT = { name: "Testland", flag: null };
+
+const originOf = () => screen.getByRole("article").querySelector('[data-part="origin"]')!;
+
+describe("dish card origin kinds (owner decision 2026-12-20, option B)", () => {
+  it("shows a traditional or unlabelled dish exactly as before", () => {
+    for (const over of [{}, { originKind: null }, { originKind: "traditional" as const, inspiredBy: [NL] }]) {
+      render(<DishCard card={card(over)} />);
+      expect(originOf().textContent).toBe(`Origin: ${FLAG_JP} Japan`);
+      expect(originOf().children).toHaveLength(2);
+      cleanup();
+    }
+  });
+
+  it.each([
+    ["fusion", "Fusion"],
+    ["diaspora", "Diaspora"],
+    ["modern", "Modern"],
+  ] as const)("adds one word for a %s dish on the same line", (kind, word) => {
+    render(<DishCard card={card({ originKind: kind, inspiredBy: [NL] })} />);
+    expect(visible(originOf())).toBe(`${FLAG_JP} Japan · ${word}`);
+    expect(spoken(originOf())).toBe(`Origin: Japan. ${word} dish.`);
+  });
+
+  it("reads a shared dish as eaten across up to 3 places, each with its mark", () => {
+    const places = [JP, NL, XT, { name: "Fourthland", flag: null }];
+    render(<DishCard card={card({ originKind: "shared", inspiredBy: places })} />);
+    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands, Testland`);
+    expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands, Testland");
+    // Testland has no flag: the map-pin fallback.
+    expect(originOf().querySelector("svg")).not.toBeNull();
+    expect(originOf().textContent).not.toContain("Fourthland");
+  });
+
+  it("shows the card's own place for a shared dish with no places listed", () => {
+    render(<DishCard card={card({ originKind: "shared", inspiredBy: [] })} />);
+    expect(originOf().textContent).toBe(`Origin: ${FLAG_JP} Japan`);
+  });
+
+  it("uses the origin blurb in place of the description when there is one", () => {
+    render(<DishCard card={card({ originKind: "fusion", originBlurb: "Born in a port-city diner." })} />);
+    const description = screen.getByRole("article").querySelector('[data-part="description"]')!;
+    expect(description.textContent).toBe("Born in a port-city diner.");
+    cleanup();
+    render(<DishCard card={card({ originKind: "fusion", originBlurb: null })} />);
+    expect(screen.getByRole("article").querySelector('[data-part="description"]')!.textContent).toBe(
+      card().description,
+    );
+  });
+
+  it("never grows the card: same parts, and the origin line holds only inline text", () => {
+    render(<DishCard card={card()} />);
+    const before = partsOf(screen.getByRole("article"));
+    cleanup();
+    for (const over of [
+      { originKind: "fusion" as const, inspiredBy: [NL], originStory: "A long story.", originBlurb: "Short." },
+      { originKind: "shared" as const, inspiredBy: [JP, NL, XT] },
+    ]) {
+      render(<DishCard card={card(over)} />);
+      expect(partsOf(screen.getByRole("article"))).toEqual(before);
+      const blocks = originOf().querySelectorAll("p, div, ul, ol, li, section, br, h1, h2, h3, h4");
+      expect(blocks).toHaveLength(0);
+      expect(originOf().className).toContain("truncate");
+      // The story belongs to the detail sheet, never the card.
+      expect(screen.getByRole("article").textContent).not.toContain("A long story.");
+      cleanup();
+    }
+  });
+});
+

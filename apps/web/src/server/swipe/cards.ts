@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { FlavourRowModel } from "../../features/dish-card/dish-card";
+import { cardOrigin, type PlaceRef } from "../../features/dish-card/origin-model";
 import type { SwipeDeckCard, SwipeView, WhatGoesIn, WhatGoesInItem } from "../../features/swipe/stack/types";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourGrammar, GrammarIngredient, MealRole } from "../../engine/types";
@@ -83,6 +84,13 @@ function tileHue(seed: string): number {
   return hash % 360;
 }
 
+/** One place by code from the places table (name and flag), or null when the table lacks it. */
+function placeRef(places: PlaceIndex, code: string): PlaceRef | null {
+  const row = places.byCode.get(code);
+  const name = placeName(places, code);
+  return row && name ? { name, flag: placeHitOf(row).flag } : null;
+}
+
 /** What the deck needs from `getEligibleDishes(userId, "swipe")`; an `EligibleDishes` result is one. */
 export interface SwipeEligibility {
   readonly rules: Pick<EligibleDishes["rules"], "dietary">;
@@ -119,6 +127,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           meta: ingredients ? { icon: "basket", text: ingredients } : null,
           reason: "",
           flavourRows: flavourRows(dish),
+          // Origin (option B): all null until the catalog labels it.
+          ...cardOrigin(dish.origin, (code) => placeRef(places, code)),
         },
         diet: {
           rules: eligibility.rules.dietary,

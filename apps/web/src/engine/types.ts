@@ -89,6 +89,26 @@ export interface FlavourGrammar {
  */
 export type DishSource = "catalog" | "llm_lookup";
 
+/**
+ * How a dish came to be (owner decision 2026-12-20, option B): a regional classic, a fusion of cuisines, a dish of a
+ * diaspora, a modern invention, or one dish shared by several places. The card adds one word for fusion, diaspora and
+ * modern and lists the places of a shared dish; the dish detail tells the story.
+ */
+export const ORIGIN_KINDS = ["traditional", "fusion", "diaspora", "modern", "shared"] as const;
+export type OriginKind = (typeof ORIGIN_KINDS)[number];
+
+/** A dish's origin labels from the catalog. Display only: recommendation and eligibility never read them. */
+export interface DishOrigin {
+  /** Null when the catalog has not labelled the dish. */
+  readonly kind: OriginKind | null;
+  /** ISO 3166 alpha-2 codes of the places that inspired the dish (for `shared`: the places that eat it), in order. */
+  readonly inspiredBy: readonly string[];
+  /** The dish detail's origin paragraph; null when there is none. */
+  readonly story: string | null;
+  /** A short line that replaces the card's description; null keeps the description. */
+  readonly blurb: string | null;
+}
+
 /** One dish as the app loads it from the marts (`dim_dish` + `dish_dietary` + derived fields). */
 export interface Dish {
   readonly dishId: string;
@@ -117,6 +137,8 @@ export interface Dish {
   readonly makeTimeMin: number | null;
   readonly homeMakeDifficulty: 0 | 1 | 2 | 3 | null;
   readonly eatOutUs: 1 | 2 | 3 | 4 | 5 | null;
+  /** Origin labels; absent until the catalog has the origin columns (see src/server/catalog/snapshot.ts). */
+  readonly origin?: DishOrigin;
 }
 
 export const HEAT_LEVELS = ["not_spicy", "mild", "medium", "hot", "extra_hot"] as const;
