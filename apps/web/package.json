@@ -15,6 +15,7 @@
     "test:hooks": "node --test ../../.claude/hooks/*.test.mjs",
     "test:e2e": "playwright test",
     "test:catalog": "node scripts/test-catalog.mts",
+    "eval:score": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/eval-score.ts",
     "db:start": "supabase start --workdir ../..",
     "db:stop": "supabase stop --workdir ../..",
     "db:status": "supabase status --workdir ../..",
