@@ -61,7 +61,8 @@ and reported.
 - "Haven't eaten" is chosen **once at the start**, for all 20 dishes; those dishes are left out of that rater's
   band and order steps.
 - Per dimension: the definition, the two frozen anchors as band examples, then the band step, then the order step.
-  Dish order in the band step is randomised per rater. LLM values are never shown.
+  Dish order in the band step is randomised per rater. LLM values are never shown. A "how sure" (1–3) and a note
+  field are kept, once per dimension (they were once per dish in the 0–10 design).
 - Raters work independently. Recruit 5 so that ≥ 3 remain per dish after "haven't eaten".
 
 ## 4. Analysis and decision rules (§7b rules kept; numbers updated for n = 20)
@@ -94,3 +95,34 @@ which. For α, the 40-dish simulation gave a 95% range of 0.62–0.87 (umami-lik
 range is roughly 1.4 times as wide. The study can still separate "good" (≥ 0.8) from "poor" (< 0.5) for typical
 dimensions, but not for sparse ones such as bitter and sour_ferment. We accept this to keep one session under an
 hour; comparative judgements are expected to win back part of the lost precision through higher α.
+
+## 5. Selected sample (added after the selection was run)
+
+`uv run --project analysis python analysis/annotation_v2/select_sample.py` (tests:
+`analysis/annotation_v2/test_select_sample.py`) writes `analysis/annotation_v2/outputs/annotation_sample_20.csv`
+(dish ids, course, region, why chosen) and `annotation_sample_20_coverage.csv`. **No constraint had to be relaxed.**
+Result: 14 mains + 3 desserts, 2 sides, 1 seasonal, 0 snacks; 17 regions (at most 2 each); 3 dishes from the extreme
+set (Hákarl, Kimchi, Luosifen; Rakfisk was not chosen because one seasonal slot sufficed).
+
+| Dimension | Dishes at 0 | Dishes ≥ 0.5 | Zeros required |
+|---|---|---|---|
+| sweet | 2 | 3 | yes |
+| salty | 0 | 16 | no |
+| sour_citrus | 8 | 3 | yes |
+| sour_ferment | 16 | 2 | yes |
+| umami | 3 | 14 | yes |
+| richness | 2 | 9 | yes |
+| chili_heat | 6 | 6 | yes |
+| warm_earthy_spice | 9 | 3 | yes |
+| herbaceous_green | 2 | 3 | yes |
+| allium_pungent | 4 | 5 | yes |
+| hardness | 0 | 4 | no |
+| elasticity | 3 | 4 | yes |
+| fracturability | 8 | 3 | yes |
+| adhesiveness_viscosity | 0 | 4 | no |
+| serving_temp | 2 | 14 | yes |
+| funky_ferment | 4 | 5 | yes |
+| bitter | 3 | 3 | yes |
+
+Tightest cells (exactly 2): sweet, richness, herbaceous_green and serving_temp zeros; sour_ferment highs (the pool
+has only 2). All 20 dishes are in the owner's earlier score set, so the method check in section 4 covers every dish.

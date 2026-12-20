@@ -1426,3 +1426,34 @@ Delivered the learning loop, a fail-closed recipe checker, an idempotent meal lo
 harness in 3 wave PRs and 3 owner-reviewed safety PRs, and brought the live database level with `main`.
 
 **Evidence:** [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md), PRs #190, #194, #196–#202.
+
+## 44 · 2026-12-20 · How do we make the human taste ratings more reliable and shorter?
+Area: data science
+
+**Q: What was the situation?**
+The human annotation study (7b) asked raters for a 0–10 number per dish and dimension on 40 dishes. The owner's own
+pilot (37 dishes) showed it is long and that a lone number is hard to keep consistent.
+
+**Q: What problems did it raise?**
+Rating scales suffer from per-rater scale use and drift; 40 dishes × 15 dimensions does not fit one sitting on a phone.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep 0–10; best–worst scaling; or band + order. The owner chose band + order per dimension (5 bands with the frozen
+anchors as examples, then order inside each band; the 0–10 score follows from band and position): comparative
+judgements are more reliable, and unlike best–worst scaling it gives absolute scores directly. The sample shrinks
+to 20, picked from the 40 by a rule pre-registered before it was run: an exact integer program over catalog and
+LLM data only (never the owner's ratings), seeded tie-break. The owner's 0–10 scores stay as a method baseline.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dishes per rater | 40 | 20 (14 mains + 6 others, 17 regions, 3 unfamiliar extremes) |
+| Dimensions with enough range (dishes at 0 and at ≥ 0.5) | 17 of 17, ≥ 3 each | 17 of 17, ≥ 2 each (zeros exempt for salty, hardness, adhesiveness, as before) |
+| ρ ≈ 0.6, 95% CI half-width | 0.22 | 0.33 (the honest cost of a shorter session) |
+| Analysis tests | 70 | 86 |
+
+**Q: How would I describe it in one line?**
+Redesigned a human labelling study from absolute ratings to band-then-rank comparisons and pre-registered a
+deterministic, constraint-optimal 20-item sample (integer programming), stating the power cost up front.
+
+**Evidence:** `docs/research/2026-12-20-annotation-v2-protocol.md`, `analysis/annotation_v2/`.

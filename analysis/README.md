@@ -10,3 +10,6 @@ Statistics scripts and notebooks. Write-ups go to `docs/research/`.
 - `llm_consistency/`: LLM self-consistency study of the 17 dimensions (issue #21; report:
   `docs/research/2026-12-18-llm-self-consistency.md`). `run.py` calls the DeepSeek API (resumable; raw replies go to
   git-ignored `data/llm_consistency/`), `analyse.py` writes the tables in `outputs/`.
+- `annotation_v2/`: picks the 20 dishes of the human annotation study v2 from the planned 40 (pre-registered rule
+  in `docs/research/2026-12-20-annotation-v2-protocol.md`); `select_sample.py` writes the sample and its coverage
+  table to `outputs/`.
