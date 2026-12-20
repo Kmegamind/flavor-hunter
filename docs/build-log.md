@@ -1531,3 +1531,49 @@ Compared five ranking strategies for new users and challenging foods, measured h
 cultures, and proposed a staged guardrail that treats every culture alike, with checks written before any data.
 
 **Evidence:** `docs/research/2026-12-20-recommendation-rules.md`.
+
+## 47 · 2026-12-20 · What should a brand-new user's first six picks be?
+Area: data science, product
+
+**Q: What was the situation?**
+Round 1 (entry 46) proposed a challenge-level guardrail for Today but left the first session open: with only a home
+region, three favourites, dietary rules and heat, how can the very first batch be both safe and accurate? Four
+parallel round-2 studies looked at it from different sides: our own interviews and public user voice, the engine
+and catalog, the research literature (46 sources) and 29 competing products.
+
+**Q: What problems did it raise?**
+- *Cold start:* a scratch simulation (36 cuisine regions × 40 onboarding draws) showed the fit gap between the 1st
+  and 6th main is a median 0.012, below the 0.02 seeded jitter, so the seed, not the taste, picks the six; a median
+  0 of the top six came from the user's home cuisine.
+- *Unobserved familiarity:* nothing in onboarding says which dishes a user has eaten or how open they are.
+- *Evaluation without users:* about 20 raters can only detect NDCG differences of about 0.06–0.13, and the Today seed
+  is not logged, so no batch shown so far could be evaluated off-policy.
+- *Five documents, overlapping proposals:* two studies both numbered their checks F1–F9, and the same optional
+  onboarding step appeared in all four.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+[`research/2026-12-20-recommendation-synthesis.md`](research/2026-12-20-recommendation-synthesis.md) merges the five
+documents. All four round-2 studies endorse a session-1 portfolio (Taste of home, two familiar neighbours from the
+user's home and favourites' cuisines, one bridge dish tied to a named favourite by a verified fact, top-score picks),
+chosen inside the band of equally good dishes, after the dietary filter, with no challenge level ≥ 2 outside the
+home slot. After session 1, round 1's learned-openness penalty takes over. Within-region fame is at most a fallback
+for familiar slots and never enters the score. Proposed, not decided: 19 owner decisions with defaults.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Research documents on ranking | 1 (round 1) | 5, plus one synthesis |
+| Pre-registered criteria | 5 (E1–E5) | 47 stated across the five documents, merged into 32 checks (15 replay rules, 8 data, 9 people) |
+| Open owner decisions | 8 (round 1) + 5 (competitors) | 19 merged, each with a default; round-1 verdicts: 5 keep, 3 change, 0 drop |
+| Fit cost of 2 familiar slots in the first batch | unknown | median 0.009 (below the 0.02 jitter) |
+| Logged fields that make Today batches evaluable later | none (seed unlogged) | proposed: seed, snapshot id, slot kind, band size, propensity |
+
+**Q: How would I describe it in one line?**
+Synthesised four parallel research streams (user, technical, literature, competitive) into one cold-start design
+for a food recommender, with 32 pre-registered checks and a logging plan that makes later off-policy evaluation possible.
+
+**Evidence:** [`research/2026-12-20-recommendation-synthesis.md`](research/2026-12-20-recommendation-synthesis.md),
+[`research/2026-12-20-rec-users.md`](research/2026-12-20-rec-users.md),
+[`research/2026-12-20-rec-technical.md`](research/2026-12-20-rec-technical.md),
+[`research/2026-12-20-rec-literature.md`](research/2026-12-20-rec-literature.md),
+[`research/2026-12-20-rec-competitors.md`](research/2026-12-20-rec-competitors.md).
