@@ -225,6 +225,23 @@ describe("Want to try rows (AC-05-20)", () => {
     expect(within(li).getByRole("button", { name: "Eating this" }).getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("marks the rows busy until today's meals are read, then shows a dish eaten today as Eating this (issue 212)", async () => {
+    let answer!: (meals: { mealLogId: string; dishId: string }[]) => void;
+    const eatApi: EatThisApi = {
+      eat: vi.fn(async () => STAMP),
+      undo: async () => {},
+      todaysMeals: () => new Promise((resolve) => (answer = resolve)),
+    };
+    await show("want_to_try", [row("W-1", "Test ramen", true), row("W-3", "Test curry", true)], fakeApi().api, eatApi);
+    expect(screen.getByRole("list").getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => answer([{ mealLogId: "m-0", dishId: "W-1" }]));
+    expect(screen.getByRole("list").getAttribute("aria-busy")).toBeNull();
+    const [ramen, curry] = screen.getAllByRole("listitem");
+    expect(within(ramen).getByRole("button", { name: "Eating this" }).getAttribute("aria-disabled")).toBe("true");
+    expect(within(curry).getByRole("button", { name: "Eat this" })).toBeTruthy();
+  });
+
   it("offers no Eat this for a dish that no longer fits the user's rules, but still Remove", async () => {
     const { api, calls } = fakeApi();
     await show("want_to_try", [row("W-2", "Test pie", false)], api);
