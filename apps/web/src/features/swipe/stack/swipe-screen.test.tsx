@@ -168,7 +168,8 @@ describe("Swipe screen: Picks Refreshed (issue #82; AC-03-17, AC-03-18)", () => 
     render(<SwipeScreen initial={{ kind: "applied", refresh: refreshed }} api={api({ refreshedChoice })} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "See new picks" })));
     expect(refreshedChoice).toHaveBeenCalledWith("see_new_picks");
-    expect(push).toHaveBeenCalledWith("/today?start=1");
+    // A fresh start token each time, so a Today screen the router kept loads again (issue 206).
+    expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/today\?start=[a-z0-9]+$/));
     expect(refresh).not.toHaveBeenCalled();
   });
 

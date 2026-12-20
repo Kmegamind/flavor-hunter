@@ -232,7 +232,7 @@ describe("Today screen", () => {
   it("arriving from the onboarding reveal: starts loading at once with Hungry, then shows the picks (AC-01-23, AC-02-03)", async () => {
     const { load, calls } = deferredLoader();
     window.history.replaceState(null, "", "/today?start=1");
-    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} startOnOpen />);
+    render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} start="1" />);
 
     expect(load).toHaveBeenCalledTimes(1);
     // The flag is read once: a reload opens Today as usual.
@@ -252,10 +252,30 @@ describe("Today screen", () => {
     const { load } = deferredLoader();
     render(
       <StrictMode>
-        <TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} startOnOpen />
+        <TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} start="1" />
       </StrictMode>,
     );
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads fresh picks when a kept Today screen is asked to start again with a new token (AC-03-18)", async () => {
+    // "See new picks" opens Today with a fresh start token; the router may reuse the Today screen it kept from the
+    // onboarding reveal's /today?start=1, so the new token alone has to start the request (issue 206).
+    const { load, calls } = deferredLoader();
+    const { rerender } = render(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} start="1" />);
+    await act(async () => calls[0].resolve(result([1, 2, 3].map((s) => pick(s, `Old ${s}`)))));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    rerender(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} start="1" />);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    window.history.replaceState(null, "", "/today?start=k2");
+    rerender(<TodayScreen places={PLACES} loadPicks={load} now={FRIDAY_EVENING} start="k2" />);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(calls[1].request).toMatchObject({ isRefresh: true });
+    expect(window.location.pathname + window.location.search).toBe("/today");
+    await act(async () => calls[1].resolve(result([1, 2, 3].map((s) => pick(s, `New ${s}`)))));
+    expect(cardNames()).toEqual(["New 1", "New 2", "New 3"]);
   });
 
   it("does not load anything on a plain open", () => {

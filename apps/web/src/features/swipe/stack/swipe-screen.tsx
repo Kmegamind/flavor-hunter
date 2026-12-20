@@ -12,7 +12,7 @@ import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
 import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "../states/swipe-states";
 import { useSwipeTip } from "../states/tip";
-import { TODAY_START_HREF } from "../../today/start";
+import { freshTodayStartHref } from "../../today/start";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
 import { PicksRefreshedSheet } from "../refreshed/picks-refreshed-sheet";
 import { UnavailableStub } from "./slots";
@@ -252,7 +252,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
     (choice: PicksRefreshedChoice) => {
       setRefreshAnswered(true);
       void api.refreshedChoice?.(choice);
-      if (choice === "see_new_picks") router.push(TODAY_START_HREF);
+      if (choice === "see_new_picks") router.push(freshTodayStartHref()); // a new token: a kept Today screen loads too (issue 206)
       else reload();
     },
     [api, reload, router],

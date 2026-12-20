@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import type { TodayPlace } from "@/features/today/card-model";
-import { isTodayStart, TODAY_START_PARAM } from "@/features/today/start";
+import { TODAY_START_PARAM, todayStartToken } from "@/features/today/start";
 import { TodayScreen } from "@/features/today/today-screen";
 import { pageTitle } from "@/lib/site";
 import { supabaseEventStore } from "@/server/events/supabase-store";
@@ -20,8 +20,8 @@ export const metadata: Metadata = { title: pageTitle("Today") };
 /**
  * Today tab (feature 02, issue #66). The screen itself is a client component (src/features/today/today-screen.tsx);
  * this page reads, per request, what it needs from the server: the places table for the cards' place names and
- * flags (AC-06-12), and logs today_opened. `?start=1` (from the onboarding reveal, AC-01-23) makes the screen load
- * picks at once.
+ * flags (AC-06-12), and logs today_opened. `?start=<token>` (onboarding reveal AC-01-23, Swipe's "See new picks"
+ * AC-03-18) makes the screen load picks at once.
  */
 export default function TodayPage({ searchParams }: PageProps<"/today">) {
   return (
@@ -61,6 +61,6 @@ async function OpenedToday({ searchParams }: Pick<PageProps<"/today">, "searchPa
     readStoredTodayMode(supabaseTodayModeStore(supabase), userId),
   ]);
 
-  const startOnOpen = isTodayStart((await searchParams)[TODAY_START_PARAM]);
-  return <TodayScreen places={places} startOnOpen={startOnOpen} storedMode={storedMode} />;
+  const start = todayStartToken((await searchParams)[TODAY_START_PARAM]);
+  return <TodayScreen places={places} start={start} storedMode={storedMode} />;
 }
