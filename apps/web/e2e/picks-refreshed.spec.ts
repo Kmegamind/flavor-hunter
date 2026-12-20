@@ -232,6 +232,8 @@ async function newUser(page: Page): Promise<string> {
   return withDb(async (db) => {
     const userId = (await db.query("select id from auth.users where email = $1", [email])).rows[0].id as string;
     await db.query("update public.profiles set onboarding_completed_at = now() where user_id = $1", [userId]);
+    // Heat "medium": the seeded dishes' heat is above the strictest default, which would hide them all.
+    await db.query("insert into public.user_heat (user_id, level, numbing) values ($1, 2, 1)", [userId]);
     return userId;
   });
 }
@@ -241,7 +243,7 @@ const events = (userId: string, name: string) =>
     async (db) =>
       (
         await db.query(
-          "select props from public.app_events where user_id = $1 and event_name = $2 order by created_at",
+          "select props from public.app_events where user_id = $1 and event_name = $2 order by server_ts",
           [userId, name],
         )
       ).rows.map((r) => r.props as Record<string, unknown>),
@@ -290,6 +292,8 @@ test.describe("Picks Refreshed on the local stack", () => {
     expect(await lines.count()).toBeGreaterThanOrEqual(1);
     expect(await lines.count()).toBeLessThanOrEqual(2);
     expect(await dialog.innerText()).not.toMatch(/\d/);
+    // Screenshot once the sheet has finished presenting at the large detent.
+    await expect.poll(async () => Math.round((await dialog.boundingBox())!.y)).toBeLessThan(60);
     const shot = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-stack-light.png") });
     await testInfo.attach("picks-refreshed-stack-light", { body: shot, contentType: "image/png" });
 
