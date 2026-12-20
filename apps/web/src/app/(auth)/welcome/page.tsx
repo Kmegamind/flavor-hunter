@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { accountMessage } from "@/features/delete-account/welcome-message";
 import { APP_NAME, pageTitle } from "@/lib/site";
 
 import { signInWithGoogle } from "./actions";
@@ -24,6 +25,7 @@ export default function WelcomePage({ searchParams }: PageProps<"/welcome">) {
 
       <div className="flex flex-col gap-3">
         <Suspense fallback={null}>
+          <AccountMessage searchParams={searchParams} />
           <SignInErrorMessage searchParams={searchParams} />
         </Suspense>
         <form action={signInWithGoogle}>
@@ -53,6 +55,20 @@ async function SignInErrorMessage({ searchParams }: Pick<PageProps<"/welcome">, 
   return (
     <p role="alert" className="text-center text-footnote text-destructive">
       {signInErrorMessage(errorKind)}
+    </p>
+  );
+}
+
+/** After Delete account (AC-09-14, AC-09-15): `?account=deleted` or `?account=deletion-pending`. */
+async function AccountMessage({ searchParams }: Pick<PageProps<"/welcome">, "searchParams">) {
+  const message = accountMessage((await searchParams).account);
+  if (!message) return null;
+  return (
+    <p
+      role={message.error ? "alert" : "status"}
+      className={`text-center text-footnote ${message.error ? "text-destructive" : "text-label-secondary"}`}
+    >
+      {message.text}
     </p>
   );
 }

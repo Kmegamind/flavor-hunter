@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { deleteAccountAction } from "@/features/delete-account/actions";
 import { saveDisplayNameAction } from "@/features/settings/actions";
 import { SettingsLoadError } from "@/features/settings/load-error";
 import { SettingsScreen } from "@/features/settings/settings-screen";
+import { startOverAction } from "@/features/start-over/actions";
 import { pageTitle } from "@/lib/site";
 import { sessionUserId } from "@/server/my-taste/supabase-deps";
 import { readDisplayName } from "@/server/settings/supabase-deps";
@@ -36,5 +38,12 @@ async function SavedSettings() {
     console.error("Settings could not load:", err instanceof Error ? err.message : err);
     return <SettingsLoadError title="Couldn't load your settings." />;
   }
-  return <SettingsScreen initialName={name} save={saveDisplayNameAction} />;
+  return (
+    <SettingsScreen
+      initialName={name}
+      save={saveDisplayNameAction}
+      startOver={startOverAction}
+      deleteAccount={deleteAccountAction}
+    />
+  );
 }
