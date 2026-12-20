@@ -66,18 +66,23 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 | `apps/web` | `npm run db:start` · `db:stop` · `db:status` · `db:reset` · `db:env` | Local Supabase stack (Docker; one per machine): start, stop, status, re-apply migrations + seed users, print its env vars |
 | `apps/web` | `npm run lint && npm test && npm run build && npm run test:e2e` | All web checks (same as CI); `npm test` also runs `test:db` (RLS and DB tests on the local stack, skipped without one) |
 | `apps/web` | `npm run test:catalog -- <export.json>` | Eligibility (all 8,192 rule sets) and synthetic-user safety tests on an exported catalog |
+| `apps/web` | `npm run eval:score -- --in <export.json> [--out <scores.csv>] [--popular-m 1\|3\|10]` | Score a study export with the full, region-only and popular rankers; writes the scores, participants and ratings CSVs for `evaluate.py` and a `.meta.json` (default: git-ignored `data/staging/model_eval/`; refuses paths git would commit) |
 | repo root | `uv run --project pipeline flavor-pipeline run` | Fetch (or reuse) raw sources and write staging + data-quality report to `data/staging/` (`--offline`, `--refresh`) |
-| repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` → data-quality report and mart exports → publish to the app catalog tables and engine config → run report in `data/staging/` (`--offline`, `--refresh`, `--skip-fetch`); needs `DATABASE_URL` |
+| repo root | `uv run --project pipeline flavor-pipeline all` | Full rebuild: fetch → stage → migrate → load → `dbt build` → data-quality report and mart exports → publish to the app catalog tables and engine config → run report in `data/staging/` (`--offline`, `--refresh`, `--skip-fetch`, `--no-migrate`: stop without writing if a migration is pending, as the weekly run does); needs `DATABASE_URL` |
 | repo root | `uv run --project pipeline flavor-pipeline migrate` · `load` · `dbt build` · `publish` | The database steps one at a time (`publish` runs the error-severity dbt tests first) |
 | repo root | `uv run --project pipeline flavor-pipeline export-catalog --out <file>` | Write the published catalog (`dim_dish` + `dish_dietary`) as JSON for `npm run test:catalog`; keep the file out of git |
 | repo root | `uv run --project pipeline python -m flavor_pipeline.native_draft status` · `draft` | LLM native-name drafts behind a 100-row spot check (`draft` needs the owner, `DATABASE_URL` and `DEEPSEEK_API_KEY`) |
+| repo root | `uv run --project pipeline python -m flavor_pipeline.label status` · `draft --owner-approved` | LLM shellfish, egg and soy labels behind a 100-row spot check per rule (`draft` needs the owner, `DATABASE_URL` and `DEEPSEEK_API_KEY`; sheets in git-ignored `data/external/llm_dietary_labels/`) |
+| repo root | `uv run --project pipeline flavor-pipeline export-study` | Write the model-study export (`flavor-hunter-eval-export/1`) for `npm run eval:score`: random study ids only, no user id, email or typed text (`--out`, default git-ignored `data/staging/model_eval/study-export.json`; `--test-study-id`, `--engine-version`); needs `DATABASE_URL` |
 | `pipeline` | `DAGSTER_HOME=~/.dagster uv run dagster dev` | Dagster UI: the asset graph of every pipeline step, run by hand (CI uses `flavor-pipeline all`) |
 | repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
 | repo root | `uv run --project analysis python analysis/llm_consistency/analyse.py` | Re-run the LLM self-consistency analysis from the saved replies in git-ignored `data/llm_consistency/` (no API calls) |
+| repo root | `uv run --project analysis python analysis/model_eval/evaluate.py --synthetic` | Model-evaluation harness on synthetic data; on real data pass `--participants`, `--ratings` and `--scores` from `eval:score` (output in git-ignored `data/staging/model_eval/`) |
 | repo root | `uv run --project analysis pytest analysis` | Analysis tests |
 | repo root | `node docs/design/check_tokens.mjs` | Design token check (also runs in `npm test`) |
 | repo root | `node scripts/check_migration_versions.mjs` · `node scripts/scan_client_bundle.mjs apps/web/.next/static` | CI guards: unique migration versions; no secret key in the client bundle (both also tested in `npm test`) |
+| repo root | `git config core.hooksPath .githooks` (once per clone; or `npm run hooks:install` in `apps/web`) · `node --test .claude/hooks/*.test.mjs` | Enable the git pre-commit checks; test the Claude Code and git hooks (also in `npm test`); see `docs/process/hooks.md` |
 
 ## Repo layout
 ```

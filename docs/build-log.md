@@ -1216,3 +1216,213 @@ Delivered the end-to-end Today and Swipe loop, per-user AI limits, a weekly data
 study in 3 wave PRs, with dietary safety re-checked on every read.
 
 **Evidence:** [`sprints/sprint-4-retro.md`](sprints/sprint-4-retro.md), PRs #184–#189, #191.
+
+## 37 · 2026-12-20 · Does the app learn from what the user does, and show it?
+Area: product
+
+**Q: What was the situation?**
+After Sprint 4 a user could get picks, swipe and log meals, but nothing showed what the app had learned, a meal could
+not be rated, and every card's reason was empty.
+
+**Q: What problems did it raise?**
+Feedback must change the profile and still be undone exactly (PRD rule 4) without touching meal logs or stamps; AI
+reasons must never use banned terms or invent facts; every dish on My Taste (Want to try stamps) must still pass the
+user's rules; six issues filled slots on the same My Taste page.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The owner dropped the automatic "How was it?" pop-up: feedback lives in Recently eaten on My Taste, and It was fine
+gets "Noted." with Undo. Each feedback row stores the ids of the signals it wrote (`feedback.signal_ids`), so Undo
+reverts exactly those. Reasons start from a template at once; one batched AI call per Today screen replaces them only
+when they pass the checks (banned terms, 2–3 sentences, at most 45 words, food first, the history link named). My
+Taste was built as one page with named slots, one issue per slot.
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint 4 end | Sprint 5 end |
+|---|---|---|
+| My Taste | an empty tab | identity card and share, 6 comfort-zone bands, My rules, 3 lists, Food passport with Recently eaten, Settings |
+| Answers to "How was it?" | 0 | 3 (Loved, It was fine, Not for me with reason chips), each with one-tap Undo |
+| Today card reason | none | template at once, AI reason when it passes the checks, Report this reason |
+| e2e tests | 65 | 125 (largest on a Sprint 5 branch, #82) |
+
+**Q: How would I describe it in one line?**
+Closed the learning loop: feedback, swipes and swaps update a visible taste profile, with exact one-tap Undo and
+validated AI explanations.
+
+**Evidence:** PRs #190, #198, #202; `apps/web/src/features/my-taste/`, `apps/web/src/server/feedback/`,
+`apps/web/src/server/ai/`.
+
+## 38 · 2026-12-19 · Can a retried tap log a meal twice?
+Area: platform
+
+**Q: What was the situation?**
+Eat this writes a meal log and a stamp. On a slow network a user can tap "Try again" while the first request has in
+fact succeeded.
+
+**Q: What problems did it raise?**
+Two writes for one meal would double the Passport (PRD rule 5) and the metrics; deduplicating by dish and time would
+also merge two real meals.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+An idempotency key: the client makes a random UUID per tap and keeps it for "Try again"; a unique index on
+`(user_id, idempotency_key)` makes the database the referee, and a repeat answers with the first result. The
+migration went live before the merge, because the new client always sends a key.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Two concurrent requests with the same key | 2 meal logs possible | 1 meal log, 1 stamp, 1 `stamp_created` event (5 runs in a row) |
+| Tests for it | 0 | 4 server, 2 client, 2 DB |
+
+**Q: How would I describe it in one line?**
+Made meal logging idempotent with client-generated keys and a partial unique index, proven by concurrent DB tests.
+
+**Evidence:** PR #194 (#193); `supabase/migrations/20261219220000_meal_logs_idempotency_key.sql`.
+
+## 39 · 2026-12-19 · Can an AI-written recipe break a dietary rule?
+Area: data science
+
+**Q: What was the situation?**
+Recipes come from an LLM (Sprint 6). Eligibility guarantees that the dish fits the user's rules; nothing yet checked
+the ingredients the model writes.
+
+**Q: What problems did it raise?**
+A recipe can name an allergen in a hidden form; ingredients may be written in another script; a check that passes on
+text it cannot read would be unsafe.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A pure function over the same ingredient lexicon the catalog uses (terms, hidden forms, skip terms; a `may_contain`
+term gives "Check the label"), failing closed on anything it cannot read. Kept as its own PR for owner review.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| AC-07-24 fixture violations flagged | — | 5 of 5 (100 %) |
+| Tests | 0 | 1,229 (every term and hidden form of all 13 rules) |
+| Removed checks caught by a failing test | — | 10 of 10 |
+
+**Q: How would I describe it in one line?**
+Built a fail-closed recipe safety checker on the shared allergen lexicon, mutation-tested across all 13 dietary rules.
+
+**Evidence:** PR #197 (#93); `apps/web/src/engine/recipe-check/`.
+
+## 40 · 2026-12-20 · Can an LLM fill the missing allergen labels without making them unsafe?
+Area: data engineering, data science
+
+**Q: What was the situation?**
+For soy and egg, 87.8 % and 81.8 % of mains are `unknown`, so users with those rules see few dishes (`dq_summary`,
+PR #163).
+
+**Q: What problems did it raise?**
+An LLM label that says "compatible" for a dish that has the allergen is a safety failure; a spot check of 100 rows
+with no error does not prove a zero error rate.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A one-time labelling step whose output passes a per-rule gate: `compatible` loads only after a complete 100-row spot
+check with zero `wrong`; `not_compatible` always loads (it only hides); an LLM `compatible` that hits the rule's
+lexicon becomes `unknown`; labels only fill statuses that are still `unknown`. The report states the 95 % upper bound
+(0 of 100 → 3.0 %), not "zero".
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Path from LLM label to the app | none | draft → spot-check sheets → gate → `raw.dietary_llm_labels` → dbt → publish |
+| Gate checks with a failing test when removed | — | 11 of 11 |
+| dbt build (offline, throwaway Postgres) | — | PASS=422, WARN=8, ERROR=0 |
+| Live LLM labels | 0 | 0 (the owner's draft run, about 200 calls for 4,022 dish-rule pairs, and the spot checks are pending) |
+
+**Q: How would I describe it in one line?**
+Designed a human-gated LLM labelling pipeline for allergens in which a model label can only hide dishes until a spot
+check passes, with the residual error stated as a confidence bound.
+
+**Evidence:** PR #200 (#96); `pipeline/src/flavor_pipeline/label/dietary.py`,
+`supabase/migrations/20261220010000_dietary_llm_labels.sql`.
+
+## 41 · 2026-12-20 · Is the evaluation ready before any rating exists?
+Area: data science
+
+**Q: What was the situation?**
+The evaluation plan was frozen before any data (entry 22). The owner pilot (entry 35) means the first data set may
+have one rater.
+
+**Q: What problems did it raise?**
+The harness had to implement the plan exactly (metrics, split, seeds, multiple-comparison correction) and refuse a
+verdict the data cannot support; every ranker had to be scored on the same safe dish set.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+`analysis/model_eval/`: tie-aware NDCG@6, hit rate@3, paired bootstrap (10,000 resamples) with Holm and a Wilcoxon
+cross-check; fewer than 8 evaluation users gives "descriptive pilot, no verdict". `npm run eval:score` scores a study
+export with three rankers (full, region-only, leave-one-user-out popular) after one shared eligibility check.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Analysis tests | 35 | 70 |
+| NDCG checked against the plan's hand-computed values | — | 0.764, 0.817, 0.568 |
+| Synthetic end to end | — | 30 raters → decision table; a 12-rater export → 1,800 score rows → report |
+| Removed checks caught (#99) | — | leave-one-out: 3 failing tests; eligibility check: 3 failing tests |
+
+**Q: How would I describe it in one line?**
+Implemented a pre-registered offline evaluation (NDCG, paired bootstrap CIs, Holm) with baselines and a built-in
+small-sample stop, validated on synthetic data before any real rating.
+
+**Evidence:** PRs #190 (#94), #201 (#99); `analysis/model_eval/`, `apps/web/src/engine/eval/`.
+
+## 42 · 2026-12-20 · Can the product metrics be read straight from the event log?
+Area: data engineering
+
+**Q: What was the situation?**
+PRD metrics M1–M9 were defined and their events were logged, but nothing computed them.
+
+**Q: What problems did it raise?**
+The metrics read every user's events, so no client may query them; feedback moved to Recently eaten, so M7's
+definition no longer fit.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Nine SQL views over `app_events`, `security_invoker` and readable by `service_role` only; M7 became answered ÷ opened.
+Each view is tested against hand-computed values from a seeded event log, plus the empty case.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Metric views | 0 | 9 (plus a Today-session helper) |
+| Tests | 0 | 16 (15 fail without the migration) |
+
+**Q: How would I describe it in one line?**
+Turned the product event log into nine tested, access-restricted SQL metric views.
+
+**Evidence:** PR #202 (#112); `supabase/migrations/20261220060000_metric_views.sql`.
+
+## 43 · 2026-12-20 · Sprint 5 closed: learning loop
+Area: platform, product, data science
+
+**Q: What was the situation?**
+Sprint 5 planned 17 issues: My Taste, feedback, Picks Refreshed, Why this, swaps, the recipe checker, the evaluation
+harness and LLM allergen labels.
+
+**Q: What problems did it raise?**
+A standalone PR's live migration made in-flight wave migrations "older" and forced a renumbering; a wave PR merged
+before its live migrations; the e2e server once inherited a real DeepSeek key; the secrets scan flagged test UUIDs.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+See [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md). Five hooks now enforce rules that agents used to have
+to remember (PR #196).
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 17 | 15 of 17 (#96 waits for the owner's spot check; this close is the 17th) |
+| PRs merged | — | 3 wave PRs + 3 own PRs + 2 small PRs + 1 pulled-forward Sprint 6 PR |
+| Web unit tests | 1,839 | 3,524 (PR #202 after merging `main`; 1,229 of them from the recipe checker) |
+| DB tests | 330 | 367 (#112 branch, largest recorded) |
+| e2e tests | 65 | 125 (#82 branch, largest recorded) |
+| pytest (collected) | 620 | 653 (`main` at `cb479c5`) |
+| Analysis tests | 35 | 70 |
+| Hook tests | 0 | 18 |
+| Migrations in the repo | 19 | 25 |
+| Migrations on live | 14 | 25 (all applied with the owner's approval) |
+
+**Q: How would I describe it in one line?**
+Delivered the learning loop, a fail-closed recipe checker, an idempotent meal log and a pre-registered evaluation
+harness in 3 wave PRs and 3 owner-reviewed safety PRs, and brought the live database level with `main`.
+
+**Evidence:** [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md), PRs #190, #194, #196–#202.
