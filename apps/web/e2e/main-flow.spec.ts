@@ -10,7 +10,7 @@
  * the database, as the server's clock cannot be faked from the browser. ("How was it?" waits in Recently eaten for 7
  * days and is never asked on its own: owner decision of 2026-12-19, AC-04-01 to AC-04-04.)
  *
- * A second test pins a bug this flow found (AC-03-18, marked test.fail until it is fixed): see its comment.
+ * A second test guards a bug this flow found (AC-03-18, issue 206): see its comment.
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`). Without a
  * stack the tests are skipped, unless FH_REQUIRE_SUPABASE_TESTS=1 (CI), where a missing stack is a failure.
@@ -306,15 +306,13 @@ test.describe("main flow", () => {
     ).toContainText("1");
   });
 
-  // Known bug found by this spec (AC-03-18: "See new picks" opens Today and refreshes picks). When Today was first
-  // opened at /today?start=1 (as onboarding's "Show my picks" opens it), "See new picks" pushes the same address
-  // again; with cacheComponents the router shows the Today screen it kept, whose start-on-open effect has already
-  // run, so no picks request is made and the old picks stay on screen. test.fail: this test passes while the bug is
-  // there and turns red once it is fixed, as a reminder to drop the marker.
+  // Bug found by this spec (issue 206; AC-03-18: "See new picks" opens Today and refreshes picks). When Today was
+  // first opened at /today?start=1 (as onboarding's "Show my picks" opens it), "See new picks" used to push the same
+  // address again; with cacheComponents the router showed the Today screen it kept, whose start-on-open effect had
+  // already run, so no picks request was made. "See new picks" now carries a fresh start token.
   test("See new picks refreshes Today's picks when Today was first opened from onboarding (AC-03-18)", async ({
     page,
   }) => {
-    test.fail(true, "known bug: See new picks does not refresh a Today screen first opened at /today?start=1");
     test.setTimeout(90_000);
     await mockAi(page);
     const email = `e2e-${randomUUID().slice(0, 8)}@${EMAIL_DOMAIN}`;
