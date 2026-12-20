@@ -29,8 +29,9 @@ import { TodayCard, TodayCardPlaceholder } from "./TodayCard";
  * picks". Each pick replaces its placeholder in place; a slot the answer leaves empty keeps its placeholder
  * (partial results). Changing the hunger level afterwards changes nothing until Refresh picks (AC-02-08).
  *
- * Arriving from the onboarding reveal (`startOnOpen`, AC-01-23): the screen asks for picks at once with the default
- * Hungry level, exactly as if "Show my picks" were tapped, and takes `?start=1` out of the address.
+ * Arriving from the onboarding reveal (AC-01-23) or Swipe's "See new picks" (AC-03-18) with a `start` token: the
+ * screen asks for picks at once, exactly as if "Show my picks" (or "Refresh picks") were tapped, and takes
+ * `?start=` out of the address. Each new token loads once, also on a kept screen that handled an earlier one.
  *
  * The mode toggle, card slots and states are stubs in their own folders (today-mode/, reasons/, eat-this/,
  * card-menu/, swaps/, today/states/), so the issues that build them never edit this file.
@@ -45,8 +46,8 @@ export interface TodayScreenProps {
   readonly loadPicks?: (request: TodayPicksRequest) => Promise<TodayPicksResult>;
   /** Stand-in for the device clock in tests. */
   readonly now?: () => Date;
-  /** Load picks at once, as "Show my picks" would (arriving from the onboarding reveal, AC-01-23). */
-  readonly startOnOpen?: boolean;
+  /** The `?start=` token (./start.ts): load picks at once, once per token (AC-01-23, AC-03-18). */
+  readonly start?: string | null;
   /** The Cook at home / Eat out choice the user last tapped (profiles.today_mode), or null for the default. */
   readonly storedMode?: TodayMode | null;
 }
@@ -57,7 +58,7 @@ export function TodayScreen({
   places,
   loadPicks = requestTodayPicks,
   now = () => new Date(),
-  startOnOpen = false,
+  start = null,
   storedMode = null,
 }: TodayScreenProps) {
   const [hunger, setHunger] = useState<Hunger>(DEFAULT_HUNGER);
@@ -86,20 +87,21 @@ export function TodayScreen({
     }
   }
 
-  // Once per screen, even when React runs effects twice (Strict Mode).
-  const started = useRef(false);
+  // Once per start token, even when React runs effects twice (Strict Mode). A kept screen that gets a new token
+  // (Swipe's "See new picks" after the onboarding reveal's /today?start=1) loads again (issue 206).
+  const startedToken = useRef<string | null>(null);
   useEffect(() => {
-    if (!startOnOpen || started.current) return;
-    started.current = true;
+    if (start === null || startedToken.current === start) return;
+    startedToken.current = start;
     const url = new URL(window.location.href);
     if (url.searchParams.has(TODAY_START_PARAM)) {
       url.searchParams.delete(TODAY_START_PARAM);
       window.history.replaceState(window.history.state, "", url);
     }
     void showPicks();
-    // Only the first render's request starts this.
+    // Only a new token starts this; showPicks comes from the render that carried it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [start]);
 
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
   // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
