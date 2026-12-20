@@ -39,7 +39,8 @@ export interface ComfortZoneDeps {
 const drawable = (snap: ProfileSnapshot, dims: readonly FlavourDimension[]) =>
   dims.filter((d) => snap.dimensions?.[d] !== undefined && BAND_WORDS[d] !== undefined);
 
-function rowsOf(
+/** Band rows of `snap`, each "Changed" with its old extent when it moved since `baseline` (also Picks Refreshed, #82). */
+export function rowsOf(
   snap: ProfileSnapshot,
   dims: readonly FlavourDimension[],
   baseline: ProfileSnapshot | null,
