@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider, TOAST_DURATION_MS } from "../../ui";
@@ -168,6 +169,68 @@ describe("Eat this (AC-02-23)", () => {
     expect(vibrate).not.toHaveBeenCalled();
     expect(liveTabBadges()).not.toContain("my-taste");
     expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
+  });
+});
+
+describe("before today's meals are read (issue 212)", () => {
+  /** A fake API whose read of today's meals answers only when the test says so. */
+  function slowRead() {
+    const fake = fakeApi();
+    let answer!: (meals: { mealLogId: string; dishId: string }[]) => void;
+    fake.api.todaysMeals = () => new Promise((resolve) => (answer = resolve));
+    return { fake, answer: (meals: { mealLogId: string; dishId: string }[]) => act(async () => answer(meals)) };
+  }
+
+  it("a tap on a dish already eaten today logs no second meal", async () => {
+    const { fake, answer } = slowRead();
+    await setup(fake);
+    await tap();
+    expect(button().textContent).toBe("Eating this");
+    await answer([{ mealLogId: MEAL_ID, dishId: DISH.dishId }]);
+    expect(fake.calls.eat).toHaveLength(0);
+    expect(screen.queryByText(/Stamped!/)).toBeNull();
+    expect(button().textContent).toBe("Eating this");
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a tap on a dish not eaten today is logged once the read answers", async () => {
+    const { fake, answer } = slowRead();
+    await setup(fake);
+    await tap();
+    expect(fake.calls.eat).toHaveLength(0);
+    await answer([]);
+    expect(fake.calls.eat).toHaveLength(1);
+    expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
+  });
+
+  it("a screen the router kept hidden reads today's meals again when it shows (a meal eaten on another screen)", async () => {
+    const fake = fakeApi();
+    const screenOf = (mode: "visible" | "hidden") => (
+      <ToastProvider>
+        <Activity mode={mode}>
+          <EatThisProvider api={fake.api} now={() => NOW}>
+            <EatThisButton dish={DISH} source="today" />
+          </EatThisProvider>
+        </Activity>
+      </ToastProvider>
+    );
+    const { rerender } = render(screenOf("visible"));
+    await act(async () => {});
+    expect(button().textContent).toBe("Eat this");
+    await act(async () => rerender(screenOf("hidden")));
+    fake.api.todaysMeals = async () => [{ mealLogId: MEAL_ID, dishId: DISH.dishId }];
+    await act(async () => rerender(screenOf("visible")));
+    expect(button().textContent).toBe("Eating this");
+  });
+
+  it("a failed read lets a waiting tap through: the server still logs it", async () => {
+    const fake = fakeApi();
+    let fail!: () => void;
+    fake.api.todaysMeals = () => new Promise((_, reject) => (fail = () => reject(new TypeError("offline"))));
+    await setup(fake);
+    await tap();
+    await act(async () => fail());
+    expect(fake.calls.eat).toHaveLength(1);
   });
 });
 

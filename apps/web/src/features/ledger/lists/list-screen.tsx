@@ -6,7 +6,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { Button, buttonClasses, Icon, Sheet, useToast } from "../../../ui";
 import { DishCard } from "../../dish-card/dish-card";
 import type { EatThisApi } from "../../eat-this/api";
-import { EatThisProvider } from "../../eat-this/eat-this-state";
+import { EatThisProvider, useEatenTodayKnown } from "../../eat-this/eat-this-state";
 import { COULDNT_SAVE, COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { recipeHref } from "../../recipe/api";
 import { swipeCardSlots } from "../../swipe/stack/card-slots";
@@ -88,7 +88,7 @@ export function LedgerListScreen({
   ) : visible.length === 0 ? (
     <p className="px-4 pt-16 text-center text-footnote text-label-secondary">{meta.empty}</p>
   ) : (
-    <ul className="overflow-hidden rounded-card bg-surface">
+    <Rows>
       {visible.map((row) => (
         <LedgerRow
           key={row.dishId}
@@ -99,7 +99,7 @@ export function LedgerListScreen({
           onOpen={() => setOpen(row.card)}
         />
       ))}
-    </ul>
+    </Rows>
   );
 
   return (
@@ -130,6 +130,19 @@ export function LedgerListScreen({
         {open && <LovedDetail card={open} />}
       </Sheet>
     </>
+  );
+}
+
+/**
+ * The rows. In Want to try they are busy until today's meals are read (issue 212): until then an Eat this button
+ * cannot yet show whether its dish was eaten today.
+ */
+function Rows({ children }: { children: ReactNode }) {
+  const known = useEatenTodayKnown();
+  return (
+    <ul className="overflow-hidden rounded-card bg-surface" aria-busy={known ? undefined : true}>
+      {children}
+    </ul>
   );
 }
 

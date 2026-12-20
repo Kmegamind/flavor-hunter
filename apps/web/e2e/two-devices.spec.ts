@@ -164,6 +164,8 @@ async function stateOn(page: Page) {
     await page.goto(`/my-taste/lists/${slug}`);
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(count);
+    // Want to try rows are busy until today's meals are read: only then does Eat this show "Eating this" (issue 212).
+    await expect(page.getByRole("main").locator("ul[aria-busy]")).toHaveCount(0);
     listItems[slug] = await page.getByRole("main").getByRole("listitem").allInnerTexts();
   }
 

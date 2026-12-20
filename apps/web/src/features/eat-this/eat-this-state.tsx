@@ -23,7 +23,11 @@ import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } fr
  * - Undo: the meal log is undone on the server, which takes the stamp and the feedback prompt with it (both read only
  *   meals that are not undone); the button returns to "Eat this" and the level toast is dropped (AC-02-24).
  * - The rest of the local day: on mount the provider reads the meals eaten since local midnight, so a dish eaten
- *   earlier today stays "Eating this" after a reload.
+ *   earlier today (on this screen, another screen or another device) stays "Eating this" after a reload or a
+ *   navigation. A screen the router kept hidden reads again when it shows (React Activity re-runs the effect).
+ * - Before that read answers (issue 212): a tap turns the button into "Eating this" at once but waits for the read,
+ *   so a dish already eaten today is not logged a second time; a failed read lets the tap through. `useEatenTodayKnown`
+ *   says whether the first read has answered (a list marks itself `aria-busy` until then).
  */
 
 type Status = "saving" | "eaten" | "undoing";
@@ -31,6 +35,8 @@ type Entry = { readonly status: Status; readonly mealLogId?: string };
 
 interface EatThisContextValue {
   readonly entries: ReadonlyMap<string, Entry>;
+  /** False until the first read of today's meals has answered (or failed). */
+  readonly known: boolean;
   eat(dish: EatThisDish, source: EatThisSource, today?: TodayCardContext): void;
 }
 
@@ -55,6 +61,17 @@ function localMidnight(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
+/** Today's meals as dish id -> meal log id; anything but a list of meals counts as none. */
+function eatenByDish(meals: unknown): ReadonlyMap<string, string> {
+  const byDish = new Map<string, string>();
+  if (!Array.isArray(meals)) return byDish;
+  for (const m of meals as unknown[]) {
+    const meal = m as { dishId?: unknown; mealLogId?: unknown } | null;
+    if (typeof meal?.dishId === "string" && typeof meal.mealLogId === "string") byDish.set(meal.dishId, meal.mealLogId);
+  }
+  return byDish;
+}
+
 export function EatThisProvider({
   children,
   api = eatThisApi,
@@ -69,6 +86,9 @@ export function EatThisProvider({
   const toast = useToast();
   const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(new Map());
   const entriesRef = useRef(entries);
+  const [known, setKnown] = useState(false);
+  // The latest read of today's meals; a tap waits for it (issue 212). Never rejects: a failed read is an empty map.
+  const eatenToday = useRef<Promise<ReadonlyMap<string, string>>>(new Promise(() => {}));
   // The key of a tap whose save failed, per dish, for its retry (issue 193).
   const pendingKeys = useRef(new Map<string, string>());
   // When this screen opened, for `seconds_since_today_open`.
@@ -85,24 +105,25 @@ export function EatThisProvider({
   useEffect(() => {
     openedAt.current = Date.now();
     let live = true;
-    api.todaysMeals(localMidnight(now())).then(
-      (meals: unknown) => {
-        // Anything but a list of meals counts as none: the buttons start as "Eat this" and nothing throws.
-        if (!live || !Array.isArray(meals)) return;
-        for (const m of meals as unknown[]) {
-          const meal = m as { dishId?: unknown; mealLogId?: unknown } | null;
-          if (typeof meal?.dishId !== "string" || typeof meal.mealLogId !== "string") continue;
-          if (!entriesRef.current.has(meal.dishId)) put(meal.dishId, { status: "eaten", mealLogId: meal.mealLogId });
-        }
-      },
-      () => {
-        // Unknown today: every button starts as "Eat this"; the server still logs each tap.
-      },
-    );
+    let read: Promise<ReadonlyMap<string, string>>;
+    try {
+      // Unknown today (a failed read): every button stays "Eat this"; the server still logs each tap.
+      read = Promise.resolve(api.todaysMeals(localMidnight(now()))).then(eatenByDish, () => new Map());
+    } catch {
+      read = Promise.resolve(new Map());
+    }
+    eatenToday.current = read;
+    void read.then((byDish) => {
+      if (!live) return;
+      for (const [dishId, mealLogId] of byDish) {
+        if (!entriesRef.current.has(dishId)) put(dishId, { status: "eaten", mealLogId });
+      }
+      setKnown(true);
+    });
     return () => {
       live = false;
     };
-    // Once per screen.
+    // Once per screen, and again when a hidden screen shows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -122,10 +143,8 @@ export function EatThisProvider({
     [api, put, toast],
   );
 
-  const eat = useCallback(
+  const save = useCallback(
     (dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) => {
-      if (entriesRef.current.has(dish.dishId)) return;
-      put(dish.dishId, { status: "saving" });
       const idempotencyKey = pendingKeys.current.get(dish.dishId) ?? newIdempotencyKey();
       pendingKeys.current.set(dish.dishId, idempotencyKey);
       const seconds = openedAt.current === null ? 0 : Math.max(0, Math.round((Date.now() - openedAt.current) / 1000));
@@ -160,8 +179,30 @@ export function EatThisProvider({
     [api, put, toast, undo],
   );
 
-  const value = useMemo(() => ({ entries, eat }), [entries, eat]);
+  const eat = useCallback(
+    (dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) => {
+      if (entriesRef.current.has(dish.dishId)) return;
+      put(dish.dishId, { status: "saving" });
+      void eatenToday.current.then((byDish) => {
+        const earlier = byDish.get(dish.dishId);
+        if (earlier !== undefined) {
+          // Already eaten today (seen once the read answered): nothing to log, the button stays "Eating this".
+          put(dish.dishId, { status: "eaten", mealLogId: earlier });
+          return;
+        }
+        save(dish, source, today);
+      });
+    },
+    [put, save],
+  );
+
+  const value = useMemo(() => ({ entries, known, eat }), [entries, known, eat]);
   return <EatThisContext.Provider value={value}>{children}</EatThisContext.Provider>;
+}
+
+/** Whether the first read of today's meals has answered; true outside an EatThisProvider (nothing to wait for). */
+export function useEatenTodayKnown(): boolean {
+  return useContext(EatThisContext)?.known ?? true;
 }
 
 /** The button state of one dish: `eating` is true while saving, once eaten today, and while an undo runs. */
