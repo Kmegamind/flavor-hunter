@@ -11,7 +11,21 @@ export type Database = {
   
   "public": {
           Tables: {
-            "ai_cache": {
+            "account_deletions": {
+                  Row: {
+                    "days_since_signup": number | null,"deleted_on": string,"id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "days_since_signup"?: number | null,"deleted_on"?: string,"id"?: never
+                  }
+                  Update: {
+                    "days_since_signup"?: number | null,"deleted_on"?: string,"id"?: never
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"ai_cache": {
                   Row: {
                     "created_at": string,"expires_at": string,"key_hash": string,"kind": string,"model": string,"output": NonNullable<Json>
                   }
@@ -77,6 +91,20 @@ export type Database = {
                   }
                   Update: {
                     "country_code"?: string | null,"created_at"?: string,"description"?: string | null,"flavour"?: NonNullable<Json>,"flavour_grammar"?: NonNullable<Json>,"id"?: string,"name"?: string,"native_language"?: string | null,"native_name"?: string | null,"source"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"deletion_jobs": {
+                  Row: {
+                    "account_id": string,"attempts": number,"last_attempt_at": string | null,"last_error": string | null,"requested_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"attempts"?: number,"last_attempt_at"?: string | null,"last_error"?: string | null,"requested_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"attempts"?: number,"last_attempt_at"?: string | null,"last_error"?: string | null,"requested_at"?: string
                   }
                   Relationships: [
                     
@@ -287,6 +315,20 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"dish_id"?: string,"id"?: string,"text"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"recipe_state": {
+                  Row: {
+                    "adjustments": NonNullable<Json>,"day": string,"dish_id": string,"servings": number,"ticks": (string)[],"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjustments"?: NonNullable<Json>,"day": string,"dish_id": string,"servings"?: number,"ticks"?: (string)[],"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "adjustments"?: NonNullable<Json>,"day"?: string,"dish_id"?: string,"servings"?: number,"ticks"?: (string)[],"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -685,8 +727,24 @@ isOneToOne: true
                 }
           }
           Functions: {
-            "apply_swipe_batch":
+            "account_user_tables":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "reset": string,"table_name": unknown
+            }[]
+                           },
+"apply_swipe_batch":
 { Args: { "p_batch_id": string,"p_engine_version": string,"p_signals": Json,"p_snapshot": Json }; Returns: string
+                           },
+"delete_account":
+{ Args: { "p_user_id": string }; Returns: string
+                           },
+"retry_account_deletions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "account_id": string,"outcome": string
+            }[]
+                           },
+"start_over":
+{ Args: Record<PropertyKey, never>; Returns: number
                            }
           }
           Enums: {
