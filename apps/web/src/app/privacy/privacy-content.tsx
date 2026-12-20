@@ -30,7 +30,7 @@ export function PrivacyContent() {
           favourite dishes and how much heat you like; your food rules; and what you do in the app: the dishes you
           swipe, swap, save, eat and tell us about.
         </Paragraph>
-        <Paragraph>Only you can read or change it. Other people who use the app cannot see any of it.</Paragraph>
+        <Paragraph>In the app, only you can read or change it. Other people who use the app cannot see any of it.</Paragraph>
       </Section>
 
       <Section title="Why we store it">
@@ -46,8 +46,8 @@ export function PrivacyContent() {
           never your email or your name.
         </Paragraph>
         <Paragraph>
-          We keep a note of each AI request (what kind, whether it worked, how long it took), never the words sent or
-          received.
+          We keep a note of each AI request (what kind, whether it worked, how long it took), never the words we send.
+          We keep the AI&rsquo;s answers for a while, so the same request does not have to be sent again.
         </Paragraph>
       </Section>
 
