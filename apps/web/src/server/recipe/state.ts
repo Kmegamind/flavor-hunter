@@ -1,11 +1,16 @@
 import "server-only";
 
+import { parseAdjustments, type Adjustment } from "../../features/recipe/adjust/adjustments";
+
 /**
  * The Recipe screen's own state (issue 101; docs/features/08-ai.md AC-08-18, AC-08-19), in `recipe_state`:
  * servings and ticked ingredients and steps, per user, dish and local day, so ticks persist for that dish for the day.
  *
- *   GET /api/recipe/state?dishId=&day=   -> { state: { servings, ticks } | null }
- *   PUT /api/recipe/state  { dishId, day, servings, ticks }  -> { ok: true }
+ *   GET /api/recipe/state?dishId=&day=   -> { state: { servings, ticks, adjustments } | null }
+ *   PUT /api/recipe/state  { dishId, day, servings, ticks, adjustments? }  -> { ok: true }
+ *
+ * `adjustments` are the applied recipe changes (issue 102, AC-08-17; src/features/recipe/adjust/adjustments.ts). A PUT
+ * without them leaves the stored ones as they are.
  *
  * `day` is the user's local date (YYYY-MM-DD) from the browser; it must be within a day of the server's UTC date.
  * Tick keys are `i:<n>` (ingredient n) and `s:<n>` (step n). Nothing here shows a dish, so no eligibility is involved.
@@ -25,6 +30,8 @@ export interface RecipeStateRow {
   readonly day: string;
   readonly servings: number;
   readonly ticks: readonly string[];
+  /** The applied recipe changes; undefined on write keeps the stored ones, on read means none. */
+  readonly adjustments?: readonly Adjustment[];
 }
 
 export interface RecipeStateDeps {
@@ -59,7 +66,8 @@ export async function recipeStateGet(request: Request, deps: RecipeStateDeps): P
   if (!isDishId(dishId) || !isLocalDay(day, deps.now())) return json({ error: "bad_request" }, 400);
   try {
     const row = await deps.read(userId, dishId, day);
-    return json({ state: row ? { servings: row.servings, ticks: [...row.ticks] } : null });
+    const adjustments = parseAdjustments(row?.adjustments ?? []) ?? [];
+    return json({ state: row ? { servings: row.servings, ticks: [...row.ticks], adjustments } : null });
   } catch (err) {
     console.error("recipe state read failed", err instanceof Error ? err.name : "unknown");
     return json({ error: "state_unavailable" }, 503);
@@ -77,15 +85,17 @@ export async function recipeStatePut(request: Request, deps: RecipeStateDeps): P
     // an unreadable body is a bad request below
   }
   const { dishId, day, servings, ticks } = body;
+  const adjustments = body.adjustments === undefined ? undefined : parseAdjustments(body.adjustments);
   const validTicks =
     Array.isArray(ticks) && ticks.length <= MAX_TICKS && ticks.every((t) => typeof t === "string" && TICK.test(t));
   const validServings =
     typeof servings === "number" && Number.isInteger(servings) && servings >= MIN_SERVINGS && servings <= MAX_SERVINGS;
-  if (!isDishId(dishId) || !isLocalDay(day, deps.now()) || !validServings || !validTicks) {
+  if (!isDishId(dishId) || !isLocalDay(day, deps.now()) || !validServings || !validTicks || adjustments === null) {
     return json({ error: "bad_request" }, 400);
   }
   try {
-    await deps.write({ userId, dishId, day, servings, ticks: [...new Set(ticks as string[])].sort() });
+    const sortedTicks = [...new Set(ticks as string[])].sort();
+    await deps.write({ userId, dishId, day, servings, ticks: sortedTicks, ...(adjustments ? { adjustments } : {}) });
     return json({ ok: true });
   } catch (err) {
     console.error("recipe state write failed", err instanceof Error ? err.name : "unknown");

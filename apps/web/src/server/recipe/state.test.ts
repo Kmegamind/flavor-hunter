@@ -47,7 +47,7 @@ describe("ticks persist for that dish for the day (AC-08-19)", () => {
     const saved = await recipeStatePut(put({ dishId: "D-1", day: "2026-12-20", servings: 4, ticks: ["i:0", "s:2"] }), deps());
     expect(saved.status).toBe(200);
     const res = await recipeStateGet(get("dishId=D-1&day=2026-12-20"), deps());
-    expect(await res.json()).toEqual({ state: { servings: 4, ticks: ["i:0", "s:2"] } });
+    expect(await res.json()).toEqual({ state: { servings: 4, ticks: ["i:0", "s:2"], adjustments: [] } });
   });
 
   it("starts empty on another day and for another dish", async () => {
@@ -92,5 +92,39 @@ describe("ticks persist for that dish for the day (AC-08-19)", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret");
+  });
+});
+
+describe("applied recipe changes persist for that dish for the day (issue 102, AC-08-17)", () => {
+  const changes = [
+    { kind: "chip", chip: "quicker" },
+    { kind: "text", text: "with tofu" },
+  ];
+
+  it("saves and reads back the applied changes", async () => {
+    const body = { dishId: "D-1", day: "2026-12-20", servings: 2, ticks: [], adjustments: changes };
+    expect((await recipeStatePut(put(body), deps())).status).toBe(200);
+    const res = await recipeStateGet(get("dishId=D-1&day=2026-12-20"), deps());
+    expect(await res.json()).toEqual({ state: { servings: 2, ticks: [], adjustments: changes } });
+  });
+
+  it("a save without changes leaves the stored ones alone", async () => {
+    await recipeStatePut(put({ dishId: "D-1", day: "2026-12-20", servings: 2, ticks: [], adjustments: changes }), deps());
+    await recipeStatePut(put({ dishId: "D-1", day: "2026-12-20", servings: 3, ticks: ["i:0"] }), deps());
+    expect(rows[0].adjustments).toBeUndefined();
+  });
+
+  it("refuses bad changes", async () => {
+    for (const adjustments of ["quicker", [{ kind: "chip", chip: "deep_fried" }], [changes[0], changes[0]]]) {
+      const body = { dishId: "D-1", day: "2026-12-20", servings: 2, ticks: [], adjustments };
+      expect((await recipeStatePut(put(body), deps())).status, JSON.stringify(adjustments)).toBe(400);
+    }
+    expect(rows).toEqual([]);
+  });
+
+  it("reads a row without changes as no changes", async () => {
+    rows = [{ userId: USER, dishId: "D-1", day: "2026-12-20", servings: 2, ticks: [] }];
+    const res = await recipeStateGet(get("dishId=D-1&day=2026-12-20"), deps());
+    expect(await res.json()).toEqual({ state: { servings: 2, ticks: [], adjustments: [] } });
   });
 });
