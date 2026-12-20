@@ -43,7 +43,8 @@ export function PrivacyContent() {
         <Paragraph>
           To write reasons and recipes, and to find a dish you typed that we don&rsquo;t know yet, we send our AI
           provider, DeepSeek, dish facts and your taste answers, such as where home is and your favourite dishes:
-          never your email or your name.
+          never your email or your name. To fill in a dish&rsquo;s name in its own language or a short description,
+          we send only facts about the dish.
         </Paragraph>
         <Paragraph>
           We keep a note of each AI request (what kind, whether it worked, how long it took), never the words we send.
