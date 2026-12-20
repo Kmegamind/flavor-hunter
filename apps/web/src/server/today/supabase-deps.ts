@@ -71,6 +71,7 @@ export function supabaseTodayUserContext(
       homes,
       favourites: favouriteIds,
       profile: snapshots[0]?.snapshot ?? null,
+      profileSnapshotId: snapshots[0]?.id ?? null,
       history: { homes, eaten: dishes(eaten), loved: dishes(loved), liked: dishes(liked) },
       afterFirstBatch,
     };

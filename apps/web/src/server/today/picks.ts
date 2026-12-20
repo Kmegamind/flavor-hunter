@@ -23,6 +23,12 @@ import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./s
  * fewer than 6 fresh concepts remain), stores the session in `today_sessions` through ./sessions.ts, and logs
  * `picks_shown`.
  *
+ * Batch log (issue 215, AC-11-23): `picks_shown` also carries the seed handed to rankToday, the id of the taste
+ * profile snapshot that ranked the batch and, per slot, its kind (`home` for the guaranteed Taste of home slot, `top`
+ * for a slot filled by score) and rank within its segment; the engine config version is the event's
+ * `engine_version`. rankToday is pure, so the logged inputs and seed reproduce the batch. This lives in `app_events`
+ * because `today_sessions` rows are deleted on Start over, while events are kept.
+ *
  * The 2 s budget (AC-02-03): the build is one pass over in-memory data, so it answers well inside the budget; the
  * client shows placeholders at once and keeps them for slots the answer leaves empty. `partial` is true when fewer
  * than 3 + 3 picks could be built. The stores are passed in, so this is tested without a database (picks.test.ts).
@@ -51,6 +57,8 @@ export interface TodayUserContext {
   readonly favourites: readonly string[];
   /** The newest stored taste profile, or null (rankToday falls back to a neutral fit). */
   readonly profile: ProfileSnapshot | null;
+  /** The `taste_profile_snapshots` row `profile` came from (logged with the batch, issue 215); null or absent when none. */
+  readonly profileSnapshotId?: string | null;
   /** For the context tags; undone signals and meals left out. */
   readonly history: TasteHistory;
   /** Whether the user has applied at least one Swipe batch (picks_shown `after_first_batch`). */
@@ -63,7 +71,7 @@ export interface TodayPicksDeps {
   userContext(userId: string): Promise<TodayUserContext>;
   readonly events: EventStore;
   now?: () => Date;
-  /** Seed for rankToday's tie-breaking jitter; random by default. */
+  /** Seed for rankToday's tie-breaking jitter (a uint32, logged in picks_shown); random by default. */
   seed?: () => number;
   /** Milliseconds, for latency; performance.now by default. */
   clock?: () => number;
@@ -186,6 +194,7 @@ export async function buildTodayPicks(
     deps.sessions.latestSince(userId, localDayStart(now, request.utcOffsetMinutes), eligible),
   ]);
 
+  const seed = (deps.seed ?? randomSeed)();
   const ranked = rankToday({
     catalog: eligible.dishes.map((d) => d.dish),
     rules: eligible.rules,
@@ -194,7 +203,7 @@ export async function buildTodayPicks(
     favourites: context.favourites,
     hunger: request.hunger,
     previousPicks: previous ? previous.picks.map((p) => p.dishId) : [],
-    seed: (deps.seed ?? randomSeed)(),
+    seed,
     config: eligible.engineConfig,
   });
 
@@ -260,6 +269,16 @@ export async function buildTodayPicks(
         dish_ids: picks.map((p) => p.dish.dishId),
         tags: picks.map((p) => p.tag),
         after_first_batch: context.afterFirstBatch,
+        // Issue 215: enough to replay the batch later.
+        seed,
+        snapshot_id: context.profileSnapshotId ?? null,
+        slots: picks.map((p) => ({
+          slot: p.slot,
+          segment: p.segment,
+          dish_id: p.dish.dishId,
+          slot_kind: p.slot === homeSlot ? "home" : "top",
+          rank: p.segment === "cook" ? p.slot : p.slot - PICKS_PER_SEGMENT,
+        })),
       },
       engineVersion: eligible.engineVersion,
     });
