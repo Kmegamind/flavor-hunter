@@ -24,7 +24,12 @@ describe("proxyRedirect", () => {
     expect(proxyRedirect({ pathname: "/welcome/email", signedIn: false })).toBeNull();
   });
 
-  it.each(["/", "/auth/callback", "/api/health", "/privacy", "/todayish", "/welcomed"])(
+  it("sends the home page to the welcome screen or into the app", () => {
+    expect(proxyRedirect({ pathname: "/", signedIn: false })).toBe("welcome");
+    expect(proxyRedirect({ pathname: "/", signedIn: true })).toBe("after-sign-in");
+  });
+
+  it.each(["/auth/callback", "/api/health", "/privacy", "/todayish", "/welcomed"])(
     "leaves %s alone",
     (pathname) => {
       expect(proxyRedirect({ pathname, signedIn: false })).toBeNull();
