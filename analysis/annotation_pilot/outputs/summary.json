@@ -1,0 +1,15 @@
+{
+  "n_dishes": 37,
+  "n_owner_values": 626,
+  "llm_runs": [
+    "run1",
+    "run2",
+    "run3"
+  ],
+  "llm_scale": "0-1 multiplied by 10; serving_temp mapped to round(4 x mean)",
+  "n_boot": 10000,
+  "seed": 20261220,
+  "bitter_n_dishes": 37,
+  "bitter_owner_ge_5": 1,
+  "bitter_llm_mean_ge_5": 0
+}

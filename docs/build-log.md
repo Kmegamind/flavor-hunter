@@ -1426,3 +1426,38 @@ Delivered the learning loop, a fail-closed recipe checker, an idempotent meal lo
 harness in 3 wave PRs and 3 owner-reviewed safety PRs, and brought the live database level with `main`.
 
 **Evidence:** [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md), PRs #190, #194, #196–#202.
+
+## 44 · 2026-12-20 · Does one person's tasting agree with the LLM labels?
+Area: data science
+
+**Q: What was the situation?**
+The human annotation study (audit §7b, AC-11-21) needs 3–5 raters per dish; only one rater, the owner, had scored
+37 of the 40 sample dishes (626 values). The LLM side was the 3-run mean from the self-consistency study.
+
+**Q: What problems did it raise?**
+- *One rater:* no human–human α, so none of the §7b keep/drop/merge rules can be applied.
+- *Scale mismatch:* the LLM rates on 0–1 and serving temperature on a linear scale; the owner rates 0–10 and picks one
+  of 5 temperature categories.
+- *Forking paths:* with 17 dimensions it is easy to pick the reading after seeing the numbers.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Treat it as a labelled pilot: pre-register the metrics and a screening flag (ρ CI upper bound < 0.5 "LLM likely
+off", lower bound ≥ 0.5 "agrees", else "unclear") in a commit of its own before computing anything, rescale the LLM
+explicitly (×10; temperature to round(4 × mean)), and write only per-dimension aggregates to the repo.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dimensions with a human check | 0 of 17 | 17 of 17 (one rater) |
+| "agrees" / "unclear" / "LLM likely off" | — | 9 / 8 / 0 (serving temperature by weighted κ 0.81) |
+| Weakest group | — | the four textures: ρ 0.50–0.70, owner–LLM α 0.43–0.59 |
+| bitter dishes rated ≥ 5 | — | 1 of 37 (§7b restore rule needs ≥ 5 of 40) |
+| Merge pairs with owner ρ ≥ 0.8 | — | 0 of 4 |
+| Analysis tests | 70 | 95 |
+
+**Q: How would I describe it in one line?**
+Ran a pre-registered single-rater pilot of human versus LLM flavour labels with bootstrap CIs, finding taste and
+aroma aligned and texture the weak spot, without over-claiming from one rater.
+
+**Evidence:** [`research/2026-12-20-annotation-pilot.md`](research/2026-12-20-annotation-pilot.md),
+`analysis/annotation_pilot/outputs/`.

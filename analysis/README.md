@@ -10,3 +10,6 @@ Statistics scripts and notebooks. Write-ups go to `docs/research/`.
 - `llm_consistency/`: LLM self-consistency study of the 17 dimensions (issue #21; report:
   `docs/research/2026-12-18-llm-self-consistency.md`). `run.py` calls the DeepSeek API (resumable; raw replies go to
   git-ignored `data/llm_consistency/`), `analyse.py` writes the tables in `outputs/`.
+- `annotation_pilot/`: single-rater pilot of the human annotation study, the owner's scores against the LLM 3-run
+  mean (report: `docs/research/2026-12-20-annotation-pilot.md`). Inputs are passed as arguments (the owner export is
+  study data and stays outside the repo); `outputs/` holds per-dimension aggregates only.
