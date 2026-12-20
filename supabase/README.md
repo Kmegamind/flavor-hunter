@@ -39,8 +39,17 @@ schema and roles; on Supabase it does nothing.
 | `20261219174000_swipe_apply.sql` | function `apply_swipe_batch()` (one transaction, security invoker) and a trigger that blocks actions on an applied batch (#72) |
 | `20261219180000_study_profiles.sql` | `public.study_profiles`: a rater's onboarding answers (`fh:study`) (#78) |
 | `20261219191000_profile_mode_preference.sql` | `profiles.today_mode`: the remembered Cook at home / Eat out choice (#68) |
+| `20261219220000_meal_logs_idempotency_key.sql` | `meal_logs.idempotency_key` and a unique index per user: a retried Eat this never logs a second meal (#193) |
+| `20261219224000_feedback_signal_ids.sql` | `feedback.signal_ids`: the signals an answer wrote, so Undo reverts exactly those (#86; renumbered from 211000) |
+| `20261219225000_study_annotation_dishes.sql` | `public.study_annotation_dishes`: per-dish annotation answers (eaten, how sure, note, rubric version; `fh:study`) (#95; renumbered from 213000) |
+| `20261220000000_reason_reports.sql` | `public.reason_reports`: Why this reasons a user reported, never shown again (#83) |
+| `20261220010000_dietary_llm_labels.sql` | `raw.dietary_llm_labels` and `llm_draft` allowed in `dish_dietary.status_source` (#96) |
+| `20261220060000_metric_views.sql` | product metric views `metric_m1_…` to `metric_m9_…` and `metric_today_sessions` over `app_events` (`fh:server_only`, `service_role` only) (#112) |
+| `20261220070000_recipe_state.sql` | `public.recipe_state`: servings, ticks and adjustments per user, dish and day (#101, #102) |
+| `20261220090000_account_reset.sql` | `account_user_tables()`, `start_over()`, `delete_account()`, `retry_account_deletions()`; server-only `deletion_jobs` and `account_deletions` (#105, #106; renumbered from 050000) |
 
-**Live status (2026-12-19):** the live Supabase project has the first 14 migrations, up to
-`20261219160000_places_flag_optional.sql`. The five Sprint 4 migrations from `20261219170000_ai_cache.sql` on are
-**not applied to live yet**; they wait for the owner's approval and a manual run. The weekly pipeline run never
-applies migrations (`all --no-migrate`) and stops while any is pending.
+**Live status (2026-12-20):** all 27 migrations are applied to the live Supabase project, each through an
+owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). Since Sprint 5, a PR whose code
+needs a migration merges only after the migration is applied on live, and a migration that would sort before one
+already applied is renumbered first (`flavor-pipeline migrate` refuses it). The weekly pipeline run never applies
+migrations (`all --no-migrate`) and stops while any is pending.
