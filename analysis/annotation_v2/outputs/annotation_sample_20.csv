@@ -1,0 +1,21 @@
+dish_id,canonical_name,variant_label,course,region,subregion,why_chosen
+AF-WA-019/ref,Red red,,main,West Africa,Ghana,main from West Africa: course and region spread
+AM-CAM-001/ref,Pupusas,cheese and bean,main,Central America,El Salvador,main from Central America: course and region spread
+AM-MX-041/ref,Relleno negro,,main,Mexico,Yucatán,"high for warm_earthy_spice, bitter"
+AM-US-034/ref,Poke bowl,shoyu ahi,main,United States,Hawaii,main from United States: course and region spread
+EA-CN-052/ref,Luosifen,,main,China,Guangxi (Liuzhou),"unfamiliar extreme (funky_ferment 0.9); high for sour_ferment, fracturability"
+EA-CN-126/ref,Mango shaved ice,,dessert,China,Taiwan,"zero for umami, herbaceous_green, bitter; high for sweet"
+EA-JP-049/ref,Kakigori,syrup,dessert,Japan,National,"zero for umami, richness, elasticity, serving_temp, bitter; high for sweet"
+EA-KR-002/ref,Kimchi,aged napa cabbage,side,Korea,National,"unfamiliar extreme (salty 0.9); high for sour_ferment, fracturability"
+EA-KR-008/ref,Seolleongtang,,main,Korea,Seoul,"zero for sweet, bitter"
+NEU-NO-029/ref,Hákarl,,seasonal,Nordic,Iceland,"unfamiliar extreme (salty 0.9, hardness 0.9, funky_ferment 0.98); zero for sweet, herbaceous_green"
+SA-IN-126/ref,Rasam,,side,India,Tamil Nadu,"zero for elasticity; high for sour_citrus, warm_earthy_spice"
+SA-OSA-046/ref,Hoentay,,main,Other South Asia,Bhutan (Haa),main from Other South Asia: course and region spread
+SEA-MCL-013/ref,Samlor korko,,main,"Myanmar, Cambodia, Laos",Cambodia,"high for herbaceous_green, bitter"
+SEA-MCL-020/ref,Or lam,,main,"Myanmar, Cambodia, Laos",Luang Prabang,"high for herbaceous_green, bitter"
+SEA-MSI-017/ref,Fish head curry,Indian-style,main,"Malaysia, Singapore, Indonesia",Singapore,high for warm_earthy_spice
+SEA-PH-007/ref,Bistek Tagalog,,main,Philippines,National,main from Philippines: course and region spread
+SEA-TH-050/ref,Tom saep,pork ribs,main,Thailand,Isan,"high for sour_citrus, herbaceous_green"
+SEU-FR-036/ref,Flammekueche,,main,France,Alsace,high for fracturability
+SEU-GR-004/ref,Souvlaki,pork,main,Greece & Cyprus,Greece,main from Greece & Cyprus: course and region spread
+SEU-IT-102/ref,Granita,lemon,dessert,Italy,Sicily,"zero for umami, richness, elasticity, serving_temp; high for sweet, sour_citrus"
