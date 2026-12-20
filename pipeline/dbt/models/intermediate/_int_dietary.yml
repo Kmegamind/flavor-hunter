@@ -8,8 +8,51 @@ version: 2
 # int_dietary_contradictions for the owner to review.
 # Invariants: pipeline/dbt/tests/dietary/. Parity with the Python matcher on the full catalog:
 # pipeline/tests/test_dietary_derived.py.
+# LLM labels for shellfish, egg and soy (#96, AC-11-15): int_dietary_labels holds only what passed the spot-check
+# gate (flavor_pipeline/label/dietary.py); int_dietary_derived applies them to statuses still `unknown`.
+
+sources:
+  - name: raw_dietary
+    description: >
+      Gated LLM dietary labels, loaded by `flavor-pipeline load`
+      (supabase/migrations/20261220010000_dietary_llm_labels.sql).
+    schema: raw
+    tables:
+      - name: dietary_llm_labels
+        description: >
+          Shellfish / egg / soy LLM labels that passed the gate: `not_compatible` always, a rule's `compatible`
+          only after its spot check of 100 stratified mains found zero false `compatible`. Empty until the owner
+          runs the one-time labelling.
 
 models:
+  - name: int_dietary_labels
+    description: >
+      Gated LLM shellfish / egg / soy labels for catalog dishes (#96, AC-11-15), one row per dish and rule, with
+      `rating_source = llm_draft` and the label version.
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: rule
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [shellfish_free, egg_free, soy_free]}
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [compatible, not_compatible]}
+      - name: rating_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [llm_draft]}
+      - name: label_version
+        data_tests: [not_null]
+
   - name: int_dietary_ingredient_hits
     description: >
       Lexicon matches per dish: one row per grammar ingredient (origin `grammar`) or hidden-ingredient-risk note
@@ -38,12 +81,14 @@ models:
 
   - name: int_dietary_derived
     description: >
-      Final dietary status per dish and rule (13 rows per dish) before LLM labelling of shellfish, egg and soy.
+      Final dietary status per dish and rule (13 rows per dish).
       `source`: `label` (catalog value, unchanged), `ingredients` (a required grammar ingredient matches the
       rule's lexicon: `not_compatible`, shellfish/egg/soy only), `implied` (follows from a definition:
       vegan compatible => dairy, egg, shellfish compatible; vegetarian compatible => shellfish compatible; legacy
-      fish compatible, which meant no fish and no shellfish => shellfish compatible). The fish rule keeps the
-      legacy fish status (Q11).
+      fish compatible, which meant no fish and no shellfish => shellfish compatible), `llm_draft` (a gated LLM
+      shellfish/egg/soy label from int_dietary_labels, #96: only where the status is still `unknown` and no
+      definition applies; `compatible` only with no lexicon hit at all). The fish rule keeps the legacy fish
+      status (Q11).
     columns:
       - name: dish_id
         data_tests: [not_null]
@@ -54,11 +99,11 @@ models:
       - name: source
         data_tests:
           - accepted_values:
-              arguments: {values: [label, ingredients, implied]}
+              arguments: {values: [label, ingredients, implied, llm_draft]}
       - name: derived_from
         description: >
           label: the catalog column; ingredients: the matching ingredients; implied: the rule(s) it follows from,
-          comma-separated (e.g. `fish_free, vegan`).
+          comma-separated (e.g. `fish_free, vegan`); llm_draft: the label version.
         data_tests: [not_null]
       - name: labelled_status
         description: The catalog status before derivation.
@@ -170,6 +215,10 @@ unit_tests:
           select 'A'::text as dish_id, 'grammar'::text as origin, 'base'::text as grammar_part, 1::bigint as position, 'shrimp paste'::text as ingredient, false as is_optional, 'shellfish'::text as rule_key, 'definite'::text as match_class, array['shrimp', 'shrimp paste']::text[] as matched_terms
           union all select 'D', 'grammar', 'base', 1, 'egg', false, 'egg', 'definite', array['egg']::text[]
           union all select 'E', 'grammar', 'accent', 1, 'dried shrimp', true, 'shellfish', 'definite', array['shrimp']::text[]
+      - input: ref('int_dietary_labels')
+        format: sql
+        rows: |
+          select 'X'::text as dish_id, 'egg_free'::text as rule, 'compatible'::public.dietary_status as status, 'llm_draft'::text as rating_source, 'v'::text as label_version, 'm'::text as model, 'p'::text as prompt_version where false
     expect:
       # status is the enum public.dietary_status, which dict rows cannot cast; sql rows need every column
       format: sql
@@ -190,3 +239,66 @@ unit_tests:
         union all select 'E', 'shellfish_free', 'unknown', 'label', 'shellfish_status', 'unknown', 'vegetarian', true, true, null, true
         union all select 'F', 'fish_free', 'compatible', 'label', 'fish_status', 'compatible', null, false, false, null, false
         union all select 'F', 'shellfish_free', 'unknown', 'label', 'shellfish_status', 'unknown', 'fish_free', true, false, null, false
+
+  - name: derived_llm_labels_fill_only_unknown_and_never_beat_evidence
+    description: >
+      #96, AC-11-15 [safety]. G: LLM compatible, no lexicon hit => compatible (llm_draft, label version).
+      H: LLM compatible but an optional egg ingredient => stays unknown. I: LLM compatible but a required egg =>
+      ingredients not_compatible. J: vegan compatible implies egg but the structure is unknown, LLM says
+      not_compatible => stays unknown (a definition's call, not the LLM's). K: LLM not_compatible => not_compatible.
+      L: a catalog soy label is never changed by an LLM label. M: no LLM label => unknown. N: vegetarian
+      omit_on_request (a rule whose definition covers shellfish), LLM shellfish not_compatible => stays unknown
+      (else the prerequisite gate would see vegetarian stronger than shellfish).
+    model: int_dietary_derived
+    given:
+      - input: ref('stg_catalog__dietary')
+        format: sql
+        rows: |
+          select 'G'::text as dish_id, 'shellfish_free'::text as rule, 'unknown'::public.dietary_status as status, 'shellfish_status'::text as source_column
+          union all select 'H', 'egg_free', 'unknown'::public.dietary_status, 'egg_status'
+          union all select 'I', 'egg_free', 'unknown'::public.dietary_status, 'egg_status'
+          union all select 'J', 'vegan', 'compatible'::public.dietary_status, 'vegan_status'
+          union all select 'J', 'egg_free', 'unknown'::public.dietary_status, 'egg_status'
+          union all select 'K', 'soy_free', 'unknown'::public.dietary_status, 'soy_status'
+          union all select 'L', 'soy_free', 'not_compatible'::public.dietary_status, 'soy_status'
+          union all select 'M', 'soy_free', 'unknown'::public.dietary_status, 'soy_status'
+          union all select 'N', 'vegetarian', 'omit_on_request'::public.dietary_status, 'veg_status'
+          union all select 'N', 'shellfish_free', 'unknown'::public.dietary_status, 'shellfish_status'
+      - input: ref('stg_catalog__dishes')
+        rows:
+          - {dish_id: G, flavour_grammar: '{"base": [{"ingredient": "rice"}]}'}
+          - {dish_id: H, flavour_grammar: '{"base": [{"ingredient": "rice"}], "accent": [{"ingredient": "fried egg", "optional": true}]}'}
+          - {dish_id: I, flavour_grammar: '{"base": [{"ingredient": "egg"}]}'}
+          - {dish_id: J, flavour_grammar: null}
+          - {dish_id: K, flavour_grammar: '{"base": [{"ingredient": "rice"}]}'}
+          - {dish_id: L, flavour_grammar: '{"base": [{"ingredient": "rice"}]}'}
+          - {dish_id: M, flavour_grammar: '{"base": [{"ingredient": "rice"}]}'}
+          - {dish_id: N, flavour_grammar: '{"base": [{"ingredient": "rice"}]}'}
+      - input: ref('int_dietary_ingredient_hits')
+        format: sql
+        rows: |
+          select 'H'::text as dish_id, 'grammar'::text as origin, 'accent'::text as grammar_part, 1::bigint as position, 'fried egg'::text as ingredient, true as is_optional, 'egg'::text as rule_key, 'definite'::text as match_class, array['egg']::text[] as matched_terms
+          union all select 'I', 'grammar', 'base', 1, 'egg', false, 'egg', 'definite', array['egg']::text[]
+      - input: ref('int_dietary_labels')
+        format: sql
+        rows: |
+          select 'G'::text as dish_id, 'shellfish_free'::text as rule, 'compatible'::public.dietary_status as status, 'llm_draft'::text as rating_source, 'llm-allergens-v1'::text as label_version, 'm'::text as model, 'p'::text as prompt_version
+          union all select 'H', 'egg_free', 'compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+          union all select 'I', 'egg_free', 'compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+          union all select 'J', 'egg_free', 'not_compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+          union all select 'K', 'soy_free', 'not_compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+          union all select 'L', 'soy_free', 'compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+          union all select 'N', 'shellfish_free', 'not_compatible'::public.dietary_status, 'llm_draft', 'llm-allergens-v1', 'm', 'p'
+    expect:
+      format: sql
+      rows: |
+        select 'G'::text as dish_id, 'shellfish_free'::text as rule, 'compatible'::public.dietary_status as status, 'llm_draft'::text as source, 'llm-allergens-v1'::text as derived_from, 'unknown'::public.dietary_status as labelled_status, null::text as implied_from, false as is_implied_blocked, true as is_structure_known, null::text as required_hits, false as has_any_lexicon_hit
+        union all select 'H', 'egg_free', 'unknown', 'label', 'egg_status', 'unknown', null, false, true, null, true
+        union all select 'I', 'egg_free', 'not_compatible', 'ingredients', 'egg', 'unknown', null, false, true, 'egg', true
+        union all select 'J', 'vegan', 'compatible', 'label', 'vegan_status', 'compatible', null, false, false, null, false
+        union all select 'J', 'egg_free', 'unknown', 'label', 'egg_status', 'unknown', 'vegan', true, false, null, false
+        union all select 'K', 'soy_free', 'not_compatible', 'llm_draft', 'llm-allergens-v1', 'unknown', null, false, true, null, false
+        union all select 'L', 'soy_free', 'not_compatible', 'label', 'soy_status', 'not_compatible', null, false, true, null, false
+        union all select 'M', 'soy_free', 'unknown', 'label', 'soy_status', 'unknown', null, false, true, null, false
+        union all select 'N', 'vegetarian', 'omit_on_request', 'label', 'veg_status', 'omit_on_request', null, false, true, null, false
+        union all select 'N', 'shellfish_free', 'unknown', 'label', 'shellfish_status', 'unknown', null, false, true, null, false

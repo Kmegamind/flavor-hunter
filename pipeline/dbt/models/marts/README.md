@@ -68,8 +68,8 @@ that rule. The status is the one `int_dietary_derived` decided, unchanged (a dbt
 | `dish_id` | text | no | References `dishes.dish_id` |
 | `rule` | text | no | `vegetarian`, `vegan`, `halal`, `pork_free`, `dairy_free`, `egg_free`, `fish_free`, `shellfish_free`, `tree_nut_free`, `peanut_free`, `gluten_free`, `soy_free`, `sesame_free`. `fish_free` is the legacy status covering fish and shellfish (Q11) |
 | `status` | `public.dietary_status` | no | `compatible`, `omit_on_request`, `unknown`, `variant_only`, `not_compatible` |
-| `status_source` | text | no | `label` (catalog value), `ingredients` (a required grammar ingredient matches the rule's lexicon: `not_compatible`), `implied` (follows from a definition, Q26: `compatible`) |
-| `derived_from` | text | no | `label`: the catalog column; `ingredients`: the matching ingredients; `implied`: the rule(s) it follows from |
+| `status_source` | text | no | `label` (catalog value), `ingredients` (a required grammar ingredient matches the rule's lexicon: `not_compatible`), `implied` (follows from a definition, Q26: `compatible`), `llm_draft` (a shellfish / egg / soy LLM label that passed its spot-check gate, #96) |
+| `derived_from` | text | no | `label`: the catalog column; `ingredients`: the matching ingredients; `implied`: the rule(s) it follows from; `llm_draft`: the label version |
 | `labelled_status` | `public.dietary_status` | no | The catalog status before derivation |
 | `hidden_ingredient_risks` | text | yes | The dish's hidden-ingredient-risk note (same on all 13 rows) |
 

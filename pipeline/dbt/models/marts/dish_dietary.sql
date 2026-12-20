@@ -1,6 +1,7 @@
 -- Dietary status per dish and rule, 13 rows per dish: the table the app loads as `dish_dietary`.
 -- Statuses come from int_dietary_derived (#16) unchanged (tests/marts/assert_dish_dietary_equals_derived.sql):
--- catalog label, `not_compatible` from a required ingredient, or `compatible` implied by a definition (Q26).
+-- catalog label, `not_compatible` from a required ingredient, `compatible` implied by a definition (Q26), or a
+-- gated LLM shellfish / egg / soy label (`llm_draft`, #96).
 -- `unknown` is never treated as compatible; the app hides those dishes from users with that rule.
 select
     d.dish_id,

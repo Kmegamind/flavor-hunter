@@ -1,5 +1,5 @@
 {{ config(schema='intermediate', materialized='table') }}
--- Final dietary status per dish and rule before LLM labelling (#16; AC-11-13, AC-11-14, AC-07-08, AC-07-09).
+-- Final dietary status per dish and rule (#16, #96; AC-11-13, AC-11-14, AC-11-15, AC-07-08, AC-07-09).
 -- Safety stance: derivation only fills `unknown`, and only when the evidence is clear.
 --   1. A catalog status other than `unknown` is kept as is (source `label`). Conflicts with ingredients or with a
 --      definition are listed in int_dietary_contradictions for the owner, never corrected here.
@@ -9,7 +9,12 @@
 --      vegetarian compatible => shellfish; legacy fish compatible (no fish and no shellfish) => shellfish.
 --      Applied only when the dish's ingredient structure is fully known and nothing in it or in its hidden-risk
 --      note matches the rule's lexicon at all (term, hidden form or may-contain, optional or not).
---   4. Everything else stays `unknown` (hidden from users with that rule).
+--   4. shellfish / egg / soy still `unknown`: a gated LLM label (int_dietary_labels, source `llm_draft`,
+--      derived_from = its label version, #96). `not_compatible` always; `compatible` only when nothing in the
+--      grammar or risk note matches the rule's lexicon at all. Never where a rule whose definition covers this one
+--      (the implications below) is `omit_on_request` or `compatible`: the definition decides there, and an LLM
+--      `not_compatible` would contradict it (prerequisite gate, AC-11-09).
+--   5. Everything else stays `unknown` (hidden from users with that rule).
 -- The fish rule keeps the legacy fish status, which covered fish and shellfish (Q11): nothing here changes it.
 with labels as (
     select dish_id, rule, status, source_column, left(source_column, -7) as rule_key
@@ -51,6 +56,11 @@ evidence as (
     group by dish_id, rule_key
 ),
 
+llm as (
+    select dish_id, rule, status, label_version
+    from {{ ref('int_dietary_labels') }}
+),
+
 implications (rule, source_rule) as (
     values ('dairy_free', 'vegan'), ('egg_free', 'vegan'), ('shellfish_free', 'vegan'),
            ('shellfish_free', 'vegetarian'), ('shellfish_free', 'fish_free')
@@ -63,6 +73,13 @@ implied as (
     group by l.dish_id, i.rule
 ),
 
+-- the rule is covered by a definition: an LLM label never applies (step 4)
+defined as (
+    select distinct l.dish_id, i.rule
+    from implications as i
+    join labels as l on l.rule = i.source_rule and l.status in ('omit_on_request', 'compatible')
+),
+
 decided as (
     select
         l.dish_id,
@@ -73,17 +90,23 @@ decided as (
         coalesce(e.any_hit, false) as any_hit,
         coalesce(s.is_structure_known, false) as is_structure_known,
         im.implied_from,
+        ll.status as llm_status,
+        ll.label_version as llm_label_version,
         case
             when l.status <> 'unknown' then 'label'
             when l.rule in ('shellfish_free', 'egg_free', 'soy_free') and e.required_hits is not null
                 then 'ingredients'
             when im.implied_from is not null and s.is_structure_known and e.any_hit is null then 'implied'
+            when df.dish_id is null and ll.status = 'not_compatible' then 'llm_draft'
+            when df.dish_id is null and ll.status = 'compatible' and e.any_hit is null then 'llm_draft'
             else 'label'
         end as source
     from labels as l
     left join evidence as e on e.dish_id = l.dish_id and e.rule_key = l.rule_key
     left join structure as s on s.dish_id = l.dish_id
     left join implied as im on im.dish_id = l.dish_id and im.rule = l.rule
+    left join llm as ll on ll.dish_id = l.dish_id and ll.rule = l.rule and l.status = 'unknown'
+    left join defined as df on df.dish_id = l.dish_id and df.rule = l.rule
 )
 
 select
@@ -92,12 +115,14 @@ select
     case source
         when 'ingredients' then 'not_compatible'::public.dietary_status
         when 'implied' then 'compatible'::public.dietary_status
+        when 'llm_draft' then llm_status
         else labelled_status
     end as status,
     source,
     case source
         when 'ingredients' then required_hits
         when 'implied' then implied_from
+        when 'llm_draft' then llm_label_version
         else source_column
     end as derived_from,
     labelled_status,
