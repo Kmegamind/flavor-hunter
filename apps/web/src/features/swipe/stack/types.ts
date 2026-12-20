@@ -1,5 +1,6 @@
 import type { DietDisplayInput } from "../../diet-tags/model";
 import type { DishCardModel } from "../../dish-card/dish-card";
+import type { PicksRefreshedView } from "../refreshed/model";
 
 /**
  * What the Swipe screen gets from the server (issue #73): the batch in progress with a ready card model per dish
@@ -53,7 +54,8 @@ export interface SwipeBatchView {
 
 export type SwipeView =
   | ({ readonly kind: "batch" } & SwipeBatchView)
-  | { readonly kind: "applied"; readonly steady: boolean }
+  /** The batch was just applied: the Picks Refreshed sheet (issue #82). */
+  | { readonly kind: "applied"; readonly refresh: PicksRefreshedView }
   | { readonly kind: "out_of_cards" }
   /** The user's rules leave no eligible dish (AC-07-16): the rules empty state, never a dish. */
   | { readonly kind: "rules_empty" }

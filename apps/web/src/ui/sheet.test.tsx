@@ -103,6 +103,16 @@ describe("sheet (DESIGN 5.9)", () => {
     expect(dialog.getAttribute("data-detent")).toBe("medium");
   });
 
+  it("can keep the header title for screen readers only, when the content draws its own (Picks Refreshed)", () => {
+    render(
+      <Sheet open onClose={() => {}} title="Picks refreshed" titleHidden>
+        <p>Body</p>
+      </Sheet>,
+    );
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Picks refreshed" }).className).toContain("sr-only");
+  });
+
   it("renders nothing while closed", () => {
     render(<Harness />);
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -6,6 +6,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, ErrorState, ListRow, ListSection, ToastProvider, useToast } from "../../ui";
 import { shareDish } from "../card-menu/share";
 import { SettingsBarButton } from "../settings/settings-bar-button";
+import { FoodPassportSection } from "../passport/food-passport-section";
+import type { PassportStampsView } from "../passport/model";
 
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
 import { IdentityCard } from "./identity-card";
@@ -32,6 +34,8 @@ export function MyTasteScreen(props: {
   recentlyEaten?: ReactNode;
   /** "Your lists" (a slot: built in src/features/ledger/, issue #90). */
   lists?: ReactNode;
+  /** The Food passport stamps (issue #91, src/features/passport/); null or absent when they could not be read. */
+  passport?: PassportStampsView | null;
 }) {
   return (
     <ToastProvider>
@@ -47,6 +51,7 @@ function Screen({
   comfortZone,
   recentlyEaten,
   lists,
+  passport,
 }: {
   result: MyTasteResult;
   cacheOwner: string | null;
@@ -54,6 +59,7 @@ function Screen({
   comfortZone?: ReactNode;
   recentlyEaten?: ReactNode;
   lists?: ReactNode;
+  passport?: PassportStampsView | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -129,14 +135,18 @@ function Screen({
           </ListSection>
         )}
 
-        <StubSection title="Food passport">
-          <p className="px-1 text-footnote text-label-secondary">
-            {view.nDishes === 0
-              ? "Tap Eat this on a pick to collect your first stamp."
-              : `${view.nDishes} ${view.nDishes === 1 ? "dish" : "dishes"} from ${view.nPlaces} ${view.nPlaces === 1 ? "place" : "places"}`}
-          </p>
-          {recentlyEaten && <div className="mt-4">{recentlyEaten}</div>}
-        </StubSection>
+        {passport ? (
+          <FoodPassportSection view={passport}>{recentlyEaten}</FoodPassportSection>
+        ) : (
+          <StubSection title="Food passport">
+            <p className="px-1 text-footnote text-label-secondary">
+              {view.nDishes === 0
+                ? "Tap Eat this on a pick to collect your first stamp."
+                : `${view.nDishes} ${view.nDishes === 1 ? "dish" : "dishes"} from ${view.nPlaces} ${view.nPlaces === 1 ? "place" : "places"}`}
+            </p>
+            {recentlyEaten && <div className="mt-4">{recentlyEaten}</div>}
+          </StubSection>
+        )}
       </div>
     </>
   );

@@ -237,14 +237,14 @@ isOneToOne: false
                   ]
                 },"meal_logs": {
                   Row: {
-                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"source": string,"undone_at": string | null,"user_id": string
+                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"idempotency_key": string | null,"source": string,"undone_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source": string,"undone_at"?: string | null,"user_id": string
+                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source": string,"undone_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source"?: string,"undone_at"?: string | null,"user_id"?: string
+                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source"?: string,"undone_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -273,6 +273,20 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"today_mode"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"reason_reports": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"id": string,"text": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"id"?: string,"text": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"id"?: string,"text"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

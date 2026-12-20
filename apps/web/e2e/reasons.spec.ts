@@ -217,14 +217,18 @@ test.describe("Why this", () => {
         }),
       )
       .toEqual([{ dish_id: "e2e-reasons-2", text: aiText(2) }]);
-    const events = await withDb(async (db) => {
-      const { rows } = await db.query<{ props: Record<string, unknown> }>(
-        `select e.props from public.app_events e join auth.users u on u.id = e.user_id
-          where u.email = $1 and e.event_name = 'reason_reported'`,
-        [email],
-      );
-      return rows.map((r) => r.props);
-    });
-    expect(events).toEqual([expect.objectContaining({ dish_id: "e2e-reasons-2" })]);
+    // The event is written without blocking the response, so wait for it like the row above.
+    await expect
+      .poll(() =>
+        withDb(async (db) => {
+          const { rows } = await db.query<{ props: Record<string, unknown> }>(
+            `select e.props from public.app_events e join auth.users u on u.id = e.user_id
+              where u.email = $1 and e.event_name = 'reason_reported'`,
+            [email],
+          );
+          return rows.map((r) => r.props);
+        }),
+      )
+      .toEqual([expect.objectContaining({ dish_id: "e2e-reasons-2" })]);
   });
 });

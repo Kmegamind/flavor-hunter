@@ -134,7 +134,10 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
 export function swipeView(state: SwipeState, eligibility: SwipeEligibility, places: PlaceIndex): SwipeView {
   if (state.kind === "out_of_cards") return { kind: "out_of_cards" };
   if (state.kind === "rules_empty") return { kind: "rules_empty" };
-  if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
+  if (state.kind === "applied") {
+    const { steady, lines, band } = state.refresh;
+    return { kind: "applied", refresh: { steady, lines, band } };
+  }
   return {
     kind: "batch",
     batchId: state.batchId,

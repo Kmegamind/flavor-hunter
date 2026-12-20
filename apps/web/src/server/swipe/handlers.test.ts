@@ -10,11 +10,18 @@ const service = vi.hoisted(() => ({
   getSwipeState: vi.fn(),
   recordSwipe: vi.fn(),
   recordDetailOpened: vi.fn(),
+  recordPicksRefreshedChoice: vi.fn(),
   undoLastSwipe: vi.fn(),
 }));
 vi.mock("./swipe", async (importOriginal) => ({ ...(await importOriginal<typeof import("./swipe")>()), ...service }));
 
-import { swipeActionResponse, swipeDetailResponse, swipeStateResponse, swipeUndoResponse } from "./handlers";
+import {
+  swipeActionResponse,
+  swipeDetailResponse,
+  swipeRefreshedChoiceResponse,
+  swipeStateResponse,
+  swipeUndoResponse,
+} from "./handlers";
 import { SwipeError, type SwipeDeps } from "./swipe";
 
 const deps = {} as SwipeDeps;
@@ -61,6 +68,20 @@ describe("swipe handlers", () => {
     const res = await swipeActionResponse(post(body), deps);
     expect(res.status).toBe(400);
     expect(service.recordSwipe).not.toHaveBeenCalled();
+  });
+
+  it("POST /api/swipe/refreshed logs the Picks Refreshed choice (204), refuses an unknown one, maps errors", async () => {
+    service.recordPicksRefreshedChoice.mockResolvedValueOnce(undefined);
+    const res = await swipeRefreshedChoiceResponse(post({ choice: "keep_swiping" }), deps);
+    expect(res.status).toBe(204);
+    expect(service.recordPicksRefreshedChoice).toHaveBeenLastCalledWith(deps, { choice: "keep_swiping" });
+    service.recordPicksRefreshedChoice.mockClear();
+    for (const body of ["{", {}, { choice: "later" }]) {
+      expect((await swipeRefreshedChoiceResponse(post(body), deps)).status).toBe(400);
+    }
+    expect(service.recordPicksRefreshedChoice).not.toHaveBeenCalled();
+    service.recordPicksRefreshedChoice.mockRejectedValueOnce(new SwipeError("signed_out", "x"));
+    expect((await swipeRefreshedChoiceResponse(post({ choice: "dismissed" }), deps)).status).toBe(401);
   });
 
   it("refuses an undo without a batch id (400)", async () => {
