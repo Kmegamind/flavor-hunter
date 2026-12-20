@@ -9,7 +9,10 @@ import {
   DIETARY_STATUSES,
   FLAVOUR_DIMENSIONS,
   MEAL_ROLES,
+  ORIGIN_KINDS,
   type DietaryStatus,
+  type DishOrigin,
+  type OriginKind,
   type DietaryStatuses,
   type Dish,
   type FlavourDimension,
@@ -151,6 +154,27 @@ function grammarFromJson(dishId: string, raw: unknown): FlavourGrammar {
   return { base: tier("base"), body: tier("body"), accent: tier("accent") };
 }
 
+const ORIGIN_KIND_SET: ReadonlySet<string> = new Set(ORIGIN_KINDS);
+const ORIGIN_COLUMNS = ["origin_kind", "inspired_by", "origin_story", "origin_blurb"] as const;
+
+const text = (x: unknown): string | null => (typeof x === "string" && x.trim() !== "" ? x.trim() : null);
+
+/**
+ * The origin labels (owner decision 2026-12-20, option B), or undefined when the row has none of the origin columns.
+ * Display only, so an unknown kind or a malformed code is dropped rather than failing the catalog.
+ */
+function originFromRow(row: DishRow): DishOrigin | undefined {
+  if (!ORIGIN_COLUMNS.some((c) => c in row)) return undefined;
+  const kind = row.origin_kind;
+  const codes = Array.isArray(row.inspired_by) ? row.inspired_by : [];
+  return {
+    kind: typeof kind === "string" && ORIGIN_KIND_SET.has(kind) ? (kind as OriginKind) : null,
+    inspiredBy: codes.flatMap((c) => (typeof c === "string" && c.trim() !== "" ? [c.trim().toUpperCase()] : [])),
+    story: text(row.origin_story),
+    blurb: text(row.origin_blurb),
+  };
+}
+
 function dietaryFromRows(rows: DishRow["dish_dietary"] | null | undefined): DietaryStatuses {
   const found = new Map<string, string>();
   for (const r of rows ?? []) found.set(r.rule, r.status);
@@ -169,7 +193,9 @@ export function dishFromRow(row: DishRow): Dish {
   if (row.source !== "catalog") bad(id, `source must be catalog, got ${row.source}`);
   if (!MEAL_ROLE_SET.has(row.meal_role)) bad(id, `unknown meal_role ${row.meal_role}`);
   const flavour = Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, unit(id, d, row[d])])) as FlavourVector;
+  const origin = originFromRow(row);
   return {
+    ...(origin ? { origin } : {}),
     dishId: id,
     conceptId: row.concept_id,
     source: "catalog",
@@ -327,6 +353,9 @@ const DISH_COLUMNS = [
   "make_time_min",
   "home_make_difficulty",
   "eat_out_us",
+  // TODO(origin-kind data branch): add "origin_kind", "inspired_by", "origin_story", "origin_blurb" here once its
+  // migration adds those columns to `dishes`. Selecting them before then fails the whole catalog read; dishFromRow
+  // already reads them when present.
   "dish_dietary(rule,status)",
 ].join(",");
 

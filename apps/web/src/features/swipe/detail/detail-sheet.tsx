@@ -3,6 +3,7 @@
 import { useId } from "react";
 
 import { DishCard } from "../../dish-card/dish-card";
+import { OriginSection } from "../../dish-card/origin";
 import { useEatThis } from "../../eat-this/eat-this-state";
 import { Button, Sheet } from "../../../ui";
 import { ACTION_OF, type SwipeChoice } from "../gesture";
@@ -13,8 +14,9 @@ import type { SwipeDeckCard, WhatGoesIn, WhatGoesInItem } from "../stack/types";
 /**
  * The Swipe detail sheet (issue #81; docs/features/03-swipe.md AC-03-15, AC-03-16; DESIGN 5.7 "Dish detail sheet",
  * 6.5 "Detail"). A medium-detent sheet with the card at full length (no description clamp), its diet tags and safety
- * notes (from the eligibility result, as on the deck), "What goes in" grouped as base / main / finish, the three
- * action buttons and a plain "I'm eating this now".
+ * notes (from the eligibility result, as on the deck), the "Origin" block when the dish has one (option B,
+ * src/features/dish-card/origin.tsx), "What goes in" grouped as base / main / finish, the three action buttons and a
+ * plain "I'm eating this now".
  *
  * Every action here is the card's swipe with input `sheet`: the screen closes the sheet and records it. "I'm eating
  * this now" records the card's `eat` action (strong positive) and, once saved, runs the shared Eat this flow
@@ -105,6 +107,15 @@ function DetailBody({ card, onAction }: { card: SwipeDeckCard; onAction: (action
       >
         <DishCard card={card.card} slots={swipeCardSlots(card)} />
       </div>
+      {/* Origin (owner decision 2026-12-20, option B): only for a non-traditional kind or a dish with a story. */}
+      <OriginSection
+        origin={{
+          place: card.card.place,
+          originKind: card.card.originKind ?? null,
+          inspiredBy: card.card.inspiredBy ?? [],
+          originStory: card.card.originStory ?? null,
+        }}
+      />
       <WhatGoesInSection groups={card.whatGoesIn} />
       {/* The actions stay in reach at the sheet's bottom edge (over its padding) while the card scrolls behind them. */}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col items-center border-t-(length:--spacing-hairline) border-separator bg-surface px-4 pb-4">

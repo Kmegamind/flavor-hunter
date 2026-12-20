@@ -6,7 +6,7 @@ import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, t
 import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
-import type { DietaryRule, Dish, MealRole } from "../../engine/types";
+import type { DietaryRule, Dish, DishOrigin, MealRole } from "../../engine/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import type { SwapChipView } from "../swaps/swaps";
@@ -83,6 +83,11 @@ export interface TodayDishView {
   readonly eatOutUs: 1 | 2 | 3 | 4 | 5 | null;
   /** Catalog free text for the card's "Check with the cook" notes (AC-07-15); null when none are recorded. */
   readonly hiddenIngredientRisks: string | null;
+  /**
+   * Origin labels (owner decision 2026-12-20, option B), place codes still unnamed; null until the catalog has them.
+   * Optional so views built elsewhere keep working; dishView always sets it.
+   */
+  readonly origin?: DishOrigin | null;
 }
 
 export interface TodayPickView {
@@ -161,6 +166,7 @@ export function dishView(d: Dish): TodayDishView {
     homeMakeDifficulty: d.homeMakeDifficulty,
     eatOutUs: d.eatOutUs,
     hiddenIngredientRisks: d.hiddenIngredientRisks,
+    origin: d.origin ?? null,
   };
 }
 

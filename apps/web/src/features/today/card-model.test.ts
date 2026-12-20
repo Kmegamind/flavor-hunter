@@ -54,6 +54,26 @@ describe("Today card model", () => {
     expect(todayCardModel(pick({ segment: "eat" }, { eatOutUs: null }), PLACES).meta).toBeNull();
   });
 
+  it("has no origin until the catalog labels one (option B, null defaults)", () => {
+    const model = todayCardModel(pick(), PLACES);
+    expect(model.originKind).toBeNull();
+    expect(model.inspiredBy).toEqual([]);
+    expect(model.originStory).toBeNull();
+    expect(model.originBlurb).toBeNull();
+  });
+
+  it("names the places a dish was inspired by from the places list, leaving out codes the list lacks", () => {
+    const origin = { kind: "fusion" as const, inspiredBy: ["XT", "QQ", "JP"], story: "A story.", blurb: "A blurb." };
+    const model = todayCardModel(pick({}, { origin }), PLACES);
+    expect(model.originKind).toBe("fusion");
+    expect(model.inspiredBy).toEqual([
+      { name: "Testland", flag: null },
+      { name: "Japan", flag: FLAG_JP },
+    ]);
+    expect(model.originStory).toBe("A story.");
+    expect(model.originBlurb).toBe("A blurb.");
+  });
+
   it("gives a stable tile hue per place", () => {
     const a = todayCardModel(pick(), PLACES).tileHue;
     expect(todayCardModel(pick({}, { dishId: "d2", name: "Katsudon" }), PLACES).tileHue).toBe(a);

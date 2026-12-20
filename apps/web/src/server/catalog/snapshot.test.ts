@@ -129,6 +129,29 @@ describe("dishFromRow", () => {
     });
   });
 
+  it("leaves the origin out while the catalog has no origin columns", () => {
+    expect(dishFromRow(dishRow()).origin).toBeUndefined();
+  });
+
+  it("reads the origin columns when the row has them, and drops a kind or code it cannot use", () => {
+    const row = dishRow();
+    const withOrigin = {
+      ...row,
+      origin_kind: "fusion",
+      inspired_by: ["NL", "", 7, "jp"],
+      origin_story: "Born in a port-city diner.",
+      origin_blurb: "A diner classic.",
+    } as DishRow;
+    expect(dishFromRow(withOrigin).origin).toEqual({
+      kind: "fusion",
+      inspiredBy: ["NL", "JP"],
+      story: "Born in a port-city diner.",
+      blurb: "A diner classic.",
+    });
+    const odd = { ...row, origin_kind: "invented", inspired_by: null, origin_story: " ", origin_blurb: null } as DishRow;
+    expect(dishFromRow(odd).origin).toEqual({ kind: null, inspiredBy: [], story: null, blurb: null });
+  });
+
   it("rejects a row the engine cannot use rather than guessing", () => {
     expect(() => dishFromRow(dishRow({ meal_role: "brunch" }))).toThrow(/meal_role/);
     expect(() => dishFromRow(dishRow({ sweet: null as unknown as number }))).toThrow(/sweet/);
