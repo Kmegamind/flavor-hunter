@@ -2,15 +2,17 @@ import "server-only";
 
 import { checkRecipe, ruleLabel, type RecipeCheckResult } from "../../../engine/recipe-check/recipe-check";
 import { DIETARY_RULES, type DietaryRule, type Dish, type HeatLevel, type UserRules } from "../../../engine/types";
+import { parseAdjustment, parseAdjustments, sameAdjustment, type Adjustment } from "../../../features/recipe/adjust/adjustments";
 import { placeName, type PlaceIndex } from "../../places/places";
 import type { DishFacts } from "../prompt";
 import type { AiRequest, AiResult } from "../run";
 import type { OutputSchema } from "../schema";
+import { ADJUST_NOTE, changeInstructions, changeRulesHit, refusedRuleNames } from "./adjust";
 
 /**
  * Recipes on the server (issue 100; docs/features/08-ai.md AC-08-15, AC-08-20; 07-dietary-safety.md AC-07-19).
  *
- *   POST /api/recipe  `{ dishId, opened? }`  ->  RecipeAnswer
+ *   POST /api/recipe  `{ dishId, opened?, adjustments?, change? }`  ->  RecipeAnswer
  *
  * The dish must be one the shared eligibility entry point hands out for this user (AC-07-17); otherwise no recipe is
  * written. The generated recipe (fresh or cached, through runAiCall) is checked with the recipe rule checker
@@ -18,6 +20,12 @@ import type { OutputSchema } from "../schema";
  * A recipe that breaks a rule, or whose composition cannot be read, is regenerated once with the broken rules restated;
  * if that one breaks a rule too the answer is `failed` ("Couldn't write this recipe"). A violating recipe never leaves
  * this module. `recipe_rule_check` records pass / regenerated_pass / blocked.
+ *
+ * Changes (issue 102, AC-08-17, AC-07-21; ./adjust.ts): `adjustments` is the list of applied changes, `change` the one
+ * the user just added (also in the list). A new change whose words break a rule is refused before any AI call; a
+ * changed recipe goes through the same rule check and regeneration, and if it still breaks a rule the new change is
+ * refused (`refused`, with the rules' names) so the screen keeps the recipe it had. A saved change that breaks a rule
+ * added since is dropped. The answer carries the changes it applied.
  */
 
 export const MAX_DISH_ID = 100;
@@ -120,6 +128,12 @@ Never claim the dish is safe, allergen-free or guaranteed, and never mention sco
 export const RECIPE_RETRY_INSTRUCTIONS = `${RECIPE_INSTRUCTIONS}
 A first recipe for this dish broke the person's rules. The dish's "brokenRules" lists the rules it broke and "avoid" lists the ingredients that broke them. None of them, and nothing made from them, may appear anywhere in this recipe.`;
 
+/** The task with changes to apply (issue 102); a recipe without changes keeps the original instructions and cache. */
+export const RECIPE_ADJUST_INSTRUCTIONS = `${RECIPE_INSTRUCTIONS}
+${ADJUST_NOTE}`;
+export const RECIPE_ADJUST_RETRY_INSTRUCTIONS = `${RECIPE_RETRY_INSTRUCTIONS}
+${ADJUST_NOTE}`;
+
 export const HEAT_WORDS: Readonly<Record<HeatLevel, string>> = {
   not_spicy: "Not spicy",
   mild: "Mild",
@@ -136,7 +150,10 @@ export type RecipeView = Omit<RecipeOutput, "ingredients"> & {
 export type RecipeDishRef = { dishId: string; name: string };
 
 export type RecipeAnswer =
-  | { status: "ok"; dish: RecipeDishRef; recipe: RecipeView }
+  /** `adjustments`: the changes this recipe applies (empty for the recipe as first written). */
+  | { status: "ok"; dish: RecipeDishRef; recipe: RecipeView; adjustments: Adjustment[] }
+  /** The new change would break a rule: "That would break your rules ({rules})." The screen keeps its recipe. */
+  | { status: "refused"; dish: RecipeDishRef; rules: string[] }
   /** Generation failed, or the recipe still broke a rule after one regeneration: "Couldn't write this recipe". */
   | { status: "failed"; dish: RecipeDishRef }
   /** Recipes are disabled for now: "Recipes aren't available right now" with "Search the web". */
@@ -235,7 +252,7 @@ export async function buildRecipe(
   userId: string,
   dishId: string,
   deps: RecipeDeps,
-  options: { opened?: boolean } = {},
+  options: { opened?: boolean; adjustments?: readonly Adjustment[]; change?: Adjustment } = {},
 ): Promise<RecipeAnswer> {
   const found = await deps.eligibleDish(userId, dishId);
   if (!found) return { status: "not_eligible" };
@@ -247,6 +264,22 @@ export async function buildRecipe(
     await safeEvent(deps, userId, "recipe_unavailable", { dish_id: dish.dishId, reason });
     return { status: "unavailable", dish: ref, reason };
   };
+  const change = options.change;
+  const refuse = async (rulesHit: readonly string[]): Promise<RecipeAnswer> => {
+    await safeEvent(deps, userId, "recipe_change_refused", { dish_id: dish.dishId, rules_hit: eventRulesHit(rulesHit) });
+    return { status: "refused", dish: ref, rules: refusedRuleNames(rulesHit) };
+  };
+  // A new change whose own words break a rule is refused before any AI call (AC-07-21).
+  if (change?.kind === "text") {
+    const hit = changeRulesHit(change.text, rules);
+    if (hit.length > 0) return refuse(hit);
+  }
+  // A saved change that breaks a rule added since is dropped, never applied.
+  const adjustments = (options.adjustments ?? []).filter(
+    (a) => a.kind !== "text" || changeRulesHit(a.text, rules).length === 0,
+  );
+  const adjusted = adjustments.length > 0;
+
   if (!deps.configured()) return unavailable("not_configured");
 
   const places = await deps.places();
@@ -264,29 +297,46 @@ export async function buildRecipe(
     serveWith: "",
   };
 
+  const changed: DishFacts = adjusted ? { ...facts, changes: changeInstructions(adjustments) } : facts;
   const first = await deps.ai({
     kind: "recipe",
-    instructions: RECIPE_INSTRUCTIONS,
-    context: { dishes: [facts], ruleNames: names },
+    instructions: adjusted ? RECIPE_ADJUST_INSTRUCTIONS : RECIPE_INSTRUCTIONS,
+    context: { dishes: [changed], ruleNames: names },
     schema: RECIPE_SCHEMA,
     fallback,
-    // Per user and dish (AC-08-06; open question 3): the dish facts and rules are part of the key, the user id never.
-    cache: { key: { dishId: dish.dishId, facts, ruleNames: names } },
+    // Per user and dish (AC-08-06; open question 3): the dish facts and rules are part of the key, the user id never;
+    // per adjustment set too, and a recipe without changes keeps the key it always had.
+    cache: {
+      key: adjusted
+        ? { dishId: dish.dishId, facts, ruleNames: names, adjustments }
+        : { dishId: dish.dishId, facts, ruleNames: names },
+    },
   });
   if (!first.ok) return first.outcome === "rate_limited" ? unavailable("rate_limited") : { status: "failed", dish: ref };
+
+  const shown = async (data: RecipeOutput, result: RecipeCheckResult): Promise<RecipeAnswer> => {
+    if (change) {
+      await safeEvent(deps, userId, "recipe_adjusted", {
+        dish_id: dish.dishId,
+        input: change.kind === "chip" ? "chip" : "free_text",
+        chip: change.kind === "chip" ? change.chip : null,
+      });
+    }
+    return { status: "ok", dish: ref, recipe: view(data, result), adjustments: [...adjustments] };
+  };
 
   const firstCheck = check(first.data, rules);
   if (firstCheck.ok) {
     await safeEvent(deps, userId, "recipe_rule_check", { dish_id: dish.dishId, result: "pass", rules_hit: [] });
-    return { status: "ok", dish: ref, recipe: view(first.data, firstCheck.ingredients) };
+    return shown(first.data, firstCheck.ingredients);
   }
 
   // One regeneration with the broken rules restated. Not cached, so a blocked answer never sticks.
   const second = await deps.ai({
     kind: "recipe",
-    instructions: RECIPE_RETRY_INSTRUCTIONS,
+    instructions: adjusted ? RECIPE_ADJUST_RETRY_INSTRUCTIONS : RECIPE_RETRY_INSTRUCTIONS,
     context: {
-      dishes: [{ ...facts, brokenRules: brokenRuleNames(firstCheck.rulesHit), avoid: firstCheck.avoid }],
+      dishes: [{ ...changed, brokenRules: brokenRuleNames(firstCheck.rulesHit), avoid: firstCheck.avoid }],
       ruleNames: names,
     },
     schema: RECIPE_SCHEMA,
@@ -299,8 +349,11 @@ export async function buildRecipe(
     result: passed ? "regenerated_pass" : "blocked",
     rules_hit: eventRulesHit(firstCheck.rulesHit),
   });
-  if (passed) return { status: "ok", dish: ref, recipe: view(second.data, secondCheck!.ingredients) };
+  if (passed) return shown(second.data, secondCheck!.ingredients);
   if (!second.ok && second.outcome === "rate_limited") return unavailable("rate_limited");
+  // The changed recipe still breaks a rule: the new change is refused and the screen keeps its recipe (AC-07-21).
+  const stillBroken = (secondCheck ?? firstCheck).rulesHit;
+  if (change && refusedRuleNames(stillBroken).length > 0) return refuse(stillBroken);
   return { status: "failed", dish: ref };
 }
 
@@ -322,8 +375,13 @@ export async function recipeResponse(request: Request, deps: RecipeDeps): Promis
   if (typeof dishId !== "string" || dishId.length === 0 || dishId.length > MAX_DISH_ID) {
     return json({ error: "bad_request" }, 400);
   }
+  const adjustments = record.adjustments === undefined ? [] : parseAdjustments(record.adjustments);
+  const change = record.change === undefined ? undefined : parseAdjustment(record.change);
+  if (adjustments === null || change === null || (change && !adjustments.some((a) => sameAdjustment(a, change)))) {
+    return json({ error: "bad_request" }, 400);
+  }
   try {
-    const answer = await buildRecipe(userId, dishId, deps, { opened: record.opened === true });
+    const answer = await buildRecipe(userId, dishId, deps, { opened: record.opened === true, adjustments, change });
     return json(answer, answer.status === "not_eligible" ? 404 : 200);
   } catch (err) {
     console.error("recipe failed", err instanceof Error ? err.name : "unknown");

@@ -1,16 +1,29 @@
 import type { RecipeAnswer } from "../../server/ai/recipe/recipe";
 
+import type { Adjustment } from "./adjust/adjustments";
+
 /**
  * The Recipe screen's calls (issue 101): POST /api/recipe (the checked recipe, src/server/ai/recipe/recipe.ts) and
- * GET / PUT /api/recipe/state (servings and ticks for the day, src/server/recipe/state.ts).
+ * GET / PUT /api/recipe/state (servings, ticks and applied changes for the day, src/server/recipe/state.ts).
  */
 
-export type RecipeState = { readonly servings: number; readonly ticks: readonly string[] };
+export type RecipeState = {
+  readonly servings: number;
+  readonly ticks: readonly string[];
+  /** The applied recipe changes (issue 102); missing means none. */
+  readonly adjustments?: readonly Adjustment[];
+};
+
+/** The changes to write the recipe with (issue 102): every applied change, and the one just added, if any. */
+export type RecipeChanges = { readonly adjustments: readonly Adjustment[]; readonly change?: Adjustment };
 
 export interface RecipeApi {
-  /** The recipe or the state to show. `opened` is true on the first request of a screen visit (`recipe_opened`). Throws on a network failure. */
-  load(dishId: string, opened: boolean): Promise<RecipeAnswer>;
-  /** Today's servings and ticks for the dish, or null. */
+  /**
+   * The recipe or the state to show. `opened` is true on the first request of a screen visit (`recipe_opened`);
+   * `changes` asks for the recipe with changes (issue 102). Throws on a network failure.
+   */
+  load(dishId: string, opened: boolean, changes?: RecipeChanges): Promise<RecipeAnswer>;
+  /** Today's servings, ticks and applied changes for the dish, or null. */
   readState(dishId: string, day: string): Promise<RecipeState | null>;
   saveState(dishId: string, day: string, state: RecipeState): Promise<void>;
 }
@@ -32,11 +45,11 @@ export function localDay(now: Date = new Date()): string {
 }
 
 export const recipeApi: RecipeApi = {
-  async load(dishId, opened) {
+  async load(dishId, opened, changes) {
     const response = await fetch("/api/recipe", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dishId, opened }),
+      body: JSON.stringify(changes ? { dishId, opened, ...changes } : { dishId, opened }),
     });
     if (response.status === 404) return { status: "not_eligible" };
     if (!response.ok) throw new Error(`/api/recipe answered ${response.status}`);
@@ -53,7 +66,7 @@ export const recipeApi: RecipeApi = {
     const response = await fetch("/api/recipe/state", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dishId, day, servings: state.servings, ticks: state.ticks }),
+      body: JSON.stringify({ dishId, day, servings: state.servings, ticks: state.ticks, adjustments: state.adjustments }),
     });
     if (!response.ok) throw new Error(`/api/recipe/state answered ${response.status}`);
   },

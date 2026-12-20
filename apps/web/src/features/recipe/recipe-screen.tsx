@@ -10,7 +10,9 @@ import type { EatThisApi } from "../eat-this/api";
 import { EatThisButton } from "../eat-this/eat-this-button";
 import { EatThisProvider } from "../eat-this/eat-this-state";
 
-import { localDay, recipeApi, webSearchHref, type RecipeApi, type RecipeState } from "./api";
+import { ChangePanel, CHANGE_FAILED, TOO_MANY_CHANGES, refusedMessage } from "./adjust/change-panel";
+import { MAX_ADJUSTMENTS, sameAdjustment, type Adjustment } from "./adjust/adjustments";
+import { localDay, recipeApi, webSearchHref, type RecipeApi, type RecipeChanges, type RecipeState } from "./api";
 import { quantityText } from "./scale";
 
 export type { RecipeApi } from "./api";
@@ -22,7 +24,9 @@ export type { RecipeApi } from "./api";
  * the dish name and facts, a servings stepper that rescales locally (AC-08-18), "Fitted to your rules", grouped
  * ingredients with "Check the label" marks (AC-08-16), numbered steps, tip, Serve with and the cross-contact reminder.
  * Ingredients and steps tick off and persist for that dish for the day (AC-08-19). Eat this sits in a bottom bar.
- * "Change anything..." and its chips come with issue 102.
+ * "Change anything..." and its quick chips (issue 102, AC-08-17, AC-07-21; ./adjust/) ask for the recipe again with
+ * the changes; the server re-checks it, or refuses a change that would break a rule, and then this screen keeps the
+ * recipe it had. Applied changes persist for that dish for the day with the ticks.
  */
 
 export const ALLERGEN_REMINDER = "Check labels and ask the cook — we can't rule out cross-contact.";
@@ -45,6 +49,7 @@ function phaseOf(answer: RecipeAnswer): Phase {
     case "ok":
       return { kind: "ok", dish: answer.dish, recipe: answer.recipe };
     case "failed":
+    case "refused": // only an answer to a new change is refused; applyChanges handles that one
       return { kind: "failed", dish: answer.dish };
     case "unavailable":
       return { kind: "unavailable", dish: answer.dish };
@@ -80,16 +85,20 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [servings, setServings] = useState(DEFAULT_SERVINGS);
   const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
+  const [adjustments, setAdjustments] = useState<readonly Adjustment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const lastDish = useRef<RecipeDishRef | null>(null);
   const saving = useRef<Promise<void>>(Promise.resolve());
 
   // Sets the phase only once the answer is in; Try again shows the placeholders first (retry below).
   const load = useCallback(
-    (opened: boolean, live: () => boolean = () => true) =>
-      api.load(dishId, opened).then(
+    (opened: boolean, live: () => boolean = () => true, changes?: RecipeChanges) =>
+      api.load(dishId, opened, changes).then(
         (answer) => {
           if (!live()) return;
-          if (answer.status !== "not_eligible") lastDish.current = answer.dish;
+          if (answer.status !== "not_eligible" && answer.status !== "refused") lastDish.current = answer.dish;
+          if (answer.status === "ok") setAdjustments(answer.adjustments ?? []);
           setPhase(phaseOf(answer));
         },
         () => {
@@ -101,17 +110,20 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
 
   useEffect(() => {
     let live = true;
-    void load(true, () => live);
-    api.readState(dishId, day).then(
-      (state) => {
-        if (!live || !state) return;
-        setServings(state.servings);
-        setTicks(new Set(state.ticks));
-      },
-      () => {
-        // Without the saved state the screen starts fresh; ticking still works and saves.
-      },
-    );
+    // The day's state first: the recipe is asked for with the changes applied earlier today (issue 102).
+    api
+      .readState(dishId, day)
+      .catch(() => null) // Without the saved state the screen starts fresh; ticking still works and saves.
+      .then((state) => {
+        if (!live) return;
+        const saved = state?.adjustments ?? [];
+        if (state) {
+          setServings(state.servings);
+          setTicks(new Set(state.ticks));
+        }
+        setAdjustments(saved);
+        return load(true, () => live, saved.length > 0 ? { adjustments: saved } : undefined);
+      });
     return () => {
       live = false;
     };
@@ -126,7 +138,7 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
     const next = Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, servings + delta));
     if (next === servings) return;
     setServings(next);
-    save({ servings: next, ticks: [...ticks].sort() });
+    save({ servings: next, ticks: [...ticks].sort(), adjustments });
   }
 
   function toggle(key: string) {
@@ -134,7 +146,57 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
     if (next.has(key)) next.delete(key);
     else next.add(key);
     setTicks(next);
-    save({ servings, ticks: [...next].sort() });
+    save({ servings, ticks: [...next].sort(), adjustments });
+  }
+
+  /** Asks for the recipe with `next` changes (AC-08-17); resolves true when the changed recipe is shown. */
+  async function applyChanges(next: readonly Adjustment[], change?: Adjustment): Promise<boolean> {
+    setBusy(true);
+    setNotice(null);
+    let answer: RecipeAnswer;
+    try {
+      answer = await api.load(dishId, false, change ? { adjustments: next, change } : { adjustments: next });
+    } catch {
+      setBusy(false);
+      setNotice(CHANGE_FAILED);
+      return false;
+    }
+    setBusy(false);
+    switch (answer.status) {
+      case "ok": {
+        const applied = answer.adjustments ?? next;
+        // "For 4 people" added or removed: the stepper follows the servings the recipe is written for.
+        const forFour = (list: readonly Adjustment[]) => list.some((a) => a.kind === "chip" && a.chip === "for_4");
+        const nextServings = forFour(applied) !== forFour(adjustments) ? answer.recipe.servings : servings;
+        lastDish.current = answer.dish;
+        setPhase(phaseOf(answer));
+        setAdjustments(applied);
+        setServings(nextServings);
+        setTicks(new Set()); // new ingredients and steps start unticked
+        save({ servings: nextServings, ticks: [], adjustments: applied });
+        return true;
+      }
+      case "refused":
+        // AC-07-21: the recipe and the changes stay as they were.
+        setNotice(refusedMessage(answer.rules));
+        return false;
+      case "not_eligible":
+        // The dish no longer fits the rules: hide it (AC-07-16).
+        setPhase({ kind: "not_eligible" });
+        return false;
+      default:
+        setNotice(CHANGE_FAILED);
+        return false;
+    }
+  }
+
+  function addChange(change: Adjustment): Promise<boolean> {
+    if (adjustments.some((a) => sameAdjustment(a, change))) return Promise.resolve(true);
+    if (adjustments.length >= MAX_ADJUSTMENTS) {
+      setNotice(TOO_MANY_CHANGES);
+      return Promise.resolve(false);
+    }
+    return applyChanges([...adjustments, change], change);
   }
 
   const dish = phase.kind === "ok" || phase.kind === "unavailable" ? phase.dish : phase.kind === "failed" ? phase.dish : null;
@@ -152,6 +214,19 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
             ticks={ticks}
             onServings={changeServings}
             onToggle={toggle}
+            busy={busy}
+            changes={
+              <ChangePanel
+                adjustments={adjustments}
+                busy={busy}
+                notice={notice}
+                onAdd={addChange}
+                onRemove={(a) => void applyChanges(adjustments.filter((b) => !sameAdjustment(a, b)))}
+                onOriginal={() => {
+                  if (adjustments.length > 0) void applyChanges([]);
+                }}
+              />
+            }
           />
         )}
         {phase.kind === "failed" && (
@@ -160,7 +235,7 @@ function RecipeBody({ dishId, api, day }: { dishId: string; api: RecipeApi; day:
             message="Something went wrong while writing it."
             onRetry={() => {
               setPhase({ kind: "loading" });
-              void load(false);
+              void load(false, undefined, adjustments.length > 0 ? { adjustments } : undefined);
             }}
           />
         )}
@@ -231,6 +306,8 @@ function Recipe({
   ticks,
   onServings,
   onToggle,
+  busy,
+  changes,
 }: {
   dish: RecipeDishRef;
   recipe: RecipeView;
@@ -238,8 +315,11 @@ function Recipe({
   ticks: ReadonlySet<string>;
   onServings: (delta: number) => void;
   onToggle: (key: string) => void;
+  /** A changed recipe is being written: placeholders over the ingredients and steps (DESIGN 6.4). */
+  busy: boolean;
+  /** "Change anything…" and its chips (issue 102). */
+  changes: ReactNode;
 }) {
-  const indexed = recipe.ingredients.map((ingredient, i) => ({ ingredient, key: `i:${i}` }));
   return (
     <>
       <div className="flex flex-col gap-1 px-1">
@@ -277,6 +357,34 @@ function Recipe({
         </ListSection>
       )}
 
+      {changes}
+
+      {busy ? (
+        <>
+          <PlaceholderCard lines={4} tile={false} />
+          <PlaceholderCard lines={4} tile={false} />
+        </>
+      ) : (
+        <RecipeBodyParts recipe={recipe} servings={servings} ticks={ticks} onToggle={onToggle} />
+      )}
+    </>
+  );
+}
+
+function RecipeBodyParts({
+  recipe,
+  servings,
+  ticks,
+  onToggle,
+}: {
+  recipe: RecipeView;
+  servings: number;
+  ticks: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+}) {
+  const indexed = recipe.ingredients.map((ingredient, i) => ({ ingredient, key: `i:${i}` }));
+  return (
+    <>
       {(Object.keys(PART_HEADERS) as RecipePart[]).map((part) => {
         const rows = indexed.filter((r) => r.ingredient.part === part);
         if (rows.length === 0) return null;

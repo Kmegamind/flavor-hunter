@@ -33,7 +33,7 @@ function recipe(): RecipeView {
   };
 }
 
-const OK: RecipeAnswer = { status: "ok", dish: DISH, recipe: recipe() };
+const OK: RecipeAnswer = { status: "ok", dish: DISH, recipe: recipe(), adjustments: [] };
 
 let loads: { dishId: string; opened: boolean }[];
 let saves: { dishId: string; day: string; servings: number; ticks: readonly string[] }[];
@@ -81,6 +81,8 @@ describe("loading (AC-08-15)", () => {
     render(<RecipeScreen dishId={DISH.dishId} api={slow} eatApi={eatApi} day={DAY} />);
     expect(screen.getByText("Writing your recipe…")).toBeTruthy();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => {}); // the day's state is read first (issue 102), then the recipe is asked for
+    expect(screen.getByText("Writing your recipe…")).toBeTruthy();
     await act(async () => release(OK));
     expect(screen.queryByText("Writing your recipe…")).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "Test stew" })).toBeTruthy();
@@ -156,7 +158,7 @@ describe("ticks (AC-08-19)", () => {
     const step = screen.getByRole("checkbox", { name: /Simmer the chickpeas/ });
     fireEvent.click(step);
     await act(async () => {});
-    expect(saves.at(-1)).toEqual({ dishId: DISH.dishId, day: DAY, servings: 2, ticks: ["i:0", "s:1"] });
+    expect(saves.at(-1)).toEqual({ dishId: DISH.dishId, day: DAY, servings: 2, ticks: ["i:0", "s:1"], adjustments: [] });
     fireEvent.click(onion);
     await act(async () => {});
     expect(saves.at(-1)?.ticks).toEqual(["s:1"]);
