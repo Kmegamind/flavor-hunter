@@ -1,0 +1,295 @@
+import "server-only";
+
+import type { Dish } from "../../../engine/types";
+import { placeName, type PlaceIndex } from "../../places/places";
+import { key } from "../../search/text";
+import { cacheKeyHash, cacheRef, type AiCacheStore, type CacheRef } from "../cache";
+import { AI_CACHE_TTL_MS, AI_MODEL_ID, type AiOutcome } from "../config";
+import type { DishFacts } from "../prompt";
+import type { AiRequest, AiResult } from "../run";
+import type { OutputSchema } from "../schema";
+import { checkNativeName, validateDescription, type DescriptionVerdict } from "./validate";
+
+/**
+ * AI enrichment of Swipe cards: native-script names and a one-line neutral description (issue #98;
+ * docs/features/08-ai.md AC-08-21 to AC-08-23, AC-08-06; 03-swipe.md AC-03-22).
+ *
+ *   POST /api/enrich  `{ dishIds }` (1-10, the Swipe batch)  ->  `{ enrichment: [{ dishId, nativeName, description }] }`
+ *
+ * The Swipe screen shows catalog text at once and asks for the batch's enrichment when the batch is shown; the
+ * answer updates the cards in place (no loader). Only dishes getEligibleDishes(userId, "swipe") hands out are
+ * enriched (AC-07-17).
+ *
+ * Native names: a catalog native name (`dish_search_names`, kind `native`; Wikidata first, then the other catalog
+ * sources) always wins; the model is asked for one only when the catalog has none (AC-08-21). Descriptions: the
+ * catalog has no description text (cards show "A main dish from ..."), so every dish asks for one. Every answer is
+ * checked (./validate.ts, AC-08-22); a failing part is dropped and the card keeps its catalog text.
+ *
+ * One call per batch (AC-08-23): the dishes not in the shared cache go to the model together. Results are cached per
+ * dish in the shared `ai_cache` (kind `enrich`, no user id, 90 days; AC-08-06), so the next user's batch with the
+ * same dish costs nothing. Generated text is marked `source: "generated"` in the answer, and lives only in
+ * `ai_cache` rows of kind `enrich`, so it can be removed by deleting those rows.
+ */
+
+export const MAX_ENRICH_DISHES = 10;
+const MAX_DISH_ID = 100;
+const MAX_PROMPT_INGREDIENTS = 6;
+
+/** Catalog native-name sources, best first: Wikidata (CC0) wins over every other (AC-08-21). */
+export const CATALOG_NATIVE_SOURCES = ["wikidata", "worldcuisines", "catalog", "llm_draft"] as const;
+export type CatalogNativeSource = (typeof CATALOG_NATIVE_SOURCES)[number];
+
+export interface CatalogNativeName {
+  readonly name: string;
+  readonly lang: string | null;
+  readonly source: CatalogNativeSource;
+}
+
+export type EnrichItem = { ref: string; native_name: string | null; lang: string | null; description: string };
+export type EnrichOutput = { dishes: EnrichItem[] };
+
+/**
+ * JSON Schema the model's answer must match (AC-08-05). Cast as in ../lookup/lookup.ts: Ajv's schema type does not
+ * model required nullable fields; enrich.test.ts checks the shape.
+ */
+export const ENRICH_SCHEMA = {
+  type: "object",
+  properties: {
+    dishes: {
+      type: "array",
+      maxItems: MAX_ENRICH_DISHES,
+      items: {
+        type: "object",
+        properties: {
+          ref: { type: "string", maxLength: 8 },
+          native_name: { type: "string", maxLength: 120, nullable: true },
+          lang: { type: "string", maxLength: 40, nullable: true },
+          description: { type: "string", maxLength: 400 },
+        },
+        required: ["ref", "native_name", "lang", "description"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["dishes"],
+  additionalProperties: false,
+} as unknown as OutputSchema<EnrichOutput>;
+
+/** Fixed task instructions (prompt version 1). The user message carries only the dish facts listed in it. */
+export const ENRICH_INSTRUCTIONS = `You write short catalog text for dishes in a food app, like a careful food writer.
+The user message has "dishes". Answer every dish with its "ref".
+"description": one neutral line, 1 or 2 sentences and at most 30 words, that says what the dish is: its main ingredients and how it is made or served. Use only the facts given ("name", "place", "region", "course", "ingredients"); do not invent history or health claims. Do not speak to the reader and do not write "we" or "our".
+"native_name" and "lang": only when "needsNativeName" is true, the dish's usual name in the main language of its place, written in that language's own script, with the BCP 47 tag of that name (for example th, ko, ja, zh-Hant). If the usual name is the English name itself, or you are not sure, or "needsNativeName" is false, give null for both.
+Never mention scores, percentages, algorithms, AI, models, vectors or match rates.
+Describe every food culture with respect: never call food exotic, strange, weird, bizarre, surprising or an acquired taste.`;
+
+export interface EnrichDeps {
+  /** The signed-in user's id, or null. */
+  userId(): Promise<string | null>;
+  /** The dishes getEligibleDishes(userId, "swipe") hands out, by id. */
+  eligibleDishes(userId: string): Promise<ReadonlyMap<string, Dish>>;
+  /** Catalog native names of these dishes (`dish_search_names`, kind `native`). */
+  catalogNativeNames(dishIds: readonly string[]): Promise<ReadonlyMap<string, readonly CatalogNativeName[]>>;
+  places(): Promise<PlaceIndex>;
+  /** The shared AI cache (`ai_cache`), one row per dish. */
+  cache: AiCacheStore;
+  now(): Date;
+  /** One AI call (runAiCall in the app, a mock in tests); `judge` sets the logged outcome (ok / banned_term / invalid). */
+  ai(request: AiRequest<EnrichOutput>, judge: (data: EnrichOutput) => AiOutcome): Promise<AiResult<EnrichOutput>>;
+  /** Logs one cached `ai_call` when every dish came from the cache (no call made). */
+  logCacheHit(userId: string, model: string): Promise<void>;
+}
+
+export interface Enrichment {
+  readonly dishId: string;
+  /** The native name to show, from the catalog or generated, or null: the card shows none. */
+  readonly nativeName: { readonly text: string; readonly lang: string; readonly source: CatalogNativeSource | "generated" } | null;
+  /** A generated description that passed every check, or null: the card keeps its catalog text. */
+  readonly description: { readonly text: string; readonly source: "generated" } | null;
+}
+
+/** A checked generated result for one dish, as cached. */
+type Generated = { nativeName: { text: string; lang: string } | null; description: string };
+
+interface Prepared {
+  readonly dish: Dish;
+  readonly ref: string;
+  readonly facts: DishFacts;
+  readonly catalogNative: Enrichment["nativeName"];
+  readonly cacheRef: CacheRef;
+}
+
+const englishName = (dish: Dish) => dish.canonicalName;
+
+/** The best catalog native name that is not the English name again. */
+function bestCatalogNative(dish: Dish, names: readonly CatalogNativeName[] | undefined): Enrichment["nativeName"] {
+  const rank = (s: CatalogNativeSource) => CATALOG_NATIVE_SOURCES.indexOf(s);
+  const usable = (names ?? [])
+    .filter((n) => n.name.trim() && n.lang && key(n.name) !== key(englishName(dish)))
+    .slice()
+    .sort((a, b) => rank(a.source) - rank(b.source));
+  const best = usable[0];
+  return best ? { text: best.name.trim(), lang: best.lang!, source: best.source } : null;
+}
+
+function ingredients(dish: Dish): string[] {
+  const g = dish.flavourGrammar;
+  const names = [...g.base, ...g.body, ...g.accent].map((i) => i.ingredient.trim().toLowerCase()).filter(Boolean);
+  return [...new Set(names)].slice(0, MAX_PROMPT_INGREDIENTS);
+}
+
+/** Checks one generated item for a dish: the parts that pass, and the worst verdict (for the logged outcome). */
+function checkItem(
+  item: Pick<EnrichItem, "native_name" | "lang" | "description">,
+  dish: Dish,
+  needsNativeName: boolean,
+): { generated: Generated | null; verdict: DescriptionVerdict } {
+  const description = item.description.trim().replace(/\s+/g, " ");
+  const verdict = validateDescription(item.description);
+  let nativeName: Generated["nativeName"] = null;
+  let nativeVerdict: DescriptionVerdict = "ok";
+  if (needsNativeName && (item.native_name !== null || item.lang !== null)) {
+    const check = checkNativeName({ name: item.native_name, lang: item.lang }, englishName(dish));
+    if (check.ok) nativeName = { text: check.name, lang: check.lang };
+    else nativeVerdict = "invalid";
+  }
+  const worst = verdict !== "ok" ? verdict : nativeVerdict;
+  return { generated: verdict === "ok" ? { nativeName, description } : null, verdict: worst };
+}
+
+const WORST: Record<DescriptionVerdict, number> = { ok: 0, invalid: 1, banned_term: 2 };
+
+/** A cached row, checked again like a fresh answer (a row that no longer passes is a miss). */
+function fromCache(output: unknown, p: Prepared): Generated | null {
+  if (typeof output !== "object" || output === null) return null;
+  const o = output as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const description = str(o.description);
+  if (description === null) return null;
+  return checkItem({ native_name: str(o.native_name), lang: str(o.lang), description }, p.dish, p.facts.needsNativeName === true).generated;
+}
+
+/** The enrichment of each eligible requested dish, in request order. */
+export async function buildEnrichment(userId: string, dishIds: readonly string[], deps: EnrichDeps): Promise<Enrichment[]> {
+  const eligible = await deps.eligibleDishes(userId);
+  const dishes = [...new Set(dishIds)]
+    .slice(0, MAX_ENRICH_DISHES)
+    .map((id) => eligible.get(id))
+    .filter((d): d is Dish => d !== undefined);
+  if (dishes.length === 0) return [];
+
+  const [places, native] = await Promise.all([deps.places(), deps.catalogNativeNames(dishes.map((d) => d.dishId))]);
+  const prepared: Prepared[] = dishes.map((dish, i) => {
+    const catalogNative = bestCatalogNative(dish, native.get(dish.dishId));
+    const facts: DishFacts = {
+      ref: String(i + 1),
+      name: englishName(dish),
+      place: placeName(places, dish.countryCode) ?? dish.region,
+      region: dish.region,
+      course: dish.mealRole,
+      ingredients: ingredients(dish),
+      needsNativeName: catalogNative === null,
+    };
+    // Per dish, shared across users (AC-08-06). The ref is left out so the key does not depend on batch order.
+    const keyFacts = { ...facts, ref: undefined };
+    const keyHash = cacheKeyHash({ kind: "enrich", instructions: ENRICH_INSTRUCTIONS, key: { dishId: dish.dishId, facts: keyFacts } });
+    return { dish, ref: String(i + 1), facts, catalogNative, cacheRef: cacheRef("enrich", userId, keyHash) };
+  });
+
+  const generated = new Map<string, Generated>();
+  let cachedModel: string | null = null;
+  for (const p of prepared) {
+    try {
+      const hit = await deps.cache.read(p.cacheRef, deps.now());
+      const checked = hit ? fromCache(hit.output, p) : null;
+      if (checked) {
+        generated.set(p.ref, checked);
+        cachedModel = hit!.model;
+      }
+    } catch {
+      console.error("ai_cache: read failed (kind=enrich)");
+    }
+  }
+
+  const missing = prepared.filter((p) => !generated.has(p.ref));
+  const byRef = new Map(prepared.map((p) => [p.ref, p]));
+  if (missing.length > 0) {
+    const judge = (data: EnrichOutput): AiOutcome => {
+      let worst: DescriptionVerdict = "ok";
+      const answered = new Set<string>();
+      for (const item of data.dishes) {
+        const p = byRef.get(item.ref);
+        if (!p || answered.has(item.ref)) continue;
+        answered.add(item.ref);
+        const { verdict } = checkItem(item, p.dish, p.facts.needsNativeName === true);
+        if (WORST[verdict] > WORST[worst]) worst = verdict;
+      }
+      return worst;
+    };
+    const result = await deps.ai(
+      {
+        kind: "enrich",
+        instructions: ENRICH_INSTRUCTIONS,
+        context: { dishes: missing.map((p) => p.facts) },
+        schema: ENRICH_SCHEMA,
+        fallback: { dishes: [] },
+      },
+      judge,
+    );
+    if (result.ok) {
+      for (const item of result.data.dishes) {
+        const p = byRef.get(item.ref);
+        if (!p || generated.has(item.ref) || !missing.includes(p)) continue;
+        const { generated: checked } = checkItem(item, p.dish, p.facts.needsNativeName === true);
+        if (!checked) continue;
+        generated.set(p.ref, checked);
+        try {
+          const expiresAt = new Date(deps.now().getTime() + AI_CACHE_TTL_MS.enrich);
+          const output = { native_name: checked.nativeName?.text ?? null, lang: checked.nativeName?.lang ?? null, description: checked.description };
+          await deps.cache.write(p.cacheRef, { output, model: AI_MODEL_ID }, expiresAt);
+        } catch {
+          console.error("ai_cache: write failed (kind=enrich)");
+        }
+      }
+    }
+  } else if (cachedModel !== null) {
+    try {
+      await deps.logCacheHit(userId, cachedModel);
+    } catch {
+      console.error("ai_call cache-hit log failed (kind=enrich)");
+    }
+  }
+
+  return prepared.map((p): Enrichment => {
+    const g = generated.get(p.ref);
+    const nativeName = p.catalogNative ?? (g?.nativeName ? { ...g.nativeName, source: "generated" as const } : null);
+    return { dishId: p.dish.dishId, nativeName, description: g ? { text: g.description, source: "generated" } : null };
+  });
+}
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+const isDishId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_DISH_ID;
+
+/** POST /api/enrich. 401 signed out, 400 bad body, 503 when the user's data cannot be read (no internals). */
+export async function enrichResponse(request: Request, deps: EnrichDeps): Promise<Response> {
+  const userId = await deps.userId();
+  if (!userId) return json({ error: "unauthorized" }, 401);
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  const dishIds = typeof body === "object" && body !== null ? (body as Record<string, unknown>).dishIds : undefined;
+  if (!Array.isArray(dishIds) || dishIds.length === 0 || dishIds.length > MAX_ENRICH_DISHES || !dishIds.every(isDishId)) {
+    return json({ error: "bad_request" }, 400);
+  }
+  try {
+    return json({ enrichment: await buildEnrichment(userId, dishIds, deps) });
+  } catch (err) {
+    console.error("enrich failed", err instanceof Error ? err.name : "unknown");
+    return json({ error: "enrich_unavailable" }, 503);
+  }
+}

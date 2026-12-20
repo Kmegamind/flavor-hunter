@@ -3,8 +3,10 @@
 import { useId, useRef, useState } from "react";
 
 import { ListRow, ListSection, ToastProvider, useToast } from "../../ui";
+import { type DeleteAccount, DeleteAccountRow } from "../delete-account/delete-account-row";
+import { type StartOver, StartOverRow } from "../start-over/start-over-row";
 
-import { ACCOUNT_HREF, MY_TASTE_HREF, PushedNavBar } from "./nav";
+import { ACCOUNT_HREF, MY_TASTE_HREF, PRIVACY_HREF, PushedNavBar } from "./nav";
 
 export type SaveDisplayName = (
   name: string,
@@ -15,10 +17,18 @@ export const NAME_SAVE_FAILED_TOAST = "Couldn't save your name. Try again.";
 
 /**
  * Settings (issue #92; feature 05 AC-05-23; DESIGN 6.9), pushed from My Taste. Groups: Name (a text field that saves
- * on blur, toast "Saved."); Account and Privacy; Start over; Delete account. Privacy (AC-09-16), Start over (issue 105)
- * and Delete account (issue 106) are built by their own issues: their rows are inert placeholders here.
+ * on blur, toast "Saved."); Account and Privacy (AC-09-16, issue 104); Start over; Delete account. Start over
+ * (issue 105) and Delete account (issue 106) open their confirmation dialogs when their server actions are passed in
+ * (inert rows otherwise).
  */
-export function SettingsScreen(props: { initialName: string | null; save: SaveDisplayName }) {
+type SettingsProps = {
+  initialName: string | null;
+  save: SaveDisplayName;
+  startOver?: StartOver;
+  deleteAccount?: DeleteAccount;
+};
+
+export function SettingsScreen(props: SettingsProps) {
   return (
     <ToastProvider placement="bottom">
       <SettingsBody {...props} />
@@ -26,7 +36,7 @@ export function SettingsScreen(props: { initialName: string | null; save: SaveDi
   );
 }
 
-function SettingsBody({ initialName, save }: { initialName: string | null; save: SaveDisplayName }) {
+function SettingsBody({ initialName, save, startOver, deleteAccount }: SettingsProps) {
   const toast = useToast();
   const nameId = useId();
   const [name, setName] = useState(initialName ?? "");
@@ -73,16 +83,24 @@ function SettingsBody({ initialName, save }: { initialName: string | null; save:
 
         <ListSection>
           <ListRow title="Account" href={ACCOUNT_HREF} trailing="chevron" />
-          <ListRow title="Privacy" />
+          <ListRow title="Privacy" href={PRIVACY_HREF} trailing="chevron" />
         </ListSection>
 
-        <ListSection>
-          <ListRow title={<span className="text-destructive">Start over</span>} />
-        </ListSection>
+        {startOver ? (
+          <StartOverRow startOver={startOver} />
+        ) : (
+          <ListSection>
+            <ListRow title={<span className="text-destructive">Start over</span>} />
+          </ListSection>
+        )}
 
-        <ListSection>
-          <ListRow title={<span className="text-destructive">Delete account</span>} />
-        </ListSection>
+        {deleteAccount ? (
+          <DeleteAccountRow deleteAccount={deleteAccount} />
+        ) : (
+          <ListSection>
+            <ListRow title={<span className="text-destructive">Delete account</span>} />
+          </ListSection>
+        )}
       </div>
     </>
   );

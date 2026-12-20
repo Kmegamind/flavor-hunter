@@ -20,8 +20,9 @@ import type { SwipeCard, SwipeState } from "./swipe";
  * `eligible()` and its hidden-ingredient risks, all read from the eligibility result (`getEligibleDishes(userId,
  * "swipe")`), never decided here. A batch dish that result no longer hands out (it now breaks a rule) is left out.
  *
- * Until AI enrichment (feature 08, issue #98) exists, a card shows catalog text only (AC-03-22): no native name and a
- * plain one-line description from the dish's course and place. Swipe cards have no context tag and no "Why this".
+ * A card starts with catalog text only (AC-03-22): no native name and a plain one-line description from the dish's
+ * course and place. AI enrichment (issue #98, src/server/ai/enrich/) then fills in the native name and a better
+ * description in place on the client. Swipe cards have no context tag and no "Why this".
  */
 
 /** Course words for the plain description ("A main dish from ..."). */
