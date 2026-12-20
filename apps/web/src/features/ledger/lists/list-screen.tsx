@@ -1,29 +1,107 @@
+"use client";
+
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
-import { Icon, ListRow, ListSection, PlaceMark } from "../../../ui";
-
-import { LEDGER_LIST_META, SOURCE_LABELS, type LedgerList, type LedgerRowView } from "../model";
-
-import { LocalDate } from "./local-date";
+import { Button, buttonClasses, Icon, Sheet, useToast } from "../../../ui";
+import { DishCard } from "../../dish-card/dish-card";
+import type { EatThisApi } from "../../eat-this/api";
+import { EatThisProvider } from "../../eat-this/eat-this-state";
+import { COULDNT_SAVE, COULDNT_UNDO } from "../../eat-this/stamp-toast";
+import { recipeHref } from "../../recipe/api";
+import { swipeCardSlots } from "../../swipe/stack/card-slots";
+import type { SwipeDeckCard } from "../../swipe/stack/types";
+import { ledgerActionsApi, MOVED_BACK, removedMessage, type LedgerActionsApi } from "../actions/api";
+import { LedgerRow } from "../actions/ledger-row";
+import { LEDGER_LIST_META, type LedgerList, type LedgerRowView } from "../model";
 
 /**
  * One ledger list (issue #90; AC-05-17, AC-05-18, AC-05-22; DESIGN 6.9 "List"), pushed from "Your lists" on My Taste:
  * an inline title, a back link and the rows newest first (the server sorts them). Each row: image tile, dish name, and
  * "{flag} {place} · {date or source}". Rows are history: they show what the user saved or rated, not what fits their
- * rules today, and offer no action (row actions come with issue 103 and go through getEligibleDishes).
- * Empty: one footnote line (AC-05-22, exact copy). `failed`: the rows could not be read; one quiet line instead.
+ * rules today. Empty: one footnote line (AC-05-22, exact copy). `failed`: the rows could not be read; one quiet line.
+ *
+ * Row actions (issue 103; AC-05-19 to AC-05-21, see ../actions/ledger-row.tsx): Loved and Want to try get an "Edit"
+ * bar button and swipe-to-remove; Not for me rows an always-visible Undo. Every action hides the row at once and shows
+ * a toast with Undo for 5 s (PRD rule 4) that puts the row back in its place; a failed action brings the row back.
+ * Needs a `ToastProvider` above.
  */
 export function LedgerListScreen({
   list,
   rows,
   failed = false,
+  api = ledgerActionsApi,
+  eatApi,
 }: {
   list: LedgerList;
   rows: readonly LedgerRowView[];
   failed?: boolean;
+  /** Stand-in for the ledger action routes in tests. */
+  api?: LedgerActionsApi;
+  /** Stand-in for the Eat this routes in tests. */
+  eatApi?: EatThisApi;
 }) {
   const meta = LEDGER_LIST_META[list];
+  const toast = useToast();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<SwipeDeckCard | null>(null);
+
+  const visible = rows.filter((r) => !hidden.has(r.dishId));
+  const canEdit = list !== "not_for_me" && !failed && visible.length > 0;
+
+  const hide = useCallback((dishId: string, on: boolean) => {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(dishId);
+      else next.delete(dishId);
+      return next;
+    });
+  }, []);
+
+  const remove = useCallback(
+    async (row: LedgerRowView) => {
+      hide(row.dishId, true);
+      let signalIds: string[];
+      try {
+        ({ signalIds } = await api.remove(list, row.dishId));
+      } catch {
+        hide(row.dishId, false);
+        toast.show({ message: COULDNT_SAVE });
+        return;
+      }
+      toast.show({
+        message: list === "not_for_me" ? MOVED_BACK : removedMessage(list),
+        onUndo: () => {
+          api.restore(signalIds).then(
+            () => hide(row.dishId, false),
+            () => toast.show({ message: COULDNT_UNDO }),
+          );
+        },
+      });
+    },
+    [api, hide, list, toast],
+  );
+
+  const body: ReactNode = failed ? (
+    <p className="px-1 text-center text-footnote text-label-secondary">Couldn&apos;t load this list. Go back and try again.</p>
+  ) : visible.length === 0 ? (
+    <p className="px-4 pt-16 text-center text-footnote text-label-secondary">{meta.empty}</p>
+  ) : (
+    <ul className="overflow-hidden rounded-card bg-surface">
+      {visible.map((row) => (
+        <LedgerRow
+          key={row.dishId}
+          list={list}
+          row={row}
+          editing={editing && canEdit}
+          onRemove={() => void remove(row)}
+          onOpen={() => setOpen(row.card)}
+        />
+      ))}
+    </ul>
+  );
+
   return (
     <>
       <header className="grid h-navbar grid-cols-3 items-center">
@@ -35,52 +113,38 @@ export function LedgerListScreen({
           My Taste
         </Link>
         <h1 className="justify-self-center whitespace-nowrap text-headline text-label">{meta.title}</h1>
+        {canEdit && (
+          <Button variant="plain" className="-mr-1 justify-self-end" onClick={() => setEditing((e) => !e)}>
+            {editing ? "Done" : "Edit"}
+          </Button>
+        )}
       </header>
       <div className="mt-4 pb-6">
-        {failed ? (
-          <p className="px-1 text-center text-footnote text-label-secondary">
-            Couldn&apos;t load this list. Go back and try again.
-          </p>
-        ) : rows.length === 0 ? (
-          <p className="px-4 pt-16 text-center text-footnote text-label-secondary">{meta.empty}</p>
+        {list === "want_to_try" && !failed && rows.length > 0 ? (
+          <EatThisProvider api={eatApi}>{body}</EatThisProvider>
         ) : (
-          <ListSection>
-            {rows.map((row) => (
-              <ListRow
-                key={row.dishId}
-                leading={<Tile hue={row.tileHue} />}
-                leadingSize="tile"
-                title={row.name}
-                subtitle={
-                  <>
-                    <PlaceMark flag={row.place.flag} /> {row.place.name} ·{" "}
-                    {meta.detail === "date" ? <LocalDate iso={row.at} /> : SOURCE_LABELS[row.source]}
-                  </>
-                }
-              />
-            ))}
-          </ListSection>
+          body
         )}
       </div>
+      <Sheet open={open !== null} onClose={() => setOpen(null)} title={open?.card.name ?? ""} done>
+        {open && <LovedDetail card={open} />}
+      </Sheet>
     </>
   );
 }
 
-/** Image tile (DESIGN 4.6): tinted from data until real photos exist. */
-function Tile({ hue }: { hue: number }) {
+/** The dish detail sheet from Loved (DESIGN 5.7 "Dish detail sheet": Loved → Cook): the card at full length and Cook. */
+function LovedDetail({ card }: { card: SwipeDeckCard }) {
   return (
-    <span
-      aria-hidden="true"
-      data-part="tile"
-      className="flex size-tile-sm items-center justify-center rounded-control text-label-secondary"
-      style={
-        {
-          "--tile-hue": hue,
-          background: "hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))",
-        } as CSSProperties
-      }
-    >
-      <Icon name="fork.knife" className="size-5" />
-    </span>
+    <div className="flex flex-col gap-4">
+      <div className="[&_[data-part]:empty]:hidden [&_[data-part=description]]:line-clamp-none">
+        <DishCard card={card.card} slots={swipeCardSlots(card)} />
+      </div>
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col border-t-(length:--spacing-hairline) border-separator bg-surface p-4">
+        <Link href={recipeHref(card.dishId)} className={buttonClasses("prominent", "w-full")}>
+          Cook
+        </Link>
+      </div>
+    </div>
   );
 }

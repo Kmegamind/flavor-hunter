@@ -1,0 +1,276 @@
+// @vitest-environment jsdom
+/**
+ * Issue 103 (AC-05-19 to AC-05-21; DESIGN 6.9 "List"; PRD rule 4): ledger row actions on the list screen, with fake
+ * ledger and Eat this APIs. Loved: tap opens the dish detail, Cook opens the Recipe screen, Remove by swipe and in Edit
+ * mode. Want to try: Eat this, Remove. Not for me: an always-visible Undo. Every action has a toast with Undo.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { ToastProvider } from "../../../ui";
+import { hideTabBadge } from "../../../lib/tab-badge";
+import type { EatThisApi, EatThisResponse } from "../../eat-this/api";
+import { recipeHref } from "../../recipe/api";
+import type { SwipeDeckCard } from "../../swipe/stack/types";
+import { LedgerListScreen } from "../lists/list-screen";
+import type { LedgerList, LedgerRowView } from "../model";
+
+import { MOVED_BACK, type LedgerActionsApi } from "./api";
+
+beforeAll(() => {
+  window.matchMedia ??= ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  Element.prototype.getAnimations ??= () => [];
+  Element.prototype.animate ??= function () {
+    return { finished: Promise.resolve(), cancel: () => {} } as unknown as Animation;
+  };
+  // jsdom has no PointerEvent: a MouseEvent with a pointer id is enough for the swipe.
+  if (!("PointerEvent" in window)) {
+    class FakePointerEvent extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+      }
+    }
+    (window as unknown as { PointerEvent: unknown }).PointerEvent = FakePointerEvent;
+  }
+});
+afterEach(() => {
+  cleanup();
+  hideTabBadge("my-taste");
+});
+
+const card = (dishId: string, name: string): SwipeDeckCard => ({
+  position: 1,
+  dishId,
+  action: null,
+  card: {
+    name,
+    nativeName: null,
+    description: "A main dish from Testland.",
+    emoji: null,
+    tileHue: 200,
+    place: { name: "Testland", flag: null },
+    tag: null,
+    meta: null,
+    reason: "",
+    flavourRows: [],
+  },
+  diet: { rules: [], notes: [], hiddenIngredientRisks: null },
+  whatGoesIn: { base: [], main: [], finish: [] },
+});
+
+const row = (dishId: string, name: string, withCard: boolean, source: LedgerRowView["source"] = "swipe"): LedgerRowView => ({
+  dishId,
+  name,
+  place: { name: "Testland", flag: null },
+  tileHue: 10,
+  at: "2026-12-04T10:00:00.000Z",
+  source,
+  card: withCard ? card(dishId, name) : null,
+});
+
+function fakeApi(over: Partial<LedgerActionsApi> = {}) {
+  const calls: unknown[][] = [];
+  const api: LedgerActionsApi = {
+    remove: vi.fn(async (list: LedgerList, dishId: string) => {
+      calls.push(["remove", list, dishId]);
+      return { signalIds: [`sig-${dishId}`] };
+    }),
+    restore: vi.fn(async (ids: readonly string[]) => {
+      calls.push(["restore", [...ids]]);
+    }),
+    ...over,
+  };
+  return { api, calls };
+}
+
+const STAMP: EatThisResponse = {
+  mealLogId: "m-1",
+  dishId: "W-1",
+  newStamp: true,
+  firstStamp: true,
+  firstForPlace: true,
+  place: null,
+  levelUp: null,
+};
+
+function fakeEatApi() {
+  const eaten: unknown[] = [];
+  const api: EatThisApi = {
+    eat: async (request) => {
+      eaten.push(request);
+      return STAMP;
+    },
+    undo: async () => {},
+    todaysMeals: async () => [],
+  };
+  return { api, eaten };
+}
+
+async function show(list: LedgerList, rows: LedgerRowView[], api: LedgerActionsApi, eatApi?: EatThisApi) {
+  render(
+    <ToastProvider>
+      <LedgerListScreen list={list} rows={rows} api={api} eatApi={eatApi ?? fakeEatApi().api} />
+    </ToastProvider>,
+  );
+  await act(async () => {});
+}
+
+const names = () => screen.queryAllByRole("listitem").map((li) => li.querySelector("[data-part='name']")?.textContent);
+const settle = () => act(async () => {});
+
+describe("Loved rows (AC-05-19)", () => {
+  it("opens the dish detail on tap, with Cook to the Recipe screen; the row also has Cook", async () => {
+    await show("loved", [row("L-1", "Test ramen", true, "feedback")], fakeApi().api);
+
+    const li = screen.getByRole("listitem");
+    expect(within(li).getByRole("link", { name: "Cook Test ramen" }).getAttribute("href")).toBe(recipeHref("L-1"));
+    fireEvent.click(within(li).getByRole("button", { name: /Test ramen/ }));
+    const sheet = screen.getByRole("dialog", { name: "Test ramen" });
+    expect(within(sheet).getByText("A main dish from Testland.")).toBeTruthy();
+    expect(within(sheet).getByRole("link", { name: "Cook" }).getAttribute("href")).toBe(recipeHref("L-1"));
+    expect(within(sheet).queryByRole("button", { name: "Eat this" })).toBeNull();
+  });
+
+  it("offers neither detail nor Cook for a dish that no longer fits the user's rules (no card)", async () => {
+    await show("loved", [row("L-2", "Test pie", false, "feedback")], fakeApi().api);
+    const li = screen.getByRole("listitem");
+    expect(within(li).queryByRole("link")).toBeNull();
+    expect(within(li).queryByRole("button")).toBeNull();
+    expect(li.textContent).toContain("Test pie");
+  });
+
+  it("removes in Edit mode, with a toast whose Undo brings the row back in its place", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", [row("L-1", "Test ramen", true), row("L-2", "Test pie", false), row("L-3", "Test stew", true)], api);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("link", { name: /Cook/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
+    await settle();
+    expect(names()).toEqual(["Test ramen", "Test stew"]);
+    expect(screen.getByText("Removed from Loved.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(names()).toEqual(["Test ramen", "Test pie", "Test stew"]);
+    expect(calls).toEqual([
+      ["remove", "loved", "L-2"],
+      ["restore", ["sig-L-2"]],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getAllByRole("link", { name: /^Cook / })).toHaveLength(2);
+  });
+
+  it("removes by swipe: dragging the row left shows the Remove action", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", [row("L-1", "Test ramen", true)], api);
+    const li = screen.getByRole("listitem");
+    expect(li.querySelector("[data-swipe-action]")).toBeNull();
+
+    const surface = li.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(surface, { clientX: 300, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 240, clientY: 12, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    const action = li.querySelector<HTMLButtonElement>("[data-swipe-action]");
+    expect(action?.textContent).toBe("Remove");
+    fireEvent.click(action!);
+    await settle();
+    expect(calls).toEqual([["remove", "loved", "L-1"]]);
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("keeps the row and says so when Remove fails", async () => {
+    const { api } = fakeApi({
+      remove: async () => {
+        throw new Error("offline");
+      },
+    });
+    await show("loved", [row("L-1", "Test ramen", true)], api);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test ramen" }));
+    await settle();
+    expect(names()).toEqual(["Test ramen"]);
+    expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
+  });
+
+  it("shows the empty line once the last row is removed, and no Edit button", async () => {
+    await show("loved", [row("L-1", "Test ramen", true)], fakeApi().api);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test ramen" }));
+    await settle();
+    expect(screen.getByText("Dishes you loved after eating them show up here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^(Edit|Done)$/ })).toBeNull();
+  });
+});
+
+describe("Want to try rows (AC-05-20)", () => {
+  it("Eat this logs the meal through the shared Eat this flow (source want_to_try) and shows the stamp", async () => {
+    const eat = fakeEatApi();
+    await show("want_to_try", [row("W-1", "Test ramen", true)], fakeApi().api, eat.api);
+
+    const li = screen.getByRole("listitem");
+    fireEvent.click(within(li).getByRole("button", { name: "Eat this" }));
+    await settle();
+    expect(eat.eaten).toEqual([expect.objectContaining({ dishId: "W-1", source: "want_to_try" })]);
+    expect(screen.getByText(/^Stamped!/)).toBeTruthy();
+    expect(within(li).getByRole("button", { name: "Eating this" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("offers no Eat this for a dish that no longer fits the user's rules, but still Remove", async () => {
+    const { api, calls } = fakeApi();
+    await show("want_to_try", [row("W-2", "Test pie", false)], api);
+    expect(screen.queryByRole("button", { name: "Eat this" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
+    await settle();
+    expect(calls).toEqual([["remove", "want_to_try", "W-2"]]);
+    expect(screen.getByText("Removed from Want to try.")).toBeTruthy();
+  });
+});
+
+describe("Not for me rows (AC-05-21)", () => {
+  it("has an always-visible Undo that moves the dish back, with the exact toast and its own Undo", async () => {
+    const { api, calls } = fakeApi();
+    await show("not_for_me", [row("N-1", "Test ramen", false, "today"), row("N-2", "Test pie", false, "today")], api);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+
+    const undo = within(screen.getAllByRole("listitem")[1]).getByRole("button", { name: /^Undo/ });
+    expect(undo.textContent).toBe("Undo");
+    fireEvent.click(undo);
+    await settle();
+    expect(names()).toEqual(["Test ramen"]);
+    expect(screen.getByText(MOVED_BACK)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(names()).toEqual(["Test ramen", "Test pie"]);
+    expect(calls).toEqual([
+      ["remove", "not_for_me", "N-2"],
+      ["restore", ["sig-N-2"]],
+    ]);
+  });
+
+  it("keeps the row removed and says so when the toast's Undo fails", async () => {
+    const { api } = fakeApi({
+      restore: async () => {
+        throw new Error("offline");
+      },
+    });
+    await show("not_for_me", [row("N-1", "Test ramen", false, "today")], api);
+    fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.getByText("Couldn't undo. Try again.")).toBeTruthy();
+  });
+});

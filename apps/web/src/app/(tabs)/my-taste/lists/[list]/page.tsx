@@ -10,7 +10,7 @@ import { loadLedgerList, openLedgerList } from "@/server/ledger/ledger";
 import { supabaseLedgerDeps } from "@/server/ledger/supabase-deps";
 import { sessionUserId } from "@/server/my-taste/supabase-deps";
 import { createServerSupabaseClient } from "@/server/supabase/server";
-import { PlaceholderCard } from "@/ui";
+import { PlaceholderCard, ToastProvider } from "@/ui";
 
 type Params = { params: Promise<{ list: string }> };
 
@@ -27,7 +27,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /**
  * A ledger list (issue #90; AC-05-17, AC-05-18, AC-05-22; DESIGN 6.9 "List"), pushed from "Your lists" on My Taste:
  * /my-taste/lists/loved, /want-to-try or /not-for-me. Per request: logs `ledger_list_opened` and reads the rows,
- * newest first.
+ * newest first, each Loved and Want to try row with its action card when the dish fits the user's rules now
+ * (getEligibleDishes; row actions, issue 103).
  */
 export default async function LedgerListPage({ params }: Params) {
   const list = ledgerListFromSlug((await params).list);
@@ -56,5 +57,9 @@ async function OpenedList({ list }: { list: LedgerList }) {
       },
     ),
   ]);
-  return rows === "failed" ? <LedgerListScreen list={list} rows={[]} failed /> : <LedgerListScreen list={list} rows={rows} />;
+  return (
+    <ToastProvider>
+      {rows === "failed" ? <LedgerListScreen list={list} rows={[]} failed /> : <LedgerListScreen list={list} rows={rows} />}
+    </ToastProvider>
+  );
 }
