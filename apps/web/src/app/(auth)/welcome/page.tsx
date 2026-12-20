@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { PRIVACY_PATH } from "@/app/privacy/paths";
 import { accountMessage } from "@/features/delete-account/welcome-message";
 import { APP_NAME, pageTitle } from "@/lib/site";
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: pageTitle("Welcome") };
 
 /**
  * Welcome (DESIGN 6.1, AC-09-01, AC-09-04). Styled with design tokens only; the UI kit (#35) restyles the buttons
- * later. The Privacy link arrives with the Privacy page (AC-09-16).
+ * later. A plain footnote link opens the Privacy page (AC-09-16, issue 104).
  */
 export default function WelcomePage({ searchParams }: PageProps<"/welcome">) {
   return (
@@ -42,6 +43,12 @@ export default function WelcomePage({ searchParams }: PageProps<"/welcome">) {
           className="flex h-button w-full items-center justify-center rounded-capsule bg-tint px-5 text-headline text-on-tint"
         >
           Continue with email
+        </Link>
+        <Link
+          href={PRIVACY_PATH}
+          className="flex min-h-touch items-center justify-center self-center px-2 text-footnote text-label-secondary"
+        >
+          Privacy
         </Link>
       </div>
     </main>

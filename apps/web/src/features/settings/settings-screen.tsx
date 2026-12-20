@@ -6,7 +6,7 @@ import { ListRow, ListSection, ToastProvider, useToast } from "../../ui";
 import { type DeleteAccount, DeleteAccountRow } from "../delete-account/delete-account-row";
 import { type StartOver, StartOverRow } from "../start-over/start-over-row";
 
-import { ACCOUNT_HREF, MY_TASTE_HREF, PushedNavBar } from "./nav";
+import { ACCOUNT_HREF, MY_TASTE_HREF, PRIVACY_HREF, PushedNavBar } from "./nav";
 
 export type SaveDisplayName = (
   name: string,
@@ -17,9 +17,9 @@ export const NAME_SAVE_FAILED_TOAST = "Couldn't save your name. Try again.";
 
 /**
  * Settings (issue #92; feature 05 AC-05-23; DESIGN 6.9), pushed from My Taste. Groups: Name (a text field that saves
- * on blur, toast "Saved."); Account and Privacy; Start over; Delete account. Privacy (AC-09-16) is built by its own
- * issue: its row is an inert placeholder here. Start over (issue 105) and Delete account (issue 106) open their
- * confirmation dialogs when their server actions are passed in (inert rows otherwise).
+ * on blur, toast "Saved."); Account and Privacy (AC-09-16, issue 104); Start over; Delete account. Start over
+ * (issue 105) and Delete account (issue 106) open their confirmation dialogs when their server actions are passed in
+ * (inert rows otherwise).
  */
 type SettingsProps = {
   initialName: string | null;
@@ -83,7 +83,7 @@ function SettingsBody({ initialName, save, startOver, deleteAccount }: SettingsP
 
         <ListSection>
           <ListRow title="Account" href={ACCOUNT_HREF} trailing="chevron" />
-          <ListRow title="Privacy" />
+          <ListRow title="Privacy" href={PRIVACY_HREF} trailing="chevron" />
         </ListSection>
 
         {startOver ? (

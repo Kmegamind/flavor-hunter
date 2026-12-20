@@ -6,6 +6,8 @@ import { Icon } from "../../ui";
 export const MY_TASTE_HREF = "/my-taste";
 export const SETTINGS_HREF = "/settings";
 export const ACCOUNT_HREF = "/settings/account";
+/** The Privacy page (issue 104), opened from Settings so that its Back link returns here. */
+export const PRIVACY_HREF = "/privacy?from=settings";
 
 /**
  * The navigation bar of a pushed Settings screen (DESIGN 5.2, 6.9): a Back link (chevron and the previous screen's
