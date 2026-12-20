@@ -65,7 +65,8 @@ describe("TodayEatThis (AC-02-14, AC-02-23)", () => {
       </ToastProvider>,
     );
     await act(async () => {});
-    expect(screen.getByRole("button", { name: "Recipe" })).toBeTruthy();
+    // Recipe pushes the Recipe screen for this dish (issue #101, AC-02-29).
+    expect(screen.getByRole("link", { name: "Recipe" }).getAttribute("href")).toBe("/recipe/EA-JP-001%2Fref");
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Eat this" })));
     expect(sent).toHaveLength(1);
