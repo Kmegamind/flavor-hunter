@@ -11,6 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
 
@@ -18,6 +19,7 @@ const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
 const DB_URL = process.env.FH_SUPABASE_DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const EMAIL_DOMAIN = "e2e-recipe.flavor-hunter.test";
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const REMINDER = "Check labels and ask the cook — we can't rule out cross-contact.";
 
 function isLocal(url: string | undefined): boolean {
@@ -159,6 +161,9 @@ async function openFromToday(page: Page) {
   await page.clock.setFixedTime(new Date(2026, 11, 18, 12, 0));
   await page.goto("/today");
   await page.getByRole("button", { name: "Show my picks" }).click();
+  await expect(page.getByRole("article").filter({ hasText: DISH.name })).toBeVisible();
+  // Back to the real date: the server accepts a recipe_state day only within a day of its own.
+  await page.clock.setFixedTime(new Date());
   await page.getByRole("article").filter({ hasText: DISH.name }).getByRole("link", { name: "Recipe" }).click();
   await expect(page).toHaveURL(/\/recipe\/e2e-recipe-1/);
 }
@@ -196,7 +201,8 @@ test.describe("Recipe", () => {
     await expect(row(page, /red curry paste/)).toContainText("Check the label");
     await expect(page.getByText(REMINDER, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Eat this" })).toBeVisible();
-    const text = (await page.locator("main").textContent()) ?? "";
+    // What is on screen (the Today screen stays mounted but hidden behind the pushed screen).
+    const text = await page.locator("body").innerText();
     expect(text).not.toMatch(/\bsafe\b|allergen-free|guaranteed/i);
     expect(recipe.requests).toEqual([{ dishId: DISH_ID, opened: true }]);
 
@@ -249,6 +255,51 @@ test.describe("Recipe", () => {
       "https://www.google.com/search?q=Test%20stew%20recipe",
     );
     await expect(page.getByRole("button", { name: "Eat this" })).toBeVisible();
+  });
+
+  test.describe("light and dark", () => {
+    // Reference screenshots are 390 x 844 at 1x (DESIGN 10).
+    test.use({ deviceScaleFactor: 1 });
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`${colorScheme}: loading, recipe, failed and unavailable; no axe violations`, async ({ page }, testInfo) => {
+        await newUser(page);
+        await page.emulateMedia({ colorScheme });
+        const shoot = async (name: string, fullPage = false) => {
+          const shot = await page.screenshot({ path: testInfo.outputPath(`recipe-${name}-${colorScheme}.png`), fullPage });
+          await testInfo.attach(`recipe-${name}-${colorScheme}`, { body: shot, contentType: "image/png" });
+        };
+        const axe = async () => {
+          const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+          expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+        };
+        const url = `/recipe/${encodeURIComponent(DISH_ID)}`;
+
+        const held = await mockRecipe(page, [RECIPE], true);
+        await page.goto(url);
+        await expect(page.getByText("Writing your recipe\u2026")).toBeVisible();
+        await shoot("loading");
+        held.release();
+        await expect(page.getByText(REMINDER, { exact: true })).toBeVisible();
+        await axe();
+        await shoot("recipe");
+        await shoot("full", true);
+
+        await page.unrouteAll();
+        await mockRecipe(page, [{ status: "failed", dish: DISH }]);
+        await page.goto(url);
+        await expect(page.getByRole("heading", { name: "Couldn't write this recipe" })).toBeVisible();
+        await axe();
+        await shoot("failed");
+
+        await page.unrouteAll();
+        await mockRecipe(page, [{ status: "unavailable", reason: "not_configured", dish: DISH }]);
+        await page.goto(url);
+        await expect(page.getByRole("heading", { name: "Recipes aren't available right now" })).toBeVisible();
+        await axe();
+        await shoot("unavailable");
+      });
+    }
   });
 
   test("a dish that is not eligible gets no recipe: the real endpoint answers 404 (AC-07-17)", async ({ page }) => {

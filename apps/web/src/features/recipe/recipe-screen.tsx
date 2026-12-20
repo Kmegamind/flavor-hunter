@@ -427,7 +427,8 @@ function Reminder() {
 function EatThisBar({ dish }: { dish: RecipeDishRef }) {
   return (
     <>
-      <div aria-hidden="true" className="h-button shrink-0" />
+      {/* Room for the bar (button + its 8 px padding) so the last line is never under it. */}
+      <div aria-hidden="true" className="h-button shrink-0 mb-4" />
       <div className="fixed inset-x-0 bottom-0 z-10 border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar">
         <div className="mx-auto flex max-w-readable px-4 py-2">
           <EatThisButton className="w-full" dish={{ dishId: dish.dishId, name: dish.name }} source="recipe" />
