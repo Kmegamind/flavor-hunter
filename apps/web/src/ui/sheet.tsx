@@ -28,12 +28,15 @@ export function Sheet({
   title,
   detent: initialDetent = "medium",
   done = false,
+  titleHidden = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   detent?: SheetDetent;
+  /** Keep the header title for screen readers only: the content draws its own title (Picks Refreshed, DESIGN 6.6). */
+  titleHidden?: boolean;
   /** Show a trailing "Done" button in the header. */
   done?: boolean;
   children: ReactNode;
@@ -42,7 +45,7 @@ export function Sheet({
   const inBrowser = useSyncExternalStore(subscribeNothing, () => true, () => false);
   if (!open || !inBrowser) return null;
   return createPortal(
-    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done}>
+    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done} titleHidden={titleHidden}>
       {children}
     </SheetPanel>,
     document.body,
@@ -56,12 +59,14 @@ function SheetPanel({
   title,
   initialDetent,
   done,
+  titleHidden,
   children,
 }: {
   onClose: () => void;
   title: string;
   initialDetent: SheetDetent;
   done: boolean;
+  titleHidden: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -162,7 +167,7 @@ function SheetPanel({
             <span aria-hidden="true" className="h-1.25 w-9 rounded-capsule bg-separator" />
           </button>
           <div className="flex min-h-touch items-center justify-between gap-2 px-4">
-            <h2 id={titleId} className="text-title-2 text-label">
+            <h2 id={titleId} className={titleHidden ? "sr-only" : "text-title-2 text-label"}>
               {title}
             </h2>
             {done && (

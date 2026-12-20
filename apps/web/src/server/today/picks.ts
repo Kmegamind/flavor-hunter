@@ -3,6 +3,7 @@ import "server-only";
 import type { EligibilityNote } from "../../engine/eligibility/eligibility";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, type TodayHome, type TodayPick } from "../../engine/today/rank-today";
+import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
 import type { DietaryRule, Dish, MealRole } from "../../engine/types";
@@ -102,6 +103,11 @@ export interface TodayPickView {
    * is tapped (POST /api/swaps). Absent on cards built elsewhere (a Not for me replacement, a swapped-in dish).
    */
   readonly swaps?: readonly SwapChipView[];
+  /**
+   * Words for the card's template reason (issue #83, AC-02-18), shown at once; no taste numbers. Absent on cards
+   * built elsewhere: the card then takes the template from POST /api/reasons.
+   */
+  readonly reasonFacts?: ReasonFacts;
 }
 
 export interface TodayPicksResult {
@@ -217,6 +223,7 @@ export async function buildTodayPicks(
         notes: pick.notes,
         dish: dishView(pick.dish),
         swaps: chips(pick.segment, i),
+        reasonFacts: reasonFacts(pick.dish, context),
       };
     });
   const picks = [...slotted(ranked.cook, 1), ...slotted(ranked.eat, PICKS_PER_SEGMENT + 1)];

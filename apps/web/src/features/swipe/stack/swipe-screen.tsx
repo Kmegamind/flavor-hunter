@@ -10,7 +10,10 @@ import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
 import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "../states/swipe-states";
 import { useSwipeTip } from "../states/tip";
-import { PicksRefreshedStub, UnavailableStub } from "./slots";
+import { TODAY_START_HREF } from "../../today/start";
+import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
+import { PicksRefreshedSheet } from "../refreshed/picks-refreshed-sheet";
+import { UnavailableStub } from "./slots";
 import { SwipeStack } from "./swipe-stack";
 import type { SwipeActionKind, SwipeDeckCard, SwipeInputKind, SwipeView } from "./types";
 
@@ -30,7 +33,7 @@ export type SwipeApiState =
       readonly swiped: number;
       readonly canUndo: boolean;
     }
-  | { readonly kind: "applied"; readonly refresh: { readonly steady: boolean } }
+  | { readonly kind: "applied"; readonly refresh: PicksRefreshedView }
   | { readonly kind: "out_of_cards" };
 
 export type SwipeApiResult =
@@ -41,6 +44,8 @@ export interface SwipeApi {
   undo(batchId: string): Promise<SwipeApiResult>;
   /** The detail sheet of a card opened (`swipe_detail_opened`, issue #81); fire and forget, never blocks the sheet. */
   detailOpened?(body: { batchId: string; position: number }): Promise<void>;
+  /** The answer to the Picks Refreshed sheet (`picks_refreshed_choice`, issue #82); fire and forget. */
+  refreshedChoice?(choice: PicksRefreshedChoice): Promise<void>;
 }
 
 async function post(url: string, body: unknown): Promise<SwipeApiResult> {
@@ -69,6 +74,19 @@ export const fetchSwipeApi: SwipeApi = {
       });
     } catch {
       // An event only: a lost one never gets in the user's way.
+    }
+  },
+  async refreshedChoice(choice) {
+    try {
+      await fetch("/api/swipe/refreshed", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ choice }),
+        // "See new picks" navigates away at once: the event still goes out.
+        keepalive: true,
+      });
+    } catch {
+      // An event only, as above.
     }
   },
 };
@@ -107,9 +125,12 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
   // A new view from the server (a reload, or card text that AI enrichment improved) replaces the current one in place:
   // cards keep their keys, so the top card updates without a loader or a remount (AC-03-22).
   const [shown, setShown] = useState(initial);
+  // The Picks Refreshed sheet closes as soon as it is answered (issue #82); a new view opens the next one.
+  const [refreshAnswered, setRefreshAnswered] = useState(false);
   if (initial !== shown) {
     setShown(initial);
     setView(initial);
+    setRefreshAnswered(false);
   }
   const tip = useSwipeTip(view.kind === "batch" && view.firstVisit && view.swiped === 0);
 
@@ -124,8 +145,9 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
         return false;
       }
       const state = result.state;
+      if (state.kind === "applied") setRefreshAnswered(false);
       setView((current) => {
-        if (state.kind === "applied") return { kind: "applied", steady: state.refresh.steady };
+        if (state.kind === "applied") return { kind: "applied", refresh: state.refresh };
         if (state.kind === "out_of_cards") return state;
         if (current.kind !== "batch" || current.batchId !== state.batchId) return current;
         const actions = new Map(state.cards.map((c) => [c.position, c.action]));
@@ -175,6 +197,20 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
     [onCommit],
   );
 
+  /**
+   * The Picks Refreshed answer (issue #82; AC-03-18; DESIGN 6.6 step 5): "See new picks" opens Today with picks
+   * loading from the new profile; "Keep swiping" or dismissing closes the sheet and starts the next batch.
+   */
+  const onRefreshedChoice = useCallback(
+    (choice: PicksRefreshedChoice) => {
+      setRefreshAnswered(true);
+      void api.refreshedChoice?.(choice);
+      if (choice === "see_new_picks") router.push(TODAY_START_HREF);
+      else reload();
+    },
+    [api, reload, router],
+  );
+
   const onUndo = useCallback(async () => {
     if (!batch || !batch.canUndo) return;
     take(await api.undo(batch.batchId));
@@ -206,7 +242,9 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />
         </>
       )}
-      {view.kind === "applied" && <PicksRefreshedStub steady={view.steady} onKeepSwiping={reload} />}
+      {view.kind === "applied" && !refreshAnswered && (
+        <PicksRefreshedSheet refresh={view.refresh} onChoose={onRefreshedChoice} />
+      )}
       {(view.kind === "out_of_cards" || (batch && remaining.length === 0)) && (
         <SwipeOutOfCards onBack={() => router.push("/today")} />
       )}

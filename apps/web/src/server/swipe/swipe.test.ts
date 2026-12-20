@@ -19,6 +19,7 @@ import type { SignalInput } from "../signals/signals";
 import {
   getSwipeState,
   recordDetailOpened,
+  recordPicksRefreshedChoice,
   recordSwipe,
   SwipeError,
   undoLastSwipe,
@@ -149,12 +150,21 @@ const emptyProfileStore: ProfileStore = {
 };
 
 function setup(
-  options: { dishes?: Dish[]; rules?: UserRules; ledger?: string[]; stamped?: string[]; signedIn?: boolean } = {},
+  options: {
+    dishes?: Dish[];
+    rules?: UserRules;
+    ledger?: string[];
+    stamped?: string[];
+    signedIn?: boolean;
+    badgeFails?: boolean;
+  } = {},
 ) {
   const dishes = options.dishes ?? fullCatalog();
   const mem = memoryStore(options);
   const rules = { current: options.rules ?? makeRules() };
   const events: AppEventRow[] = [];
+  const badged: string[] = [];
+  const warnings: string[] = [];
   const catalog = snapshotOf(dishes);
   const deps: SwipeDeps = {
     eligibility: {
@@ -168,13 +178,17 @@ function setup(
     store: () => mem.store,
     profileStore: () => emptyProfileStore,
     newSeed: () => "seed",
-    warn: () => {},
+    warn: (m) => void warnings.push(m),
+    async setMyTasteBadge(userId) {
+      if (options.badgeFails) throw new Error("profiles unavailable");
+      badged.push(userId);
+    },
   };
   const named = (name: string) => events.filter((e) => e.event_name === name);
   const setRules = (next: UserRules) => {
     rules.current = next;
   };
-  return { deps, mem, events, named, setRules };
+  return { deps, mem, events, named, setRules, badged, warnings };
 }
 
 async function swipeAll(deps: SwipeDeps, kinds: readonly ("nope" | "curious" | "want" | "eat")[]) {
@@ -482,5 +496,73 @@ describe("apply at the last card (AC-03-17)", () => {
     if (second.kind !== "batch") throw new Error("expected a batch");
     expect(second.cards.some((c) => gated.some((g) => g.dishId === c.dishId))).toBe(true);
     expect(second.cards.some((c) => first.cards.some((f) => f.dishId === c.dishId))).toBe(false);
+  });
+});
+
+describe("Picks Refreshed (issue #82; AC-03-18, AC-03-19)", () => {
+  it("returns the sheet's words with the applied batch, consistent with steady", async () => {
+    const { deps } = setup();
+    const { last } = await swipeAll(deps, ["want"]);
+    if (last.kind !== "applied") throw new Error("expected applied");
+    const { refresh } = last;
+    expect(refresh.lines.length).toBeGreaterThanOrEqual(1);
+    expect(refresh.lines.length).toBeLessThanOrEqual(2);
+    if (refresh.steady) {
+      expect(refresh.lines).toEqual(["Your taste is steady. Your picks are still a good fit."]);
+      expect(refresh.band).toBeNull();
+    } else {
+      expect(refresh.band?.changed).toBe(true);
+    }
+    for (const line of refresh.lines) expect(line).not.toMatch(/\d/);
+  });
+
+  it("logs picks_refreshed_shown once with batch_id, n_changed_dims and steady", async () => {
+    const { deps, named } = setup();
+    const { batchId, last, after } = await swipeAll(deps, ["nope", "want"]);
+    if (last.kind !== "applied") throw new Error("expected applied");
+    expect(after.kind).toBe("batch");
+    const shown = named("picks_refreshed_shown");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.props).toEqual({
+      batch_id: batchId,
+      n_changed_dims: last.refresh.steady ? 0 : expect.any(Number),
+      steady: last.refresh.steady,
+    });
+  });
+
+  it("turns the My Taste badge on when the batch is applied, never before", async () => {
+    const { deps, badged } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    for (let p = 1; p < 10; p += 1) {
+      await recordSwipe(deps, { batchId: state.batchId, position: p, action: "want", input: "button" });
+    }
+    expect(badged).toEqual([]);
+    await recordSwipe(deps, { batchId: state.batchId, position: 10, action: "want", input: "button" });
+    expect(badged).toEqual([USER]);
+  });
+
+  it("still shows Picks Refreshed when the badge cannot be written", async () => {
+    const { deps, warnings } = setup({ badgeFails: true });
+    const { last } = await swipeAll(deps, ["want"]);
+    expect(last.kind).toBe("applied");
+    expect(warnings.some((w) => w.includes("My Taste badge"))).toBe(true);
+  });
+
+  it("logs the choice as picks_refreshed_choice", async () => {
+    const { deps, named } = setup();
+    for (const choice of ["see_new_picks", "keep_swiping", "dismissed"] as const) {
+      await recordPicksRefreshedChoice(deps, { choice });
+    }
+    expect(named("picks_refreshed_choice").map((e) => e.props)).toEqual([
+      { choice: "see_new_picks" },
+      { choice: "keep_swiping" },
+      { choice: "dismissed" },
+    ]);
+  });
+
+  it("needs a signed-in user for the choice", async () => {
+    const { deps } = setup({ signedIn: false });
+    await expect(recordPicksRefreshedChoice(deps, { choice: "dismissed" })).rejects.toMatchObject({ code: "signed_out" });
   });
 });

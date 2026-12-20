@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import type { CardSignal } from "../../server/signals/card-signals";
 import type { TodayPickView } from "../../server/today/picks";
 import { buttonClasses, useToast } from "../../ui";
+import { useReportReason } from "../reasons/store";
 
 import { cardSignalApi, type CardSignalApi } from "./api";
 import { shareDish, sharePayload } from "./share";
@@ -18,8 +19,8 @@ import { shareDish, sharePayload } from "./share";
  * spicy / mild / heavy keep the card; Not for me swaps in the replacement the server sends (the next best eligible
  * dish in the same segment, Taste of home guarantee kept; nothing is ranked or filtered here) and Undo puts the dish
  * back. Too mild at the user's heat ceiling is followed by a "Want more heat?" toast whose action opens My rules.
- * Share sends the dish name, place and description only (./share.ts). "Report this reason" is a stub until the Why
- * this issue.
+ * Share sends the dish name, place and description only (./share.ts). "Report this reason" hides the card's reason
+ * and stores it for review (src/features/reasons/, issue #83).
  */
 
 import { MY_RULES_HREF } from "../../lib/routes";
@@ -81,6 +82,7 @@ export function TodayCardMenu({
   navigate = (href) => window.location.assign(href),
 }: TodayCardMenuProps) {
   const toast = useToast();
+  const reportReason = useReportReason(pick, place);
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
   const busy = useRef(false);
@@ -177,7 +179,7 @@ export function TodayCardMenu({
     close();
     if (item.kind === "signal") void signal(item);
     else if (item.kind === "share") void share();
-    // "Report this reason" is completed by the Why this issue (AC-02-26); until then it only closes the menu.
+    else reportReason(); // issue #83, AC-08-14
   }
 
   return (

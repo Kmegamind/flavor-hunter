@@ -237,14 +237,14 @@ isOneToOne: false
                   ]
                 },"meal_logs": {
                   Row: {
-                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"source": string,"undone_at": string | null,"user_id": string
+                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"idempotency_key": string | null,"source": string,"undone_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source": string,"undone_at"?: string | null,"user_id": string
+                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source": string,"undone_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source"?: string,"undone_at"?: string | null,"user_id"?: string
+                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source"?: string,"undone_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -273,6 +273,20 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"display_name"?: string | null,"my_taste_badge"?: boolean,"onboarding_completed_at"?: string | null,"onboarding_step"?: number,"today_mode"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"reason_reports": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"id": string,"text": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"id"?: string,"text": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"id"?: string,"text"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -580,7 +594,87 @@ isOneToOne: true
                 }
           }
           Views: {
-            "stamps": {
+            "metric_m1_time_to_eat_this": {
+                  Row: {
+                    "eat_this_taps": number,"mean_seconds": number | null,"median_seconds": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m2_today_sessions_eat_this": {
+                  Row: {
+                    "sessions_ending_in_eat_this": number,"share": number | null,"today_sessions": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m3_home_pick_chosen": {
+                  Row: {
+                    "eat_this_taps": number,"home_pick_taps": number,"home_share": number | null,"other_pick_taps": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m4_swaps_per_session": {
+                  Row: {
+                    "sessions_with_swap": number,"share_sessions_with_swap": number | null,"swaps_applied": number,"swaps_per_session": number | null,"swaps_reverted": number,"today_sessions": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m5_swipe_batch_completion": {
+                  Row: {
+                    "batches_completed": number,"batches_started": number,"completion_rate": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m6_acceptance_by_first_batch": {
+                  Row: {
+                    "acceptance": number | null,"after_first_batch": boolean | null,"sessions_ending_in_eat_this": number,"sessions_with_picks": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m7_feedback_response": {
+                  Row: {
+                    "answers_undone": number | null,"meals_answered": number | null,"meals_opened": number | null,"not_for_me_answers": number | null,"not_for_me_with_reasons": number | null,"reason_chip_share": number | null,"response_rate": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m8_not_for_me_undo": {
+                  Row: {
+                    "card_not_for_me": number,"card_not_for_me_undone": number,"card_undo_rate": number | null,"swipe_nopes": number | null,"swipe_nopes_undone": number | null,"swipe_undo_rate": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_m9_onboarding": {
+                  Row: {
+                    "completion_rate": number | null,"mean_duration_ms": number | null,"median_duration_ms": number | null,"onboardings_completed": number,"onboardings_failed": number,"onboardings_started": number,"users_completed": number,"users_started": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"metric_today_sessions": {
+                  Row: {
+                    "after_first_batch": boolean | null,"ended_in_eat_this": boolean | null,"picks_shown": number,"session_id": string,"swaps_applied": number,"swaps_reverted": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"stamps": {
                   Row: {
                     "dish_id": string,"eat_count": number,"first_eaten_at": string | null,"last_eaten_at": string | null,"user_id": string
                   }

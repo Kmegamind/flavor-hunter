@@ -4,12 +4,14 @@ import { applyBatch, type DimensionChange, type SwipeAction, type SwipeActionKin
 import { buildBatch } from "../../engine/swipe/batch";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import type { FlavourDimension, MealRole } from "../../engine/types";
+import type { PicksRefreshedChoice, PicksRefreshedView } from "../../features/swipe/refreshed/model";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import { recheckBatchCards } from "../eligibility/recheck";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { logEvent } from "../events/log-event";
 import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
+import { picksRefreshOf } from "./picks-refresh";
 import type { SignalInput } from "../signals/signals";
 
 /**
@@ -114,6 +116,11 @@ export interface SwipeDeps {
   newSeed?: () => string;
   /** Where a failed event write is reported; defaults to console.warn. */
   warn?: (message: string) => void;
+  /**
+   * Turns the user's My Taste tab badge on (AC-03-19; src/server/badge/my-taste-badge.ts) once a batch is applied.
+   * A failed write is reported through `warn` and never blocks Picks Refreshed.
+   */
+  setMyTasteBadge?: (userId: string) => Promise<void>;
 }
 
 export interface SwipeCard {
@@ -126,11 +133,13 @@ export interface SwipeCard {
   readonly action: SwipeActionKind | null;
 }
 
-export interface PicksRefresh {
+/**
+ * The applied batch's Picks Refreshed data. `steady`, `lines` and `band` are what the sheet shows (issue #82,
+ * ./picks-refresh.ts): steady when none of the six My Taste bands moved meaningfully (AC-03-18).
+ */
+export interface PicksRefresh extends PicksRefreshedView {
   readonly snapshotId: string;
-  /** True when no band moved meaningfully: "Your taste is steady." (AC-03-18). */
-  readonly steady: boolean;
-  /** Biggest change first, for the change-line templates. */
+  /** Every weighted dimension the engine moved, biggest change first (may include dimensions My Taste does not show). */
   readonly changedDims: readonly {
     readonly dimension: FlavourDimension;
     readonly direction: DimensionChange["direction"];
@@ -315,15 +324,47 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     catalog.engineVersion,
   );
 
+  // Picks Refreshed (issue #82): the sheet's words, the My Taste badge (AC-03-19) and `picks_refreshed_shown`.
+  const sheet = picksRefreshOf(result.before, result.profile);
+  if (deps.setMyTasteBadge) {
+    try {
+      await deps.setMyTasteBadge(ctx.userId);
+    } catch (error) {
+      const warn = deps.warn ?? ((m: string) => console.warn(m));
+      warn(`the My Taste badge was not set: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  await track(
+    deps,
+    ctx.userId,
+    "picks_refreshed_shown",
+    { batch_id: open.batch.id, n_changed_dims: sheet.changedDimensions.length, steady: sheet.steady },
+    catalog.engineVersion,
+  );
+
   return {
     kind: "applied",
     batchId: open.batch.id,
     refresh: {
       snapshotId,
-      steady: result.steady,
+      steady: sheet.steady,
+      lines: sheet.lines,
+      band: sheet.band,
       changedDims: result.changedDims.map((c) => ({ dimension: c.dimension, direction: c.direction, shift: c.shift })),
     },
   };
+}
+
+/**
+ * The user's answer to the Picks Refreshed sheet (issue #82), logged as `picks_refreshed_choice`: "See new picks",
+ * "Keep swiping", or the sheet dismissed (which also starts the next batch, DESIGN 6.6 step 5).
+ */
+export async function recordPicksRefreshedChoice(
+  deps: SwipeDeps,
+  input: { readonly choice: PicksRefreshedChoice },
+): Promise<void> {
+  const ctx = await context(deps);
+  await track(deps, ctx.userId, "picks_refreshed_choice", { choice: input.choice });
 }
 
 /** Builds and stores a new batch from the user's eligible dishes (AC-03-01..04). */
