@@ -13,7 +13,7 @@ export default function EmailSignInPage() {
     <main className="mx-auto flex w-full max-w-readable flex-1 flex-col px-margin">
       {/* Navigation bar with inline title; the UI kit's navigation bar (#35) replaces it. */}
       <header className="mb-4 grid h-navbar grid-cols-3 items-center">
-        <Link href="/welcome" className="justify-self-start text-body text-tint">
+        <Link href="/welcome" className="flex min-h-touch min-w-touch items-center justify-self-start text-body text-tint">
           Back
         </Link>
         <h1 className="justify-self-center text-headline text-label">Sign in</h1>

@@ -1,0 +1,5 @@
+dim_a,dim_b,n_dishes,owner_rho,owner_rho_ci_low,owner_rho_ci_high,llm_rho,llm_rho_ci_low,llm_rho_ci_high,owner_minus_llm,owner_minus_llm_ci_low,owner_minus_llm_ci_high
+umami,funky_ferment,37,0.6342,0.3303,0.8455,0.6335,0.3459,0.8275,0.0007,-0.1743,0.1926
+umami,salty,37,0.7421,0.5168,0.8952,0.7169,0.4668,0.8757,0.0252,-0.1747,0.2391
+funky_ferment,salty,37,0.6114,0.277,0.8459,0.7033,0.4179,0.8833,-0.0919,-0.2576,0.051
+chili_heat,allium_pungent,35,0.5784,0.2359,0.8272,0.6545,0.3488,0.8666,-0.0762,-0.3635,0.1893

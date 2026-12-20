@@ -465,7 +465,7 @@ function StepperButton({
       onClick={() => {
         if (!disabled) onClick();
       }}
-      className="flex h-control w-touch items-center justify-center text-body text-label active:opacity-70 aria-disabled:text-label-secondary"
+      className="relative flex h-control w-touch items-center justify-center text-body text-label active:opacity-70 aria-disabled:text-label-secondary before:absolute before:top-1/2 before:left-0 before:h-touch before:w-full before:-translate-y-1/2 before:content-['']"
     >
       {children}
     </button>
