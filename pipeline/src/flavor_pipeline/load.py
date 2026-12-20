@@ -17,7 +17,7 @@ import psycopg
 from psycopg import sql
 
 from flavor_pipeline import lexicon as lx
-from flavor_pipeline import native_draft, search_names
+from flavor_pipeline import native_draft, origins, search_names
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS
 from flavor_pipeline.match import native as wd_native
@@ -59,6 +59,7 @@ TABLES: tuple[Table, ...] = (
     Table("native_name_drafts", OUT["native_name_drafts"], tuple(native_draft.DRAFT_COLUMNS)),
     Table("search_name_forms", OUT["search_name_forms"], tuple(search_names.FORM_COLUMNS)),
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
+    Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
 )
 LEXICON_TABLE = "ingredient_lexicon"
 LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")

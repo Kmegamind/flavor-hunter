@@ -1,0 +1,6 @@
+dish_id,source,origin_kind,inspired_by,origin_story,origin_blurb,version,model,prompt_version
+T-1/ref,llm_draft,traditional,[],Rice cakes filled with sweet bean paste have been sold at confectioners for centuries.,,origin-v1,deepseek-flash,origin-v1
+T-10/ref,llm_draft,modern,[],Dense chocolate squares first appeared in cookbooks around 1900.,A 1900s cookbook bake: dense chocolate squares with a crackly top.,origin-v1,deepseek-flash,origin-v1
+T-3/ref,llm_draft,fusion,"[""KR""]",A boat-shaped flatbread topped with a chili paste from another kitchen.,Boat-shaped flatbread with a chili-paste topping.,origin-v1,deepseek-flash,origin-v1
+T-6/ref,curated,shared,"[""CN"", ""TR""]",,,fixture-v1,,
+T-6/ref,llm_draft,modern,[],Rice cooked with carrots and meat in one pot.,One-pot rice with carrots and meat.,origin-v1,deepseek-flash,origin-v1

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flavor_pipeline import countries, native_draft, search_names
+from flavor_pipeline import countries, native_draft, origin_draft, origins, search_names
 from flavor_pipeline.config import Config
 from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
@@ -42,6 +42,7 @@ OUT = {
     "native_name_drafts": "native_name_drafts.csv",
     "search_name_forms": "search_name_forms.csv",
     "dietary_llm_labels": "dietary_llm_labels.csv",
+    "dish_origins": "dish_origins.csv",
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -80,8 +81,11 @@ def fetch_failures(manifests: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[str, Any]],
-                         wd_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(country dimension, raw label -> code map with row counts) for review and for phase 2."""
+                         wd_rows: list[dict[str, Any]], extra_codes: frozenset[str] = frozenset()
+                         ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(country dimension, raw label -> code map with row counts) for review and for phase 2.
+
+    `extra_codes`: other places a dish refers to (the inspired-by places of #210), so each is a places row too."""
     use: dict[str, Counter[str]] = {"catalog": Counter(), "worldcuisines": Counter(), "wikidata": Counter()}
     for r in catalog_rows:
         if r["country_code"]:
@@ -89,7 +93,7 @@ def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[
     for name, rows in (("worldcuisines", wc_rows), ("wikidata", wd_rows)):
         for r in rows:
             use[name].update(r["country_codes"])
-    codes = sorted(set().union(*use.values()))
+    codes = sorted(set().union(*use.values(), extra_codes))
     dim = [{"iso2": c, "display_name": countries.display_name(c), "n_catalog": use["catalog"][c],
             "n_worldcuisines": use["worldcuisines"][c], "n_wikidata": use["wikidata"][c]} for c in codes]
     labels: Counter[tuple[str, str]] = Counter()
@@ -138,6 +142,15 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     cat_rows, cat_rejects, items = st_catalog.stage(raw_catalog, co_by_id)
     report.add(*items)
 
+    # ---- dish origins (#210): the reviewed seed moves a dish to the place it was created (dish id unchanged)
+    origins_seed_path = cfg.catalog_csv.parent / origins.SEED_FILE
+    origins_seed = origins.load_seed(origins_seed_path)
+    if origins_seed_path.exists():
+        report.inputs["dish_origins_csv"] = {"path": str(origins_seed_path), "rows": len(origins_seed),
+                                             "sha256": sha256_file(origins_seed_path)}
+    cat_rows, step = origins.apply_seed(cat_rows, origins_seed)
+    report.add(step)
+
     wc_json = cfg.worldcuisines_dir / wc_fetch.JSON_FILE
     if not wc_json.exists():
         raise FileNotFoundError(f"{wc_json} missing: run without --offline first")
@@ -173,11 +186,18 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     dietary_label_rows, steps = llm_dietary.gate(cfg.external_dir / llm_dietary.LABEL_DIR)
     report.add(*steps)
 
+    # ---- dish origins (#210): seed rows, plus LLM drafts only behind their spot-check gate
+    origin_draft_rows, step = origin_draft.gate(cfg.external_dir / origin_draft.DRAFT_DIR)
+    report.add(step)
+    origin_rows, step = origins.stage_origins(cat_rows, origins_seed, origin_draft_rows)
+    report.add(step)
+
     # ---- external matching (candidates only; never changes a catalog value)
     match_rows, step = build_candidates(cat_rows, wd_rows, wc_rows)
     report.add(step)
 
-    dim, lab_map = build_country_tables(cat_rows, wc_rows, wd_rows)
+    dim, lab_map = build_country_tables(cat_rows, wc_rows, wd_rows,
+                                        frozenset(origins.inspired_by_codes(origin_rows)))
     kinds = Counter(r["kind"] for r in lab_map)
     report.add(Step("places", "map_country_labels", len(lab_map), kinds["country"],
                     dropped={k: n for k, n in kinds.items() if k != "country"},
@@ -202,6 +222,7 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["native_name_drafts"]: (draft_rows, native_draft.DRAFT_COLUMNS),
         OUT["search_name_forms"]: (form_rows, search_names.FORM_COLUMNS),
         OUT["dietary_llm_labels"]: (dietary_label_rows, llm_dietary.LOAD_COLUMNS),
+        OUT["dish_origins"]: (origin_rows, origins.STAGING_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)

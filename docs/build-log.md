@@ -1426,3 +1426,37 @@ Delivered the learning loop, a fail-closed recipe checker, an idempotent meal lo
 harness in 3 wave PRs and 3 owner-reviewed safety PRs, and brought the live database level with `main`.
 
 **Evidence:** [`sprints/sprint-5-retro.md`](sprints/sprint-5-retro.md), PRs #190, #194, #196–#202.
+
+## 44 · 2026-12-20 · How does a card explain a dish that was born far from its cuisine?
+Area: data engineering, product
+
+**Q: What was the situation?**
+37 dishes (Chinese-American, British-Indian, Korean-Mexican and others) sat in a catch-all cuisine region,
+"Diaspora & fusion"; one of them had no place at all, and no dish said whether it was traditional or a newer blend.
+
+**Q: What problems did it raise?**
+A place line alone mislabels a fusion dish, and an origin story is the riskiest generated text on a card: origins
+are often contested and can touch national identity.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The owner chose one extra word on the place line ("Fusion") plus a one-line blurb that carries the story, with an
+Origin block in the detail sheet. The data comes from two sources: a small reviewed seed that moves each of the 37
+dishes to the place it was created (dish ids unchanged, so favourites and stamps keep working) and fixes its kind,
+and a one-time LLM draft for every dish's story and blurb behind a 100-row owner spot check. A contested origin is
+`shared` ("Eaten across ...") and never picks a winner. dbt tests and table checks enforce the rules between kind,
+places and text.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dishes with an origin kind | 0 | 37 from the seed (26 diaspora, 4 fusion, 4 modern, 3 shared); the rest wait for the owner's draft run |
+| Dishes with no place | 7 | 6 |
+| Origin rules enforced as error-severity tests | 0 | 7 (one singular dbt test with 7 rules, plus accepted values and place references), 7 broken fixtures + 1 allowed |
+| dbt build on the seed catalog (offline, throwaway Postgres) | — | PASS=448, WARN=5, ERROR=0, published to the app tables |
+
+**Q: How would I describe it in one line?**
+Added origin kinds, inspired-by places and gated origin stories to the dish catalog, so fusion and diaspora dishes
+are explained in one word without ever taking a side on a contested origin.
+
+**Evidence:** #210; `pipeline/src/flavor_pipeline/origins.py`, `origin_draft.py`,
+`supabase/migrations/20261220130000_dish_origins.sql`, `data/seed/catalog/dish_origins.csv`.

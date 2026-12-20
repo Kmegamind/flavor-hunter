@@ -26,6 +26,7 @@ def repo(tmp_path: Path) -> Path:
     ext = tmp_path / "data" / "external"
     shutil.copytree(FIXTURES / "worldcuisines", ext / "worldcuisines")
     shutil.copytree(FIXTURES / "wikidata", ext / "wikidata")
+    shutil.copytree(FIXTURES / "llm_origins", ext / "llm_origins")  # #210: approved origin drafts
     (tmp_path / "pipeline").mkdir()
     (tmp_path / "pipeline" / "config.toml").write_text(
         "[catalog]\n"

@@ -327,6 +327,11 @@ const DISH_COLUMNS = [
   "make_time_min",
   "home_make_difficulty",
   "eat_out_us",
+  // dish origins, issue 210 (migration 20261220130000_dish_origins.sql)
+  "origin_kind",
+  "inspired_by",
+  "origin_story",
+  "origin_blurb",
   "dish_dietary(rule,status)",
 ].join(",");
 

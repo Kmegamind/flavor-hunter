@@ -44,6 +44,7 @@ screen names a place the same way.
 
 **Place names and counting**
 
+- AC-06-17: Given Eat this on any dish, then the stamp counts only for the dish's own place (`country_code`), whatever its origin kind; the places in `inspired_by` never receive a stamp or count toward places or level. A `shared` dish stamps the place the catalog files it under (its `country_code`, which is always one of its `inspired_by` places), or follows AC-06-11 when it has none.
 - AC-06-12: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): the ISO 3166 English short name, or the override kept as data in `data/seed/places/place_overrides.csv`. The mark before it is the table's flag, or the neutral location icon when the table gives the place no flag. No screen builds its own place name or flag.
 - AC-06-13: Given counting places, then each ISO code counts once, as its own place, matching how it appears in the Passport.
 - AC-06-14: Given the user's level, then it is computed from the number of stamped places: Level 1 Homebody (0), 2 Taster (2), 3 Explorer (4), 4 Wanderer (7), 5 Navigator (11), 6 Cartographer (16); the progress caption names the next level and how many places are missing. (Q8)

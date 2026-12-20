@@ -124,6 +124,31 @@ A JSON object extracted from our prototype app. The pipeline reads only `dishes[
 | `priors` | region → per-dimension prior parameters used by the prototype for cold-start taste profiles |
 | `stats` | per dimension, [mean, standard deviation] over the catalog |
 
+## `dish_origins.csv` (#210)
+
+Reviewed origin data for dishes whose catalog placement did not say where they were created. Today it holds the
+37 dishes of the former "Diaspora & fusion" cuisine region; each row gives the place where the dish was created
+(or, for `shared`, keeps the catalog place and lists every place it is eaten across). `dishes.csv` is not edited:
+the pipeline reads this file next to it, sets the dish's `country_code` (and `subregion`, when given) with
+`country_source = dish_origins`, and loads the kind and places into `raw.dish_origins` (source `curated`). Dish ids
+never change, so favourites, meal logs and stamps keep pointing at the same dish.
+
+| Column | Meaning |
+|---|---|
+| `dish_id` | A catalog dish id |
+| `place_code` | ISO 3166 alpha-2 code of the place where the dish was created; empty = keep the catalog place |
+| `subregion` | Finer place (city) to show, or `National`; empty = keep the catalog value |
+| `origin_kind` | `traditional`, `fusion`, `diaspora`, `modern` or `shared` |
+| `inspired_by` | Place codes separated by `;`: the places whose cooking the dish draws on; for `shared`, the places it is eaten across (at least 2, including `place_code`). Empty when no single place can be named |
+| `source` | Always `curated` |
+| `version` | Date of the reviewed edit |
+| `note` | Why a row is `shared` or names no place |
+
+Rows carry no story or blurb: those come from the one-time LLM draft (`flavor_pipeline/origin_draft.py`) after the
+owner's spot check, with the kind and places of this file fixed in the prompt. The 2026-12-20 rows were drafted by
+an AI coding agent from the catalog's `subregion` notes and are pending the owner's review. Where more than one place
+or community is credited with a dish, the row is `shared` or names no inspiration; it never picks one.
+
 ## Provenance
 
 - Drafted by a large language model in 22 regional batches, then recalibrated (label version `v2.0.2-draft`);

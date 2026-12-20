@@ -1,0 +1,34 @@
+version: 2
+
+# Dish origins (#210, docs/features/11-data-model.md AC-11-36). Provenance stays here: the mart carries only the
+# four contract columns (origin_kind, inspired_by, origin_story, origin_blurb).
+
+models:
+  - name: int_dish_origins
+    description: >
+      One row per dish that has an origin row: kind and inspired-by places from the reviewed seed when it has the
+      dish, else from the approved LLM draft; story and blurb from the draft only when its kind is the final kind.
+      `kind_source` / `kind_version` and `text_source` / `text_version` say where each part came from.
+    config:
+      schema: intermediate
+      materialized: table
+    columns:
+      - name: dish_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: origin_kind
+        data_tests: [not_null]
+      - name: inspired_by
+        data_tests: [not_null]
+      - name: kind_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [curated, llm_draft]}
+      - name: text_source
+        data_tests:
+          - accepted_values:
+              arguments: {values: [llm_draft]}
