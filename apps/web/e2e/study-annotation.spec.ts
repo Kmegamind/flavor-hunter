@@ -1,27 +1,31 @@
 /**
- * Annotation mode of the study (issue #95, feature 11, AC-11-34): per dish the name, place and a neutral description,
- * a 0-10 control per dimension with its definition and two anchors, serving temperature as 5 choices, how sure 1-3
- * and a note; the order differs per rater; answers save and the session resumes; no catalog (LLM) value is in the DOM.
+ * Annotation mode of the study (feature 11, AC-11-34), band-and-rank method (owner decision 2026-12-20): the rater
+ * marks the study dishes they have not eaten once, then answers one dimension per screen: bands (with the rubric
+ * anchors), the order inside a band with Move up / Move down (keyboard only here), how sure and a note. The dish
+ * order differs per rater; answers save per dimension and the session resumes; no catalog (LLM) value is in the DOM.
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`). Without a
  * stack the tests are skipped, unless FH_REQUIRE_SUPABASE_TESTS=1 (CI). The annotation dishes are added to the
  * catalog by the global setup (e2e/study-annotation-seed.ts). Raters are inserted with the sentinel consent time
  * CONSENT_SENTINEL, which e2e/study-consent.spec.ts leaves out of its row counts, as the specs run in parallel.
  */
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import pg from "pg";
 
-import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
 import { annotationOrder } from "../src/features/study/annotation/order";
+import { BAND_RANK_DIMENSIONS } from "../src/features/study/annotation/band-rank";
 import { ANNOTATION_DIMENSIONS } from "../src/features/study/annotation/rubric";
+import { STUDY_SET } from "../src/features/study/annotation/study-set";
 import { LLM_VALUE } from "./study-annotation-seed";
 
 const DB_URL = process.env.FH_SUPABASE_DB_URL || "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const CONSENT_SENTINEL = "2001-01-01T00:00:00Z";
-const IDS = ANNOTATION_SET.map((d) => d.dishId);
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const IDS = STUDY_SET.map((d) => d.dishId);
 /** Two fixed study ids whose seeded orders start with different dishes (checked below). */
-const RATER_A = "a0000000-0000-4000-8000-00000000a951";
-const RATER_B = "b0000000-0000-4000-8000-00000000b951";
+const RATER_A = "a0000000-0000-4000-8000-00000000a952";
+const RATER_B = "b0000000-0000-4000-8000-00000000b952";
 
 function isLocal(url: string | undefined): boolean {
   try {
@@ -60,6 +64,14 @@ async function rater(page: Page, studyId: string): Promise<void> {
   });
   await page.context().addCookies([{ name: "fh_study", value: studyId, domain: "localhost", path: "/study" }]);
 }
+
+/** Taps the visible label of a band radio (the native input itself is visually hidden), as a rater does. */
+const choose = async (radio: Locator) => {
+  await radio.locator("xpath=..").click();
+  await expect(radio).toBeChecked();
+};
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const dishName = (dishId: string) =>
   withDb(async (db) => {
@@ -104,76 +116,191 @@ test.describe("study annotation mode (AC-11-34)", () => {
         const page = await context.newPage();
         await rater(page, id);
         await page.goto("/study/annotate");
-        await expect(page.getByText(`1 of ${IDS.length}`)).toBeVisible();
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText(await dishName(first));
-        await expect(page.getByText(ANNOTATION_SET.find((d) => d.dishId === first)!.description)).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which dishes have you not eaten?");
+        await expect(page.getByRole("checkbox")).toHaveCount(IDS.length);
+        await expect(page.getByRole("checkbox").first()).toContainText(await dishName(first));
+        await expect(page.getByText(STUDY_SET.find((d) => d.dishId === first)!.description)).toBeVisible();
         await context.close();
       }
     });
 
-    test("shows every control, saves the answers, resumes after a reload, and shows no LLM value", async ({ page }) => {
-      const studyId = "c0000000-0000-4000-8000-00000000c951";
+    test("eaten once, then two dimensions with bands, keyboard reorder, how sure; saves, resumes, no LLM value", async ({
+      page,
+    }) => {
+      const studyId = "c0000000-0000-4000-8000-00000000c952";
       await rater(page, studyId);
       try {
         const order = annotationOrder(studyId, IDS);
+        const [a, b, c] = await Promise.all(order.slice(0, 3).map(dishName));
         await page.goto("/study/annotate");
-        await expect(page.getByText(`1 of ${IDS.length}`)).toBeVisible();
-
-        // No catalog value anywhere in the page, including the data passed to client components.
         expect(await page.content()).not.toContain(String(LLM_VALUE));
 
-        await expect(page.getByRole("slider")).toHaveCount(ANNOTATION_DIMENSIONS.length);
-        const sweet = ANNOTATION_DIMENSIONS.find((d) => d.key === "sweet")!;
-        const group = page.getByRole("group", { name: sweet.label });
-        await expect(group.getByText(sweet.definition)).toBeVisible();
-        await expect(group.getByText(`${sweet.low.score}: ${sweet.low.example}`)).toBeVisible();
-        await expect(group.getByText(`${sweet.high.score}: ${sweet.high.example}`)).toBeVisible();
-        await expect(page.getByRole("radiogroup", { name: "Serving temperature" }).getByRole("radio")).toHaveCount(5);
-        await expect(page.getByRole("radiogroup", { name: "How sure are you?" }).getByRole("radio")).toHaveCount(3);
+        // The rater has eaten only the first three dishes of their order.
+        for (const id of order.slice(3)) {
+          await page.getByRole("checkbox", { name: new RegExp(escapeRe(await dishName(id))) }).click();
+        }
+        await page.getByRole("button", { name: "Continue" }).click();
 
-        // Sweet 5 -> 7 with the keyboard (an unset slider rests at 5); the other scales stay "can't judge".
-        const slider = page.getByRole("slider", { name: "Sweet" });
-        await slider.focus();
-        await slider.press("ArrowRight");
-        await slider.press("ArrowRight");
-        await expect(slider).toHaveAttribute("aria-valuetext", "7");
-        await page.getByRole("radio", { name: "Hot" }).check();
-        await page.getByRole("radio", { name: "Fairly sure" }).check();
-        await page.getByRole("textbox", { name: "Note (optional)" }).fill("Had it once.");
+        const sweet = ANNOTATION_DIMENSIONS[0];
+        await expect(page.getByText("1 of 17")).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(sweet.label);
+        await expect(page.getByText(sweet.definition)).toBeVisible();
+        await expect(page.getByRole("list", { name: "Bands" })).toContainText(`For example: ${sweet.low.example}`);
+        await expect(page.getByRole("radiogroup", { name: a })).toBeVisible();
+        await expect(page.getByRole("radiogroup")).toHaveCount(3);
+        expect(await page.content()).not.toContain(String(LLM_VALUE));
+
+        await choose(page.getByRole("radiogroup", { name: a }).getByRole("radio", { name: /^Strong/ }));
+        await choose(page.getByRole("radiogroup", { name: b }).getByRole("radio", { name: /^Strong/ }));
+        await choose(page.getByRole("radiogroup", { name: c }).getByRole("radio", { name: "Can't judge" }));
+        await page.getByRole("button", { name: "Next" }).click();
+
+        // Keyboard only: focus "Move b up" and press Enter; the focus stays on it.
+        await page.getByRole("button", { name: `Move ${b} up` }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("button", { name: `Move ${b} up` })).toBeFocused();
+        await expect(page.getByRole("list", { name: /^Strong/ }).getByRole("listitem").first()).toContainText(b);
+        await page.getByRole("radio", { name: "Fairly sure" }).click();
+        await page.getByRole("textbox", { name: "Note (optional)" }).fill("Close call.");
         await page.getByRole("button", { name: "Save and continue" }).click();
-        await expect(page.getByText(`2 of ${IDS.length}`)).toBeVisible();
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText(await dishName(order[1]));
+
+        const salty = ANNOTATION_DIMENSIONS[1];
+        await expect(page.getByText("2 of 17")).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(salty.label);
 
         await page.reload();
-        await expect(page.getByText(`2 of ${IDS.length}`)).toBeVisible();
-        await page.getByRole("button", { name: "I haven't eaten this" }).click();
-        await expect(page.getByText(`3 of ${IDS.length}`)).toBeVisible();
+        await expect(page.getByText("2 of 17")).toBeVisible();
+        for (const name of [a, b, c]) {
+          await choose(page.getByRole("radiogroup", { name }).getByRole("radio", { name: /^None/ }));
+        }
+        await page.getByRole("radio", { name: "Sure", exact: true }).click();
+        await page.getByRole("button", { name: "Save and continue" }).click();
+        await expect(page.getByText("3 of 17")).toBeVisible();
 
         const saved = await withDb(async (db) => ({
           dishes: (
             await db.query(
-              `select dish_id, eaten, sure, note, rubric_version from public.study_annotation_dishes
-               where study_id = $1 order by created_at`,
+              "select dish_id, eaten, method from public.study_band_rank_dishes where study_id = $1 order by dish_id",
               [studyId],
             )
           ).rows,
-          values: (
+          answers: (
             await db.query(
-              "select dish_id, dimension, value from public.study_annotations where study_id = $1 order by dimension",
+              `select dish_id, dimension, band, position, band_size, score from public.study_band_rank_answers
+               where study_id = $1 order by dimension desc, position nulls last, dish_id`,
+              [studyId],
+            )
+          ).rows,
+          dimensions: (
+            await db.query(
+              "select dimension, sure, note from public.study_band_rank_dimensions where study_id = $1 order by dimension desc",
               [studyId],
             )
           ).rows,
         }));
-        expect(saved.dishes).toEqual([
-          { dish_id: order[0], eaten: true, sure: 2, note: "Had it once.", rubric_version: "annotation-rubric-v1" },
-          { dish_id: order[1], eaten: false, sure: null, note: null, rubric_version: "annotation-rubric-v1" },
+        expect(saved.dishes).toEqual(
+          [...IDS].sort().map((id) => ({ dish_id: id, eaten: order.slice(0, 3).includes(id), method: "band-rank-v1" })),
+        );
+        expect(saved.answers).toEqual([
+          { dish_id: order[1], dimension: "sweet", band: "strong", position: 0, band_size: 2, score: 9 },
+          { dish_id: order[0], dimension: "sweet", band: "strong", position: 1, band_size: 2, score: 7 },
+          ...[...order.slice(0, 3)].sort().map((id) => ({
+            dish_id: id,
+            dimension: "salty",
+            band: "none",
+            position: null,
+            band_size: null,
+            score: 0,
+          })),
         ]);
-        expect(saved.values).toEqual([
-          { dish_id: order[0], dimension: "serving_temperature", value: 4 },
-          { dish_id: order[0], dimension: "sweet", value: 7 },
+        expect(saved.dimensions).toEqual([
+          { dimension: "sweet", sure: 2, note: "Close call." },
+          { dimension: "salty", sure: 3, note: null },
         ]);
       } finally {
         await withDb((db) => db.query("delete from public.study_participants where study_id = $1", [studyId]));
+      }
+    });
+
+    test.describe("light and dark", () => {
+      // Reference screenshots are 390 x 844 at 1x (DESIGN 10).
+      test.use({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 } });
+
+      for (const [colorScheme, studyId] of [
+        ["light", "d0000000-0000-4000-8000-00000000d952"],
+        ["dark", "e0000000-0000-4000-8000-00000000e952"],
+      ] as const) {
+        test(`${colorScheme}: eaten, bands, order, serving temperature and done; no axe violations`, async ({
+          page,
+        }, testInfo) => {
+          await rater(page, studyId);
+          try {
+            await page.emulateMedia({ colorScheme });
+            const shoot = async (name: string) => {
+              const shot = await page.screenshot({
+                path: testInfo.outputPath(`annotate-${name}-${colorScheme}.png`),
+                fullPage: true,
+              });
+              await testInfo.attach(`annotate-${name}-${colorScheme}`, { body: shot, contentType: "image/png" });
+            };
+            const axe = async () => {
+              const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+              expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+            };
+            const order = annotationOrder(studyId, IDS);
+            const names = await Promise.all(order.slice(0, 4).map(dishName));
+            const box = async (id: string) =>
+              page.getByRole("checkbox", { name: new RegExp(escapeRe(await dishName(id))) });
+
+            await page.goto("/study/annotate");
+            await (await box(order[5])).click();
+            await axe();
+            await shoot("eaten");
+            for (const id of order.slice(4)) {
+              const b = await box(id);
+              if ((await b.getAttribute("aria-checked")) !== "true") await b.click();
+            }
+            await page.getByRole("button", { name: "Continue" }).click();
+            await expect(page.getByText("1 of 17")).toBeVisible();
+
+            const band = (name: string, option: RegExp) =>
+              choose(page.getByRole("radiogroup", { name }).getByRole("radio", { name: option }));
+            await band(names[0], /^Strong/);
+            await band(names[1], /^Strong/);
+            await band(names[2], /^Clear/);
+            await axe();
+            await shoot("bands");
+            await band(names[3], /^Can't judge/);
+            await page.getByRole("button", { name: "Next" }).click();
+            await page.getByRole("radio", { name: "Fairly sure" }).click();
+            await axe();
+            await shoot("order");
+
+            // Jump to the last dimension: the first 16 are marked finished in the database.
+            await withDb((db) =>
+              db.query(
+                `insert into public.study_band_rank_dimensions (study_id, dimension, method, rubric_version)
+                 select $1, d, 'band-rank-v1', 'annotation-rubric-v1' from unnest($2::text[]) d`,
+                [studyId, BAND_RANK_DIMENSIONS.slice(0, -1)],
+              ),
+            );
+            await page.reload();
+            await expect(page.getByText("17 of 17")).toBeVisible();
+            await band(names[0], /^Hot/);
+            await band(names[1], /^Room temperature/);
+            await axe();
+            await shoot("temperature");
+            await band(names[2], /^Hot/);
+            await band(names[3], /^Can't judge/);
+            await page.getByRole("radio", { name: "Sure", exact: true }).click();
+            await page.getByRole("button", { name: "Save and continue" }).click();
+            await expect(page.getByText("Thank you!")).toBeVisible();
+            await axe();
+            await shoot("done");
+          } finally {
+            await withDb((db) => db.query("delete from public.study_participants where study_id = $1", [studyId]));
+          }
+        });
       }
     });
   });
