@@ -237,14 +237,14 @@ isOneToOne: false
                   ]
                 },"meal_logs": {
                   Row: {
-                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"source": string,"undone_at": string | null,"user_id": string
+                    "dish_id": string,"eaten_at": string,"feedback_state": string,"id": string,"idempotency_key": string | null,"source": string,"undone_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source": string,"undone_at"?: string | null,"user_id": string
+                    "dish_id": string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source": string,"undone_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"source"?: string,"undone_at"?: string | null,"user_id"?: string
+                    "dish_id"?: string,"eaten_at"?: string,"feedback_state"?: string,"id"?: string,"idempotency_key"?: string | null,"source"?: string,"undone_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     

@@ -192,7 +192,7 @@ describe("the full Passport (AC-06-09, AC-06-10, AC-06-11)", () => {
     const sheet = screen.getByRole("dialog", { name: "Want Dish" });
     fireEvent.click(within(sheet).getByRole("button", { name: "Eat this" }));
     await act(async () => {});
-    expect(fake.eaten).toEqual([{ dishId: "W1/ref", source: "want_to_try" }]);
+    expect(fake.eaten).toEqual([{ dishId: "W1/ref", source: "want_to_try", idempotencyKey: expect.any(String) }]);
   });
 
   it("has no Want to try section when there are none", async () => {
