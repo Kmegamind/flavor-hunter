@@ -394,6 +394,11 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, text: "Crisp and bright. We're still learning your taste." }),
     patch: { text: "Changed by another user" },
   },
+  // Issue #101: Recipe screen ticks and servings per dish per day (AC-08-18, AC-08-19).
+  "public.recipe_state": {
+    row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, day: "2026-12-20", servings: 2, ticks: ["i:0", "s:1"] }),
+    patch: { servings: 4 },
+  },
 };
 
 /** Insert a row as the `postgres` role (bypasses RLS). */
