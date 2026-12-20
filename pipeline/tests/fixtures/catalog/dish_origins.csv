@@ -1,0 +1,2 @@
+dish_id,place_code,subregion,origin_kind,inspired_by,source,version,note
+T-6/ref,,Testtown,shared,CN;TR,curated,fixture-v1,fixture: no single place; the draft's other kind is ignored

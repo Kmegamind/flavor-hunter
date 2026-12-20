@@ -1,0 +1,6 @@
+[
+ {"dish_id": "T-1/ref", "source": "llm_draft", "origin_kind": "traditional", "inspired_by": [], "origin_story": "Rice cakes filled with sweet bean paste have been sold at confectioners for centuries.", "origin_blurb": null, "model": "deepseek-flash", "prompt_version": "origin-v1"},
+ {"dish_id": "T-10/ref", "source": "llm_draft", "origin_kind": "modern", "inspired_by": [], "origin_story": "Dense chocolate squares first appeared in cookbooks around 1900.", "origin_blurb": "A 1900s cookbook bake: dense chocolate squares with a crackly top.", "model": "deepseek-flash", "prompt_version": "origin-v1"},
+ {"dish_id": "T-3/ref", "source": "llm_draft", "origin_kind": "fusion", "inspired_by": ["KR"], "origin_story": "A boat-shaped flatbread topped with a chili paste from another kitchen.", "origin_blurb": "Boat-shaped flatbread with a chili-paste topping.", "model": "deepseek-flash", "prompt_version": "origin-v1"},
+ {"dish_id": "T-6/ref", "source": "llm_draft", "origin_kind": "modern", "inspired_by": [], "origin_story": "Rice cooked with carrots and meat in one pot.", "origin_blurb": "One-pot rice with carrots and meat.", "model": "deepseek-flash", "prompt_version": "origin-v1"}
+]

@@ -118,3 +118,19 @@ def test_every_dish_has_its_english_search_name(marts_db):
     url, _ = marts_db
     n = _one(url, "select count(*) from raw.catalog_dishes")
     assert _one(url, "select count(*) from marts.dish_search_names where kind = 'english'") == n
+
+
+def test_dim_dish_carries_merged_origins_seed_first(marts_db):
+    """#210 (AC-11-35, AC-11-36): the seed's kind and places win; a draft's text is used only when its kind agrees;
+    dishes without any origin row stay unlabelled (null kind, no places, no text)."""
+    url, _ = marts_db
+    with psycopg.connect(url) as c:
+        rows = {r[0]: r[1:] for r in c.execute(
+            """select dish_id, country_code, origin_kind, inspired_by, origin_story is not null,
+                      origin_blurb is not null
+                 from marts.dim_dish where dish_id in ('T-1/ref', 'T-2/ref', 'T-3/ref', 'T-6/ref', 'T-10/ref')""")}
+    assert rows["T-6/ref"] == (None, "shared", ["CN", "TR"], False, False)  # seed wins; the draft said modern
+    assert rows["T-3/ref"] == ("TR", "fusion", ["KR"], True, True)
+    assert rows["T-1/ref"] == ("JP", "traditional", [], True, False)
+    assert rows["T-10/ref"] == ("US", "modern", [], True, True)
+    assert rows["T-2/ref"] == ("HK", None, [], False, False)

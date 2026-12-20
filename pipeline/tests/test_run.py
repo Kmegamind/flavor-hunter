@@ -215,3 +215,30 @@ def test_cli_all_stops_before_the_database_when_staging_is_incomplete(repo, fixt
     code = cli.main(_cli_args("all", repo, fixtures, "--database-url", "postgresql://nobody@127.0.0.1:1/none"))
     assert code == 1
     assert "== 2/4 migrate" not in capsys.readouterr().out
+
+
+def test_run_applies_the_origins_seed_and_loads_approved_origin_drafts(repo):
+    """#210: the seed moves a dish to the place it was created (same dish id) and fixes its kind; drafts load only
+    behind their spot check; every inspired-by place becomes a row of the countries table."""
+    cfg = load_config(env={}, config_file=repo / "pipeline" / "config.toml")
+    rep = run(cfg, offline=True)
+    cat = {r["dish_id"]: r for r in _read(cfg.staging_dir / OUT["catalog"])}
+    # no place_code in the seed row: the catalog place (none) stays; the subregion is the seed's
+    assert (cat["T-6/ref"]["country_code"], cat["T-6/ref"]["subregion"]) == ("", "Testtown")
+    rows = _read(cfg.staging_dir / OUT["dish_origins"])
+    got = {(r["dish_id"], r["source"]): (r["origin_kind"], json.loads(r["inspired_by"])) for r in rows}
+    assert got[("T-6/ref", "curated")] == ("shared", ["CN", "TR"])
+    assert got[("T-6/ref", "llm_draft")] == ("modern", [])  # kept in raw; dbt uses its text only if kinds agree
+    assert got[("T-3/ref", "llm_draft")] == ("fusion", ["KR"])
+    assert got[("T-1/ref", "llm_draft")] == ("traditional", [])
+    assert "KR" in {r["iso2"] for r in _read(cfg.staging_dir / OUT["countries"])}
+    steps = {(s.source, s.step): s for s in rep.steps}
+    assert steps[("llm_draft", "origin_draft_gate")].notes["status"] == "approved"
+
+
+def test_run_loads_no_origin_drafts_without_the_spot_check(repo):
+    (repo / "data" / "external" / "llm_origins" / "spot_check.csv").unlink()
+    cfg = load_config(env={}, config_file=repo / "pipeline" / "config.toml")
+    run(cfg, offline=True)
+    sources = {r["source"] for r in _read(cfg.staging_dir / OUT["dish_origins"])}
+    assert sources == {"curated"}

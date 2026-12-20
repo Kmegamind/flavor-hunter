@@ -1,6 +1,7 @@
 -- One row per catalog dish: the table the app loads as `dishes` (column contract: README.md in this folder).
 -- Catalog values come from staging unchanged; derived attributes from int_dish_derived_attributes (#17);
--- native-name candidates from int_dish_native_name_candidates (#15). Dietary statuses: dish_dietary.
+-- native-name candidates from int_dish_native_name_candidates (#15); origin kind, inspired-by places, story and
+-- blurb from int_dish_origins (#210; null kind = not yet labelled). Dietary statuses: dish_dietary.
 --
 -- course_group re-derives the v2.0.2 migration `derive_course_group` (never run on a live database) as a tested
 -- model: sweet food is compared only with sweet food, so the sweet-vs-savoury gap does not swamp every other
@@ -73,7 +74,12 @@ select
     a.eat_out_us,
     a.eat_out_us_source,
     a.eat_out_us_version,
-    coalesce(n.native_name_candidates, '[]'::jsonb) as native_name_candidates
+    coalesce(n.native_name_candidates, '[]'::jsonb) as native_name_candidates,
+    o.origin_kind,
+    coalesce(o.inspired_by, '{}'::text[]) as inspired_by,
+    o.origin_story,
+    o.origin_blurb
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id
+left join {{ ref('int_dish_origins') }} as o on o.dish_id = c.dish_id

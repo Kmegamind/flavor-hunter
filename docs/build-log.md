@@ -1460,6 +1460,24 @@ anchors as examples, then order inside each band; the 0–10 score follows from 
 judgements are more reliable, and unlike best–worst scaling it gives absolute scores directly. The sample shrinks
 to 20, picked from the 40 by a rule pre-registered before it was run: an exact integer program over catalog and
 LLM data only (never the owner's ratings), seeded tie-break. The owner's 0–10 scores stay as a method baseline.
+## 46 · 2026-12-20 · How does a card explain a dish that was born far from its cuisine?
+Area: data engineering, product
+
+**Q: What was the situation?**
+37 dishes (Chinese-American, British-Indian, Korean-Mexican and others) sat in a catch-all cuisine region,
+"Diaspora & fusion"; one of them had no place at all, and no dish said whether it was traditional or a newer blend.
+
+**Q: What problems did it raise?**
+A place line alone mislabels a fusion dish, and an origin story is the riskiest generated text on a card: origins
+are often contested and can touch national identity.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The owner chose one extra word on the place line ("Fusion") plus a one-line blurb that carries the story, with an
+Origin block in the detail sheet. The data comes from two sources: a small reviewed seed that moves each of the 37
+dishes to the place it was created (dish ids unchanged, so favourites and stamps keep working) and fixes its kind,
+and a one-time LLM draft for every dish's story and blurb behind a 100-row owner spot check. A contested origin is
+`shared` ("Eaten across ...") and never picks a winner. dbt tests and table checks enforce the rules between kind,
+places and text.
 
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
@@ -1487,3 +1505,14 @@ Redesigned a human labelling study from absolute ratings to band-then-rank compa
 deterministic, constraint-optimal 20-item sample (integer programming), stating the power cost up front.
 
 **Evidence:** `docs/research/2026-12-20-annotation-v2-protocol.md`, `analysis/annotation_v2/`.
+| Dishes with an origin kind | 0 | 37 from the seed (26 diaspora, 4 fusion, 4 modern, 3 shared); the rest wait for the owner's draft run |
+| Dishes with no place | 7 | 6 |
+| Origin rules enforced as error-severity tests | 0 | 7 (one singular dbt test with 7 rules, plus accepted values and place references), 7 broken fixtures + 1 allowed |
+| dbt build on the seed catalog (offline, throwaway Postgres) | — | PASS=448, WARN=5, ERROR=0, published to the app tables |
+
+**Q: How would I describe it in one line?**
+Added origin kinds, inspired-by places and gated origin stories to the dish catalog, so fusion and diaspora dishes
+are explained in one word without ever taking a side on a contested origin.
+
+**Evidence:** #210; `pipeline/src/flavor_pipeline/origins.py`, `origin_draft.py`,
+`supabase/migrations/20261220130000_dish_origins.sql`, `data/seed/catalog/dish_origins.csv`.

@@ -1,0 +1,38 @@
+dish_id,place_code,subregion,origin_kind,inspired_by,source,version,note
+OD-DI-001/ref,GB,Birmingham,diaspora,IN;BD,curated,2026-12-20,
+OD-DI-002/ref,GB,National,shared,GB;IN,curated,2026-12-20,more than one place is credited with it
+OD-DI-003/ref,GB,Birmingham,diaspora,PK,curated,2026-12-20,
+OD-DI-004/ref,GB,National,diaspora,IN;BD,curated,2026-12-20,
+OD-DI-005/ref,GB,National,diaspora,IN,curated,2026-12-20,
+OD-DI-006/ref,US,New York,diaspora,CN;TW,curated,2026-12-20,
+OD-DI-007/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-008/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-009/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-010/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-011/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-012/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-013/ref,GB,National,shared,AU;CA;GB,curated,2026-12-20,no single place of creation
+OD-DI-014/ref,HK,National,modern,,curated,2026-12-20,had no catalog place
+OD-DI-015/ref,US,National,shared,CA;JP;US,curated,2026-12-20,more than one place is credited with it
+OD-DI-016/ref,US,Los Angeles,diaspora,JP,curated,2026-12-20,
+OD-DI-017/ref,US,San Francisco,fusion,JP;MX,curated,2026-12-20,
+OD-DI-018/ref,US,National,diaspora,IT,curated,2026-12-20,
+OD-DI-019/ref,US,National,diaspora,IT,curated,2026-12-20,
+OD-DI-020/ref,US,National,diaspora,IT,curated,2026-12-20,
+OD-DI-021/ref,US,National,diaspora,IT,curated,2026-12-20,
+OD-DI-022/ref,US,National,diaspora,IE,curated,2026-12-20,
+OD-DI-023/ref,US,National,diaspora,,curated,2026-12-20,the community's cooking is not one place
+OD-DI-024/ref,US,National,diaspora,,curated,2026-12-20,the community's cooking is not one place
+OD-DI-025/ref,US,Los Angeles,fusion,KR;MX,curated,2026-12-20,
+OD-DI-026/ref,PE,Lima,diaspora,CN,curated,2026-12-20,
+OD-DI-027/ref,US,National,fusion,VN,curated,2026-12-20,more than one city is credited with it
+OD-DI-028/ref,AU,National,diaspora,LB;TR,curated,2026-12-20,
+OD-DI-029/ref,MX,Puebla,diaspora,IQ;LB,curated,2026-12-20,
+OD-DI-030/ref,US,National,fusion,KR;MX,curated,2026-12-20,
+OD-DI-031/ref,GB,London,modern,IN,curated,2026-12-20,
+OD-DI-032/ref,US,National,modern,CN,curated,2026-12-20,
+OD-DI-033/ref,US,National,diaspora,CN,curated,2026-12-20,
+OD-DI-034/ref,US,California,diaspora,,curated,2026-12-20,more than one community is credited with it
+OD-DI-035/ref,GB,Liverpool,diaspora,CN,curated,2026-12-20,
+OD-DI-036/ref,GB,National,diaspora,IN,curated,2026-12-20,
+OD-DI-037/ref,GB,National,modern,,curated,2026-12-20,

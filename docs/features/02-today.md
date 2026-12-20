@@ -53,6 +53,8 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 - AC-02-14: Given a card, then it shows in this order: image tile, flag + place (screen reader: "Origin: {place}"), at most one context tag (priority: Taste of home → You loved this → New for you), dish name, native-script name when known (with `lang` set), one-line description, meta line, "Why this", up to 3 flavour rows with notes ("just right", "bolder than usual"), diet tags (symbol + word), safety notes, Eat this, Recipe, overflow (⋯), and swaps.
 - AC-02-15: Given a Cook at home card, then the meta line shows time and difficulty ("35 min · Easy") when practicality data exists, else "{n} key ingredients · Easy / Some effort / A project".
 - AC-02-16: Given an Eat out card, then the meta line shows "Easy to find", "Findable" or "Harder to find" from the dish-level US availability field; when that field is empty the line is omitted. No distance, price, open status or "Find a spot" appears. (Q4)
+- AC-02-33: Given a dish whose catalog `origin_kind` (11, AC-11-35) is `fusion`, `diaspora` or `modern`, then the card's place line adds one word after the place: "{flag} {place} · {subregion} · Fusion" (or "Diaspora", "Modern"); the screen reader reads "Origin: {place}, {kind}". Given `shared`, then the place line reads "Eaten across {place}, {place}…" with the `inspired_by` places (display names from the places table, AC-06-12) and names no single origin. Given `traditional` or no kind, then the place line is unchanged. No card names an inspired-by place as the dish's origin.
+- AC-02-34: Given a dish with a catalog `origin_blurb`, then that line is the card's one-line description, ahead of any AI or template description; given none, the card keeps its usual description. The blurb is catalog data, so it shows at once and never waits for AI.
 - AC-02-17: Given a "New for you" tag, then it appears only on dishes from a cuisine region the user has not eaten, loved, liked or set as home.
 
 **Why this**
@@ -96,7 +98,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 ## Data dependencies
 
-- Catalog: `dish_id`, concept and link ids, name, native name + language, description, country code, region, meal role, 17-dim vector (only dims that passed the gate carry weight, 11), dietary statuses, flavour grammar (ingredients, optional flags), hidden-ingredient risks, practicality fields `make_time_min`, `home_make_difficulty` (0–3), `eat_out_us` (1–5) once labelled (11).
+- Catalog: `dish_id`, concept and link ids, name, native name + language, description, country code, region, meal role, 17-dim vector (only dims that passed the gate carry weight, 11), dietary statuses, flavour grammar (ingredients, optional flags), hidden-ingredient risks, practicality fields `make_time_min`, `home_make_difficulty` (0–3), `eat_out_us` (1–5) once labelled (11), origin fields `origin_kind`, `inspired_by`, `origin_story`, `origin_blurb` (11, AC-11-35).
 - User: homes, rules, heat/numbing, skips, taste profile snapshot, ledger (loved, want to try, not for me), today's meal logs, last picks.
 - Writes: `today_sessions` (hunger, mode, picks shown with slot and tag), `meal_logs`, `stamps`, `user_signals` (card feedback), `swaps`.
 - Engine: `rankToday(user, hunger) → {cook[3], eat[3], homeSlot}` and `swapOptions(dish, kind)`; deterministic given a seed for tests.
