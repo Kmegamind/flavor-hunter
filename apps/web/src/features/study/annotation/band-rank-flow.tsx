@@ -412,9 +412,16 @@ function DimensionScreen({
             <h2 className="text-title-3 text-label">
               {isTemperature ? "How is each dish usually served?" : "Put each dish in a band"}
             </h2>
-            <p className="text-subheadline text-label-secondary">
-              {`Think of the dish as it is usually served. Choose Can't judge if you are not sure at all.`}
-            </p>
+            {/* The rating rule for ambiguous dishes (owner decision 2026-12-21; protocol §3). */}
+            <div role="note" aria-label="How to rate" className="flex flex-col gap-1 text-subheadline text-label-secondary">
+              <p>
+                Rate the version you would typically get, eaten the usual way. Sides served on the plate count at their
+                usual amount; seasoning added at the table counts at a normal amount.
+              </p>
+              <p>
+                {`If a dish has several common versions, rate the most common one. Unsure? Pick a lower How sure at the end, or Can't judge if you can't tell at all.`}
+              </p>
+            </div>
             <ul className="flex flex-col gap-3">
               {state.dishes.map((d) =>
                 isTemperature ? (

@@ -15,4 +15,6 @@ Statistics scripts and notebooks. Write-ups go to `docs/research/`.
   study data and stays outside the repo); `outputs/` holds per-dimension aggregates only.
 - `annotation_v2/`: picks the 20 dishes of the human annotation study v2 from the planned 40 (pre-registered rule
   in `docs/research/2026-12-20-annotation-v2-protocol.md`); `select_sample.py` writes the sample and its coverage
-  table to `outputs/`.
+  table to `outputs/`. `analyse_band_rank.py` compares one rater's band-rank scores with the LLM and with their
+  earlier 0–10 scores (report: `docs/research/2026-12-21-annotation-band-rank-results.md`); inputs are passed as
+  arguments, `outputs/` holds per-dimension aggregates only.
