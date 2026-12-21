@@ -222,7 +222,13 @@ describe("Want to try rows (AC-05-20)", () => {
     await settle();
     expect(eat.eaten).toEqual([expect.objectContaining({ dishId: "W-1", source: "want_to_try" })]);
     expect(screen.getByText(/^Stamped!/)).toBeTruthy();
-    expect(within(li).getByRole("button", { name: "Eating this" }).getAttribute("aria-disabled")).toBe("true");
+    const done = within(li).getByRole("button", { name: "Eating this" });
+    expect(done.getAttribute("aria-disabled")).toBe("true");
+    // The Matcha done state with a check, at the row's small size (DESIGN 5.2, C15).
+    expect(done.getAttribute("data-state")).toBe("done");
+    expect(done.className).toContain("bg-matcha");
+    expect(done.className).toContain("h-control");
+    expect(done.querySelector("svg")).not.toBeNull();
   });
 
   it("marks the rows busy until today's meals are read, then shows a dish eaten today as Eating this (issue 212)", async () => {

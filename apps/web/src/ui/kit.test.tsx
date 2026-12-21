@@ -43,6 +43,47 @@ describe("buttons (DESIGN 5.2)", () => {
     expect(new Set(classes).size).toBe(variants.length);
     expect(screen.getByRole("button", { name: "destructive" }).className).toContain("text-destructive");
   });
+
+  it("done: Matcha fill, a checkmark and the label, aria-disabled, never the grey disabled look (DESIGN 5.2, C15)", () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <Button done onClick={onClick}>
+          Eating this
+        </Button>
+        <Button variant="bordered-small" done aria-label="small">
+          Eating this
+        </Button>
+        <Button variant="plain" done aria-label="plain">
+          Eating this
+        </Button>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: "Eating this" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("data-state")).toBe("done");
+    expect(button.className).toContain("bg-matcha");
+    expect(button.className).toContain("text-on-matcha");
+    expect(button.className).not.toContain("bg-fill");
+    expect(button.className).not.toContain("bg-tint");
+    // The check is decoration: the spoken name stays the label.
+    expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    for (const name of ["small", "plain"]) {
+      const b = screen.getByRole("button", { name });
+      expect(b.className).toContain("bg-matcha");
+      expect(b.className).toContain("h-control");
+      expect(b.querySelector("svg")).not.toBeNull();
+    }
+  });
+
+  it("not done: no done state and no check", () => {
+    render(<Button>Eat this</Button>);
+    const button = screen.getByRole("button", { name: "Eat this" });
+    expect(button.hasAttribute("data-state")).toBe(false);
+    expect(button.querySelector("svg")).toBeNull();
+  });
 });
 
 describe("grouped list (DESIGN 5.4)", () => {

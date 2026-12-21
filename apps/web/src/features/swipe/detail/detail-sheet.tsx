@@ -21,7 +21,8 @@ import type { SwipeDeckCard, WhatGoesIn, WhatGoesInItem } from "../stack/types";
  * Every action here is the card's swipe with input `sheet`: the screen closes the sheet and records it. "I'm eating
  * this now" records the card's `eat` action (strong positive) and, once saved, runs the shared Eat this flow
  * (src/features/eat-this/: meal log, stamp, toast with Undo, later feedback prompt). A dish already eaten today shows
- * a disabled "Eating this", as the Eat this button does.
+ * the Eat this done state (Matcha fill, a checkmark and "Eating this"; DESIGN 5.2, audit C15), as the Eat this button
+ * does.
  */
 
 const GROUPS: readonly { key: keyof WhatGoesIn; label: string }[] = [
@@ -92,7 +93,7 @@ export function SwipeDetailSheet({
 }
 
 function DetailBody({ card, onAction }: { card: SwipeDeckCard; onAction: (action: DetailAction) => Promise<boolean> }) {
-  const { eating, eat } = useEatThis({ dishId: card.dishId, name: card.card.name }, "swipe");
+  const { eating, done, eat } = useEatThis({ dishId: card.dishId, name: card.card.name }, "swipe");
   const eatNow = async () => {
     if (eating) return;
     // `eat` stays valid after the sheet closes: the Eat this state lives on the screen, above the sheet.
@@ -120,7 +121,7 @@ function DetailBody({ card, onAction }: { card: SwipeDeckCard; onAction: (action
       {/* The actions stay in reach at the sheet's bottom edge (over its padding) while the card scrolls behind them. */}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col items-center border-t-(length:--spacing-hairline) border-separator bg-surface px-4 pb-4">
         <SwipeButtons onChoose={(direction) => void onAction(ACTION_OF[direction])} />
-        <Button variant="plain" disabled={eating} onClick={() => void eatNow()}>
+        <Button variant="plain" disabled={eating} done={done} onClick={() => void eatNow()}>
           {eating ? "Eating this" : "I'm eating this now"}
         </Button>
       </div>

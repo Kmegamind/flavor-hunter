@@ -220,6 +220,41 @@ test.describe("Passport", () => {
       .toEqual([{ props: { n_stamps: 10, n_places: places } }]);
   });
 
+  test("a stamp first earned since the last My Taste visit fades in; under Reduce Motion it is simply there (AC-06-05, A16)", async ({
+    page,
+  }, testInfo) => {
+    const userId = await newUser(page);
+    const [a, b] = ANNOTATION_SET.slice(0, 2).map((d) => d.dishId);
+    await eat(userId, a, 60);
+    const grid = passportSection(page).getByRole("list", { name: "Recent stamps" });
+
+    // First visit ever: the stamp is new to the user and fades in over --duration-base.
+    await page.goto("/my-taste");
+    await expect(grid.locator("li[data-new=true]")).toHaveCount(1);
+    expect(await grid.locator("li[data-new=true]").evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0.2s");
+    await page.screenshot({ path: testInfo.outputPath("my-taste-new-stamp-light.png") });
+
+    // Seen: the next visit draws it without the fade.
+    await page.goto("/my-taste");
+    await expect(grid.getByRole("listitem")).toHaveCount(1);
+    await expect(grid.locator("li[data-new]")).toHaveCount(0);
+
+    // A new stamp since then fades in; the older one does not; a repeat meal of the older one is not a new stamp.
+    await eat(userId, b, 0);
+    await eat(userId, a, 0);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    await page.goto("/my-taste");
+    await expect(grid.getByRole("listitem")).toHaveCount(2);
+    const fresh = grid.locator("li[data-new=true]");
+    await expect(fresh).toHaveCount(1);
+    const names = await catalog([b]);
+    await expect(fresh).toContainText(names.get(b)!.name);
+    // Reduce Motion: the global rule cuts the fade to 1 ms.
+    expect(await fresh.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0.001s");
+    await expect(fresh).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("my-taste-new-stamp-dark.png") });
+  });
+
   test("Want to try dishes are outline stamps; tapping one opens the dish with Eat this (AC-06-10)", async ({
     page,
   }) => {

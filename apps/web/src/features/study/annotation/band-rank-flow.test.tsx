@@ -71,6 +71,19 @@ describe("BandRankFlow: a dimension", () => {
     ]);
   });
 
+  it("states the rating rule for ambiguous dishes on every dimension, temperature included (owner, 2026-12-21)", () => {
+    for (const key of ["sweet", "serving_temperature"]) {
+      render(<BandRankFlow initial={dimension(key)} saveEaten={vi.fn()} saveDimension={vi.fn()} />);
+      const rule = screen.getByRole("note", { name: "How to rate" });
+      expect(rule.textContent).toMatch(/version you would typically get, eaten the usual way/);
+      expect(rule.textContent).toMatch(/served on the plate count at their usual amount/);
+      expect(rule.textContent).toMatch(/added at the table counts at a normal amount/);
+      expect(rule.textContent).toMatch(/several common versions, rate the most common one/);
+      expect(rule.textContent).toMatch(/lower How sure/);
+      cleanup();
+    }
+  });
+
   it("gives every dish 5 bands and Can't judge, in the order the server sent", () => {
     render(<BandRankFlow initial={dimension()} saveEaten={vi.fn()} saveDimension={vi.fn()} />);
     const groups = screen.getAllByRole("radiogroup").filter((g) => /^Dish/.test(g.getAttribute("aria-label") ?? ""));

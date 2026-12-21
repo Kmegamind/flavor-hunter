@@ -65,6 +65,29 @@ describe("Food passport on My Taste (AC-06-07, AC-06-08)", () => {
     expect(screen.queryByText(EMPTY_PASSPORT_LINE)).toBeNull();
   });
 
+  it("a new stamp fades in (--duration-base, --ease-standard) with a 10 ms haptic once; older stamps do not (AC-06-05, A16)", () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    const view = stampsView(3);
+    render(<FoodPassportSection view={{ ...view, recent: view.recent.map((s, i) => (i === 0 ? { ...s, isNew: true } : s)) }} />);
+    const items = within(grid()).getAllByRole("listitem");
+    expect(items[0].getAttribute("data-new")).toBe("true");
+    expect(items[0].className).toContain("starting:opacity-0");
+    expect(items[0].className).toContain("duration-(--duration-base)");
+    expect(items[0].className).toContain("ease-(--ease-standard)");
+    expect(items[1].hasAttribute("data-new")).toBe(false);
+    expect(items[1].className).not.toContain("starting:");
+    expect(vibrate.mock.calls).toEqual([[10]]);
+  });
+
+  it("no new stamp: no fade, no haptic", () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    render(<FoodPassportSection view={stampsView(3)} />);
+    expect(document.querySelector("[data-new]")).toBeNull();
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
   it("shows at most 8 stamps and See all when there are more than 8 stamps", () => {
     render(<FoodPassportSection view={stampsView(9)} />);
     expect(within(grid()).getAllByRole("listitem")).toHaveLength(8);

@@ -128,11 +128,14 @@ function Trailing({
   return <RowEatThis dishId={row.dishId} name={row.name} />;
 }
 
-/** "Eat this" as a small bordered button (DESIGN 6.9), on the shared Eat this state; needs an EatThisProvider. */
+/**
+ * "Eat this" as a small bordered button (DESIGN 6.9), on the shared Eat this state, with the Matcha done state once
+ * eaten (DESIGN 5.2); needs an EatThisProvider.
+ */
 function RowEatThis({ dishId, name }: { dishId: string; name: string }) {
-  const { eating, eat } = useEatThis({ dishId, name }, "want_to_try");
+  const { eating, done, eat } = useEatThis({ dishId, name }, "want_to_try");
   return (
-    <Button variant="bordered-small" disabled={eating} onClick={eat}>
+    <Button variant="bordered-small" disabled={eating} done={done} onClick={eat}>
       {eating ? "Eating this" : "Eat this"}
     </Button>
   );

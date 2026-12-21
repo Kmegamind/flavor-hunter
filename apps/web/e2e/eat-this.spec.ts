@@ -198,6 +198,49 @@ test.describe("Eat this", () => {
     expect(bodies.undo).toEqual([{ mealLogId: MEAL_ID }]);
   });
 
+  test("done state: Matcha fill, on-Matcha check and 'Eating this', aria-disabled, in light and dark (DESIGN 5.2, C15)", async ({
+    page,
+  }, testInfo) => {
+    await newUser(page);
+    let release!: () => void;
+    const saved = new Promise<void>((resolve) => (release = resolve));
+    await routeEatThis(page, async (route, body) => {
+      await saved;
+      await route.fulfill({ json: eatResult(body.dishId) });
+    });
+    await openPicks(page);
+
+    const first = card(page, 1);
+    await first.getByRole("button", { name: "Eat this" }).click();
+    // Saving: disabled "Eating this", not yet the done state (no stamp is shown before it is saved).
+    const button = first.getByRole("button", { name: "Eating this" });
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).not.toHaveAttribute("data-state", "done");
+    release();
+    await expect(button).toHaveAttribute("data-state", "done");
+    await expect(button.locator("svg")).toHaveCount(1);
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const [bg, fg, matcha, onMatcha] = await button.evaluate((el) => {
+        // Resolve the tokens to computed colours through a probe, so the comparison is colour to colour.
+        const probe = document.createElement("span");
+        document.body.append(probe);
+        probe.style.color = "var(--color-matcha)";
+        const m = getComputedStyle(probe).color;
+        probe.style.color = "var(--color-on-matcha)";
+        const o = getComputedStyle(probe).color;
+        probe.remove();
+        const cs = getComputedStyle(el);
+        return [cs.backgroundColor, cs.color, m, o];
+      });
+      expect(bg).toBe(matcha);
+      expect(fg).toBe(onMatcha);
+      await first.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`today-eat-this-done-${colorScheme}.png`) });
+    }
+  });
+
   test("network failure: back to 'Eat this', 'Couldn't save. Try again.', no stamp (AC-02-25)", async ({ page }) => {
     await newUser(page);
     await routeEatThis(page, (route) => route.abort("internetdisconnected"));

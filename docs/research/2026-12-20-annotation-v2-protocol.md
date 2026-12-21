@@ -64,6 +64,14 @@ and reported.
   Dish order in the band step is randomised per rater. LLM values are never shown. A "how sure" (1–3) and a note
   field are kept, once per dimension (they were once per dish in the 0–10 design).
 - Raters work independently. Recruit 5 so that ≥ 3 remain per dish after "haven't eaten".
+- **Rating rule for ambiguous dishes** (owner decision 2026-12-21, added after the owner's own session; it changes
+  what raters are told, not the analysis or any decision rule): rate the version you would typically get, eaten the
+  usual way. Accompaniments that come with the dish (e.g. a slaw or pickle served on the plate) count at their usual
+  amount. Seasoning diners add at the table counts at a normal amount. If a dish has several common variants, rate
+  the most common one. If unsure, mark low confidence (a lower "how sure", or "can't judge" for a dish the rater
+  cannot place at all). The study screen shows this rule above every band step. The owner's session of 2026-12-20/21
+  was answered before the rule existed; results:
+  [`2026-12-21-annotation-band-rank-results.md`](2026-12-21-annotation-band-rank-results.md).
 
 ## 4. Analysis and decision rules (§7b rules kept; numbers updated for n = 20)
 

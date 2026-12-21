@@ -1,0 +1,18 @@
+{
+  "method": "band-rank-v1",
+  "n_raters": 1,
+  "n_dishes": 20,
+  "n_answers": 340,
+  "n_dishes_with_v1_scores": 20,
+  "n_dishes_with_llm": 20,
+  "llm_runs": [
+    "run1",
+    "run2",
+    "run3"
+  ],
+  "n_boot": 10000,
+  "seed": 20261220,
+  "bitter_ge_5": 2,
+  "bitter_rule_needs": 3,
+  "bitter_llm_mean_ge_5": 0
+}

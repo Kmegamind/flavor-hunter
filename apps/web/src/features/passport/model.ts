@@ -14,6 +14,11 @@ export interface StampView {
   readonly place: { readonly name: string; readonly flag: string | null };
   /** Meals not undone; the "×n" badge shows from 2 (AC-06-02). */
   readonly count: number;
+  /**
+   * First earned since the user's last My Taste visit: it fades in there (AC-06-05, DESIGN 5.14, audit A16). Set
+   * only on My Taste; absent elsewhere.
+   */
+  readonly isNew?: boolean;
 }
 
 /** One section of the full Passport: a place, or a cuisine region for dishes with no known country (AC-06-11). */

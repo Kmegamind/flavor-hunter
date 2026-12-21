@@ -191,6 +191,17 @@ describe("I'm eating this now (AC-03-16)", () => {
     expect(f.eat.undo).toHaveBeenCalledWith("00000000-0000-4000-b000-000000000001");
   });
 
+  it("a dish eaten earlier today shows the Matcha done state with a check (DESIGN 5.2, C15)", async () => {
+    const f = fakes();
+    f.eat.todaysMeals.mockResolvedValue([{ mealLogId: "00000000-0000-4000-b000-000000000009", dishId: "D-1" }] as never);
+    const { sheet } = await openSheet(f);
+    const done = within(sheet).getByRole("button", { name: "Eating this" });
+    expect(done.getAttribute("aria-disabled")).toBe("true");
+    expect(done.getAttribute("data-state")).toBe("done");
+    expect(done.className).toContain("bg-matcha");
+    expect(done.querySelector("svg")).not.toBeNull();
+  });
+
   it("logs no meal when the swipe could not be saved, and says so", async () => {
     const { f, sheet } = await openSheet(fakes({ ok: false, stale: false }));
     await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "I'm eating this now" })));
