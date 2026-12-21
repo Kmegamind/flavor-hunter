@@ -222,6 +222,9 @@ describe("study tables are server-only (fh:study)", () => {
         expect.arrayContaining([
           "public.study_annotation_dishes",
           "public.study_annotations",
+          "public.study_band_rank_answers",
+          "public.study_band_rank_dimensions",
+          "public.study_band_rank_dishes",
           "public.study_events",
           "public.study_participants",
           "public.study_ratings",

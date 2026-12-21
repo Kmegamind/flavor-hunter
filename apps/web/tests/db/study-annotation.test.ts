@@ -1,8 +1,9 @@
 /**
- * Issue #95 (AC-11-34): annotation mode on the local Supabase stack. `study_annotation_dishes`
- * (supabase/migrations/20261219225000_study_annotation_dishes.sql) is server-only like every `fh:study` table
- * (rls-coverage.test.ts checks the rules); the annotation store saves one dish's values and its per-dish answers,
- * replaces them when the dish is saved again, keeps their shape, and everything goes with the participant on withdraw.
+ * Issue #95 (AC-11-34): the first annotation method's tables on the local Supabase stack. The 0-10 flow was replaced
+ * by band-and-rank (owner decision 2026-12-20, tests/db/study-band-rank.test.ts), but the owner's rows in
+ * `study_annotation_dishes` (supabase/migrations/20261219225000_study_annotation_dishes.sql) and `study_annotations`
+ * stay: they are server-only like every `fh:study` table (rls-coverage.test.ts checks the rules), keep their shape,
+ * and go with the participant on withdraw.
  */
 import { createClient } from "@supabase/supabase-js";
 import type pg from "pg";
@@ -10,7 +11,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { supabaseStudyAnnotationStore } from "../../src/server/study/annotation-store";
 import { consentToStudy, withdrawFromStudy } from "../../src/server/study/study";
 import { supabaseStudyStore } from "../../src/server/study/supabase-store";
 import { apiClient, connectDb, hasStack, required, signedInClient } from "./helpers";
@@ -43,6 +43,8 @@ describe("study_annotation_dishes", () => {
           [id],
         )
       ).rows;
+    const dishes = async (id: string) =>
+      (await db.query("select dish_id, eaten, sure from public.study_annotation_dishes where study_id = $1", [id])).rows;
 
     beforeAll(async () => {
       db = await connectDb();
@@ -61,39 +63,6 @@ describe("study_annotation_dishes", () => {
       }
     });
 
-    it("saves a dish's values and its answers, and saving it again replaces them", async () => {
-      const id = await newRater();
-      const store = supabaseStudyAnnotationStore(admin());
-      expect(await store.listDishes(id)).toEqual([]);
-
-      await store.saveDish(id, { dishId: "A", eaten: true, sure: 2, note: "First go." }, [
-        { dimension: "sweet", value: 7 },
-        { dimension: "bitter", value: 0 },
-        { dimension: "serving_temperature", value: 4 },
-      ], V);
-      await store.saveDish(id, { dishId: "B", eaten: false, sure: null, note: null }, [], V);
-
-      expect(await store.listDishes(id)).toEqual(
-        expect.arrayContaining([
-          { dishId: "A", eaten: true, sure: 2, note: "First go." },
-          { dishId: "B", eaten: false, sure: null, note: null },
-        ]),
-      );
-      expect(await values(id)).toEqual([
-        { dish_id: "A", dimension: "bitter", value: 0, sure: null, note: null },
-        { dish_id: "A", dimension: "serving_temperature", value: 4, sure: null, note: null },
-        { dish_id: "A", dimension: "sweet", value: 7, sure: null, note: null },
-      ]);
-
-      await store.saveDish(id, { dishId: "A", eaten: true, sure: 3, note: null }, [{ dimension: "sweet", value: 5 }], V);
-      expect(await values(id)).toEqual([{ dish_id: "A", dimension: "sweet", value: 5, sure: null, note: null }]);
-      const row = await db.query(
-        "select sure, note, rubric_version from public.study_annotation_dishes where study_id = $1 and dish_id = 'A'",
-        [id],
-      );
-      expect(row.rows).toEqual([{ sure: 3, note: null, rubric_version: V }]);
-    });
-
     it("refuses an eaten dish without how sure, a dish not eaten with answers, and an unknown rubric version", async () => {
       const id = await newRater();
       for (const sql of [
@@ -110,16 +79,23 @@ describe("study_annotation_dishes", () => {
     it("withdraw deletes the rater's annotations, and nothing of another rater", async () => {
       const id = await newRater();
       const other = await newRater();
-      const store = supabaseStudyAnnotationStore(admin());
       for (const sid of [id, other]) {
-        await store.saveDish(sid, { dishId: "A", eaten: true, sure: 1, note: null }, [{ dimension: "umami", value: 3 }], V);
+        await db.query(
+          "insert into public.study_annotation_dishes (study_id, dish_id, eaten, sure, rubric_version) values ($1, 'A', true, 1, $2)",
+          [sid, V],
+        );
+        await db.query(
+          "insert into public.study_annotations (study_id, dish_id, dimension, value) values ($1, 'A', 'umami', 3)",
+          [sid],
+        );
       }
 
       await withdrawFromStudy(supabaseStudyStore(admin()), id);
 
-      expect(await store.listDishes(id)).toEqual([]);
+      expect(await dishes(id)).toEqual([]);
       expect(await values(id)).toEqual([]);
-      expect(await store.listDishes(other)).toEqual([{ dishId: "A", eaten: true, sure: 1, note: null }]);
+      expect(await dishes(other)).toEqual([{ dish_id: "A", eaten: true, sure: 1 }]);
+      expect(await values(other)).toEqual([{ dish_id: "A", dimension: "umami", value: 3, sure: null, note: null }]);
     });
   });
 });

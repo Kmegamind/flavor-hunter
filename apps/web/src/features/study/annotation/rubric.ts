@@ -1,12 +1,13 @@
 /**
- * The annotation rubric of the 40-dish study (issue #95, feature 11, AC-11-21, AC-11-34; design in
- * docs/research/2026-12-17-17-dim-audit.md section 7b). Shown to raters next to every 0-10 control, so it holds only
+ * The annotation rubric (issue #95, feature 11, AC-11-21, AC-11-34; design in
+ * docs/research/2026-12-17-17-dim-audit.md section 7b). Shown to raters on every dimension screen (since 2026-12-20
+ * the band-and-rank method, band-rank.ts, shows each anchor at the band its score falls in), so it holds only
  * definitions and anchor foods, never a catalog value.
  *
  * Definitions follow the schema v2 dimension definitions (analysis/llm_consistency/prompt.py, the paraphrase wording
  * for people). Anchors: the seven from the v2 annotation rubric (Phase 3: four textures, three aromas) at 2 and 9 on
  * the 0-10 scale (0.2 and 0.9 there); the other nine are written here and must be frozen before rating starts.
- * Any change to a definition or anchor needs a new RUBRIC_VERSION, which is stored with every saved dish.
+ * Any change to a definition or anchor needs a new RUBRIC_VERSION, which is stored with every saved answer.
  *
  * Serving temperature is not a 0-10 scale: raters pick one of 5 categories (audit section 6), stored as its index.
  */

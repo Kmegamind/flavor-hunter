@@ -387,6 +387,66 @@ isOneToOne: false
       referencedColumns: ["study_id"]
     }
                   ]
+                },"study_band_rank_answers": {
+                  Row: {
+                    "band": string | null,"band_size": number | null,"category": number | null,"created_at": string,"dimension": string,"dish_id": string,"method": string,"position": number | null,"rubric_version": string,"score": number | null,"study_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "band"?: string | null,"band_size"?: number | null,"category"?: number | null,"created_at"?: string,"dimension": string,"dish_id": string,"method": string,"position"?: number | null,"rubric_version": string,"score"?: number | null,"study_id": string
+                  }
+                  Update: {
+                    "band"?: string | null,"band_size"?: number | null,"category"?: number | null,"created_at"?: string,"dimension"?: string,"dish_id"?: string,"method"?: string,"position"?: number | null,"rubric_version"?: string,"score"?: number | null,"study_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_band_rank_answers_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
+                  ]
+                },"study_band_rank_dimensions": {
+                  Row: {
+                    "completed_at": string,"dimension": string,"method": string,"note": string | null,"rubric_version": string,"study_id": string,"sure": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string,"dimension": string,"method": string,"note"?: string | null,"rubric_version": string,"study_id": string,"sure"?: number | null
+                  }
+                  Update: {
+                    "completed_at"?: string,"dimension"?: string,"method"?: string,"note"?: string | null,"rubric_version"?: string,"study_id"?: string,"sure"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_band_rank_dimensions_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
+                  ]
+                },"study_band_rank_dishes": {
+                  Row: {
+                    "created_at": string,"dish_id": string,"eaten": boolean,"method": string,"study_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dish_id": string,"eaten": boolean,"method": string,"study_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dish_id"?: string,"eaten"?: boolean,"method"?: string,"study_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "study_band_rank_dishes_study_id_fkey"
+      columns: ["study_id"]
+isOneToOne: false
+      referencedRelation: "study_participants"
+      referencedColumns: ["study_id"]
+    }
+                  ]
                 },"study_events": {
                   Row: {
                     "app_version": string,"client_ts": string | null,"engine_version": string | null,"event_id": string,"event_name": string,"props": NonNullable<Json>,"server_ts": string,"session_id": string,"study_id": string
