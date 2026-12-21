@@ -12,10 +12,14 @@ import { emptySlots, stampLabel, type StampView } from "./model";
  *   "{dish}, {place}, eaten 3 times".
  * - Outline stamp (Want to try): the same circle with a 2 px dashed Mango border, no fill, the flag at 50 %; a button.
  * - Empty slot: a faint dashed circle, hidden from screen readers.
+ * - New stamp (first earned since the last My Taste visit; AC-06-05, audit A16): fades in, `--duration-base` on
+ *   `--ease-standard`, from the first frame it is drawn. No spring, no press. Under Reduce Motion the global rule
+ *   (globals.css) cuts the fade to 1 ms, so the stamp is simply there.
  */
 
 const CELL = "flex min-w-0 flex-col items-center gap-1";
 const NAME = "line-clamp-2 text-center text-caption-2 font-semibold text-label";
+const FADE_IN = "transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0";
 
 /** The grid; without a label it holds only empty slots and is hidden from screen readers. */
 export function StampGrid({ label, children }: { label?: string; children: ReactNode }) {
@@ -28,7 +32,7 @@ export function StampGrid({ label, children }: { label?: string; children: React
 
 export function Stamp({ stamp }: { stamp: StampView }) {
   return (
-    <li className={CELL}>
+    <li className={stamp.isNew ? `${CELL} ${FADE_IN}` : CELL} data-new={stamp.isNew ? "true" : undefined}>
       <div role="img" aria-label={stampLabel(stamp)} className={CELL}>
         <span
           data-part="stamp"

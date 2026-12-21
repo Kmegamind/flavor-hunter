@@ -132,6 +132,27 @@ describe("loadPassportStamps (AC-06-07, AC-06-09, AC-06-11)", () => {
     expect(view.nDishes).toBe(2);
   });
 
+  it("marks a stamp first earned after the last My Taste visit as new (AC-06-05); a repeat meal is not a new stamp", async () => {
+    const old = { ...stamp("OLD", 1, "JP", "East Asia"), firstEatenAt: "2026-12-01T00:00:00.000Z", lastEatenAt: "2026-12-01T00:00:00.000Z" };
+    const again = { ...stamp("AGAIN", 2, "NL", "Western Europe"), firstEatenAt: "2026-12-01T00:00:00.000Z", lastEatenAt: "2026-12-05T00:00:00.000Z" };
+    const fresh = { ...stamp("NEW", 1, "JP", "East Asia"), firstEatenAt: "2026-12-05T00:00:01.000Z", lastEatenAt: "2026-12-05T00:00:01.000Z" };
+    const names = { OLD: "Old", AGAIN: "Again", NEW: "New" };
+    const { deps } = fakeDeps({ stamps: [old, again, fresh], names });
+
+    // A Postgres timestamp as app_events.server_ts returns it (microseconds, offset).
+    const view = await loadPassportStamps(deps, USER, { seenAt: "2026-12-04T00:00:00.123456+00:00" });
+    expect(Object.fromEntries(view.recent.map((s) => [s.dishId, s.isNew ?? false]))).toEqual({ NEW: true, AGAIN: false, OLD: false });
+    expect(view.groups.flatMap((g) => g.stamps).filter((s) => s.isNew).map((s) => s.dishId)).toEqual(["NEW"]);
+
+    // Never opened My Taste: every stamp is new to the user.
+    const first = await loadPassportStamps(deps, USER, { seenAt: null });
+    expect(first.recent.every((s) => s.isNew)).toBe(true);
+
+    // No visit given (the full Passport): nothing is marked.
+    const plain = await loadPassportStamps(deps, USER);
+    expect(plain.recent.some((s) => "isNew" in s)).toBe(false);
+  });
+
   it("has no stamps and no groups for a new user (AC-06-08)", async () => {
     const view = await loadPassportStamps(fakeDeps({}).deps, USER);
     expect(view).toEqual({ nDishes: 0, nPlaces: 0, recent: [], groups: [] });

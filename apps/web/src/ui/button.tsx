@@ -2,11 +2,17 @@
 
 import type { ButtonHTMLAttributes, MouseEvent } from "react";
 
+import { Icon } from "./icons";
+
 /**
  * Buttons (DESIGN 5.2). Prominent = primary (one per view), Bordered = secondary, Bordered small = action chip size,
  * Plain = text button, Destructive = plain in `--color-destructive`, Circle = icon-only (pass `aria-label`).
  * Pressed: opacity 0.7. Disabled: `--color-fill` background, secondary text, `aria-disabled` (stays focusable and
  * announced; clicks are ignored). Every variant has a 44 × 44 hit area.
+ *
+ * Done (the Eat this done state, DESIGN 5.2, audit C15): `--color-matcha` fill, `--color-on-matcha` checkmark and
+ * label, `aria-disabled` and `data-state="done"`. Large variants keep their size; the small ones (bordered small,
+ * plain) take the bordered-small capsule so the fill has a shape. The change is instant: no motion to reduce.
  */
 export type ButtonVariant = "prominent" | "bordered" | "bordered-small" | "plain" | "destructive" | "circle";
 
@@ -28,6 +34,18 @@ const VARIANTS: Record<ButtonVariant, string> = {
   circle: `size-button rounded-capsule bg-tint-soft text-tint [&_svg]:size-5 ${FILLED_DISABLED}`,
 };
 
+const DONE_LARGE = "h-button rounded-capsule px-5 text-headline";
+const DONE_SMALL = `h-control rounded-capsule px-3 text-subheadline font-semibold ${HIT_AREA}`;
+const DONE_SHAPE: Record<ButtonVariant, string> = {
+  prominent: DONE_LARGE,
+  bordered: DONE_LARGE,
+  "bordered-small": DONE_SMALL,
+  plain: DONE_SMALL,
+  destructive: DONE_SMALL,
+  circle: DONE_SMALL,
+};
+const DONE = "bg-matcha text-on-matcha";
+
 /** The classes of a variant, for a `<Link>` or `<a>` that must look like a button. */
 export function buttonClasses(variant: ButtonVariant = "prominent", extra = ""): string {
   return `${BASE} ${VARIANTS[variant]} ${extra}`.trim();
@@ -39,22 +57,44 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disable
   disabled?: boolean;
   /** Full width of the container (large buttons in bars and sheets). */
   block?: boolean;
+  /** The done state (Eat this, DESIGN 5.2): Matcha fill and a checkmark before the label; implies disabled. */
+  done?: boolean;
 };
 
-export function Button({ variant = "prominent", disabled = false, block = false, className = "", type = "button", onClick, ...rest }: ButtonProps) {
+export function Button({
+  variant = "prominent",
+  disabled = false,
+  block = false,
+  done = false,
+  className = "",
+  type = "button",
+  onClick,
+  children,
+  ...rest
+}: ButtonProps) {
+  const inert = disabled || done;
+  const width = block ? "w-full" : "";
   return (
     <button
       {...rest}
       type={type}
-      aria-disabled={disabled || undefined}
+      aria-disabled={inert || undefined}
+      data-state={done ? "done" : undefined}
       onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        if (disabled) {
+        if (inert) {
           event.preventDefault();
           return;
         }
         onClick?.(event);
       }}
-      className={buttonClasses(variant, `${block ? "w-full" : ""} ${className}`)}
-    />
+      className={
+        done
+          ? `${BASE} ${DONE_SHAPE[variant]} ${DONE} ${width} ${className}`.trim()
+          : buttonClasses(variant, `${width} ${className}`)
+      }
+    >
+      {done && <Icon name="checkmark" strokeWidth={2.2} />}
+      {children}
+    </button>
   );
 }

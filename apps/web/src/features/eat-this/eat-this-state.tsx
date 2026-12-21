@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useToast } from "../../ui";
+import { haptic } from "../../lib/haptic";
 import { hideTabBadge, showTabBadge } from "../../lib/tab-badge";
 
 import { eatThisApi, newIdempotencyKey, type EatThisApi, type EatThisSource, type TodayCardContext } from "./api";
@@ -14,8 +15,10 @@ import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } fr
  * and its action.
  *
  * - Tap: the button turns into a disabled "Eating this" at once (well inside the 1 s of AC-02-23), then the meal is
- *   saved. Only a saved meal shows a stamp: the stamp toast with Undo for 5 s, a light haptic and the My Taste badge
- *   for a new stamp (AC-06-05), then "You're now a {level}." when the stamp toast closes (AC-06-15).
+ *   saved. Only a saved meal shows the done state (Matcha fill and a checkmark, DESIGN 5.2, audit C15), the 30 ms
+ *   Eat this haptic where supported (DESIGN 7, A23) and a stamp: the stamp toast with Undo for 5 s and the My Taste
+ *   badge for a new stamp (AC-06-05; the new stamp's own light haptic plays when it fades in on My Taste), then
+ *   "You're now a {level}." when the stamp toast closes (AC-06-15).
  * - Network failure: the button returns to "Eat this" and the toast says "Couldn't save. Try again." (AC-02-25).
  * - Idempotency (issue 193): each tap sends a fresh random key. A failed save keeps the dish's key, so the next tap
  *   ("Try again") is a retry of the same tap: if the server had saved the meal and only the answer was lost, it
@@ -48,14 +51,8 @@ export interface EatThisDish {
 
 const EatThisContext = createContext<EatThisContextValue | null>(null);
 
-/** A light tap where the device supports it (AC-06-05); silently nothing elsewhere. */
-function lightHaptic() {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(10);
-  } catch {
-    // No haptics here.
-  }
-}
+/** The Eat this success haptic, 30 ms (DESIGN 7, audit A23), where the device supports it; silently nothing elsewhere. */
+const EAT_THIS_HAPTIC_MS = 30;
 
 function localMidnight(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -159,10 +156,8 @@ export function EatThisProvider({
           (r) => {
             pendingKeys.current.delete(dish.dishId);
             put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId });
-            if (r.newStamp) {
-              lightHaptic();
-              showTabBadge("my-taste");
-            }
+            haptic(EAT_THIS_HAPTIC_MS);
+            if (r.newStamp) showTabBadge("my-taste");
             let levelToast: number | null = null;
             toast.show({
               message: stampToastMessage(r, dish.name),
@@ -205,10 +200,17 @@ export function useEatenTodayKnown(): boolean {
   return useContext(EatThisContext)?.known ?? true;
 }
 
-/** The button state of one dish: `eating` is true while saving, once eaten today, and while an undo runs. */
+/**
+ * The button state of one dish: `eating` is true while saving, once eaten today, and while an undo runs; `done` only
+ * once the meal is saved (or was eaten earlier today), for the Matcha done state (DESIGN 5.2).
+ */
 export function useEatThis(dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) {
   const ctx = useContext(EatThisContext);
   if (!ctx) throw new Error("useEatThis() must be used inside an <EatThisProvider>.");
   const entry = ctx.entries.get(dish.dishId);
-  return { eating: entry !== undefined, eat: () => ctx.eat(dish, source, today) };
+  return {
+    eating: entry !== undefined,
+    done: entry !== undefined && entry.status !== "saving",
+    eat: () => ctx.eat(dish, source, today),
+  };
 }

@@ -98,6 +98,25 @@ describe("Eat this (AC-02-23)", () => {
     expect(button().getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("shows the Matcha done state with a check only once the meal is saved, not while saving (DESIGN 5.2, C15)", async () => {
+    const fake = await setup();
+    let release!: (r: EatThisResponse) => void;
+    fake.answerEat(() => new Promise((resolve) => (release = resolve)));
+    await tap();
+    expect(button().getAttribute("data-state")).toBeNull();
+    expect(button().className).not.toContain("bg-matcha");
+    await act(async () => release(result()));
+    expect(button().getAttribute("data-state")).toBe("done");
+    expect(button().className).toContain("bg-matcha");
+    expect(button().querySelector("svg")).not.toBeNull();
+    expect(button().textContent).toBe("Eating this");
+  });
+
+  it("a dish eaten earlier today shows the done state", async () => {
+    await setup(fakeApi([{ mealLogId: MEAL_ID, dishId: DISH.dishId }]));
+    expect(button().getAttribute("data-state")).toBe("done");
+  });
+
   it("sends the dish, the source and the Today context", async () => {
     const fake = fakeApi();
     render(
@@ -155,18 +174,18 @@ describe("Eat this (AC-02-23)", () => {
     expect(screen.getByText("Stamped! \u{1F1EF}\u{1F1F5} First stamp from Japan.")).toBeTruthy();
   });
 
-  it("a new stamp plays a light haptic and turns on the My Taste badge (AC-06-05)", async () => {
+  it("a saved meal plays the 30 ms Eat this haptic (DESIGN 7, A23); a new stamp turns on the My Taste badge (AC-06-05)", async () => {
     await setup();
     await tap();
-    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(vibrate.mock.calls).toEqual([[30]]);
     expect(liveTabBadges()).toContain("my-taste");
   });
 
-  it("a repeat meal adds no stamp: no haptic, no badge", async () => {
+  it("a repeat meal adds no stamp: the Eat this haptic only, no badge", async () => {
     const fake = await setup();
     fake.answerEat(async () => result({ newStamp: false }));
     await tap();
-    expect(vibrate).not.toHaveBeenCalled();
+    expect(vibrate.mock.calls).toEqual([[30]]);
     expect(liveTabBadges()).not.toContain("my-taste");
     expect(screen.getByText("Stamped! Test Noodles added to your Passport.")).toBeTruthy();
   });

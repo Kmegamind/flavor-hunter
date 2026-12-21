@@ -27,7 +27,8 @@ export const metadata: Metadata = { title: pageTitle("My Taste") };
 /**
  * My Taste tab (features 05, 06; issue #87; DESIGN 6.8). Per request: clears the tab's badge and logs
  * my_taste_opened (AC-05-24), then loads the identity card data. The comfort zone (issue #88) is read before the
- * visit is logged, so its one-time "Changed" compares with what the user saw last time (AC-05-07). A failed load renders the screen's error state,
+ * visit is logged, so its one-time "Changed" compares with what the user saw last time (AC-05-07); so is the last visit
+ * itself, so a stamp first earned since then fades in (AC-06-05). A failed load renders the screen's error state,
  * which shows the browser's last good copy read-only when there is one (AC-05-25).
  */
 export default function MyTastePage() {
@@ -55,8 +56,14 @@ async function OpenedMyTaste() {
   if (!userId) redirect("/welcome");
 
   const deps = supabaseMyTasteDeps(supabase);
+  const comfortDeps = supabaseComfortZoneDeps(supabase);
+  // The last visit, read before this one is logged; a failed read marks no stamp new (undefined).
+  const seenAt = comfortDeps.lastMyTasteOpenedAt(userId).catch((err: unknown): string | null | undefined => {
+    console.error("the last My Taste visit could not be read:", err instanceof Error ? err.message : err);
+    return undefined;
+  });
   // The comfort zone reads the previous visit, so this visit is logged only after it has (AC-05-07).
-  const bands = loadComfortZone(supabaseComfortZoneDeps(supabase), userId).catch((err: unknown) => {
+  const bands = loadComfortZone(comfortDeps, userId).catch((err: unknown) => {
     console.error("the comfort zone could not load:", err instanceof Error ? err.message : err);
     return "failed" as const;
   });
@@ -66,7 +73,7 @@ async function OpenedMyTaste() {
     return [];
   });
   // The Food passport stamps (issue #91). A failed read falls back to the counts line.
-  const stamps = loadPassportStamps(supabasePassportViewDeps(supabase), userId).catch(
+  const stamps = seenAt.then((seen) => loadPassportStamps(supabasePassportViewDeps(supabase), userId, { seenAt: seen })).catch(
     (err: unknown): PassportStampsView | null => {
       console.error("the Food passport could not load:", err instanceof Error ? err.message : err);
       return null;
@@ -74,7 +81,7 @@ async function OpenedMyTaste() {
   );
   const [comfortZone, , result, recentMeals, passport] = await Promise.all([
     bands,
-    bands.then(() => openMyTaste(deps, userId)),
+    Promise.all([bands, seenAt]).then(() => openMyTaste(deps, userId)),
     loadMyTaste(deps, userId).then(
       (data): MyTasteResult => ({ ok: true, data }),
       (err: unknown): MyTasteResult => {

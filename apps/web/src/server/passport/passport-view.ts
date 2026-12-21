@@ -51,12 +51,28 @@ function groupHead(g: Exclude<PassportGroup, { kind: "unknown" }>): {
     : { key: `region:${g.region}`, title: g.region, flag: null };
 }
 
-/** The stamps for My Taste and the full Passport. Throws when a read fails. */
-export async function loadPassportStamps(deps: PassportViewDeps, userId: string): Promise<PassportStampsView> {
+/**
+ * The stamps for My Taste and the full Passport. Throws when a read fails.
+ *
+ * `seenAt` (My Taste only): when the user last opened My Taste (their newest `my_taste_opened`, or null if never).
+ * A stamp first earned after it is marked `isNew` so it fades in (AC-06-05); a repeat meal of an older stamp is not a
+ * new stamp. Without `seenAt` nothing is marked.
+ */
+export async function loadPassportStamps(
+  deps: PassportViewDeps,
+  userId: string,
+  opts: { seenAt?: string | null } = {},
+): Promise<PassportStampsView> {
   const summary = await deps.passport(userId);
   const ids = summary.stamps.map((s) => s.dishId);
   const names = ids.length > 0 ? await deps.dishNames(ids) : new Map<string, string>();
   const counts = new Map(summary.stamps.map((s) => [s.dishId, s.count]));
+  const seen = opts.seenAt === undefined ? undefined : opts.seenAt === null ? null : Date.parse(opts.seenAt);
+  const fresh = new Set(
+    seen === undefined
+      ? []
+      : summary.stamps.filter((s) => seen === null || Date.parse(s.firstEatenAt) > seen).map((s) => s.dishId),
+  );
   // Newest first, everywhere: the recent grid and the stamps inside each section.
   const byRecency = [...summary.stamps].sort(
     (a, b) => b.lastEatenAt.localeCompare(a.lastEatenAt) || a.dishId.localeCompare(b.dishId),
@@ -74,7 +90,13 @@ export async function loadPassportStamps(deps: PassportViewDeps, userId: string)
       .flatMap((dishId): StampView[] => {
         const name = names.get(dishId);
         if (!name) return [];
-        const view = { dishId, name, place, count: counts.get(dishId) ?? 1 };
+        const view: StampView = {
+          dishId,
+          name,
+          place,
+          count: counts.get(dishId) ?? 1,
+          ...(seen === undefined ? {} : { isNew: fresh.has(dishId) }),
+        };
         views.set(dishId, view);
         return [view];
       });
