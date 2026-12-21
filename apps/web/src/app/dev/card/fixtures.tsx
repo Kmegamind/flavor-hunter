@@ -118,3 +118,54 @@ export const EAT_OUT_CARDS: readonly CardFixture[] = [
     },
   },
 ];
+
+// Origin kinds (owner decision 2026-12-20, option B). Made-up dishes; places stand in for places-table rows.
+const JP = { name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" };
+const US = { name: "United States", flag: "\u{1F1FA}\u{1F1F8}" };
+const MX = { name: "Mexico", flag: "\u{1F1F2}\u{1F1FD}" };
+
+export const ORIGIN_CARDS: readonly CardFixture[] = [
+  {
+    id: "origin-fusion",
+    card: {
+      name: "Teriyaki chicken taco",
+      nativeName: null,
+      description: "Grilled chicken in a corn tortilla.",
+      emoji: "\u{1F32E}",
+      tileHue: 20,
+      place: US,
+      tag: null,
+      meta: metaLine("eat", practicality({ eatOutUs: 3 })),
+      reason: "Sweet glaze and charred corn, close to the bowls you love.",
+      flavourRows: [
+        { label: "Sweet", level: 3, note: "just_right" },
+        { label: "Umami", level: 3, note: null },
+      ],
+      originKind: "fusion",
+      inspiredBy: [JP, MX],
+      originStory:
+        "Food trucks on the West Coast started folding teriyaki chicken into warm corn tortillas, with a crunchy slaw " +
+        "and a squeeze of lime. The glaze comes from the Japanese grill; the fold and the salsa come from the taqueria.",
+      originBlurb: "Teriyaki-glazed chicken in a warm corn tortilla, with slaw and lime: a food-truck meeting of two grills.",
+    },
+  },
+  {
+    id: "origin-shared",
+    card: {
+      name: "Grilled corn on the cob",
+      nativeName: null,
+      description: "Sweet corn grilled over coals until charred in spots, brushed with butter or a glaze.",
+      emoji: "\u{1F33D}",
+      tileHue: 55,
+      place: { name: "Street food", flag: null },
+      tag: null,
+      meta: metaLine("eat", practicality({ eatOutUs: 4 })),
+      reason: "Smoky and sweet, an easy snack when you are peckish.",
+      flavourRows: [{ label: "Sweet", level: 4, note: null }],
+      originKind: "shared",
+      inspiredBy: [MX, US, JP],
+      originStory: null,
+      originBlurb: null,
+    },
+  },
+];

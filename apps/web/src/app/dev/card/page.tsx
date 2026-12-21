@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { DishCard } from "../../../features/dish-card/dish-card";
+import { OriginSection } from "../../../features/dish-card/origin";
 import { pageTitle } from "@/lib/site";
 
-import { COOK_CARDS, EAT_OUT_CARDS, type CardFixture } from "./fixtures";
+import { COOK_CARDS, EAT_OUT_CARDS, ORIGIN_CARDS, type CardFixture } from "./fixtures";
 
 export const metadata: Metadata = { title: pageTitle("Dish card"), robots: { index: false, follow: false } };
 
@@ -21,7 +22,26 @@ export default function DevCardPage() {
       <h1 className="text-large-title text-label">Dish card</h1>
       <Section title="Cook at home" cards={COOK_CARDS} />
       <Section title="Eat out" cards={EAT_OUT_CARDS} />
+      <Section title="Origin kinds" cards={ORIGIN_CARDS} />
+      <OriginDetail fixture={ORIGIN_CARDS[0]} />
     </main>
+  );
+}
+
+/** The dish detail's Origin block for one fixture, as the detail sheet shows it under the card. */
+function OriginDetail({ fixture: { id, card } }: { fixture: CardFixture }) {
+  return (
+    <section aria-label="Origin in the dish detail" data-testid={`${id}-detail`} className="flex flex-col gap-4">
+      <h2 className="text-title-3 text-label">Origin in the dish detail</h2>
+      <OriginSection
+        origin={{
+          place: card.place,
+          originKind: card.originKind ?? null,
+          inspiredBy: card.inspiredBy ?? [],
+          originStory: card.originStory ?? null,
+        }}
+      />
+    </section>
   );
 }
 

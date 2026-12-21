@@ -120,9 +120,13 @@ def _dish_row(conn: psycopg.Connection) -> dict:
     return dict(zip(names, cur.fetchone(), strict=True))
 
 
+# text[] columns of the app tables (every other list or dict is jsonb)
+TEXT_ARRAYS = {"numbing_ingredients", "inspired_by"}
+
+
 def _insert(conn: psycopg.Connection, table: str, row: dict) -> None:
     cols = list(row)
-    values = [psycopg.types.json.Jsonb(v) if isinstance(v, dict | list) and c != "numbing_ingredients" else v
+    values = [psycopg.types.json.Jsonb(v) if isinstance(v, dict | list) and c not in TEXT_ARRAYS else v
               for c, v in row.items()]
     conn.execute(
         sql.SQL("insert into public.{} ({}) values ({})").format(
@@ -144,8 +148,13 @@ def _insert(conn: psycopg.Connection, table: str, row: dict) -> None:
         {"numbing_level": 3},
         {"country_code": "ZZ"},  # not in places
         {"flavour_grammar": ["not", "an", "object"]},
+        {"origin_kind": "invented"},                                   # #210: the five kinds or null
+        {"origin_kind": "traditional", "inspired_by": ["CN"]},          # traditional has no inspired-by places
+        {"origin_kind": "shared", "inspired_by": ["CN"]},               # shared names at least 2 places
+        {"origin_kind": None, "origin_story": "A story."},              # unlabelled has no text
+        {"origin_kind": "fusion", "inspired_by": ["cn"]},               # place codes are ISO alpha-2
     ],
-    ids=lambda ch: next(iter(ch)),
+    ids=lambda ch: "-".join(f"{k}={v}" for k, v in ch.items()) if len(ch) > 1 else next(iter(ch)),
 )
 def test_dishes_reject_rows_the_contract_forbids(catalog_db, change):
     with psycopg.connect(catalog_db) as c:

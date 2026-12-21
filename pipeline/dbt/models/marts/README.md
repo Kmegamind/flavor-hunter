@@ -57,6 +57,10 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `eat_out_us` | smallint | yes | 1 hard to find in the US … 5 everywhere; null until labelled |
 | `*_source`, `*_version` | text | source no, version yes | Provenance of each practicality field (`unlabelled` and null today) |
 | `native_name_candidates` | jsonb | no | Array of `{"lang", "name", "qid"}` from the dish's best counted Wikidata match (CC0), sorted by `lang`, `name`; `[]` when none. Candidates only: feature 08 picks what to show |
+| `origin_kind` | text | yes | #210: `traditional`, `fusion`, `diaspora`, `modern` or `shared`; null = not yet labelled. From `int_dish_origins`: the reviewed seed (`data/seed/catalog/dish_origins.csv`) wins over the spot-checked LLM draft |
+| `inspired_by` | text[] | no | Place codes (`places.iso2`) the dish draws on; for `shared`, the places it is eaten across (≥ 2, including its own place when it has one). `{}` for `traditional` and when unlabelled. Never the dish's own place for the other kinds. Gives no Passport stamp (AC-06-17) |
+| `origin_story` | text | yes | 1–3 factual sentences for the detail sheet's Origin block (AC-03-25); null when none |
+| `origin_blurb` | text | yes | One-line card description of a non-traditional dish; when set it takes precedence over every other description (AC-02-34). Always null for `traditional` |
 
 ## `dish_dietary`
 

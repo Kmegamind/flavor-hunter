@@ -126,6 +126,23 @@ models:
           JSON array of {lang, name, qid} from int_dish_native_name_candidates (Wikidata, CC0), sorted by lang
           and name; `[]` when none. Candidates only: feature 08 decides what to show.
         data_tests: [not_null]
+      - name: origin_kind
+        description: >
+          #210 (AC-11-35): `traditional`, `fusion`, `diaspora`, `modern` or `shared`; null = not yet labelled.
+          The rules between kind, places and text are tests/marts/assert_dim_dish_origin_rules.sql.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [traditional, fusion, diaspora, modern, shared]}
+      - name: inspired_by
+        description: Place codes the dish draws on (for `shared`, the places it is eaten across); `{}` when none.
+        data_tests:
+          - not_null
+          - array_values_in:
+              arguments: {to: ref('dim_place'), field: iso2}
+      - name: origin_story
+        description: 1-3 factual sentences for the detail sheet's Origin block (AC-03-25); null when none.
+      - name: origin_blurb
+        description: One-line card description of a non-traditional dish (AC-02-34); null keeps the usual text.
 
   - name: dish_dietary
     description: >
@@ -350,6 +367,12 @@ unit_tests:
           where false
       - input: ref('int_dish_native_name_candidates')
         rows: []
+      - input: ref('int_dish_origins')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::text as origin_kind, null::text[] as inspired_by,
+                 null::text as origin_story, null::text as origin_blurb
+          where false
     expect:
       rows:
         - {dish_id: M1, course_group: main}
@@ -387,12 +410,18 @@ unit_tests:
         rows:
           - {candidate_key: 'A:th:ผัดไทย', dish_id: A, qid: Q1, lang: th, native_name: ผัดไทย, match_tier: exact}
           - {candidate_key: 'A:lo:ຜັດໄທ', dish_id: A, qid: Q1, lang: lo, native_name: ຜັດໄທ, match_tier: exact}
+      - input: ref('int_dish_origins')
+        format: sql
+        rows: |
+          select 'A'::text as dish_id, 'fusion'::text as origin_kind, array['KR']::text[] as inspired_by,
+                 'A story.'::text as origin_story, 'A blurb.'::text as origin_blurb
     expect:
       rows:
         - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,
-           native_name_candidates: '[{"lang": "lo", "name": "ຜັດໄທ", "qid": "Q1"}, {"lang": "th", "name": "ผัดไทย", "qid": "Q1"}]'}
+           native_name_candidates: '[{"lang": "lo", "name": "ຜັດໄທ", "qid": "Q1"}, {"lang": "th", "name": "ผัดไทย", "qid": "Q1"}]',
+           origin_kind: fusion, origin_blurb: A blurb.}
         - {dish_id: B, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 0,
-           native_name_candidates: '[]'}
+           native_name_candidates: '[]', origin_kind: null, origin_blurb: null}
 
   - name: dish_dietary_passes_derived_statuses_through
     description: Status, its source and the hidden-risk note come through unchanged, one row per dish and rule.

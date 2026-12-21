@@ -2,6 +2,7 @@ import type { Segment } from "../../engine/today/rank-today";
 import type { TodayPickView } from "../../server/today/picks";
 import type { DishCardModel } from "../dish-card/dish-card";
 import { metaLine } from "../dish-card/meta";
+import { cardOrigin } from "../dish-card/origin-model";
 import { tileHue, tileSeed } from "../onboarding/favourites/card";
 
 /**
@@ -40,6 +41,11 @@ export function todayCardModel(pick: TodayPickView, places: readonly TodayPlace[
     }),
     reason: "",
     flavourRows: [],
+    // Origin (option B): all null until the catalog labels it; inspiring places named from the same places list.
+    ...cardOrigin(dish.origin, (code) => {
+      const p = places.find((row) => row.iso2 === code);
+      return p ? { name: p.displayName, flag: p.flag } : null;
+    }),
   };
 }
 

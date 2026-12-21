@@ -1,9 +1,11 @@
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { CONTEXT_TAG_LABELS, type ContextTag } from "../../engine/today/tags";
-import { Icon, PlaceMark } from "../../ui";
+import { Icon } from "../../ui";
 
 import type { MetaLine } from "./meta";
+import { OriginLine } from "./origin";
+import type { CardOrigin } from "./origin-model";
 import { ActionsStub, MenuStub, SwapsStub, WhyThisStub } from "./slots";
 
 /**
@@ -13,7 +15,8 @@ import { ActionsStub, MenuStub, SwapsStub, WhyThisStub } from "./slots";
  * decides a place name, a tag or a reason itself.
  *
  * Order (AC-02-14): image tile, flag + place, at most one context tag, dish name, native-script name with `lang`,
- * description, meta line, Why this, up to 3 flavour rows, diet tags, safety notes, Eat this / Recipe / ⋯, swaps.
+ * description (or the origin blurb, which replaces it), meta line, Why this, up to 3 flavour rows, diet tags, safety
+ * notes, Eat this / Recipe / ⋯, swaps. The place line carries the origin kind (option B, ./origin.tsx) on one line.
  * No distance, price or open status (AC-02-16). Each `data-part` marks one part for tests.
  */
 
@@ -25,7 +28,7 @@ export interface FlavourRowModel {
   readonly note: "just_right" | "bolder" | null;
 }
 
-export interface DishCardModel {
+export interface DishCardModel extends Partial<CardOrigin> {
   /** Shared English name. */
   readonly name: string;
   /** Native-script name and its BCP 47 language, when the catalog knows it. */
@@ -43,6 +46,8 @@ export interface DishCardModel {
   /** The template (or AI) reason shown after "Why this". */
   readonly reason: string;
   readonly flavourRows: readonly FlavourRowModel[];
+  // Origin (owner decision 2026-12-20, option B; from CardOrigin): originKind, inspiredBy, originStory and originBlurb.
+  // Optional here so callers that do not know them yet show the card as before; the Today and Swipe models set them.
 }
 
 /** Parts filled by later issues. Missing slots fall back to the stubs in ./slots (diet tags and notes: nothing). */
@@ -115,9 +120,17 @@ export function DishCard({ card, slots = {} }: { card: DishCardModel; slots?: Pa
       <div className="flex items-start gap-3">
         <Tile emoji={card.emoji} hue={card.tileHue} />
         <div className="flex min-w-0 flex-col items-start gap-1">
-          <p data-part="origin" className="text-footnote text-label-secondary">
-            <span className="sr-only">Origin: </span>
-            <PlaceMark flag={card.place.flag} /> {card.place.name}
+          {/* One line whatever the origin kind: the kind adds a word, a shared dish lists its places, inline. */}
+          <p data-part="origin" className="max-w-full truncate text-footnote text-label-secondary">
+            <OriginLine
+              origin={{
+                place: card.place,
+                originKind: card.originKind ?? null,
+                inspiredBy: card.inspiredBy ?? [],
+                originStory: null,
+              }}
+              spoken
+            />
           </p>
           {card.tag && (
             <span
@@ -142,7 +155,7 @@ export function DishCard({ card, slots = {} }: { card: DishCardModel; slots?: Pa
       </div>
 
       <p data-part="description" className="line-clamp-3 text-body text-label">
-        {card.description}
+        {card.originBlurb ?? card.description}
       </p>
 
       {card.meta && (

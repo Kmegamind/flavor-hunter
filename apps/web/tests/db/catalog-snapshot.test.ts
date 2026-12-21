@@ -32,6 +32,7 @@ const DISH_KEYS: (keyof Dish)[] = [
   "dishId", "conceptId", "source", "batch", "canonicalName", "variantLabel", "region", "subregion", "countryCode",
   "mealRole", "isGated", "isEligibleAfterConsensus", "ratingSource", "labelVersion", "flavour", "dietary",
   "hiddenIngredientRisks", "flavourGrammar", "numbingLevel", "makeTimeMin", "homeMakeDifficulty", "eatOutUs",
+  "origin",
 ];
 
 /** Insert `n` dishes as the owner, with ids PREFIX + 4 digits from `first`; `rules` dietary rows each. */
@@ -120,6 +121,8 @@ describe("catalog snapshot on the local stack", () => {
       const safe = snap.dishById.get(SAFE)!;
       expect(Object.keys(safe).sort()).toEqual([...DISH_KEYS].sort());
       expect(Object.keys(safe.flavour).sort()).toEqual([...FLAVOUR_DIMENSIONS].sort());
+      // An unlabelled dish (issue 210): the origin columns exist but are empty, so the card shows what it always did.
+      expect(safe.origin).toEqual({ kind: null, inspiredBy: [], story: null, blurb: null });
       expect(safe).toMatchObject({
         source: "catalog",
         mealRole: "main",

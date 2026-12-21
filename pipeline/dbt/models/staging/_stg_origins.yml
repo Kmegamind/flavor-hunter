@@ -1,0 +1,45 @@
+version: 2
+
+# Dish origins (#210, docs/features/11-data-model.md AC-11-35 to AC-11-38). The Python stage checks every row
+# against the dish's final place (flavor_pipeline/origins.py); these tests repeat the row rules that matter here.
+
+sources:
+  # Declared here, not in _sources.yml, so this model ships without touching a shared file.
+  - name: origins
+    description: Dish origin rows loaded by `flavor-pipeline load` from the staging file dish_origins.csv.
+    schema: raw
+    tables:
+      - name: dish_origins
+        description: >
+          One row per dish and source: `curated` (the reviewed seed data/seed/catalog/dish_origins.csv: kind and
+          inspired-by places, no text) and `llm_draft` (flavor_pipeline/origin_draft.py, only after the owner's
+          spot check passed).
+
+models:
+  - name: stg_dish_origins
+    description: raw.dish_origins with `inspired_by` as text[].
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "dish_id || '|' || source"
+    columns:
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [curated, llm_draft]}
+      - name: origin_kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [traditional, fusion, diaspora, modern, shared]}
+      - name: inspired_by
+        data_tests:
+          - not_null
+          - array_values_in:
+              arguments: {to: ref('stg_countries'), field: country_code}
