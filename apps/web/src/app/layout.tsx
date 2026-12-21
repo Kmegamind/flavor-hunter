@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { APP_NAME, TAGLINE, pageTitle } from "@/lib/site";
+import { NavTransition } from "@/ui/nav-transition";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +20,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {/* Push/pop slide between screens (DESIGN 7; issue 220). */}
+        <NavTransition>{children}</NavTransition>
+      </body>
     </html>
   );
 }
