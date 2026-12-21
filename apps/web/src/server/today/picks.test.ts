@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import { flavour } from "../../engine/profile/test-fixtures";
+import { rankToday } from "../../engine/today/rank-today";
 import { DIETARY_RULES, type Dish, type UserRules } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import type { EligibilityDeps } from "../eligibility/service";
@@ -303,6 +304,15 @@ describe("buildTodayPicks: picks_shown event and budget (AC-02-03)", () => {
       dish_ids: pickIds(r),
       tags: r.picks.map((p) => p.tag),
       after_first_batch: true,
+      seed: 7,
+      snapshot_id: null,
+      slots: r.picks.map((p) => ({
+        slot: p.slot,
+        segment: p.segment,
+        dish_id: p.dish.dishId,
+        slot_kind: p.slot === r.home.slot ? "home" : "top",
+        rank: p.slot <= 3 ? p.slot : p.slot - 3,
+      })),
     });
   });
 
@@ -452,5 +462,74 @@ describe("dishView origin (option B)", () => {
     expect(dishView(makeDish()).origin).toBeNull();
     const origin = { kind: "modern" as const, inspiredBy: ["JP"], story: "New.", blurb: null };
     expect(dishView(makeDish({ origin })).origin).toEqual(origin);
+  });
+});
+
+describe("buildTodayPicks: every batch can be replayed from its log (issue 215, AC-11-23)", () => {
+  const SNAPSHOT_ID = "22222222-2222-4222-8222-222222222222";
+  const homeCtx = { homes: [{ countryCode: "JP", cuisineRegion: "East Asia" }], profileSnapshotId: SNAPSHOT_ID };
+  const catalog = () => [...mains("D", 40), dish("HOME-1", { countryCode: "JP", region: "East Asia" })];
+  const shownProps = (rows: readonly AppEventRow[]) => rows.find((e) => e.event_name === "picks_shown")!.props;
+
+  it("logs the seed, the taste snapshot id and, per slot, its kind (home / top) and rank in picks_shown", async () => {
+    const { deps, events } = fakeDeps(catalog(), { context: homeCtx });
+    const r = await buildTodayPicks(USER, request(), deps);
+    const props = shownProps(events.rows);
+    expect(props.seed).toBe(7);
+    expect(props.snapshot_id).toBe(SNAPSHOT_ID);
+    expect(events.rows.find((e) => e.event_name === "picks_shown")!.engine_version).toBe("test-v1");
+    const slots = props.slots as { slot: number; segment: string; dish_id: string; slot_kind: string; rank: number }[];
+    expect(slots.map((s) => s.slot)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(slots.map((s) => s.rank)).toEqual([1, 2, 3, 1, 2, 3]);
+    expect(slots.map((s) => s.dish_id)).toEqual(pickIds(r));
+    expect(slots.filter((s) => s.slot_kind === "home")).toEqual([
+      expect.objectContaining({ slot: r.home.slot, dish_id: "HOME-1/ref" }),
+    ]);
+    expect(slots.filter((s) => s.slot_kind === "top")).toHaveLength(5);
+  });
+
+  it("logs a null snapshot id and no home slot when the user has neither", async () => {
+    const { deps, events } = fakeDeps(mains("D", 20));
+    await buildTodayPicks(USER, request(), deps);
+    const props = shownProps(events.rows);
+    expect(props.snapshot_id).toBeNull();
+    expect((props.slots as { slot_kind: string }[]).every((s) => s.slot_kind === "top")).toBe(true);
+  });
+
+  it("builds the same batch for the same input and seed, and a different one for another seed", async () => {
+    const run = async (seed: number) => {
+      const { deps } = fakeDeps(catalog(), { context: homeCtx });
+      return buildTodayPicks(USER, request(), { ...deps, seed: () => seed });
+    };
+    const [a, b, c] = [await run(12345), await run(12345), await run(54321)];
+    expect(b.picks).toEqual(a.picks);
+    expect(b.home).toEqual(a.home);
+    expect(pickIds(c)).not.toEqual(pickIds(a));
+  });
+
+  it("reproduces the logged six by re-running rankToday with the logged seed, also for the default random seed", async () => {
+    for (let i = 0; i < 5; i++) {
+      const dishes = catalog();
+      const { deps, events } = fakeDeps(dishes, { context: homeCtx });
+      const { seed: _fixed, ...randomSeedDeps } = deps;
+      void _fixed;
+      await buildTodayPicks(USER, request(), randomSeedDeps);
+      const props = shownProps(events.rows);
+      const seed = props.seed as number;
+      expect(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff).toBe(true);
+      const replay = rankToday({
+        catalog: dishes,
+        rules: makeRules(),
+        profile: null,
+        homes: homeCtx.homes,
+        favourites: [],
+        hunger: "hungry",
+        previousPicks: [],
+        seed,
+        config: DEFAULT_ENGINE_CONFIG,
+      });
+      const replayed = [...replay.cook, ...replay.eat].map((p) => p.dish.dishId);
+      expect(replayed).toEqual((props.slots as { dish_id: string }[]).map((s) => s.dish_id));
+    }
   });
 });

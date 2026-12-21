@@ -109,7 +109,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 | event_name | props | Feeds |
 |---|---|---|
 | `today_opened` | `has_picks` | M1, M2 |
-| `picks_shown` | `hunger`, `is_refresh`, `latency_ms`, `partial`, `home_segment`, `dish_ids` (by slot), `tags`, `after_first_batch` | M1, M2, M6 |
+| `picks_shown` | `hunger`, `is_refresh`, `latency_ms`, `partial`, `home_segment`, `dish_ids` (by slot), `tags`, `after_first_batch`; for replay (#215): `seed`, `snapshot_id`, `slots` (`slot`, `segment`, `dish_id`, `slot_kind` `home`/`top`, `rank` within segment); engine version in the envelope | M1, M2, M6, model evaluation |
 | `mode_switched` | `to` | — |
 | `reason_shown` | `dish_id`, `source` (`template` / `ai`) | 08 quality |
 | `swap_applied` | `dish_id`, `kind`, `to_dish_id`, `home_moved` | M4 |
