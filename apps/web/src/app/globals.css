@@ -27,3 +27,90 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Push/pop between screens (DESIGN 7, "System-style transitions"; issue 220). src/instrumentation-client.ts tags a
+ * navigation nav-push or nav-pop, and the page wrapper in src/ui/nav-transition.tsx turns that into a view transition
+ * with the same class; nothing else uses these classes. Push: the new screen slides in
+ * from the trailing edge (100 %) while the old one moves 30 % the other way; pop is the reverse, with the old screen
+ * on top. Tab switches, Reduce Motion and browser Back/Forward start no view transition at all. Sheets keep their
+ * own motion. The tab bar has its own name, so it stays put while the screen above it slides.
+ */
+::view-transition {
+  /* Taps during the slide reach the live page underneath. */
+  pointer-events: none;
+}
+
+::view-transition-group(.nav-push),
+::view-transition-group(.nav-pop) {
+  animation-duration: var(--duration-sheet);
+  animation-timing-function: var(--ease-sheet);
+}
+
+::view-transition-old(.nav-push),
+::view-transition-new(.nav-push),
+::view-transition-old(.nav-pop),
+::view-transition-new(.nav-pop) {
+  mix-blend-mode: normal;
+  animation-duration: var(--duration-sheet);
+  animation-timing-function: var(--ease-sheet);
+  animation-fill-mode: both;
+}
+
+::view-transition-old(.nav-push) {
+  animation-name: nav-parallax-out;
+}
+::view-transition-new(.nav-push) {
+  animation-name: nav-slide-in;
+}
+::view-transition-old(.nav-pop) {
+  z-index: 1;
+  animation-name: nav-slide-out;
+}
+::view-transition-new(.nav-pop) {
+  animation-name: nav-parallax-in;
+}
+
+/* Pushed inside a tab, the bar is on both screens and holds still; leaving or entering the tab group it fades. */
+::view-transition-group(tab-bar) {
+  z-index: 2;
+  animation-duration: var(--duration-sheet);
+  animation-timing-function: var(--ease-sheet);
+}
+::view-transition-old(tab-bar):not(:only-child) {
+  display: none;
+}
+::view-transition-new(tab-bar):not(:only-child) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes nav-slide-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes nav-slide-out {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes nav-parallax-out {
+  to {
+    translate: -30% 0;
+  }
+}
+@keyframes nav-parallax-in {
+  from {
+    translate: -30% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The app starts no slide under Reduce Motion; this is the fallback if one ever starts: an instant swap. */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

@@ -674,7 +674,11 @@ and each motion below states what replaces it.
 | 7 | Toast in / out | `--duration-base` | Fade only | A18 |
 
 System-style transitions: push/pop (slide 100 % / 30 % parallax, `--duration-sheet`, `--ease-sheet`), sheet present,
-dialog fade + scale from 1.05, menu scale from 0.9, segmented selection slide, progress fill. Haptics where supported
+dialog fade + scale from 1.05, menu scale from 0.9, segmented selection slide, progress fill.
+Push/pop is built with React's `<ViewTransition>` (issue 220): `src/ui/nav-direction.ts` holds the screen stack
+(which screen is pushed from which), and only an in-app navigation one level deeper (push) or back up (pop) slides;
+a tab switch, a flow step, browser Back/Forward and Reduce Motion start no transition at all (instant), and the tab
+bar holds still while the screen above it slides. Haptics where supported
 (`navigator.vibrate`): 10 ms on swipe commit, 30 ms on Eat this, 10 ms on a new stamp (A23).
 
 ## 8. Accessibility

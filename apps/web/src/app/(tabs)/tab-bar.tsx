@@ -13,6 +13,7 @@ import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
  * The tab bar (DESIGN 5.1, UITabBar): fixed to the bottom, `--color-bar` with backdrop blur and a top hairline,
  * three equal items (icon above a caption-2 label). The selected tab is tint with a filled icon and
  * `aria-current="page"`; the others are secondary with outline icons. Items are centred in the readable width.
+ * During a push/pop slide (DESIGN 7) it is captured on its own (`view-transition-name: tab-bar`) and stays put.
  *
  * A tab in `badged` shows the badge: an 8 px Mango dot at the icon's top-trailing corner, no number, and the tab's
  * accessible name gains ", new" (set as aria-label: hidden text in a separate element would read "My Taste , new").
@@ -36,7 +37,7 @@ export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-0 bottom-0 z-10 border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar"
+      className="fixed inset-x-0 bottom-0 z-10 [view-transition-name:tab-bar] border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar"
     >
       <ul className="mx-auto flex h-tabbar max-w-readable">
         {TABS.map((tab) => {
