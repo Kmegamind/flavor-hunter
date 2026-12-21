@@ -1611,3 +1611,42 @@ are explained in one word without ever taking a side on a contested origin.
 
 **Evidence:** #210; `pipeline/src/flavor_pipeline/origins.py`, `origin_draft.py`,
 `supabase/migrations/20261220130000_dish_origins.sql`, `data/seed/catalog/dish_origins.csv`.
+
+## 49 · 2026-12-21 · Did band-then-rank make one rater's taste labels steadier?
+Area: data science
+
+**Q: What was the situation?**
+The owner completed the new band-then-rank annotation study (entry 45) on its 20 dishes: 17 dimensions, 340
+answers. The same person had typed 0–10 scores for the same dishes a day earlier, and an LLM had labelled them too.
+
+**Q: What problems did it raise?**
+One rater cannot give human–human agreement (α), so none of the pre-registered keep / drop / relabel / merge rules
+can be applied. With 20 dishes a ρ of 0.8 still has a CI reaching down to 0.5. And a same-person retest a day apart
+mixes method effects with memory.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+We committed the single-rater analysis plan (the protocol's items one rater allows, plus clearly labelled
+descriptive views) and its tested code before running it on the data. Every result carries a 10,000-resample
+bootstrap CI; no new pass bar was added after seeing the numbers. The owner also fixed a rating rule for ambiguous
+dishes (rate the typical version, eaten the usual way), now in the protocol and on the study screen, so future
+raters rate the same thing.
+
+**Q: What changed? (before → after, with numbers)**
+| | 0–10 scores (same 20 dishes) | Band-then-rank |
+|---|---|---|
+| Dimensions where ρ vs LLM has its whole CI ≥ 0.5 | 8 of 16 | 6 of 16 (no paired change distinguishable from 0) |
+| Distinct scores per dimension | 5–8 | 10–20 |
+| Same-band answers between the two sessions | — | 60–95 % exact, 95–100 % within one band |
+| Method check ρ (same rater, two methods) | — | 0.84–0.95 for 12 dims; hardness 0.55 (0.07–0.87), elasticity 0.61 (0.12–0.91) |
+| Analysis tests | 111 | 120 |
+
+Fracturability (owner self-consistency 0.89 vs LLM 0.45) and sour_ferment (0.84 vs 0.51) look like real
+owner–LLM disagreements rather than rater noise; hardness and elasticity look unstable for the rater too.
+
+**Q: How would I describe it in one line?**
+Ran a pre-registered single-rater method comparison of absolute vs band-then-rank taste labels with bootstrap CIs,
+separating dimensions where the model disagrees with a self-consistent human from dimensions the human cannot rank
+reliably either.
+
+**Evidence:** `docs/research/2026-12-21-annotation-band-rank-results.md`, `analysis/annotation_v2/analyse_band_rank.py`,
+`analysis/annotation_v2/outputs/`.

@@ -1,0 +1,5 @@
+dim_a,dim_b,n_dishes,band_rank_rho,band_rank_rho_ci_low,band_rank_rho_ci_high,llm_rho,llm_rho_ci_low,llm_rho_ci_high,band_rank_minus_llm,band_rank_minus_llm_ci_low,band_rank_minus_llm_ci_high,merge_signal
+umami,funky_ferment,20,0.6629,0.2124,0.929,0.5842,0.1662,0.8591,0.0786,-0.1757,0.4201,False
+umami,salty,20,0.8084,0.503,0.9508,0.7685,0.426,0.944,0.0399,-0.2664,0.3701,True
+funky_ferment,salty,20,0.5435,0.0373,0.8645,0.6621,0.1962,0.939,-0.1187,-0.3554,0.0569,False
+chili_heat,allium_pungent,20,0.3192,-0.2049,0.7537,0.5235,-0.0122,0.9097,-0.2043,-0.5556,0.0852,False

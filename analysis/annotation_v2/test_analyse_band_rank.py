@@ -51,8 +51,8 @@ def _band_rank_rows(scores: dict[str, np.ndarray]) -> list[dict]:
         vals = scores[dim]
         if dim == br.TEMP:
             for d, v in zip(DISHES, vals):
-                rows.append(dict(dish_id=d, dimension=key, band="", position="", band_size="", category=int(v),
-                                 score="", method=br.METHOD, sure=3, eaten=True))
+                rows.append({"dish_id": d, "dimension": key, "band": "", "position": "", "band_size": "", "category": int(v),
+                                 "score": "", "method": br.METHOD, "sure": 3, "eaten": True})
             continue
         bands = br.band_of(vals)
         for b_i, (b_key, lo, hi) in enumerate(br.BANDS):
@@ -61,9 +61,9 @@ def _band_rank_rows(scores: dict[str, np.ndarray]) -> list[dict]:
             for pos, j in enumerate(members):
                 ordered = lo != hi
                 p, n = (pos, len(members)) if ordered else (None, None)
-                rows.append(dict(dish_id=DISHES[j], dimension=key, band=b_key, position="" if p is None else p,
-                                 band_size="" if n is None else n, category="", score=br.derive_score(b_key, p, n),
-                                 method=br.METHOD, sure=2, eaten=True))
+                rows.append({"dish_id": DISHES[j], "dimension": key, "band": b_key, "position": "" if p is None else p,
+                                 "band_size": "" if n is None else n, "category": "", "score": br.derive_score(b_key, p, n),
+                                 "method": br.METHOD, "sure": 2, "eaten": True})
     return rows
 
 
@@ -81,7 +81,7 @@ def study(tmp_path):
     truth = {d: rng.uniform(0, 10, len(DISHES)).round() for d in br.DIMS}
     truth[br.TEMP] = rng.integers(0, 5, len(DISHES)).astype(float)
     band_path = _write(tmp_path / "band.csv", _band_rank_rows(truth))
-    v1_rows = [dict(dish_id=d, dimension=br.pilot.OWNER_TEMP_KEY if dim == br.TEMP else dim, value=truth[dim][i], sure="")
+    v1_rows = [{"dish_id": d, "dimension": br.pilot.OWNER_TEMP_KEY if dim == br.TEMP else dim, "value": truth[dim][i], "sure": ""}
                for dim in br.DIMS for i, d in enumerate(DISHES)]
     v1_path = _write(tmp_path / "v1.csv", v1_rows)
     raw = tmp_path / "raw"
@@ -93,7 +93,7 @@ def study(tmp_path):
                 values[br.TEMP] = float(truth[br.TEMP][i]) / 4
                 f.write(json.dumps({"ok": True, "run": run, "dish_id": d, "values": values}) + "\n")
     sample = _write(tmp_path / "sample.csv", [{"dish_id": d} for d in DISHES])
-    return dict(band=band_path, v1=v1_path, raw=raw, sample=sample, truth=truth, out=tmp_path / "out")
+    return {"band": band_path, "v1": v1_path, "raw": raw, "sample": sample, "truth": truth, "out": tmp_path / "out"}
 
 
 def test_load_band_rank_checks_scores_and_reads_how_sure(study):
