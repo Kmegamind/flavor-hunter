@@ -1676,7 +1676,7 @@ Mango hero band only on the two payoff screens, Ube only on controls, and motion
 |---|---|---|
 | Swipe actions | 3 (one with no visible effect) | 3 + a 3-answer Had it side |
 | Named motions | 7 | 13, each with a Reduce Motion fallback |
-| Acceptance criteria rewritten / added | — | 17 rewritten, 14 added (AC-03-26..29, AC-02-35..39, AC-05-27, AC-06-18, AC-11-39..41) |
+| Acceptance criteria rewritten / added | — | 13 rewritten, 14 added (AC-03-26..29, AC-02-35..39, AC-05-27, AC-06-18, AC-11-39..41) |
 | decisions.md rows | — | 16 new, each citing its research section |
 | Implementation issues | — | 14 (2 Swipe, 12 design), docs first, code after owner review |
 
