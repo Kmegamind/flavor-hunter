@@ -83,7 +83,7 @@ Count: **18 screens** and **9 overlay components** (dish detail sheet, feedback 
 | Card flip for Recipe and for swaps | Replaced by a pushed screen and a cross-fade | C16, C21, R1, R11 |
 | Centred busy loaders that cover content | Replaced by inline progress | T11, S11, R9, K9, A20 |
 | Ledger accordions and "See all" inside them | Replaced by pushed list screens | M8, M11, A19 |
-| Curious list and Curious outline stamps | Curious is a hidden signal; lists are Loved / Want to try / Not for me | D2, D3 |
+| Curious list and Curious outline stamps | Curious was removed from Swipe (owner, 2026-12-21); lists are Loved / Want to try / Not for me | D2, D3 |
 | Web fonts (Bricolage Grotesque, Instrument Sans) | System font stack | G1 |
 | Emoji used as UI icons | Line icons; emoji only for food and flags | G12, G13 |
 
@@ -369,7 +369,7 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
 
 **Dish detail sheet** (S8, M9, AC-03-15, AC-05-19): sheet (5.9) with the same anatomy at full length (no line clamp,
 all flavour rows, textures, "What goes in" grouped as base / main / finish in a grouped list), the allergen reminder
-(AC-07-15), and context-specific actions: Swipe → the three action buttons + plain "I'm eating this now"; Want to try /
+(AC-07-15), and context-specific actions: Swipe → the three action buttons (Not for me, Had it, Want to try; Had it closes the sheet and turns the card to its answer side, AC-03-15) + plain "I'm eating this now"; Want to try /
 Passport → Eat this; Loved → Cook. No swaps in the sheet.
 
 ### 5.8 Swipe card and actions
@@ -383,22 +383,37 @@ Passport → Eat this; Loved → Cook. No swaps in the sheet.
   top card leaves, it moves to scale 1 / offset 0 in `--duration-swipe`.
 - **Drag** (S5, AC-03-07): the card follows the pointer; rotation = 12° × (dx / card width), clamped to ±12°. Commit past
   35 % of viewport width horizontally, 25 % of viewport height upward, or a flick faster than 800 px/s; then fly off in
-  that direction (`--duration-swipe`, `--ease-standard`). Below threshold: spring back (`--duration-spring`, `--ease-sheet`).
+  that direction (`--duration-swipe`, `--ease-standard`); an upward commit does not fly off but springs back to the centre
+  and turns to the answer side (below). Below threshold: spring back (`--duration-spring`, `--ease-sheet`).
   Downward drags do nothing.
 - **Drag labels** (S6): title-1 bold text, no border or tilt, fading in with distance (opacity = distance / threshold, max 1):
-  right "Want to try" (`--color-matcha-text`, top-leading), left "Nope" (`--color-chili-text`, top-trailing), up
-  "Curious" (`--color-pea-text`, bottom-centre). Drawn on a `--color-surface` pill (padding 4 12, capsule) so they stay readable over the card.
-- **Action buttons** (S7, AC-03-08): row centred, gap 24, below the card: Nope (`--spacing-action` circle, `--color-chili`
-  fill, xmark icon 28 `--color-on-tint`), Curious (`--spacing-action-sm`, `--color-pea`, question-mark icon 24
-  `--color-on-pea`), Want to try (`--spacing-action`, `--color-matcha`, heart icon 28 `--color-on-matcha`). Label below each
-  (caption-1 600 `--color-label`, gap 4): "Nope", "Curious", "Want to try". No border, no shadow.
+  right "Want to try" (`--color-matcha-text`, top-leading), left "Not for me" (`--color-chili-text`, top-trailing), up
+  "Had it" (`--color-pea-text`, bottom-centre). Drawn on a `--color-surface` pill (padding 4 12, capsule) so they stay readable over the card.
+- **Action buttons** (S7, AC-03-08; rewritten 2026-12-21, owner decision): row centred, gap 24, below the card: Not for me
+  (`--spacing-action` circle, `--color-chili` fill, xmark icon 28 `--color-on-tint`), Had it (`--spacing-action-sm`,
+  `--color-pea`, fork.knife icon 24 `--color-on-pea`), Want to try (`--spacing-action`, `--color-matcha`, heart icon 28
+  `--color-on-matcha`). Label below each (caption-1 600 `--color-label`, gap 4): "Not for me", "Had it", "Want to try". No
+  border, no shadow. Had it takes the slot, size and Butterfly pea tokens Curious used, so no token is added; Not for me and
+  Want to try keep their tokens.
+- **Had it answer side** (AC-03-26 to AC-03-29): the top card turns over its vertical axis (rotateY 0 → 180°,
+  `--duration-base`, `--ease-standard`; the face swaps at 90°) to an answer side on the same `--color-surface` card,
+  padding 16, content centred vertically: dish name (title-2), "How was it?" (headline, gap 8), then three full-width
+  Bordered buttons, gap 12, height `--spacing-button`: "Loved it" (heart), "It was fine" (hand.thumbsup), "Not for me"
+  (hand.thumbsdown, destructive text colour), the same answers and look as the Feedback sheet (6.7); then a plain "Back"
+  (chevron.left). No reason chips. An answer flies the card off upward (`--duration-swipe`); Back, Escape or Undo turns it
+  back to the front (same motion) and records nothing. While the answer side shows, the card does not drag, the action row
+  is disabled (`aria-disabled`), and the peek stays still. Reduce Motion: cross-fade front to answer side and back
+  (`--duration-base`), no rotation; the answer fades out instead of flying. Focus moves to "Loved it" when the answer side
+  opens and back to the card when it closes; the side is a `role="group"` named "How was {dish}?".
 - **Progress** (S2, AC-03-12): 10 segments in a row, each flexible width, height 4, gap 4, capsule; done `--color-tint`,
   to-do `--color-fill`. Fill transition `--duration-fast`. Caption below (gap 8): footnote secondary "{n} of 10 · Your picks refresh at 10".
   `role="progressbar"` with `aria-valuenow`/`aria-valuemax=10` and the caption as `aria-valuetext`.
 - **Tip** (S13, AC-03-21): first visit only. A floating callout (`--color-surface`, `--radius-card`, `--shadow-float`,
-  padding 12 16) above the action row with three lines, each icon + word in the action's text colour: "← Nope",
-  "↑ Curious", "→ Want to try", and a plain "Got it". It disappears after the first action or Got it, and never returns.
-- **Keyboard** (S9, AC-03-09): ← Nope, → Want to try, ↑ Curious, Enter opens details, Backspace or Cmd/Ctrl+Z undoes.
+  padding 12 16) above the action row with three lines, each icon + words in the action's text colour: "← Not for me",
+  "↑ Had it: tell us how it was", "→ Want to try", and a plain "Got it". It disappears after the first action or Got it, and never returns.
+- **Keyboard** (S9, AC-03-09): on the front, ← Not for me, → Want to try, ↑ Had it (opens the answer side), Enter opens
+  details, Backspace or Cmd/Ctrl+Z undoes. On the answer side, 1 Loved it, 2 It was fine, 3 Not for me; ↑ / ↓ move focus
+  between the answers, Enter or Space chooses; Escape backs out; ← and → do nothing.
 
 ### 5.9 Sheets and dialogs
 
@@ -585,12 +600,13 @@ deck, action row, tab bar. Fits without scrolling at 375 × 667 (the card shrink
 |---|---|---|
 | Batch | Top card + peek, progress n of 10 | AC-03-06, AC-03-12 · [start](design/reference/light/swipe-start.png), [mid](design/reference/light/swipe-mid-batch.png) |
 | Dragging | Card follows, label fades in | AC-03-07 · [dragging](design/reference/light/swipe-dragging.png) |
+| Had it | Card turned to its answer side: "How was it?" + Loved it / It was fine / Not for me + Back; action row disabled | AC-03-26 to AC-03-28 (no prototype reference) |
 | First visit | Tip above the action row | AC-03-21 |
 | Detail | Dish detail sheet, medium detent | AC-03-15, AC-03-16 · [detail](design/reference/light/swipe-detail-sheet.png) |
 | Enrichment pending | Catalog text at once, updates in place (cross-fade) | AC-03-22, S11 (replaces [enriching busy](design/reference/light/swipe-enriching-busy.png)) |
 | Save failed | Card returns to top (spring back) + toast "Couldn't save that swipe. Try again." | AC-03-23 |
 | Out of cards | Content unavailable: "You've seen everything for now. New dishes arrive tomorrow." + Bordered "Back to Today" | AC-03-20 · [out of cards](design/reference/light/swipe-out-of-cards.png) |
-| Reduce Motion | No rotation, no fly: card fades out, next fades in (`--duration-base`) | AC-03-10 |
+| Reduce Motion | No rotation, no fly: card fades out, next fades in (`--duration-base`); the Had it answer side cross-fades instead of turning | AC-03-10, AC-03-26 |
 
 ### 6.6 Picks Refreshed (option A; features 03, 05)
 
@@ -705,7 +721,7 @@ Sentence case everywhere; friendly, specific, never snobby. Internal terms never
 | Negative signal | "Not for me" |
 | Familiarity | "Taste of home" |
 | Cold start | "We're still learning your taste" |
-| Openness score | never shown (raised by Curious) |
+| Openness score | never shown (raised by Want to try and Had it → Loved it, AC-03-03) |
 | Consumption event | "Eat this" → "Stamped!" |
 
 Never on screen: scores, percentages, "algorithm", "AI", "model", "exotic", "strange", "weird", "bizarre",
