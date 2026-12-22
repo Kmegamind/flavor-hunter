@@ -64,6 +64,7 @@ Users never edit the model directly: they steer with food (Too spicy, Not for me
 - AC-05-24: Given the user taps the My Taste tab while it has a dot badge (after Picks Refreshed or a new stamp), then the badge clears.
 - AC-05-25: Given My Taste fails to load, then an error message with Try again shows; cached data, if any, is shown read-only with "Couldn't refresh".
 - AC-05-26: Given dark mode, then the identity card and every section use semantic colours (no fixed light colours; audit B6).
+- AC-05-27 (added 2026-12-21, owner decision, default): Given the first My Taste visit after the first Picks Refreshed, then a one-line tip above the comfort zone says "Your comfort zone moves as you swipe and give feedback." with a dismiss button; it hides after dismiss and never shows again on this device.
 
 ## Out of scope (v1)
 

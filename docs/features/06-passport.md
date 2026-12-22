@@ -28,7 +28,7 @@ screen names a place the same way.
 - AC-06-02: Given the user eats a dish that already has a stamp, then no new stamp appears; the stamp shows a count badge "×{n}".
 - AC-06-03: Given the Eat this is undone (toast Undo), then that meal's contribution to the stamp (and the count, level and place totals) is removed; if it was the only meal, the stamp disappears.
 - AC-06-04: Given the first stamp from a place the user has never stamped (and it is not their first stamp ever), then the toast reads "Stamped! {flag} First stamp from {place}."; otherwise "Stamped! {Dish} added to your Passport."
-- AC-06-05: Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and the new stamp appears with a short fade (no custom spring; audit A16).
+- AC-06-05 (rewritten 2026-12-21, owner decision): Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and on the first My Taste or Passport visit after it the new stamp plays once: its flag fades in while its Mango ring draws around it (about 450 ms, DESIGN 7 `stamp-in`); under Reduce Motion it simply appears complete. No spring or drop.
 - AC-06-06: Given feedback "It was fine" or "Not for me" on an eaten dish, then the stamp stays.
 
 **Passport on My Taste**
@@ -48,13 +48,14 @@ screen names a place the same way.
 - AC-06-12: Given any place name shown anywhere in the app (Passport, card origin line, home picker, share text), then it is the display name from the single `places` table (11): the ISO 3166 English short name, or the override kept as data in `data/seed/places/place_overrides.csv`. The mark before it is the table's flag, or the neutral location icon when the table gives the place no flag. No screen builds its own place name or flag.
 - AC-06-13: Given counting places, then each ISO code counts once, as its own place, matching how it appears in the Passport.
 - AC-06-14: Given the user's level, then it is computed from the number of stamped places: Level 1 Homebody (0), 2 Taster (2), 3 Explorer (4), 4 Wanderer (7), 5 Navigator (11), 6 Cartographer (16); the progress caption names the next level and how many places are missing. (Q8)
-- AC-06-15: Given a level-up after Eat this, then the stamp toast is followed by "You're now a {level name}." (one toast at a time; the level toast waits until the stamp toast closes).
+- AC-06-15 (rewritten 2026-12-21, owner decision): Given a level-up after Eat this, then the stamp toast is followed by "You're now a {level name}." with a "Share" button (one toast at a time; the level toast waits until the stamp toast closes). Share opens the system share sheet with the identity-card text of AC-05-04, or copies it and shows "Copied" where the share sheet is missing; nothing else about the user is shared.
+- AC-06-18 (added 2026-12-21, owner decision): Given a saved Eat this that is the first stamp from a place the user has never stamped, or that raises the level, then the small stamp mark on the card's "Stamped · {place}" line (AC-02-35) plays one short press (about 400 ms, DESIGN 7 `stamp-press`), once; no other Eat this plays it, and under Reduce Motion the mark appears still.
 - AC-06-16: Given an account is deleted or Start over is confirmed (09), then all stamps, meal logs and counts for that user are deleted.
 
 ## Out of scope (v1)
 
 - Country pages with a large stamp (design.md §9.5 milestones); continent milestones.
-- Rotated "hand-collected" stamps, spring drop animation (audit G7, A16).
+- Rotated "hand-collected" stamps, spring drop animation (audit G7, A16); any stamp motion beyond AC-06-05 and AC-06-18.
 - Sharing the Passport as an image; public profiles; comparing with friends (could come with 10).
 - Stamps for dishes eaten outside the app other than via Eat this on a Want to try row.
 
