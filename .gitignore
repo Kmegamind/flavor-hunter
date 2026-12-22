@@ -68,3 +68,6 @@ data/staging/
 
 # --- LLM self-consistency study raw outputs (model replies; regenerable with analysis/llm_consistency/run.py) ---
 data/llm_consistency/
+
+# --- Agent handoff files (per-issue working notes between role agents; docs/process/agents.md) ---
+.agent-handoff/
