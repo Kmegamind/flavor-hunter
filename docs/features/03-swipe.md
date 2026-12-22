@@ -43,7 +43,7 @@ How that moment looks (audit §10 options A/B/C) is decided in DESIGN; this PRD 
 
 **Progress and undo**
 
-- AC-03-12: Given a batch, then a 10-segment progress bar and the visible caption "{n} of 10 · Your picks refresh at 10" are shown under the title.
+- AC-03-12 (rewritten 2026-12-21, owner decision): Given a batch, then a 10-segment progress bar and the visible caption "{n} of 10 · Your picks refresh at 10" are shown under the title; each done segment takes the colour of the action taken on that card (Want to try, Not for me, Had it, Eat this; DESIGN 5.8), and colour is never the only cue: after each action a line under the caption reads "Just now: {action} · {dish}" until the next action, Undo or the end of the batch, and an Undo button within thumb reach (lower third of the screen, beside the action row) does what the navigation-bar Undo of AC-03-13 does.
 - AC-03-13: Given at least one swipe in the current batch, when the user taps Undo (navigation bar), then the last action is removed, its card returns to the top, and progress steps back. Given no swipe yet in the batch, Undo is disabled.
 - AC-03-14: Given the batch has been applied (after card 10), then Undo cannot reach into it; corrections go through the ledger (05).
 
@@ -56,7 +56,7 @@ How that moment looks (audit §10 options A/B/C) is decided in DESIGN; this PRD 
 **Picks Refreshed**
 
 - AC-03-17: Given the 10th action, then the pending actions are applied in one update (Nope → Not for me list; Want to try → Want to try list; Curious → openness signal only, no list), a new profile snapshot is stored, and the Picks Refreshed moment shows within 1.5 s.
-- AC-03-18: Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Heat: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch).
+- AC-03-18 (rewritten 2026-12-21, owner decision): Given the moment, then it shows the title "Picks refreshed"; a "What we learned" block of 1–3 sentences built by template only from this batch's actions, naming up to two of the batch's dishes (e.g. "You saved 7 dishes to try, like {A} and {B}.", "We'll show fewer dishes like {C}."; no AI, no added wait); then 1–2 plain change lines from templates (e.g. "You're warming up to sour.", "Heat: you're fine with more heat than we thought."), or "Your taste is steady. Your picks are still a good fit." when no band changed meaningfully; and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). Given no band changed, then the moment is a half-height sheet sized to its content, with no large empty area; given a band changed, it is the large sheet with that band (DESIGN 6.6).
 - AC-03-19: Given a refresh happened, then the My Taste tab shows a dot badge until My Taste is opened, and changed bands show a "Changed" caption on the next My Taste visit (05).
 
 **States**
