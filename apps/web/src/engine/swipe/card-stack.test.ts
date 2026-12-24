@@ -788,12 +788,25 @@ describe("coverage is greedy by gain; country use is only the tie-break (review 
   const C = dish({ ...covered, id: "cvc/common", country: "PY", family: "cv_fc", pattern: "pc", format: "handheld" });
   const F1 = dish({ ...covered, id: "cvf1/common", country: "BO", family: "cv_ff1", format: "plate_shared", crisp: "fried_coating" });
   const F2 = dish({ ...covered, id: "cvf2/common", country: "EC", family: "cv_ff2", format: "bowl_noodle", crisp: "fried_coating" });
-  const dishes = [AN1, AN2, A, B, C, F1, F2];
-  const events = [ans(AN1, "would_order", -20), ans(AN2, "would_order", -10)];
+  // Tests round 7 (amended AC-12-11, 1358eda): an empty twin or ceiling slot is now filled from coverage, so the
+  // batch needs a filled twin slot and a filled ceiling-or-crave-check slot to leave exactly 2 coverage slots. CR is a
+  // Crave on the covered values (the latest Crave, so the twin anchor); TW1 and TW2 differ from CR only in format
+  // (exactly one layer-3 slot), so they fill the twin slot and the crave-check slot (no ladder dim has a row above
+  // the answered values, so there is no ceiling card) and add no coverage gain.
+  const CR = dish({ ...covered, id: "cvcr/common", country: "PE", family: "cv_fcr", format: "bowl_rice" });
+  const TW1 = dish({ ...covered, id: "cvtw1/common", country: "VE", family: "cv_ftw1", format: "handheld" });
+  const TW2 = dish({ ...covered, id: "cvtw2/common", country: "CO", family: "cv_ftw2", format: "plate_shared" });
+  const dishes = [AN1, AN2, CR, TW1, TW2, A, B, C, F1, F2];
+  const events = [ans(AN1, "would_order", -20), ans(AN2, "would_order", -10), ans(CR, "crave", -5)];
 
   it("the 2 coverage cards are A (gain 5) and B (gain 4, same country as A), not C (gain 1, new country)", () => {
     for (const seed of SEEDS) {
       const r = run({ kind: "batch", seed, dishes, events });
+      expect(r.cards, `seed ${seed}`).toHaveLength(K.SWIPE_BATCH_SIZE);
+      const filled = r.cards.filter((c) => c.slot === "twin" || c.slot === "crave_check" || c.slot === "ceiling");
+      expect(filled.map((c) => c.version_id).sort(), `seed ${seed}: the twin and crave-check slots`).toEqual(
+        [TW1.version_id, TW2.version_id].sort(),
+      );
       const coverage = r.cards.filter((c) => c.slot === "coverage").map((c) => c.version_id).sort();
       expect(coverage, `seed ${seed}`).toEqual([A.version_id, B.version_id].sort());
     }

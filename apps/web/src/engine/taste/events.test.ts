@@ -686,6 +686,35 @@ describe("list moves replace the answer (AC-12-08)", () => {
     expect(p).toEqual({ ...onlyNi, version_choice: { ...onlyNi.version_choice, [MAPO_SICHUAN.concept_id]: MAPO_HOME.version_id } });
   });
 
+  // Coordinator default applied in c80a343 (owner answer 6; AC-12-25 "answered = any version of the concept",
+  // AC-12-08): the re-ask rule works per concept. A later Crave, Would order or Wouldn't order on ANOTHER version of
+  // the concept replaces that concept's earlier No impression, the same as a re-ask on the same version: (CN, tofu)
+  // 1 x 1.3 = 1.3, other CN families 1 x 1.1 = 1.1; not 0.5 x 1.3 = 0.65, not 0.8 x 1.1 = 0.88. Guard test.
+  it.each(["crave", "would_order", "wouldnt_order"] as const)(
+    "an answer %s on another version of the concept replaces its earlier No impression: (CN, tofu) 1.3, other CN 1.1",
+    (a) => {
+      const later = answer(MAPO_HOME, a);
+      const p = replay(fresh(), [answer(MAPO_SICHUAN, "no_impression"), later], catalog);
+      expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+      expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+      expect(p).toEqual(replay(fresh(), [later], catalog));
+    },
+  );
+
+  // Same default: "Not the version I know" on another version is not an answer (AC-12-05: it is undone and only
+  // version_choice changes), so the No impression stays: (CN, tofu) 0.5, other CN 0.8, version_choice set.
+  it("Not the version I know on another version of the concept does not replace its No impression: (CN, tofu) 0.5, other CN 0.8", () => {
+    const ni = answer(MAPO_SICHUAN, "no_impression");
+    const notMine = answer(MAPO_HOME, "wouldnt_order", [{ kind: "not_my_version", other_version_id: MAPO_SICHUAN.version_id }]);
+    const p = replay(fresh(), [ni, notMine], catalog);
+    expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p.anchors).toEqual([]);
+    expect(p.answers).toEqual({});
+    const onlyNi = replay(fresh(), [ni], catalog);
+    expect(p).toEqual({ ...onlyNi, version_choice: { ...onlyNi.version_choice, [MAPO_SICHUAN.concept_id]: MAPO_SICHUAN.version_id } });
+  });
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),
