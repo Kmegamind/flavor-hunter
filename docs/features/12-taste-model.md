@@ -105,7 +105,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
   - a tag shows only when ≥ `TAG_MIN_EVIDENCE` dishes answered Crave or Would order match it, its share is ≥ `TAG_POS_SHARE`, and its C is positive; share = (Crave + Would order) / (Crave + Would order + Wouldn't order) over the answered dishes that carry the tag (No impression is left out); a tag's C = the mean of C[s, v] (AC-12-13) over the slots that define it;
   - at most `TAG_MAX_SHOWN` show, ranked by evidence (Crave = `TAG_EVIDENCE_CRAVE`, Would order = `TAG_EVIDENCE_LIKE`, summed over the tag's matching dishes), then the newest ★, then the most specific tag;
   - a parent tag (Appendix A groups C, D and E) is hidden when a shown child tag covers all its evidence;
-  - each tag shows 2–3 example dishes the user answered (Crave first); a dish is the example on at most `TAG_EXAMPLE_MAX_TAGS` shown tags;
+  - each tag shows `TAG_EXAMPLES_MIN` to `TAG_EXAMPLES_MAX` example dishes the user answered (Crave first); a dish is the example on at most `TAG_EXAMPLE_MAX_TAGS` shown tags;
   - main prefix: a tag's name starts with its main when at least `TAG_MAIN_PREFIX_MIN` of its dishes share that `main_ingredient`; `varies` never gives a prefix; a standalone main tag needs at least `TAG_MAIN_CRAVE_MIN` Crave dishes with that main across at least `TAG_MAIN_PATTERNS_MIN` patterns;
   - a flavour-source tag (Appendix A group E) needs source strength S ≥ `TAG_SOURCE_MIN` on its dishes and must span at least `TAG_SOURCE_SPAN_MIN` patterns or `TAG_SOURCE_SPAN_MIN` carriers;
   - "Yu xiang (fish-fragrant)" is used in a tag name only when every example dish is Chinese; otherwise the tag is "Sweet-sour-spicy sauce".
@@ -167,6 +167,8 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | TAG_EXAMPLE_MAX_TAGS | 2 | Most shown tags one dish is the example on (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_MAIN_PREFIX_MIN | 3 | Fewest tag dishes sharing a main for the main prefix (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_MAIN_CRAVE_MIN / TAG_MAIN_PATTERNS_MIN | 3 / 2 | Standalone main tag: fewest Crave dishes with that main, and fewest patterns they span (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
+| TAG_EXAMPLES_MIN / TAG_EXAMPLES_MAX | 2 / 3 | Fewest and most example dishes a shown tag lists (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
+| TAG_WOK_HEI_ROASTED_MIN | 0.4 | Least roasted / smoky source strength for the "Wok hei" tag (Appendix A, tag 29) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_SOURCE_MIN / TAG_SOURCE_SPAN_MIN | 0.5 / 2 | Flavour-source tag: least source strength, and fewest patterns or carriers its dishes span (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 
 Provisional values come from one tester (the owner) in the 2026-12-23 dry run. The owner's approval stands; the label
@@ -271,7 +273,7 @@ Notation: P = pattern, C = carrier, X = crispy element, E = eaten-with / eat for
 | 26 | Shared pot | E = shared pot | Chongqing hot pot · Chaoshan beef hot pot · Sukiyaki |
 | 27 | Wraps & buns | E = wrap / bread | Peking duck · Tacos al pastor · Bánh mì thịt |
 | 28 | Dumplings | E = dumpling | Xiaolongbao · Jiaozi · Wontons |
-| 29 | Wok hei | C = dry stir-fry and S roasted ≥ 0.4 | Beef chow fun · Char kway teow · Yangzhou fried rice |
+| 29 | Wok hei | C = dry stir-fry and S roasted ≥ `TAG_WOK_HEI_ROASTED_MIN` | Beef chow fun · Char kway teow · Yangzhou fried rice |
 
 **D. Pattern only** (parents; shown when the evidence spans several carriers)
 
