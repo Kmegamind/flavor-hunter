@@ -62,6 +62,21 @@ export function withMainPrefix(mainLabel: string, name: string): string {
   return `${mainLabel} ${keep ? name : name.charAt(0).toLowerCase() + name.slice(1)}`;
 }
 
+/**
+ * Appendix A naming rule 5: a name with a main prefix has at most this many words. Not a TASTE_CONSTANTS row: it is
+ * a naming rule of Appendix A, not a scoring constant.
+ */
+export const TAG_NAME_MAX_WORDS_WITH_MAIN = 4;
+
+/**
+ * Words of a prefixed name as naming rule 5 counts them: "&" is not a word, and the "& <word>" part of a main label
+ * is not counted ("Lamb & goat hot & sour broth" = Lamb, hot, sour, broth = 4).
+ */
+export function prefixedNameWords(mainLabel: string, name: string): number {
+  const words = (s: string) => s.split(/\s+/).filter((w) => w !== "" && w !== "&");
+  return words(mainLabel.split(" & ")[0]).length + words(name).length;
+}
+
 /** The tag id of the standalone main tag for `main`. */
 export function mainTagId(main: string): string {
   return `main_${main}`;
