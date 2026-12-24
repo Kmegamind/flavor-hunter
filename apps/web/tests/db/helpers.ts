@@ -303,9 +303,8 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     patch: { name: "Changed by another user" },
   },
   "public.profiles": {
-    row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1, home_countries: ["JP"] }),
-    // Issue #247: home_countries (AC-12-01) is covered by the profile's row level security.
-    patch: { display_name: "Changed by another user", onboarding_step: 2, home_countries: ["FR"] },
+    row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1 }),
+    patch: { display_name: "Changed by another user", onboarding_step: 2 },
   },
   "public.swaps": {
     parents: (userId) => [

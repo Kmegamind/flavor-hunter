@@ -1,27 +1,38 @@
 /**
- * Issue #247: the shared answer scale in the database (decisions.md 2026-12-23, "shared answer scale").
+ * Issue #247: the shared answer scale in the database (decisions.md 2026-12-23 and 2026-12-24; spec round 2).
  *
  *   - swipe_actions, feedback and user_signals take the new answers (`crave` / `would_order` / `wouldnt_order` /
  *     `no_impression`, AC-03-31, AC-03-32, AC-04-16), the shared reason chips (AC-03-34, AC-04-07) and a
- *     `version_id` on every row (AC-12-02);
+ *     `version_id` (AC-12-02): every row written after the migration carries one; old rows keep null;
  *   - the three My dishes lists live in `user_dish_lists` (Liked with a crave flag, Want to eat, Not for me;
  *     AC-05-17, AC-05-30), hidden tags in `user_hidden_tags` (AC-12-20), saved recipe tweaks in `my_versions`
- *     (AC-08-26, 08 data dependencies), the home list in `profiles.home_countries` (AC-12-01);
- *   - `public.map_legacy_answers()` maps the rows written before this change and deletes nothing (AC-03-36,
- *     04 data dependencies): Curious stays undone, Want to try becomes Want to eat, Nope becomes Wouldn't order and
- *     is not on Not for me; feedback loved becomes Crave, not_for_me becomes Wouldn't order, fine stays a
- *     no-taste-change answer. The migration calls it once; it is re-runnable, so it is tested here on a seeded set.
+ *     (AC-08-26); their row level security is proven by isolation.test.ts through the fixtures in helpers.ts;
+ *   - old rows are read at query time (AC-11-48, AC-03-36): the migration deletes nothing, rewrites no old value
+ *     and writes no row for an old one. That is proven by replaying the migrations on a throwaway database
+ *     (`fh_test_answer_scale_*` on the local stack): every migration before the #247 one, then old rows seeded as
+ *     the old app wrote them, then the #247 migration, then a column-by-column comparison. The #247 migration is
+ *     found as the first file in supabase/migrations/ that adds `version_id` to `public.swipe_actions`;
+ *   - `home_countries` (AC-12-01) is built from `user_homes` in position order by the profile reader; there is no
+ *     stored copy.
  *
- * Row level security of the new tables and columns is proven by isolation.test.ts through their fixtures in
- * helpers.ts (USER_TABLE_FIXTURES); this file adds the profile column and the mapping function's grants.
- * Schema and mapping tests run as the `postgres` role inside a transaction that is rolled back.
+ * The reading of old rows (the AC-11-48 table) is unit-tested in src/server/legacy/legacy-answers.test.ts.
+ * Schema tests run as the `postgres` role inside a transaction that is rolled back.
  * Runs against the local Supabase stack; skipped without one unless FH_REQUIRE_SUPABASE_TESTS=1.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type pg from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import { supabaseProfileStore } from "../../src/server/profile/profile-service";
+import { saveHomes } from "../../src/server/repos/onboarding";
+import { connectDb, dbUrl, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
 const B = TEST_USERS.B.id;
@@ -35,6 +46,11 @@ const REASON_CHIPS = ["too_spicy", "too_sweet", "has_avoided", "other_version", 
 const LISTS = ["liked", "want_to_eat", "not_for_me"];
 
 const d = (n: number) => `FHTEST-AS-${n}/ref`;
+
+const MIGRATIONS_DIR = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
+/** The #247 migration: the first one that adds `version_id` to `public.swipe_actions`. */
+const ADDS_SWIPE_VERSION_ID =
+  /alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?public\.swipe_actions\b[^;]*?\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?version_id\b/i;
 
 describe("shared answer scale (#247)", () => {
   it.runIf(required)("the local stack is configured when FH_REQUIRE_SUPABASE_TESTS=1", () => {
@@ -72,8 +88,8 @@ describe("shared answer scale (#247)", () => {
     }
 
     async function column(table: string, name: string) {
-      const { rows } = await db.query<{ data_type: string; udt_name: string; is_nullable: string; column_default: string | null }>(
-        `select data_type, udt_name, is_nullable, column_default from information_schema.columns
+      const { rows } = await db.query<{ data_type: string; udt_name: string; is_nullable: string }>(
+        `select data_type, udt_name, is_nullable from information_schema.columns
           where table_schema = 'public' and table_name = $1 and column_name = $2`,
         [table, name],
       );
@@ -107,30 +123,29 @@ describe("shared answer scale (#247)", () => {
     });
 
     describe("schema", () => {
-      it("swipe_actions, feedback, user_signals and user_dish_lists carry a non-null version_id (AC-12-02)", async () => {
-        for (const t of ["swipe_actions", "feedback", "user_signals", "user_dish_lists"]) {
+      it("version_id is text on swipe_actions, feedback and user_signals (null allowed: old rows keep null, AC-11-48)", async () => {
+        for (const t of ["swipe_actions", "feedback", "user_signals"]) {
           const c = await column(t, "version_id");
           expect(c, `${t}.version_id`).not.toBeNull();
           expect(c?.data_type, `${t}.version_id`).toBe("text");
-          expect(c?.is_nullable, `${t}.version_id`).toBe("NO");
+          expect(c?.is_nullable, `${t}.version_id`).toBe("YES");
         }
+      });
+
+      it("user_dish_lists.version_id is text and never null (new table, AC-12-02)", async () => {
+        const c = await column("user_dish_lists", "version_id");
+        expect(c?.data_type).toBe("text");
+        expect(c?.is_nullable).toBe("NO");
       });
 
       it("swipe_actions.reasons and feedback.answer exist; feedback.rating is kept for old rows (04 data)", async () => {
         expect((await column("swipe_actions", "reasons"))?.udt_name).toBe("_text");
         expect((await column("swipe_actions", "reasons"))?.is_nullable).toBe("NO");
         expect((await column("feedback", "answer"))?.data_type).toBe("text");
-        // fine rows keep rating and get no answer; new rows have an answer and no rating
+        // old rows keep rating and get no answer; new rows have an answer and no rating
         expect((await column("feedback", "answer"))?.is_nullable).toBe("YES");
         expect((await column("feedback", "rating"))?.is_nullable).toBe("YES");
         expect((await column("user_signals", "chip"))?.data_type).toBe("text");
-      });
-
-      it("profiles.home_countries is a non-null text array, empty by default (AC-12-01)", async () => {
-        const c = await column("profiles", "home_countries");
-        expect(c?.udt_name).toBe("_text");
-        expect(c?.is_nullable).toBe("NO");
-        expect(c?.column_default ?? "").toMatch(/'\{\}'/);
       });
 
       it("the new tables exist: user_dish_lists, user_hidden_tags, my_versions", async () => {
@@ -140,6 +155,44 @@ describe("shared answer scale (#247)", () => {
           [["my_versions", "user_dish_lists", "user_hidden_tags"]],
         );
         expect(rows.map((r) => r.t)).toEqual(["my_versions", "user_dish_lists", "user_hidden_tags"]);
+      });
+
+      it("there is no stored copy of the homes: no profiles.home_countries column (AC-12-01)", async () => {
+        expect(await column("profiles", "home_countries")).toBeNull();
+      });
+
+      it("the old values stay accepted by the table checks (AC-11-48)", async () => {
+        const b = await batch(A, [d(1), d(2), d(3), d(4)]);
+        for (const [i, action] of ["nope", "curious", "want", "eat"].entries()) {
+          await expectAccepted(
+            `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input)
+             values ($1, $2, $3, $4, $5, 'button')`,
+            [A, b, i + 1, d(i + 1), action],
+          );
+        }
+        for (const [rating, reasons] of [
+          ["loved", []],
+          ["fine", []],
+          ["not_for_me", ["too_spicy", "too_mild", "too_heavy", "too_sour", "not_my_thing"]],
+        ] as const) {
+          await expectAccepted("insert into public.feedback (user_id, meal_log_id, rating, reasons) values ($1, $2, $3, $4)", [
+            A,
+            await meal(A, d(5)),
+            rating,
+            reasons,
+          ]);
+        }
+        for (const kind of ["positive", "neutral", "negative"]) {
+          await expectAccepted(
+            "insert into public.user_signals (user_id, kind, dish_id, source) values ($1, $2, $3, 'card')",
+            [A, kind, d(6)],
+          );
+        }
+        await expectAccepted(
+          `insert into public.user_signals (user_id, kind, dish_id, dimension, source)
+           values ($1, 'too_much', $2, 'chili_heat', 'card'), ($1, 'too_little', $2, 'chili_heat', 'card')`,
+          [A, d(6)],
+        );
       });
     });
 
@@ -161,7 +214,10 @@ describe("shared answer scale (#247)", () => {
         );
       });
 
-      it("version_id defaults to the dish id when a writer leaves it out", async () => {
+      // Coordinator default, pending the owner (spec open question 3): old app writers keep working, so a row
+      // written without a version_id is accepted and the database gives it the dish's version (an unsplit dish:
+      // its own id). A new row is never left with a null version_id (AC-12-02).
+      it("a row written without a version_id gets the dish's version, never null (AC-12-02)", async () => {
         const b = await batch(A, [d(1)]);
         const { rows } = await db.query<{ version_id: string }>(
           `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input)
@@ -209,13 +265,22 @@ describe("shared answer scale (#247)", () => {
         ]);
       });
 
-      it("version_id defaults to the meal's dish id", async () => {
+      it("a row written without a version_id gets the meal's dish version, never null (AC-12-02)", async () => {
         const m = await meal(A, d(4));
         const { rows } = await db.query<{ version_id: string }>(
           "insert into public.feedback (user_id, meal_log_id, answer) values ($1, $2, 'crave') returning version_id",
           [A, m],
         );
         expect(rows[0].version_id).toBe(d(4));
+      });
+
+      it("an old-style answer (rating only) written now also gets a version_id", async () => {
+        const m = await meal(A, d(7));
+        const { rows } = await db.query<{ version_id: string }>(
+          "insert into public.feedback (user_id, meal_log_id, rating) values ($1, $2, 'loved') returning version_id",
+          [A, m],
+        );
+        expect(rows[0].version_id).toBe(d(7));
       });
 
       it("takes the shared reason chips only with Wouldn't order", async () => {
@@ -235,7 +300,7 @@ describe("shared answer scale (#247)", () => {
         await expectRefused(ins, [A, "wouldnt_order", d(2), "bogus"]);
       });
 
-      it("version_id defaults to the dish id", async () => {
+      it("a row written without a version_id gets the dish's version, never null", async () => {
         const { rows } = await db.query<{ version_id: string }>(
           `insert into public.user_signals (user_id, kind, dish_id, source) values ($1, 'positive', $2, 'feedback')
            returning version_id`,
@@ -298,293 +363,6 @@ describe("shared answer scale (#247)", () => {
       });
     });
 
-    describe("old-row mapping: public.map_legacy_answers() (AC-03-36, 04 data, AC-05-30)", () => {
-      /**
-       * The seeded set, written as the legacy app wrote it (no version_id, old action and rating values):
-       *
-       * user A, batch 1 (applied):  p1 nope d1 (undone) + nope d1 (live) · p2 nope d2 · p3 curious d3 (undone)
-       *                             p4 want d4 · p5 want d5 (undone) + want d5 (live) · p6 eat d6
-       * user A, batch 2 (open):     p1 want d4 · p2 nope d8
-       * user A, feedback:           d9 loved · d10 fine · d11 not_for_me [too_spicy, too_heavy] · d5 loved
-       *                             d12 loved (undone) · d1 not_for_me
-       * user A, signals:            as the old app wrote them (ledger.ts: positive from feedback = Loved, positive
-       *                             elsewhere = Want to try, negative = Not for me): positive d9 (feedback) ·
-       *                             negative d11 (feedback) · negative d1, d2 (swipe Nope) · positive d4, d5 (swipe want)
-       * user A, homes:              JP (1), KR (2)
-       * user B, batch (applied):    p1 nope d1 · p2 want d2 · signals negative d1, positive d2 (swipe)
-       *
-       * Old feedback reasons (too_heavy and the other retired chips) must survive the change (nothing deleted).
-       */
-      async function seed() {
-        await db.query("delete from public.user_dish_lists where user_id = any ($1::uuid[])", [[A, B]]);
-        await db.query("delete from public.user_homes where user_id = any ($1::uuid[])", [[A, B]]);
-        await db.query("update public.profiles set home_countries = '{}' where user_id = any ($1::uuid[])", [[A, B]]);
-
-        const act = async (u: string, b: string, pos: number, dish: string, action: string, undone = false) =>
-          db.query(
-            `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input, undone_at)
-             values ($1, $2, $3, $4, $5, 'button', $6)`,
-            [u, b, pos, dish, action, undone ? "2026-12-20T10:00:00Z" : null],
-          );
-        const b1 = await batch(A, [d(1), d(2), d(3), d(4), d(5), d(6)]);
-        await act(A, b1, 1, d(1), "nope", true);
-        await act(A, b1, 1, d(1), "nope");
-        await act(A, b1, 2, d(2), "nope");
-        await act(A, b1, 3, d(3), "curious", true);
-        await act(A, b1, 4, d(4), "want");
-        await act(A, b1, 5, d(5), "want", true);
-        await act(A, b1, 5, d(5), "want");
-        await act(A, b1, 6, d(6), "eat");
-        await db.query("update public.swipe_batches set completed_at = now() where id = $1", [b1]);
-        const b2 = await batch(A, [d(4), d(8)]);
-        await act(A, b2, 1, d(4), "want");
-        await act(A, b2, 2, d(8), "nope");
-        const bB = await batch(B, [d(1), d(2)]);
-        await act(B, bB, 1, d(1), "nope");
-        await act(B, bB, 2, d(2), "want");
-        await db.query("update public.swipe_batches set completed_at = now() where id = $1", [bB]);
-
-        const fb = async (dish: string, rating: string, reasons: string[] = [], undone = false) =>
-          db.query(
-            `insert into public.feedback (user_id, meal_log_id, rating, reasons, undone_at)
-             values ($1, $2, $3, $4, $5)`,
-            [A, await meal(A, dish), rating, reasons, undone ? "2026-12-20T10:00:00Z" : null],
-          );
-        await fb(d(9), "loved");
-        await fb(d(10), "fine");
-        await fb(d(11), "not_for_me", ["too_spicy", "too_heavy"]);
-        await fb(d(5), "loved");
-        await fb(d(12), "loved", [], true);
-        await fb(d(1), "not_for_me");
-
-        await db.query(
-          `insert into public.user_signals (user_id, kind, dish_id, source)
-           values ($1, 'positive', $2, 'feedback'), ($1, 'negative', $3, 'feedback'),
-                  ($1, 'negative', $4, 'swipe'), ($1, 'negative', $5, 'swipe'),
-                  ($1, 'positive', $6, 'swipe'), ($1, 'positive', $7, 'swipe'),
-                  ($8, 'negative', $4, 'swipe'), ($8, 'positive', $5, 'swipe')`,
-          [A, d(9), d(11), d(1), d(2), d(4), d(5), B],
-        );
-        await db.query("insert into public.user_homes (user_id, place_code, position) values ($1, 'JP', 1), ($1, 'KR', 2)", [A]);
-      }
-
-      /** Every row of the mapped tables for A and B, keyed by table, in a stable order. */
-      async function snapshot() {
-        const q = async (sql: string) => (await db.query(sql, [[A, B]])).rows;
-        return {
-          swipe_actions: await q(
-            `select user_id, batch_id, position, dish_id, action, undone_at, created_at from public.swipe_actions
-              where user_id = any ($1::uuid[]) order by user_id, batch_id, position, created_at, action`,
-          ),
-          feedback: await q(
-            `select user_id, meal_log_id, rating, reasons, undone_at from public.feedback
-              where user_id = any ($1::uuid[]) order by meal_log_id`,
-          ),
-          user_signals: await q(
-            `select user_id, kind, dish_id, source, dimension, undone_at, created_at from public.user_signals
-              where user_id = any ($1::uuid[]) order by user_id, dish_id, kind, source`,
-          ),
-        };
-      }
-
-      const count = async (sql: string, params: unknown[] = [A]) =>
-        Number((await db.query<{ n: string }>(sql, params)).rows[0].n);
-      const listOf = async (userId: string) =>
-        (
-          await db.query<{ list: string; version_id: string; crave: boolean; source: string }>(
-            `select list, version_id, crave, source from public.user_dish_lists
-              where user_id = $1 and removed_at is null order by list, version_id`,
-            [userId],
-          )
-        ).rows;
-
-      it("deletes nothing and keeps every old value it does not map", async () => {
-        await seed();
-        const before = await snapshot();
-        await db.query("select public.map_legacy_answers()");
-        const after = await snapshot();
-
-        expect(after.swipe_actions).toHaveLength(12); // A: 10, B: 2
-        expect(after.feedback).toHaveLength(6);
-        expect(after.user_signals).toHaveLength(8);
-        // feedback ratings, reasons and undo stay as they were; signals are untouched
-        expect(after.feedback).toEqual(before.feedback);
-        expect(after.user_signals).toEqual(before.user_signals);
-        // only the action of Nope rows changes; undo times and every other swipe row stay
-        const strip = (rows: Record<string, unknown>[]) =>
-          rows.map((r) => ({ ...r, action: r.action === "nope" ? "wouldnt_order" : r.action }));
-        expect(after.swipe_actions).toEqual(strip(before.swipe_actions));
-      });
-
-      it("Nope becomes Wouldn't order and is not on Not for me; Curious stays undone (AC-03-36)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-
-        expect(await count("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'nope'")).toBe(0);
-        expect(
-          await count("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'wouldnt_order'"),
-        ).toBe(4);
-        expect(
-          await count(
-            "select count(*) as n from public.swipe_actions where user_id = $1 and action = 'curious' and undone_at is not null",
-          ),
-        ).toBe(1);
-        expect(
-          await count("select count(*) as n from public.swipe_actions where user_id = $1 and undone_at is null"),
-        ).toBe(7);
-        // a plain Wouldn't order (old Nope, with its old negative swipe signal, or old feedback not_for_me) never
-        // lands on Not for me (AC-05-30)
-        expect(
-          await count(
-            "select count(*) as n from public.user_dish_lists where user_id = any ($1::uuid[]) and list = 'not_for_me'",
-            [[A, B]],
-          ),
-        ).toBe(0);
-      });
-
-      it("feedback loved becomes Crave, not_for_me Wouldn't order, fine no taste change (04 data)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        const { rows } = await db.query<{ dish_id: string; rating: string; answer: string | null; version_id: string }>(
-          `select m.dish_id, f.rating, f.answer, f.version_id
-             from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
-            where f.user_id = $1 order by m.dish_id`,
-          [A],
-        );
-        const byDish = (x: { dish_id: string }, y: { dish_id: string }) => (x.dish_id < y.dish_id ? -1 : 1);
-        expect([...rows].sort(byDish)).toEqual(
-          [
-            { dish_id: d(1), rating: "not_for_me", answer: "wouldnt_order", version_id: d(1) },
-            { dish_id: d(10), rating: "fine", answer: null, version_id: d(10) },
-            { dish_id: d(11), rating: "not_for_me", answer: "wouldnt_order", version_id: d(11) },
-            { dish_id: d(12), rating: "loved", answer: "crave", version_id: d(12) },
-            { dish_id: d(5), rating: "loved", answer: "crave", version_id: d(5) },
-            { dish_id: d(9), rating: "loved", answer: "crave", version_id: d(9) },
-          ].sort(byDish),
-        );
-      });
-
-      it("live Want to try becomes Want to eat; a live Crave from feedback goes to Liked with ★ and wins (AC-04-16)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        expect(await listOf(A)).toEqual([
-          // d5: Want to try and loved -> Liked only; d9: loved; d12 was undone -> nothing
-          { list: "liked", version_id: d(5), crave: true, source: "feedback" },
-          { list: "liked", version_id: d(9), crave: true, source: "feedback" },
-          // d4: two live Want to try rows -> one entry
-          { list: "want_to_eat", version_id: d(4), crave: false, source: "swipe" },
-        ]);
-        expect(await listOf(B)).toEqual([{ list: "want_to_eat", version_id: d(2), crave: false, source: "swipe" }]);
-      });
-
-      it("Want to eat entries carry no taste weight: no signal is added", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        expect(await count("select count(*) as n from public.user_signals where user_id = any ($1::uuid[])", [[A, B]])).toBe(8);
-      });
-
-      it("keeps the retired feedback reasons on old rows (nothing deleted)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        const { rows } = await db.query<{ reasons: string[] }>(
-          `select f.reasons from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
-            where f.user_id = $1 and m.dish_id = $2`,
-          [A, d(11)],
-        );
-        expect(rows).toEqual([{ reasons: ["too_spicy", "too_heavy"] }]);
-      });
-
-      it("backfills version_id from the dish id on every old row (AC-12-02)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        expect(
-          await count(
-            "select count(*) as n from public.swipe_actions where user_id = any ($1::uuid[]) and version_id is distinct from dish_id",
-            [[A, B]],
-          ),
-        ).toBe(0);
-        expect(
-          await count(
-            "select count(*) as n from public.user_signals where user_id = any ($1::uuid[]) and version_id is distinct from dish_id",
-            [[A, B]],
-          ),
-        ).toBe(0);
-        expect(
-          await count(
-            `select count(*) as n from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
-              where f.user_id = $1 and f.version_id is distinct from m.dish_id`,
-          ),
-        ).toBe(0);
-      });
-
-      it("fills profiles.home_countries from user_homes in the user's order (AC-12-01)", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        const { rows } = await db.query<{ home_countries: string[] }>(
-          "select home_countries from public.profiles where user_id = $1",
-          [A],
-        );
-        expect(rows[0].home_countries).toEqual(["JP", "KR"]);
-      });
-
-      it("is re-runnable: a second run changes nothing", async () => {
-        await seed();
-        await db.query("select public.map_legacy_answers()");
-        const first = { ...(await snapshot()), listsA: await listOf(A), listsB: await listOf(B) };
-        await db.query("select public.map_legacy_answers()");
-        const second = { ...(await snapshot()), listsA: await listOf(A), listsB: await listOf(B) };
-        expect(second).toEqual(first);
-      });
-
-      it("a rolled-back mapping leaves the old rows intact", async () => {
-        await seed();
-        const before = await snapshot();
-        await db.query("savepoint mapping");
-        await db.query("select public.map_legacy_answers()");
-        await db.query("rollback to savepoint mapping");
-        expect(await snapshot()).toEqual(before);
-        expect(await count("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'nope'")).toBe(4);
-      });
-    });
-  });
-
-  describe.runIf(hasStack)("through the Data API (row level security)", () => {
-    let db: pg.Client;
-    let asA: SupabaseClient;
-    let asB: SupabaseClient;
-
-    beforeAll(async () => {
-      db = await connectDb();
-      [asA, asB] = await Promise.all([signedInClient("A"), signedInClient("B")]);
-    });
-    afterAll(async () => {
-      await db?.query("update public.profiles set home_countries = '{}' where user_id = any ($1::uuid[])", [[A, B]]);
-      await db?.end();
-    });
-
-    it("a user reads and writes only their own home_countries", async () => {
-      await db.query("update public.profiles set home_countries = '{TH}' where user_id = $1", [B]);
-
-      const own = await asA.from("profiles").update({ home_countries: ["JP", "KR"] }).eq("user_id", A).select("home_countries");
-      expect(own.error).toBeNull();
-      expect(own.data).toEqual([{ home_countries: ["JP", "KR"] }]);
-
-      const other = await asA.from("profiles").update({ home_countries: ["FR"] }).eq("user_id", B).select("home_countries");
-      expect(other.error).toBeNull();
-      expect(other.data).toEqual([]);
-      const read = await asA.from("profiles").select("home_countries").eq("user_id", B);
-      expect(read.data).toEqual([]);
-
-      const { rows } = await db.query<{ home_countries: string[] }>(
-        "select home_countries from public.profiles where user_id = $1",
-        [B],
-      );
-      expect(rows[0].home_countries).toEqual(["TH"]);
-      expect((await asB.from("profiles").select("home_countries").eq("user_id", B)).data).toEqual([
-        { home_countries: ["TH"] },
-      ]);
-    });
-
     it("signals stay append-only: a signed-in user may update undone_at alone, not version_id or chip", async () => {
       const { rows } = await db.query<{ col: string; ok: boolean }>(
         `select c as col, has_column_privilege('authenticated', 'public.user_signals', c, 'update') as ok
@@ -597,16 +375,205 @@ describe("shared answer scale (#247)", () => {
         { col: "version_id", ok: false },
       ]);
     });
+  });
 
-    it("signed-in users cannot run the mapping (server-only, migration use)", async () => {
-      const { rows } = await db.query<{ ok: boolean }>(
-        "select has_function_privilege('authenticated', 'public.map_legacy_answers()', 'execute') as ok",
+  /**
+   * AC-11-48, AC-03-36: the migration changes no old row. Old rows, seeded as the old app wrote them:
+   *
+   * user A, batch 1 (applied):  p1 nope d1 (undone) + nope d1 (live) · p2 nope d2 · p3 curious d3 (undone)
+   *                             p4 want d4 · p5 want d5 (undone) + want d5 (live) · p6 eat d6
+   * user A, batch 2 (open):     p1 want d4 · p2 nope d8
+   * user A, feedback:           d9 loved · d10 fine · d11 not_for_me [too_spicy, too_heavy] · d5 loved
+   *                             d12 loved (undone) · d1 not_for_me
+   * user A, signals:            positive d9 (feedback) · negative d11 (feedback) · negative d1, d2 (swipe Nope) ·
+   *                             positive d4, d5 (swipe want) · negative d13 (card Not for me) · positive d14 (card Save)
+   * user B, batch (applied):    p1 nope d1 · p2 want d2 · signals negative d1, positive d2 (swipe)
+   */
+  describe.runIf(hasStack)("the #247 migration on a copy with old rows (AC-11-48, AC-03-36)", () => {
+    let admin: pg.Client;
+    let copy: pg.Client | undefined;
+    const name = `fh_test_answer_scale_${process.pid}_${Date.now()}`;
+    const TABLES = ["swipe_actions", "feedback", "user_signals", "meal_logs", "swipe_batches"] as const;
+    let before: Record<string, Record<string, unknown>[]> = {};
+    let after: Record<string, Record<string, unknown>[]> = {};
+
+    async function snapshot(c: pg.Client) {
+      const out: Record<string, Record<string, unknown>[]> = {};
+      for (const t of TABLES) out[t] = (await c.query(`select * from public.${t} order by id`)).rows;
+      return out;
+    }
+    const q = async (sql: string, params: unknown[] = []) => (await copy!.query(sql, params)).rows;
+    const n = async (sql: string, params: unknown[] = [A]) => Number((await q(sql, params))[0].n);
+
+    async function seed(c: pg.Client) {
+      await c.query("insert into auth.users (id) values ($1), ($2) on conflict do nothing", [A, B]);
+      const batchOf = async (u: string, dishes: string[]) =>
+        (await c.query<{ id: string }>("insert into public.swipe_batches (user_id, dish_ids) values ($1, $2) returning id", [u, dishes]))
+          .rows[0].id;
+      const act = (u: string, b: string, pos: number, dish: string, action: string, undone = false) =>
+        c.query(
+          `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input, undone_at)
+           values ($1, $2, $3, $4, $5, 'button', $6)`,
+          [u, b, pos, dish, action, undone ? "2099-01-01T00:00:00Z" : null],
+        );
+      const b1 = await batchOf(A, [d(1), d(2), d(3), d(4), d(5), d(6)]);
+      await act(A, b1, 1, d(1), "nope", true);
+      await act(A, b1, 1, d(1), "nope");
+      await act(A, b1, 2, d(2), "nope");
+      await act(A, b1, 3, d(3), "curious", true);
+      await act(A, b1, 4, d(4), "want");
+      await act(A, b1, 5, d(5), "want", true);
+      await act(A, b1, 5, d(5), "want");
+      await act(A, b1, 6, d(6), "eat");
+      await c.query("update public.swipe_batches set completed_at = now() where id = $1", [b1]);
+      const b2 = await batchOf(A, [d(4), d(8)]);
+      await act(A, b2, 1, d(4), "want");
+      await act(A, b2, 2, d(8), "nope");
+      const bB = await batchOf(B, [d(1), d(2)]);
+      await act(B, bB, 1, d(1), "nope");
+      await act(B, bB, 2, d(2), "want");
+      await c.query("update public.swipe_batches set completed_at = now() where id = $1", [bB]);
+
+      const fb = async (dish: string, rating: string, reasons: string[] = [], undone = false) => {
+        const m = (
+          await c.query<{ id: string }>(
+            "insert into public.meal_logs (user_id, dish_id, source) values ($1, $2, 'today') returning id",
+            [A, dish],
+          )
+        ).rows[0].id;
+        await c.query(
+          "insert into public.feedback (user_id, meal_log_id, rating, reasons, undone_at) values ($1, $2, $3, $4, $5)",
+          [A, m, rating, reasons, undone ? "2099-01-01T00:00:00Z" : null],
+        );
+      };
+      await fb(d(9), "loved");
+      await fb(d(10), "fine");
+      await fb(d(11), "not_for_me", ["too_spicy", "too_heavy"]);
+      await fb(d(5), "loved");
+      await fb(d(12), "loved", [], true);
+      await fb(d(1), "not_for_me");
+
+      await c.query(
+        `insert into public.user_signals (user_id, kind, dish_id, source)
+         values ($1, 'positive', $2, 'feedback'), ($1, 'negative', $3, 'feedback'),
+                ($1, 'negative', $4, 'swipe'), ($1, 'negative', $5, 'swipe'),
+                ($1, 'positive', $6, 'swipe'), ($1, 'positive', $7, 'swipe'),
+                ($1, 'negative', $9, 'card'), ($1, 'positive', $10, 'card'),
+                ($8, 'negative', $4, 'swipe'), ($8, 'positive', $5, 'swipe')`,
+        [A, d(9), d(11), d(1), d(2), d(4), d(5), B, d(13), d(14)],
       );
-      expect(rows[0].ok).toBe(false);
-      const anon = await db.query<{ ok: boolean }>(
-        "select has_function_privilege('anon', 'public.map_legacy_answers()', 'execute') as ok",
+    }
+
+    beforeAll(async () => {
+      const files = readdirSync(MIGRATIONS_DIR)
+        .filter((f) => f.endsWith(".sql"))
+        .sort();
+      const target = files.findIndex((f) => ADDS_SWIPE_VERSION_ID.test(readFileSync(join(MIGRATIONS_DIR, f), "utf8")));
+      if (target < 0) throw new Error("no migration in supabase/migrations/ adds version_id to public.swipe_actions (#247)");
+
+      admin = new pg.Client({ connectionString: dbUrl });
+      await admin.connect();
+      await admin.query(`create database ${name}`);
+      const url = new URL(dbUrl);
+      url.pathname = `/${name}`;
+      copy = new pg.Client({ connectionString: url.toString() });
+      await copy.connect();
+
+      for (const f of files.slice(0, target)) await copy.query(readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
+      await seed(copy);
+      before = await snapshot(copy);
+      await copy.query(readFileSync(join(MIGRATIONS_DIR, files[target]), "utf8"));
+      after = await snapshot(copy);
+    }, 180_000);
+
+    afterAll(async () => {
+      await copy?.end();
+      if (admin) {
+        await admin.query(`drop database if exists ${name} with (force)`);
+        await admin.end();
+      }
+    }, 60_000);
+
+    it("deletes no row and adds none to the old tables", () => {
+      for (const t of TABLES) expect(after[t], t).toHaveLength(before[t].length);
+      expect(before.swipe_actions).toHaveLength(12); // A: 10, B: 2
+      expect(before.feedback).toHaveLength(6);
+      expect(before.user_signals).toHaveLength(10);
+    });
+
+    it("rewrites no old value: every old column of every row is identical", () => {
+      for (const t of TABLES) {
+        const cols = Object.keys(before[t][0] ?? {});
+        const project = (rows: Record<string, unknown>[]) => rows.map((r) => Object.fromEntries(cols.map((c) => [c, r[c]])));
+        expect(project(after[t]), t).toEqual(before[t]);
+      }
+    });
+
+    it("nope stays nope (4 rows for A), Curious stays undone, 7 live rows for A (AC-03-36)", async () => {
+      expect(await n("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'nope'")).toBe(4);
+      expect(await n("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'wouldnt_order'")).toBe(0);
+      expect(
+        await n("select count(*) as n from public.swipe_actions where user_id = $1 and action = 'curious' and undone_at is not null"),
+      ).toBe(1);
+      expect(await n("select count(*) as n from public.swipe_actions where user_id = $1 and undone_at is null")).toBe(7);
+    });
+
+    it("version_id stays null on every old row (AC-11-48)", async () => {
+      for (const t of ["swipe_actions", "feedback", "user_signals"]) {
+        expect(await n(`select count(*) as n from public.${t} where version_id is not null`, []), t).toBe(0);
+      }
+    });
+
+    it("feedback.answer stays null; rating and reasons are kept, retired reasons too (04 data)", async () => {
+      expect(await n("select count(*) as n from public.feedback where answer is not null", [])).toBe(0);
+      const rows = await q(
+        `select m.dish_id, f.rating, f.reasons from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
+          where f.user_id = $1 order by m.dish_id`,
+        [A],
       );
-      expect(anon.rows[0].ok).toBe(false);
+      expect(rows).toEqual(
+        [
+          { dish_id: d(1), rating: "not_for_me", reasons: [] },
+          { dish_id: d(10), rating: "fine", reasons: [] },
+          { dish_id: d(11), rating: "not_for_me", reasons: ["too_spicy", "too_heavy"] },
+          { dish_id: d(12), rating: "loved", reasons: [] },
+          { dish_id: d(5), rating: "loved", reasons: [] },
+          { dish_id: d(9), rating: "loved", reasons: [] },
+        ].sort((x, y) => (x.dish_id < y.dish_id ? -1 : 1)),
+      );
+    });
+
+    it("writes no list row and no signal for an old row (AC-11-48, AC-05-30)", async () => {
+      expect(await n("select count(*) as n from public.user_dish_lists", [])).toBe(0);
+      expect(await n("select count(*) as n from public.user_signals", [])).toBe(10);
+    });
+  });
+
+  describe.runIf(hasStack)("home_countries from user_homes (AC-12-01)", () => {
+    let db: pg.Client;
+    let asA: SupabaseClient;
+
+    beforeAll(async () => {
+      db = await connectDb();
+      asA = await signedInClient("A");
+    });
+    afterAll(async () => {
+      await db?.query("delete from public.user_homes where user_id = $1", [A]);
+      await db?.end();
+    });
+
+    it("the profile reader returns the homes in position order, follows a reorder, and is empty with no homes", async () => {
+      const store = supabaseProfileStore(asA, A);
+      const homes = async () =>
+        ((await store.loadUserData({ includeUndone: false })) as unknown as { homeCountries?: readonly string[] })
+          .homeCountries;
+
+      await saveHomes(asA, A, ["JP", "KR"]);
+      expect(await homes()).toEqual(["JP", "KR"]);
+      await saveHomes(asA, A, ["KR", "JP"]);
+      expect(await homes()).toEqual(["KR", "JP"]);
+      await saveHomes(asA, A, []);
+      expect(await homes()).toEqual([]);
     });
   });
 });
