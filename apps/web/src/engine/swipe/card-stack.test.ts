@@ -891,3 +891,54 @@ describe("staple mode keeps the family rule (review finding 8; AC-12-10 steps 6 
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Correctness review round 2 (.agent-handoff/243/review-correctness-2.md), finding 2: the family rule (AC-12-10
+// step 6) holds for the staples themselves; step 7 lifts only its country part (owner answer 7).
+
+describe("staple mode: no two staples of one family back to back (review 2 finding 2; AC-12-10 steps 6 and 7)", () => {
+  /** [the last answered card, ...cards]: no card has the family of the card before it. */
+  function expectNoAdjacentFamily(lastAnswered: string, cards: readonly string[], catalog: SyntheticCatalog, label: string): void {
+    const seq = [lastAnswered, ...cards];
+    for (let i = 1; i < seq.length; i += 1) {
+      const a = catalog.get(seq[i - 1]) as SyntheticDish;
+      const b = catalog.get(seq[i]) as SyntheticDish;
+      expect(a.family, `${label}, ${seq[i - 1]} then ${seq[i]}`).not.toBe(b.family);
+    }
+  }
+
+  it("no home, favourite STACK_FAV: the curry twins (the only staples, P 0.819) never come back to back", () => {
+    // No home: a staple is any dish with P >= STAPLE_P (AC-12-26). The four STACK_FAV twins are TH / curry:
+    // 0.7 x 0.90 x 1.3 (the favourite's family) = 0.819 >= 0.8. Every other STACK_DISHES row is below 0.8 (e.g.
+    // STACK_NONHOME 0.7 x 0.90 = 0.63; STACK_HOME 0.7 x 0.60 = 0.42 without a home). So all staples share "curry";
+    // the review's walk (seed s1) showed thcurry_t2, t1, t3 in a row. Same country in a row stays allowed.
+    const catalog = catalogOf(STACK_DISHES);
+    const events = [fav(STACK_FAV)];
+    const streak = pile(STACK_NONHOME.slice(0, K.NOIMP_STREAK), "no_impression");
+    for (const kind of ["onboarding", "batch"] as const) {
+      for (const seed of SEEDS) {
+        const out = ids(run({ kind, seed, homes: [], events, inBatch: streak }));
+        expect(out.length, `${kind} seed ${seed}`).toBeGreaterThan(0);
+        expectNoAdjacentFamily(streak[streak.length - 1].version_id, out, catalog, `${kind} seed ${seed}`);
+      }
+    }
+  });
+
+  it("home CN, three staples of one family and one of another: staples first, back-to-back CN allowed, never two of one family", () => {
+    // Home staples: CN rows with pop_home_CN 0.95 -> P = 0.9 x 0.95 = 0.855 >= STAPLE_P (AC-12-09, AC-12-26).
+    const staple = (id: string, family: string, i: number) =>
+      dish({ id: `${id}/common`, country: "CN", family, pattern: `${id}_pat`, carrier: "broth", main: "pork", aroma: [`${id}_a`, `st${i}`], format: "bowl_rice", pop_home_CN: 0.95 });
+    const SA = [staple("sta1", "fam_sa", 1), staple("sta2", "fam_sa", 2), staple("sta3", "fam_sa", 3)];
+    const SB = staple("stb1", "fam_sb", 4);
+    const dishes = [...SA, SB, ...STACK_NONHOME.slice(0, 12)];
+    const catalog = catalogOf(dishes);
+    const stapleIds = new Set([...SA, SB].map((d) => d.version_id));
+    const streak = pile(STACK_NONHOME.slice(0, K.NOIMP_STREAK), "no_impression");
+    for (const seed of SEEDS) {
+      const out = ids(run({ seed, dishes, inBatch: streak }));
+      // Staple mode starts: the next card is a staple; a, b, a is a legal start (same country CN is allowed).
+      expect(out.slice(0, 3).every((id) => stapleIds.has(id)), `seed ${seed}: ${out.slice(0, 3).join(", ")}`).toBe(true);
+      expectNoAdjacentFamily(streak[streak.length - 1].version_id, out, catalog, `seed ${seed}`);
+    }
+  });
+});

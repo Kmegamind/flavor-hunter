@@ -576,6 +576,86 @@ describe("list moves replace the answer (AC-12-08)", () => {
     },
   );
 
+  // #243 review round 2 finding 3. AC-12-08: a pile move replaces the answer before it, and the result equals the
+  // profile of a user who never gave the old answer. Crave -> No impression pile -> Crave ends as a plain Crave:
+  // (CN, braise) 1 x 1.3 = 1.3, other CN families 1 x 1.1 = 1.1. Not 1.3 x 0.5 = 0.65 (the replaced pile move's cut
+  // kept) and not 1.1 x 0.8 = 0.88.
+  it("Crave -> move to No impression -> move back to Crave ends at the full eaten adjustment: (CN, braise) 1.3, other CN 1.1", () => {
+    const moved = replay(
+      fresh(),
+      [
+        answer(A1, "crave"),
+        { kind: "list_move", version_id: A1.version_id, to: "no_impression" },
+        { kind: "list_move", version_id: A1.version_id, to: "crave" },
+      ],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "crave")], catalog));
+  });
+
+  // #243 review round 2 finding 4 (judgement b). AC-12-07: Wouldn't order is an eaten signal (the user knows the
+  // dish); AC-12-08: a move replaces the No impression answer under the same rules. So braise 1 x 1.3 = 1.3,
+  // stirfry 1 x 1.1 = 1.1, equal to a direct Wouldn't order (not 0.5, not 0.65).
+  it("No impression -> move to Wouldn't order counts as eaten: (CN, braise) 1.3, other CN 1.1, as a direct Wouldn't order", () => {
+    const moved = replay(
+      fresh(),
+      [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to: "wouldnt_order" }],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "wouldnt_order")], catalog));
+  });
+
+  // #243 review round 2 finding 4. Two moves after No impression count the eaten signal once: 1.3, not 1.3 x 1.3 = 1.69.
+  it("No impression -> Crave -> Would order by moves: the eaten signal counts once, (CN, braise) 1.3", () => {
+    const moved = replay(
+      fresh(),
+      [
+        answer(A1, "no_impression"),
+        { kind: "list_move", version_id: A1.version_id, to: "crave" },
+        { kind: "list_move", version_id: A1.version_id, to: "would_order" },
+      ],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "would_order")], catalog));
+  });
+
+  // #243 review round 2 findings 3 and 4, PRD rule 4: undoing a move gives back the state before it.
+  it("No impression -> Crave, then undo of the move: back to the No impression cut, (CN, braise) 0.5, other CN 0.8", () => {
+    const events: TasteEvent[] = [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to: "crave" }];
+    const p = undo(fresh(), events, 1, catalog);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p).toEqual(replay(fresh(), [answer(A1, "no_impression")], catalog));
+  });
+
+  it("Crave -> No impression pile -> Crave, then undo of the last move: the No impression pile state (no Crave anchor)", () => {
+    const toPile: TasteEvent = { kind: "list_move", version_id: A1.version_id, to: "no_impression" };
+    const events: TasteEvent[] = [answer(A1, "crave"), toPile, { kind: "list_move", version_id: A1.version_id, to: "crave" }];
+    const p = undo(fresh(), events, 2, catalog);
+    expect(p.anchors).toEqual([]);
+    expect(p).toEqual(replay(fresh(), [answer(A1, "crave"), toPile], catalog));
+  });
+
+  // Coordinator default, owner default pending 2026-12-24 (review round 2 note: the spec does not say whether a
+  // re-ask answer replaces an old No impression). Default: a No impression dish that comes back on a re-ask
+  // (AC-03-32) and is answered directly with Crave or Would order is replaced by that answer, the same as a move
+  // (AC-12-08), so the cut goes and the eaten signal counts in full: (CN, braise) 1 x 1.3 = 1.3, other CN 1.1, not
+  // 0.5 x 1.3 = 0.65 and not 0.8 x 1.1 = 0.88. If the owner decides otherwise, flip this one test.
+  it.each(["crave", "would_order"] as const)(
+    "owner default pending 2026-12-24: a re-ask answer %s replaces the earlier No impression: (CN, braise) 1.3, other CN 1.1",
+    (a) => {
+      const p = replay(fresh(), [answer(A1, "no_impression"), answer(A1, a)], catalog);
+      expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+      expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+      expect(p).toEqual(replay(fresh(), [answer(A1, a)], catalog));
+    },
+  );
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),
