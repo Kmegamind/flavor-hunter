@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { A1, A2, A3, HOT, MAPO_HOME, MAPO_SICHUAN, N1, catalogOf } from "../../../tests/taste/fixtures";
 import { FLAVOUR_DIMENSIONS } from "../types";
-import { applyEvent, createProfile, replay, type TasteEvent, type TasteProfile } from "./index";
+import { applyAnswer, createProfile, replay, type TasteEvent, type TasteProfile } from "./index";
 
 const PROFILE_FIELDS = [
   "home_countries",
@@ -85,20 +85,20 @@ describe("every event references a version id (AC-12-02)", () => {
   const notVersionIds = ["mapo", "no-such/dish", ""];
 
   it.each(notVersionIds)("rejects an answer on %j, which is not a version row in the catalog", (id) => {
-    expect(() => applyEvent(base, { kind: "answer", version_id: id, answer: "crave" }, catalog)).toThrow();
+    expect(() => applyAnswer(base, { kind: "answer", version_id: id, answer: "crave" }, catalog)).toThrow();
   });
 
   it.each(["favourite", "eat_this", "cooked", "saved"] as const)("rejects %s on a concept id", (kind) => {
-    expect(() => applyEvent(base, { kind, version_id: "mapo" }, catalog)).toThrow();
+    expect(() => applyAnswer(base, { kind, version_id: "mapo" }, catalog)).toThrow();
   });
 
   it("rejects a list move on a concept id", () => {
-    expect(() => applyEvent(base, { kind: "list_move", version_id: "mapo", to: "crave" }, catalog)).toThrow();
+    expect(() => applyAnswer(base, { kind: "list_move", version_id: "mapo", to: "crave" }, catalog)).toThrow();
   });
 
   it("rejects a Not the version I know chip whose other version is a concept id", () => {
     expect(() =>
-      applyEvent(
+      applyAnswer(
         base,
         {
           kind: "answer",
@@ -112,10 +112,10 @@ describe("every event references a version id (AC-12-02)", () => {
   });
 
   it("keys anchors, answers and version_choice by version id", () => {
-    const p = applyEvent(base, { kind: "answer", version_id: MAPO_SICHUAN.version_id, answer: "crave" }, catalog);
+    const p = applyAnswer(base, { kind: "answer", version_id: MAPO_SICHUAN.version_id, answer: "crave" }, catalog);
     expect(p.anchors.map((a) => a.version_id)).toEqual(["mapo/sichuan"]);
     expect(Object.keys(p.answers)).toEqual(["mapo/sichuan"]);
-    const q = applyEvent(
+    const q = applyAnswer(
       base,
       {
         kind: "answer",

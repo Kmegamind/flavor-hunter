@@ -6,8 +6,9 @@
 // written as exact fractions where the arithmetic gives one. Tolerance: 1e-9.
 //
 // Profile: A2 onboarding favourite (Crave), A1 Crave, A3 Would order, N1 Wouldn't order.
-// Closeness runs over 14 dims (not salty, bitter or serving_temp), hardness and elasticity compared by bin centre,
-// so closeness = 1 - S / (14 x 0.30) = 1 - S / 4.2, where S is the sum of absolute differences.
+// Closeness runs over the 14 dims whose AC-11-23 role allows it (not salty, bitter or serving_temp; AC-12-13 as
+// rewritten 2026-12-24), hardness and elasticity binned by DIM_BIN_EDGES (0.35, 0.65; an edge value goes to the bin
+// above) and compared by bin centre (0.175 / 0.5 / 0.825), so closeness = 1 - S / (14 x 0.30) = 1 - S / 4.2, where S is the sum of absolute differences.
 // SLOT_WEIGHTS sum to 5.0, so overlap = matched weight / 5.
 import { describe, expect, it } from "vitest";
 
@@ -110,6 +111,18 @@ describe("closeness, overlap and sim (AC-12-13, hand-computed)", () => {
     near(closeness(variant(X1, "x1/hard020", { hardness: 0.2 }), A1), 41 / 42, "same bin");
     // S = 0.10 + |0.5 - 0.175| = 0.425, closeness = 1 - 0.425 / 4.2 = 151 / 168
     near(closeness(variant(X1, "x1/hard040", { hardness: 0.4 }), A1), 151 / 168, "next bin");
+  });
+
+  it("a value on a DIM_BIN_EDGES edge belongs to the bin above: hardness 0.35 is the middle bin (centre 0.5)", () => {
+    // S = 0.10 + |0.5 - 0.175| = 0.425, closeness = 151 / 168 (same as 0.40); 0.34 stays in bin 1: 41 / 42
+    near(closeness(variant(X1, "x1/hard035", { hardness: 0.35 }), A1), 151 / 168, "edge 0.35 -> middle bin");
+    near(closeness(variant(X1, "x1/hard034", { hardness: 0.34 }), A1), 41 / 42, "0.34 -> bottom bin");
+  });
+
+  it("elasticity uses the same edges: 0.65 is the top bin (centre 0.825), 0.64 the middle bin", () => {
+    // X1 and A1 have elasticity 0.40 (middle bin, centre 0.5). 0.65 -> +0.325: S = 0.425; 0.64 -> same bin: S = 0.10
+    near(closeness(variant(X1, "x1/elas065", { elasticity: 0.65 }), A1), 151 / 168, "edge 0.65 -> top bin");
+    near(closeness(variant(X1, "x1/elas064", { elasticity: 0.64 }), A1), 41 / 42, "0.64 -> middle bin");
   });
 
   it("never goes below 0 (max(0, ...))", () => {

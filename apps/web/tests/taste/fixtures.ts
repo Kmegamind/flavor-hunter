@@ -80,7 +80,8 @@ export type SyntheticCatalog = ReadonlyMap<string, SyntheticDish>;
 /**
  * Base layer-1 values. Every dish starts here; the fixture lists only the dims that differ.
  * Hardness 0.20 sits in bin 1 (centre 0.175), elasticity 0.40 in bin 2 (centre 0.5); bins are [0, 0.35),
- * [0.35, 0.65), [0.65, 1] (decisions.md 2026-12-18).
+ * [0.35, 0.65), [0.65, 1] (DIM_BIN_EDGES in the feature 12 constants table).
+ * HOT has bitter 0.40, below BITTER_LED_MIN (0.5), so it is not bitter-led.
  */
 export const BASE_DIMS: Readonly<Dims> = Object.freeze({
   sweet: 0.3,
@@ -412,10 +413,7 @@ export const CORIANDER_OPTIONAL = dish({
     { name: "coriander", optional: true },
   ],
 });
-/**
- * Bitter-led under any reading of the term (AC-12-15): bitter 0.90 is its highest dim by far, every other dim is
- * BASE_DIMS (at most 0.80 for serving_temp, otherwise at most 0.60).
- */
+/** Bitter-led (AC-12-15: bitter >= BITTER_LED_MIN, derived from the dim, no catalog flag): bitter 0.90. */
 export const BITTER_LED = dish({
   id: "bittermelon/stirfry",
   country: "CN",

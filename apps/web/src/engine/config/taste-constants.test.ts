@@ -5,17 +5,18 @@
 // The table is parsed from the markdown file, so a value changed in either place (doc or code) fails here.
 // Parsing rules: a row "A / B / C" with value "x / y / z" gives A = x, B = y, C = z; "−" is a minus sign; the
 // SLOT_WEIGHTS row "pattern × carrier 1.0, ..." gives keys with " × " written as "_" (pattern_carrier);
+// any other single-name row whose value cell holds commas ("0.35, 0.65", DIM_BIN_EDGES) is a list of numbers;
 // a row is provisional when its provenance cell starts with "**Provisional".
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FLAVOUR_DIMENSIONS } from "../types";
+import * as config from "./taste-constants";
 import {
   BINNED_DIMENSIONS,
   CEILING_DIMENSIONS,
   CLOSENESS_DIMENSIONS,
-  DIM_BIN_EDGES,
   PROVISIONAL_CONSTANTS,
   TASTE_CONSTANTS,
   TASTE_ENGINE_VERSION,
@@ -58,6 +59,9 @@ function parseConstantsTable(markdown: string): Row[] {
       }
       return { names, values: [weights], provisional };
     }
+    if (names.length === 1 && cells[1].includes(",")) {
+      return { names, values: [cells[1].split(",").map(parseNumber)], provisional };
+    }
     const values = cells[1].split("/").map(parseNumber);
     if (values.length !== names.length) throw new Error(`constants table: ${cells[0]} has ${values.length} values`);
     return { names, values, provisional };
@@ -92,6 +96,13 @@ describe("the constants table parser (guards this test itself)", () => {
     expect(PROVISIONAL_IN_TABLE).toContain("SALTY_CEIL_MARGIN");
     expect(PROVISIONAL_IN_TABLE).not.toContain("W_CRAVE");
   });
+
+  it("reads the rows added on 2026-12-24: BITTER_LED_MIN (provisional) and DIM_BIN_EDGES as a list (not provisional)", () => {
+    expect(TABLE.BITTER_LED_MIN).toBe(0.5);
+    expect(TABLE.DIM_BIN_EDGES).toEqual([0.35, 0.65]);
+    expect(PROVISIONAL_IN_TABLE).toContain("BITTER_LED_MIN");
+    expect(PROVISIONAL_IN_TABLE).not.toContain("DIM_BIN_EDGES");
+  });
 });
 
 describe("TASTE_CONSTANTS matches the feature 12 constants table", () => {
@@ -101,15 +112,20 @@ describe("TASTE_CONSTANTS matches the feature 12 constants table", () => {
 
   it("holds exactly the names in the table, nothing hidden and nothing missing", () => {
     expect(Object.keys(TASTE_CONSTANTS).sort()).toEqual(Object.keys(TABLE).sort());
+    expect(Object.keys(TASTE_CONSTANTS)).toContain("BITTER_LED_MIN");
+    expect(Object.keys(TASTE_CONSTANTS)).toContain("DIM_BIN_EDGES");
   });
 
   it("is frozen, so no caller can change a constant at run time", () => {
     expect(Object.isFrozen(TASTE_CONSTANTS)).toBe(true);
     expect(Object.isFrozen(TASTE_CONSTANTS.SLOT_WEIGHTS)).toBe(true);
+    expect(Object.isFrozen(TASTE_CONSTANTS.DIM_BIN_EDGES)).toBe(true);
   });
 
-  it("marks exactly the provisional rows of the table", () => {
+  it("marks exactly the provisional rows of the table (BITTER_LED_MIN yes, DIM_BIN_EDGES no)", () => {
     expect([...PROVISIONAL_CONSTANTS].sort()).toEqual([...PROVISIONAL_IN_TABLE].sort());
+    expect([...PROVISIONAL_CONSTANTS]).toContain("BITTER_LED_MIN");
+    expect([...PROVISIONAL_CONSTANTS]).not.toContain("DIM_BIN_EDGES");
   });
 
   it("keeps SALTY_CEIL_MARGIN above CEIL_MARGIN, as the table requires (AC-12-14)", () => {
@@ -133,9 +149,14 @@ describe("layer-1 roles (AC-11-23, AC-12-13 to AC-12-15)", () => {
     expect([...CEILING_DIMENSIONS].sort()).toEqual(FLAVOUR_DIMENSIONS.filter((d) => d !== "serving_temp").sort());
   });
 
-  it("hardness and elasticity are binned at 0.35 and 0.65 (decisions.md 2026-12-18)", () => {
+  it("hardness and elasticity are binned by DIM_BIN_EDGES from the table (0.35, 0.65)", () => {
     expect([...BINNED_DIMENSIONS].sort()).toEqual(["elasticity", "hardness"]);
-    expect(DIM_BIN_EDGES).toEqual([0.35, 0.65]);
+    expect(TASTE_CONSTANTS.DIM_BIN_EDGES).toEqual([0.35, 0.65]);
+  });
+
+  it("a separate DIM_BIN_EDGES export, if the module keeps one, is the same frozen object (no second literal)", () => {
+    const separate = (config as unknown as Record<string, unknown>).DIM_BIN_EDGES;
+    if (separate !== undefined) expect(separate).toBe(TASTE_CONSTANTS.DIM_BIN_EDGES);
   });
 });
 
@@ -158,15 +179,21 @@ describe("one source for the constants (guard)", () => {
     expect(importers.length).toBeGreaterThan(0);
   });
 
-  it("no module outside the config module declares a constant of the table again", () => {
+  it("the guard covers the rows added on 2026-12-24", () => {
+    expect(names).toContain("BITTER_LED_MIN");
+    expect(names).toContain("DIM_BIN_EDGES");
+  });
+
+  it("no module outside the config module declares a constant of the table again (numbers, objects, lists)", () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(webSrc)) {
       if (file === CONFIG_MODULE) continue;
       const text = readFileSync(file, "utf8");
       for (const n of names) {
         const declared = new RegExp(`\\b(?:const|let|var)\\s+${n}\\b`);
-        const assignedNumber = new RegExp(`\\b${n}\\s*[:=]\\s*[-+]?(?:\\d|\\.\\d)`);
-        const assignedObject = new RegExp(`\\b${n}\\s*[:=]\\s*(?:Object\\.freeze\\()?\\{`);
+        // `(?<!\.)`: a read such as `K.SALTY_CEIL_MARGIN : 0` (a ternary) is not a declaration
+        const assignedNumber = new RegExp(`(?<!\\.)\\b${n}\\s*[:=]\\s*[-+]?(?:\\d|\\.\\d)`);
+        const assignedObject = new RegExp(`(?<!\\.)\\b${n}\\s*[:=]\\s*(?:Object\\.freeze\\()?[{[]`);
         if (declared.test(text) || assignedNumber.test(text) || assignedObject.test(text)) {
           offenders.push(`${path.relative(webSrc, file)}: ${n}`);
         }
