@@ -1,8 +1,9 @@
 -- The relabelled catalog, rubric v2.3 + v2.4 (issue #258; docs/features/11-data-model.md, AC-11-42 to AC-11-46,
 -- AC-11-49, AC-11-50).
 --
--- This migration only ADDS: two raw tables and new columns on public.dishes. It deletes no row and rewrites no
--- value; dietary statuses, allergens, composition and hidden_ingredient_risks are untouched (AC-11-43).
+-- This migration only ADDS: two raw tables, new columns on public.dishes and one more accepted value of
+-- public.dishes.source (`relabel_pending`). It deletes no row and rewrites no value; dietary statuses, allergens,
+-- composition, flavour_grammar and hidden_ingredient_risks are untouched (AC-11-43).
 --
 -- raw.relabel_dishes, raw.relabel_flavour_sources: written only by `flavor-pipeline load-relabel`
 -- (flavor_pipeline/relabel.py) from the research session's staged CSVs, passed as path arguments from outside the
@@ -23,7 +24,19 @@
 --   rubric_version     v2.3 or v2.4 for a relabelled dish, null for a dish the relabel did not cover (AC-11-45)
 --   <dim>_v1 x 17      the pre-relabel value of each taste dimension, the rollback (AC-11-45); null only for a
 --                      dish that is new after the load (it has no pre-relabel value)
+--   layer-3 fields     pattern, carrier, sauce_amount, sauce_thickness, crisp_element, crisp_strength,
+--                      main_ingredient, main_seasoned, eat_format, numbing, funk_type, eaten_with and
+--                      flavour_sources (one object, the 16 families), with the raw tables' enums and ranges
+--                      (AC-11-42); null for a catalog dish the relabel does not deliver. numbing_level is unchanged:
+--                      the layer-3 numbing does not replace it.
+--   flavour_grammar_relabel  the relabel's grammar, display only (AC-11-43): flavour_grammar keeps the catalog
+--                      grammar, which composition, dietary rules and personal limits read.
 -- The 17 app-facing dimension columns hold the relabelled values from this load on.
+--
+-- public.dishes.source also accepts `relabel_pending` (AC-11-49 [safety]): a dish new after the load (a version row
+-- or an added dish) has no reviewed composition yet, so it is published with that source and 13 dietary rules none
+-- of which is compatible / omit_on_request / variant_only. The app recommends only `catalog` dishes and its catalog
+-- snapshot and search index drop pending rows, so no user sees one until #264 reviews its composition.
 -- Postgres 15 compatible.
 
 ------------------------------------------------------------------------------------------------------------------
@@ -203,11 +216,92 @@ alter table public.dishes
     add constraint dishes_dim_v1_all_or_none check (num_nulls(
         sweet_v1, salty_v1, sour_citrus_v1, sour_ferment_v1, umami_v1, richness_v1, chili_heat_v1,
         warm_earthy_spice_v1, herbaceous_green_v1, allium_pungent_v1, hardness_v1, elasticity_v1, fracturability_v1,
-        adhesiveness_viscosity_v1, serving_temp_v1, funky_ferment_v1, bitter_v1) in (0, 17));
+        adhesiveness_viscosity_v1, serving_temp_v1, funky_ferment_v1, bitter_v1) in (0, 17)),
+    -- layer-3 inputs (frozen field list, AC-11-42): same enums and ranges as raw.relabel_dishes
+    add column pattern         text constraint dishes_pattern_check check (pattern in (
+                                   'sweet_salty', 'sweet_sour_vinegar', 'sweet_sour_fruit', 'sweet_sour_spicy', 'mala',
+                                   'sour_spicy', 'sour_savoury', 'spicy_savoury', 'clean_savoury', 'rich_savoury',
+                                   'warm_spiced', 'herb_fresh', 'funky_savoury', 'sweet')),
+    add column carrier         text constraint dishes_carrier_check check (carrier in (
+                                   'broth', 'thick_sauce', 'light_sauce', 'dry_stirfry', 'rice_cooked_dry',
+                                   'dry_grill_roast', 'fried_dry', 'cold_dressed', 'porridge', 'plain')),
+    add column sauce_amount    float8 constraint dishes_sauce_amount_check check (sauce_amount between 0 and 1),
+    add column sauce_thickness float8 constraint dishes_sauce_thickness_check check (sauce_thickness between 0 and 1),
+    add column crisp_element   text constraint dishes_crisp_element_check check (crisp_element in (
+                                   'none', 'rice_crust', 'crisp_skin', 'fried_coating', 'pan_fried_base',
+                                   'crisp_flatbread', 'crunchy_topping')),
+    add column crisp_strength  float8 constraint dishes_crisp_strength_check check (crisp_strength between 0 and 1),
+    add column main_ingredient text constraint dishes_main_ingredient_check check (main_ingredient in (
+                                   'pork', 'beef', 'lamb_goat', 'poultry', 'fish', 'shellfish', 'mixed_seafood',
+                                   'game', 'insect', 'tofu_soy', 'egg', 'vegetable', 'legume', 'grain_noodle',
+                                   'cheese_dairy', 'mixed', 'varies')),
+    add column main_seasoned   text constraint dishes_main_seasoned_check check (main_seasoned in ('carried', 'plain')),
+    add column eat_format      text constraint dishes_eat_format_check check (eat_format in (
+                                   'rice_plate', 'rice_cooked_in', 'noodle_soup', 'noodles_tossed', 'soup_stew_bowl',
+                                   'wrap_bread', 'dumpling_bun', 'shared_pot', 'pancake', 'rice_roll',
+                                   'skewer_handheld', 'salad', 'plate', 'porridge')),
+    -- layer-3 numbing 0 / 1 / 2; not the numbing_level the personal limits read
+    add column numbing         smallint constraint dishes_numbing_check check (numbing in (0, 1, 2)),
+    add column funk_type       text constraint dishes_funk_type_check check (funk_type in (
+                                   'none', 'fishy_fermented', 'pungent_stinky', 'cheesy_aged', 'pickled_sour',
+                                   'fermented_bean')),
+    add column eaten_with      jsonb constraint dishes_eaten_with_check check (jsonb_typeof(eaten_with) = 'array'),
+    -- one object keyed by exactly the 16 flavour-source families, each a number in [0, 1]
+    add column flavour_sources jsonb constraint dishes_flavour_sources_check check (
+        jsonb_typeof(flavour_sources) = 'object'
+        and flavour_sources ?& array['citrusy', 'fruity', 'herbal', 'roasted_smoky', 'spicy_warm', 'nutty',
+                                     'mushroom', 'caramel', 'cheesy', 'dairy_cream', 'coconut', 'numbing', 'marine',
+                                     'fermented_bean', 'pickled', 'pungent_funk']
+        and flavour_sources - array['citrusy', 'fruity', 'herbal', 'roasted_smoky', 'spicy_warm', 'nutty',
+                                    'mushroom', 'caramel', 'cheesy', 'dairy_cream', 'coconut', 'numbing', 'marine',
+                                    'fermented_bean', 'pickled', 'pungent_funk'] = '{}'::jsonb
+        and jsonb_typeof(flavour_sources -> 'citrusy') = 'number'
+        and (flavour_sources ->> 'citrusy')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'fruity') = 'number'
+        and (flavour_sources ->> 'fruity')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'herbal') = 'number'
+        and (flavour_sources ->> 'herbal')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'roasted_smoky') = 'number'
+        and (flavour_sources ->> 'roasted_smoky')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'spicy_warm') = 'number'
+        and (flavour_sources ->> 'spicy_warm')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'nutty') = 'number'
+        and (flavour_sources ->> 'nutty')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'mushroom') = 'number'
+        and (flavour_sources ->> 'mushroom')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'caramel') = 'number'
+        and (flavour_sources ->> 'caramel')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'cheesy') = 'number'
+        and (flavour_sources ->> 'cheesy')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'dairy_cream') = 'number'
+        and (flavour_sources ->> 'dairy_cream')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'coconut') = 'number'
+        and (flavour_sources ->> 'coconut')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'numbing') = 'number'
+        and (flavour_sources ->> 'numbing')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'marine') = 'number'
+        and (flavour_sources ->> 'marine')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'fermented_bean') = 'number'
+        and (flavour_sources ->> 'fermented_bean')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'pickled') = 'number'
+        and (flavour_sources ->> 'pickled')::numeric between 0 and 1
+        and jsonb_typeof(flavour_sources -> 'pungent_funk') = 'number'
+        and (flavour_sources ->> 'pungent_funk')::numeric between 0 and 1),
+    -- the relabel's grammar, display only (AC-11-43); never read by composition, dietary rules or limits
+    add column flavour_grammar_relabel jsonb constraint dishes_flavour_grammar_relabel_check
+        check (jsonb_typeof(flavour_grammar_relabel) = 'object');
+
+-- AC-11-49 [safety]: a dish new after the relabel load is published as `relabel_pending` until #264 reviews it.
+alter table public.dishes drop constraint dishes_source_check;
+alter table public.dishes add constraint dishes_source_check check (source in ('catalog', 'relabel_pending'));
 
 comment on column public.dishes.is_common_version is
     'The version a concept is shown as by default; exactly one per concept_id (AC-11-44). True for an unsplit dish.';
 comment on column public.dishes.rubric_version is
     'Rubric of the relabelled values on this row: v2.3 or v2.4 (newer wins, AC-11-50); null = not relabelled.';
+comment on column public.dishes.flavour_sources is
+    'The 16 flavour-source families of the relabel, each 0-1 (AC-11-42); null when the relabel did not deliver the dish.';
+comment on column public.dishes.flavour_grammar_relabel is
+    'The relabel''s flavour grammar, display only (AC-11-43); flavour_grammar keeps the catalog grammar.';
 comment on column public.dishes.sweet_v1 is
     'Pre-relabel value of sweet (AC-11-45 rollback; same for every <dim>_v1). Null only for a dish new after the load.';

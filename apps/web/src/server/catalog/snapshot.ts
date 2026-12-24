@@ -235,6 +235,13 @@ function deepFreezeDish(dish: Dish): Dish {
   return Object.freeze(dish);
 }
 
+/**
+ * A dish new after the relabel load (issue 258, AC-11-49): its composition is not reviewed yet, so it is hidden
+ * from every user. Its rows are dropped here, before eligibility, Swipe or Today can see them; any other source
+ * that is not `catalog` still fails the snapshot in dishFromRow.
+ */
+export const RELABEL_PENDING_SOURCE = "relabel_pending";
+
 /** Build a snapshot from rows already read. Throws on an invalid engine configuration or dish row. */
 export function buildCatalogSnapshot(rows: CatalogRows, loadMs: number): CatalogSnapshot {
   const engineConfig = parseEngineConfig(rows.engineConfig.config);
@@ -243,7 +250,9 @@ export function buildCatalogSnapshot(rows: CatalogRows, loadMs: number): Catalog
       `engine_config row ${rows.engineConfig.version} holds a config with version ${engineConfig.version}`,
     );
   }
-  const dishes = Object.freeze(rows.dishes.map((r) => deepFreezeDish(dishFromRow(r))));
+  const dishes = Object.freeze(
+    rows.dishes.filter((r) => r.source !== RELABEL_PENDING_SOURCE).map((r) => deepFreezeDish(dishFromRow(r))),
+  );
   const dishById = new Map(dishes.map((d) => [d.dishId, d]));
   if (dishById.size !== dishes.length) throw new CatalogSnapshotError("catalog has a duplicate dish_id");
   const regionPriors = Object.freeze(

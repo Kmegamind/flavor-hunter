@@ -30,7 +30,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 |---|---|---|---|
 | `dish_id` | text | no | Primary key. `<area>-<country/region>-<nnn>/<variant>` |
 | `concept_id` | text | no | The dish concept (part before `/`); variants of one concept share it |
-| `source` | text | no | Always `catalog`. The app's own `llm_lookup` dishes never come from the pipeline |
+| `source` | text | no | `catalog`, or `relabel_pending` for a dish new after the relabel load (#258, AC-11-49): its composition is not reviewed yet, so the app drops it from the catalog snapshot and the search index and no user sees it. The app's own `llm_lookup` dishes never come from the pipeline |
 | `catalog_source` | text | no | Catalog release the row came from (`flavor_hunter_catalog`; `flavor_hunter_relabel` for a dish new after the relabel load, #258), for attribution |
 | `batch` | text | yes | Labelling batch |
 | `canonical_name` | text | no | English display name |
@@ -47,7 +47,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `label_version` | text | no | Label schema / calibration version of the row |
 | `sweet` … `bitter` | float8 | no | The 17 flavour/texture dimensions, each in [0, 1]: `sweet`, `salty`, `sour_citrus`, `sour_ferment`, `umami`, `richness`, `chili_heat`, `warm_earthy_spice`, `herbaceous_green`, `allium_pungent`, `hardness`, `elasticity`, `fracturability`, `adhesiveness_viscosity`, `serving_temp`, `funky_ferment`, `bitter`. Which carry ranking weight is decided by the dimension gate (AC-11-23), not here |
 | `hidden_ingredient_risks` | text | yes | Free-text note, e.g. "curry paste may contain shrimp" (also on every `dish_dietary` row). A dish new after the relabel load says its composition is not reviewed yet (#258) |
-| `flavour_grammar` | jsonb | no | `{"base": [...], "body": [...], "accent": [...]}`; each item `{ingredient, prominence, drives, optional?}`. Same content as `dish_ingredients`, except for a dish new after the relabel load (#258): it has no composition yet (no `dish_ingredients` rows, 13 `unknown` dietary rules), so this shows the relabel's grammar for display only (AC-11-43) |
+| `flavour_grammar` | jsonb | no | `{"base": [...], "body": [...], "accent": [...]}`; each item `{ingredient, prominence, drives, optional?}`. Same content as `dish_ingredients`. The catalog grammar only, unchanged by the relabel (#258); a dish new after the relabel load has no catalog grammar, so all three tiers are empty (it is `relabel_pending`, with no `dish_ingredients` rows and 13 `unknown` dietary rules). The relabel's grammar is in `flavour_grammar_relabel` |
 | `numbing_level` | smallint | no | 0 none, 1 a little (or only optional), 2 strongly numbing |
 | `numbing_is_optional` | boolean | no | Every numbing ingredient is optional ("Skip the {ingredient}.") |
 | `numbing_ingredients` | text[] | no | Grammar ingredients that matched a numbing term; empty if none |
@@ -64,6 +64,12 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `is_common_version` | boolean | no | #258 (AC-11-44): the version a concept is shown as by default, as the relabel delivered it; true for an unsplit dish. At most one per `concept_id`. Version rows and dishes new after the relabel load are their own rows (`<concept>/<variant>` ids) |
 | `rubric_version` | text | yes | #258 (AC-11-45, AC-11-50): `v2.3` or `v2.4`, the rubric of the relabelled values on the row (the newer wins); null for a dish the relabel did not cover |
 | `sweet_v1` … `bitter_v1` | float8 | yes | #258 (AC-11-45): the pre-relabel value of each of the 17 dimensions, the rollback (the dimension columns above hold the relabelled values). Null only for a dish new after the relabel load (all 17 or none) |
+| `pattern`, `carrier`, `crisp_element`, `main_ingredient`, `main_seasoned`, `eat_format`, `funk_type` | text | yes | #258 (AC-11-42): the relabel's layer-3 enums, as delivered (values in `docs/features/11-data-model.md`); null for a catalog dish the relabel did not deliver |
+| `sauce_amount`, `sauce_thickness`, `crisp_strength` | float8 | yes | #258 (AC-11-42): layer-3 scales, 0..1; null when not delivered |
+| `numbing` | smallint | yes | #258 (AC-11-42): the relabel's numbing, 0, 1 or 2; null when not delivered. `numbing_level` above is unchanged and is what the personal limits read |
+| `eaten_with` | jsonb | yes | #258 (AC-11-42): JSON array of what the dish is eaten with; null when not delivered |
+| `flavour_sources` | jsonb | yes | #258 (AC-11-42): one object with the 16 flavour-source families, each 0..1; null when not delivered |
+| `flavour_grammar_relabel` | jsonb | yes | #258 (AC-11-43): the relabel's flavour grammar, display only; never read by `dish_ingredients`, the dietary models or the limits; null when not delivered |
 
 ## `dish_dietary`
 

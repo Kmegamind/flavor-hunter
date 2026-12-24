@@ -15,6 +15,8 @@ order, so each one is replaced with `delete` + `insert ... select * from marts.<
 `delete` (not `truncate`) keeps the old rows readable by the app while the transaction runs.
 """
 
+import logging
+
 import psycopg
 from psycopg import sql
 
@@ -36,6 +38,7 @@ MART_OF: dict[str, str] = {
 GATE_SELECT: tuple[str, ...] = ("--select", *(f"+{m}" for m in MART_OF.values()),
                                 "--indirect-selection", "cautious")
 _LOCK_KEY = "flavor-pipeline publish"
+log = logging.getLogger(__name__)
 
 
 class PublishError(RuntimeError):
@@ -120,6 +123,10 @@ def publish(url: str, gates_exit_code: int) -> dict[str, int]:
         with psycopg.connect(url) as conn:
             counts = _replace(conn)
             conn.commit()
+            # #258 (AC-11-49): dishes new after the relabel load are published hidden; the PR states this number.
+            pending = conn.execute("select count(*) from public.dishes where source = 'relabel_pending'").fetchone()[0]
+            log.info("dishes published as relabel_pending (hidden from every user until their composition is "
+                     "reviewed, AC-11-49): %s", f"{pending:,}")
     except (psycopg.Error, EngineConfigError) as e:
         raise PublishError(f"publish rolled back, the app tables keep their previous rows: {e}") from e
     return counts

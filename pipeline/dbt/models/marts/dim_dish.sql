@@ -11,10 +11,11 @@
 --
 -- #258: stg_catalog__dishes is the catalog after the relabel load (relabelled dims, version rows and dishes new
 -- after the load). is_common_version, rubric_version and the 17 <dim>_v1 rollback columns come from there
--- (AC-11-44, AC-11-45). flavour_grammar is the catalog's for every catalog dish; a dish new after the load has no
--- catalog grammar (no composition), so its card shows the relabel's grammar (display_flavour_grammar), for display
--- only (AC-11-43): dish_ingredients and the dietary models read stg_catalog__dishes.flavour_grammar, which is
--- empty for that dish.
+-- (AC-11-44, AC-11-45), and so do the layer-3 fields, flavour_sources and flavour_grammar_relabel (AC-11-42; null
+-- for a catalog dish the relabel does not deliver). flavour_grammar is always the catalog grammar: a dish new after
+-- the load has none (no item), and the relabel's grammar is only in flavour_grammar_relabel, display only
+-- (AC-11-43). Such a dish (staging source flavor_hunter_relabel) is published with source `relabel_pending`
+-- (AC-11-49 [safety]): the app never recommends or indexes it until #264 reviews its composition.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -32,7 +33,8 @@ with native as (
 select
     c.dish_id,
     c.concept_id,
-    'catalog'::text as source,
+    -- AC-11-49 [safety]: a dish new after the relabel load is published as relabel_pending (never recommended)
+    case when c.source = 'flavor_hunter_relabel' then 'relabel_pending' else 'catalog' end::text as source,
     c.source        as catalog_source,
     c.batch,
     c.canonical_name,
@@ -69,7 +71,7 @@ select
     c.funky_ferment,
     c.bitter,
     c.hidden_ingredient_risks,
-    coalesce(c.display_flavour_grammar, c.flavour_grammar) as flavour_grammar,
+    c.flavour_grammar,
     a.numbing_level,
     a.numbing_is_optional,
     a.numbing_ingredients,
@@ -92,8 +94,22 @@ select
     c.is_common_version,
     c.rubric_version,
     {%- for d in dims %}
-    c.{{ d }}_v1{{ ',' if not loop.last }}
+    c.{{ d }}_v1,
     {%- endfor %}
+    c.pattern::text            as pattern,
+    c.carrier::text            as carrier,
+    c.sauce_amount::float8     as sauce_amount,
+    c.sauce_thickness::float8  as sauce_thickness,
+    c.crisp_element::text      as crisp_element,
+    c.crisp_strength::float8   as crisp_strength,
+    c.main_ingredient::text    as main_ingredient,
+    c.main_seasoned::text      as main_seasoned,
+    c.eat_format::text         as eat_format,
+    c.numbing::smallint        as numbing,
+    c.funk_type::text          as funk_type,
+    c.eaten_with::jsonb        as eaten_with,
+    c.flavour_sources::jsonb   as flavour_sources,
+    c.flavour_grammar_relabel::jsonb as flavour_grammar_relabel
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

@@ -7,11 +7,7 @@ version: 2
 models:
   - name: dim_dish
     data_tests:
-      # flavour_grammar: a dish new after the relabel load (#258) has no catalog grammar, so the card shows the
-      # relabel's grammar for display only (AC-11-43); stg_catalog__dishes.display_flavour_grammar is null for every
-      # catalog dish, so those keep the catalog's grammar.
-      - catalog_values_unchanged:
-          arguments: {exclude: [flavour_grammar]}
+      - catalog_values_unchanged
       # AC-11-44: at most one common version per concept (the relabel gate checks the delivered rows)
       - unique:
           arguments: {column_name: concept_id}
@@ -30,11 +26,14 @@ models:
       - name: concept_id
         data_tests: [not_null]
       - name: source
-        description: "`catalog` for every row (the app's own `llm_lookup` dishes never come from the pipeline)."
+        description: >
+          `catalog`, or `relabel_pending` for a dish new after the relabel load (#258, AC-11-49 [safety]: no
+          reviewed composition yet, never recommended or indexed by the app until #264). The app's own `llm_lookup`
+          dishes never come from the pipeline.
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [catalog]}
+              arguments: {values: [catalog, relabel_pending]}
       - name: catalog_source
         description: Name of the catalog release the row came from (staging `source`), for attribution.
         data_tests: [not_null]
@@ -213,6 +212,23 @@ models:
       - name: bitter_v1
         description: "Pre-relabel bitter (AC-11-45 rollback); null only for a dish new after the relabel load."
         data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: pattern
+        description: >
+          #258 layer-3 fields (AC-11-42), as delivered by the relabel: pattern, carrier, sauce_amount,
+          sauce_thickness, crisp_element, crisp_strength, main_ingredient, main_seasoned, eat_format, numbing (0-2;
+          not numbing_level), funk_type, eaten_with (JSON array) and flavour_sources (one object, the 16 families).
+          Null for a catalog dish the relabel does not deliver. Enums and ranges are checked on the relabel staging
+          models (tests/relabel/) and again by the app table's checks.
+      - name: sauce_amount
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sauce_thickness
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: crisp_strength
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: flavour_grammar_relabel
+        description: >
+          #258 (AC-11-42, AC-11-43): the relabel's flavour grammar, display only. Never read by dish_ingredients,
+          the dietary models or the personal limits, which read the catalog flavour_grammar.
 
   - name: dish_dietary
     description: >

@@ -193,8 +193,8 @@ def main(argv: list[str] | None = None) -> int:
             print("load-relabel: files match the manifest; rows in the raw tables after the upsert:")
             for table, n in counts.items():
                 print(f"  {table:<28} {n:>8,}")
-            print(f"dishes new after this load, hidden by default until the dietary pipeline derives their rows "
-                  f"(AC-11-49): {relabel.new_dish_count(url):,}")
+            print(f"dishes to publish as relabel_pending (new after this load, hidden from every user until their "
+                  f"composition is reviewed, AC-11-49): {relabel.new_dish_count(url):,}")
             print("next: `flavor-pipeline dbt build` (relabel gates), then `flavor-pipeline publish`")
             return 0
         if args.cmd == "export-catalog":

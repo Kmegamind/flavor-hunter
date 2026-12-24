@@ -202,9 +202,9 @@ def load_relabel(url: str, dishes: Path, sources: Path, manifest: Path) -> dict[
 
 
 def new_dish_count(url: str) -> int:
-    """Dish ids in the relabel tables that are not catalog dishes: they are new after the load and stay hidden by
-    default (13 dietary rules, none compatible / omit_on_request / variant_only) until the dietary pipeline derives
-    their rows (AC-11-49)."""
+    """Dish ids in the relabel tables that are not catalog dishes: they are new after the load, are published with
+    `source = relabel_pending` and stay hidden from every user (13 dietary rules, all unknown; the app drops them
+    from the snapshot) until their composition is reviewed (AC-11-49)."""
     with psycopg.connect(url) as conn:
         return conn.execute(sql.SQL(
             "select count(distinct r.dish_id) from {} r "
