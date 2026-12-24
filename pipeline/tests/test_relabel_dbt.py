@@ -1,0 +1,209 @@
+"""#258: error-severity dbt tests on the loaded relabel catalog (AC-11-42, AC-11-44).
+
+The staging fixtures and the relabel fixture are loaded into one throwaway database and `dbt build` runs once; that
+build must pass, and every test in pipeline/dbt/tests/relabel/ must run and pass on it. Then each file in
+fixtures/broken_relabel/ runs on its own copy of that database: the raw relabel tables are loosened first (their
+constraints, `not null` and enum types are dropped, so the broken value can be written even where the migration
+would refuse it: the dbt gate must hold on its own), the file breaks one thing, the relabel staging models are
+rebuilt and the tests the file names are run (`-- fails:` must fail and stop the run, `-- passes:` must pass).
+
+The dbt tests read the staging models `stg_relabel__dishes` and `stg_relabel__flavour_sources` (columns named as
+in the delivered CSVs, typed). Until those models exist dbt skips the tests with a warning, so these tests fail on
+"did not run" rather than breaking the rest of the dbt project.
+"""
+
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from conftest import make_relabel_delivery
+from psycopg import sql
+
+from flavor_pipeline import cli
+from flavor_pipeline.dbt import DBT_DIR, run_dbt
+from flavor_pipeline.load import load
+from flavor_pipeline.migrate import migrate
+
+HERE = Path(__file__).parent
+STAGING_FIXTURES = HERE / "fixtures" / "staging"
+BROKEN = HERE / "fixtures" / "broken_relabel"
+CASES = sorted(BROKEN.glob("*.sql"))
+RELABEL_TESTS_DIR = DBT_DIR / "tests" / "relabel"
+RELABEL_TESTS = sorted(p.stem for p in RELABEL_TESTS_DIR.glob("*.sql"))
+STAGING_MODELS = ["stg_relabel__dishes", "stg_relabel__flavour_sources"]
+RAW_TABLES = ["relabel_dishes", "relabel_flavour_sources"]
+ROW_CHANGE = re.compile(r"^\s*(insert|update|delete)\b", re.IGNORECASE)
+
+
+def _expectations(path: Path) -> dict[str, str]:
+    status = {"fails": "fail", "errors": "error", "passes": "pass"}
+    text = path.read_text(encoding="utf-8")
+    return {t: status[k] for k, t in re.findall(r"^-- (fails|errors|passes): (\S+)$", text, re.M)}
+
+
+def _statements(path: Path) -> list[str]:
+    body = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("--"))
+    return [s.strip() for s in re.split(r";\s*$", body, flags=re.M) if s.strip()]
+
+
+def _results() -> dict[str, str]:
+    results = json.loads((DBT_DIR / "target" / "run_results.json").read_text(encoding="utf-8"))
+    return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]}
+
+
+def _admin_url() -> str | None:
+    from flavor_pipeline.database import resolve_database_url
+
+    if os.environ.get("FH_TEST_DATABASE_URL"):
+        return os.environ["FH_TEST_DATABASE_URL"]
+    try:
+        return resolve_database_url()
+    except LookupError:
+        return None
+
+
+def _relabel():
+    try:
+        from flavor_pipeline import relabel
+    except ImportError as e:
+        pytest.fail(f"flavor_pipeline.relabel (the #258 load step) does not exist yet: {e}")
+    return relabel
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """(admin url, database with the fixture catalog + relabel fixture loaded and `dbt build` run, exit code,
+    results, manifest nodes)."""
+    from flavor_pipeline.database import with_dbname
+
+    rl = _relabel()  # first, so a missing load step fails fast instead of after a dbt build
+    admin = _admin_url()
+    required = os.environ.get("FH_REQUIRE_DB_TESTS") == "1"
+    if not admin:
+        if required:
+            pytest.fail("FH_REQUIRE_DB_TESTS=1 but no FH_TEST_DATABASE_URL / DATABASE_URL is set")
+        pytest.skip("no database configured (set DATABASE_URL or FH_TEST_DATABASE_URL)")
+    admin = with_dbname(admin, "postgres")
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_relabel"
+    try:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    except psycopg.OperationalError as e:
+        if required:
+            raise
+        pytest.skip(f"database server not reachable: {e}")
+    try:
+        url = with_dbname(admin, name)
+        migrate(url)
+        load(url, STAGING_FIXTURES)
+        rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel")))
+        code = run_dbt(["build"], url)
+        manifest = json.loads((DBT_DIR / "target" / "manifest.json").read_text(encoding="utf-8"))
+        yield admin, name, code, _results(), manifest["nodes"]
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def _loosen(conn: psycopg.Connection) -> None:
+    """Drop what would stop a broken value from being written to the raw relabel tables: views on them (dbt
+    rebuilds the staging models), every constraint, `not null`, and user-defined (enum) column types."""
+    views = conn.execute(
+        """select distinct format('%%I.%%I', vn.nspname, v.relname)
+             from pg_depend d
+             join pg_rewrite r on r.oid = d.objid
+             join pg_class v on v.oid = r.ev_class
+             join pg_namespace vn on vn.oid = v.relnamespace
+            where d.refobjid in (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                                  where n.nspname = 'raw' and c.relname = any(%s))
+              and v.oid <> d.refobjid""", (RAW_TABLES,)).fetchall()
+    for (v,) in views:
+        conn.execute(f"drop view if exists {v} cascade")
+    for t in RAW_TABLES:
+        for (con,) in conn.execute(
+                "select conname from pg_constraint where conrelid = format('raw.%%I', %s::text)::regclass "
+                "and contype in ('c', 'u', 'p', 'f', 'x')", (t,)).fetchall():
+            conn.execute(sql.SQL("alter table {} drop constraint if exists {} cascade").format(
+                sql.Identifier("raw", t), sql.Identifier(con)))
+        for col, nullable, dtype in conn.execute(
+                "select column_name, is_nullable, data_type from information_schema.columns "
+                "where table_schema = 'raw' and table_name = %s", (t,)).fetchall():
+            if nullable == "NO":
+                conn.execute(sql.SQL("alter table {} alter column {} drop not null").format(
+                    sql.Identifier("raw", t), sql.Identifier(col)))
+            if dtype == "USER-DEFINED":
+                conn.execute(sql.SQL("alter table {} alter column {} type text using {}::text").format(
+                    sql.Identifier("raw", t), sql.Identifier(col), sql.Identifier(col)))
+
+
+@pytest.fixture
+def clone(built):
+    from flavor_pipeline.database import with_dbname
+
+    admin, template, code, _, _ = built
+    assert code == 0, "the clean relabel fixture build must pass before broken rows can prove anything"
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_rlbroken"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("create database {} template {}").format(sql.Identifier(name), sql.Identifier(template)))
+    try:
+        yield with_dbname(admin, name)
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def test_relabel_tests_exist_for_every_check_in_the_issue():
+    """The checks #258 names, one dbt test each (enum, range, consistency, salty confidence, common version)."""
+    assert set(RELABEL_TESTS) >= {
+        "assert_relabel_pattern_in_enum", "assert_relabel_carrier_in_enum", "assert_relabel_crisp_element_in_enum",
+        "assert_relabel_main_ingredient_in_enum", "assert_relabel_eat_format_in_enum",
+        "assert_relabel_funk_type_in_enum", "assert_relabel_dims_in_range_and_on_grid",
+        "assert_relabel_scales_in_range", "assert_relabel_carrier_matches_sauce_scales",
+        "assert_relabel_crisp_strength_matches_element", "assert_relabel_numbing_matches_source",
+        "assert_relabel_funky_savoury_needs_funky_ferment", "assert_relabel_porridge_needs_thick_sauce",
+        "assert_relabel_sweet_salty_needs_sweet", "assert_relabel_salty_conf_is_l",
+        "assert_relabel_one_common_version_per_concept", "assert_relabel_rows_fully_labelled",
+        "assert_relabel_rubric_version_accepted"}
+
+
+def test_clean_relabel_fixture_builds_and_passes_every_relabel_test(built):
+    """AC-11-42: the whole project builds on the fixture catalog plus the relabel fixture, and every relabel test
+    ran and passed (the fixture sits exactly on the consistency limits, so no test is stricter than its rule)."""
+    _, _, code, results, _ = built
+    assert {t: results.get(t, "did not run") for t in RELABEL_TESTS} == {t: "pass" for t in RELABEL_TESTS}
+    assert code == 0
+    assert {m: results.get(m, "did not run") for m in STAGING_MODELS} == {m: "success" for m in STAGING_MODELS}
+
+
+def test_every_relabel_test_is_error_severity_and_has_a_broken_fixture(built):
+    """AC-11-42: a check that only warns would not stop the run, and a check no fixture breaks is unproven."""
+    _, _, _, _, nodes = built
+    tests = {n["name"]: n for n in nodes.values()
+             if n["resource_type"] == "test" and n["original_file_path"].startswith("tests/relabel/")}
+    assert sorted(tests) == RELABEL_TESTS
+    assert {t: n["config"]["severity"].lower() for t, n in tests.items()} == {t: "error" for t in tests}
+    assert {t: n["config"]["enabled"] for t, n in tests.items()} == {t: True for t in tests}
+    broken = {t for p in CASES for t, s in _expectations(p).items() if s != "pass"}
+    assert set(RELABEL_TESTS) <= broken
+
+
+@pytest.mark.parametrize("case", CASES, ids=[p.stem for p in CASES])
+def test_broken_relabel_fixture(clone, case):
+    expected = _expectations(case)
+    assert expected, f"{case.name} names no test"
+    assert set(expected) <= set(RELABEL_TESTS), f"{case.name} names a test that is not in tests/relabel/"
+    with psycopg.connect(clone, autocommit=True) as c:
+        _loosen(c)
+        for stmt in _statements(case):
+            cur = c.execute(stmt)
+            if ROW_CHANGE.match(stmt):
+                assert cur.rowcount > 0, f"{case.name}: statement changed no row: {stmt[:80]}"
+    code = cli.main(["dbt", "--database-url", clone, "build", "--select", *STAGING_MODELS, *expected,
+                     "--indirect-selection", "cautious"])
+    results = _results()
+    assert {t: results.get(t) for t in expected} == expected
+    assert (code != 0) == any(s != "pass" for s in expected.values())
