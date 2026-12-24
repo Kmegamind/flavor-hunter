@@ -33,7 +33,7 @@ Every control carries its label only: no captions, tips, sentence counters or to
 
 - ~~AC-03-01~~ Retired 2026-12-23: the 6 / 2 / 2 course mix and country rotation are replaced by the card stack (AC-03-30).
 - AC-03-02: Given batch building, then every card passes the user's rules in 07 (strict rules, heat ceiling, numbing, skips) and excludes dishes already seen in an earlier batch, in any ledger list, or stamped. **[safety]**
-- AC-03-03 (revised 2026-12-23): Given acquired-taste dishes (catalog flag `gated`, e.g. strongly fermented fish) or bitter-led dishes, then they appear only after the user has answered Crave or Would order on at least `GATED_UNLOCK` (3) dishes in total; Curious no longer exists.
+- AC-03-03 (revised 2026-12-23; rewritten 2026-12-24, owner decision): Given acquired-taste dishes (catalog flag `gated`, e.g. strongly fermented fish) or bitter-led dishes (bitter dim ≥ `BITTER_LED_MIN`, no catalog flag; AC-12-15), then they appear only after the user has answered Crave or Would order on at least `GATED_UNLOCK` (3) dishes in total; Curious no longer exists.
 - AC-03-04: Given fewer eligible unseen dishes than the batch length, then the batch is as long as what remains; given none, the out-of-cards state shows (see States).
 - AC-03-05: Given a batch in progress, when the user leaves Swipe or closes the app, then on return the batch resumes at the same card with earlier swipes kept (stored on the server).
 
