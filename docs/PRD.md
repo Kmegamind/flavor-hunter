@@ -83,6 +83,7 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 | 09 | Account and privacy: email + Google sign-in, delete account | Build | [`features/09-account-privacy.md`](features/09-account-privacy.md) |
 | 10 | Group recommendations | Specify only; build next round | [`features/10-group.md`](features/10-group.md) |
 | 11 | Data and model (internal) | Build | [`features/11-data-model.md`](features/11-data-model.md) |
+| 12 | Taste model (internal): answer scale, familiarity, scoring, Today slots, tags | Build | [`features/12-taste-model.md`](features/12-taste-model.md) |
 
 Main flow for v1: **sign up → onboarding → Today → Eat this → Swipe 10 cards → Picks Refreshed → My Taste / Passport.**
 

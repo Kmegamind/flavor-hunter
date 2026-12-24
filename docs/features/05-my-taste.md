@@ -4,7 +4,7 @@
 |---|---|
 | Status | Build in v1 |
 | Source | design.md §9.1–9.4, §10, §17; prototype screens [My Taste](../design/reference/light/mytaste.png), [full](../design/reference/light/mytaste-full.png), [new user](../design/reference/light/mytaste-new-user.png), [tolerance bands](../design/reference/light/mytaste-tolerance-bands-unmounted.png), [explain sheet](../design/reference/light/mytaste-explain-sheet.png), [ledger](../design/reference/light/mytaste-ledger-open.png), [ledger full](../design/reference/light/mytaste-ledger-open-full.png), [undo toast](../design/reference/light/mytaste-undo-toast.png), [settings](../design/reference/light/mytaste-settings.png), [start over](../design/reference/light/mytaste-start-over-confirm.png); audit rows M1–M11, D2, D9, B5, K11, K12 |
-| Depends on | 11 (profile snapshots, band derivation), 03/04 (signals), 06 (Passport section, level), 07 (My rules), 09 (Settings, Start over) |
+| Depends on | 12 (taste model: tags, lists, answer scale), 11 (profile snapshots), 03/04 (signals), 06 (Passport section, level), 07 (My rules), 09 (Settings, Start over) |
 
 ## Summary
 

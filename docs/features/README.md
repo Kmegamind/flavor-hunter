@@ -21,6 +21,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 | 09 | [Account and privacy](09-account-privacy.md): email + Google sign-in, Start over, delete account | Build | 5 | 17 |
 | 10 | [Group recommendations](10-group.md) | Specify only (next round) | 5 | 17 |
 | 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool | Build | 5 | 34 |
+| 12 | [Taste model](12-taste-model.md): answer scale, profile state, familiarity, card stack, scoring, Today slots, tags, constants | Build | 4 | 21 |
 
 Counts are maintained by hand; recount when a file changes.
 
