@@ -1,7 +1,7 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, dbt, publish, all, export-catalog,
-export-study.
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, dbt, publish, all,
+export-catalog, export-study.
 """
 
 import argparse
@@ -35,6 +35,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg = sub.add_parser("config", help="print the resolved paths and where each came from")
     p_mig = sub.add_parser("migrate", help="apply pending supabase/migrations/*.sql to DATABASE_URL")
     p_load = sub.add_parser("load", help="truncate + COPY every staging CSV into its raw.* table (one transaction)")
+    p_relabel = sub.add_parser(
+        "load-relabel",
+        help="check the relabel delivery (outside the repo, sha256 manifest, rubric v2.3/v2.4, one row per dish "
+             "id) and upsert it into raw.relabel_dishes + raw.relabel_flavour_sources (one transaction)")
+    p_relabel.add_argument("--dishes", required=True, help="staged_dishes_v2.4.csv of the delivery")
+    p_relabel.add_argument("--sources", required=True, help="staged_flavour_sources_v2.4.csv of the delivery")
+    p_relabel.add_argument("--manifest", required=True, help="MANIFEST_outputs_v2.4.sha256 of the delivery")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
     p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
                                            "catalog tables (one transaction; nothing written if a test fails)")
@@ -62,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_dbt, p_pub, p_all, p_exp, p_study):
+    for p in (p_mig, p_load, p_relabel, p_dbt, p_pub, p_all, p_exp, p_study):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -152,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     from flavor_pipeline.load import LoadError
     from flavor_pipeline.migrate import MigrationError
     from flavor_pipeline.publish import PublishError
+    from flavor_pipeline.relabel import RelabelError
 
     try:
         if args.cmd == "config":
@@ -177,6 +185,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "load":
             _load(url, cfg)
+            return 0
+        if args.cmd == "load-relabel":
+            from flavor_pipeline import relabel
+
+            counts = relabel.load_relabel(url, args.dishes, args.sources, args.manifest)
+            print("load-relabel: files match the manifest; rows in the raw tables after the upsert:")
+            for table, n in counts.items():
+                print(f"  {table:<28} {n:>8,}")
+            print(f"dishes new after this load, hidden by default until the dietary pipeline derives their rows "
+                  f"(AC-11-49): {relabel.new_dish_count(url):,}")
+            print("next: `flavor-pipeline dbt build` (relabel gates), then `flavor-pipeline publish`")
             return 0
         if args.cmd == "export-catalog":
             from flavor_pipeline.export_catalog import export_catalog
@@ -237,7 +256,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published)}")
         print("all steps passed")
         return 0
-    except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError) as e:
+    except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError,
+            RelabelError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # e.g. database unreachable: one readable line, not a traceback

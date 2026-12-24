@@ -8,7 +8,17 @@
 -- flavour difference. `main` = every main, however sweet (owner decision 2026-12-18, #141: sweet-leaning savoury
 -- mains such as char siu stay with mains; sweetness is carried by the `sweet` dimension); `sweet` = dessert, or
 -- sweet >= 0.6 in any other role; `savory_other` = the rest.
+--
+-- #258: stg_catalog__dishes is the catalog after the relabel load (relabelled dims, version rows and dishes new
+-- after the load). is_common_version, rubric_version and the 17 <dim>_v1 rollback columns come from there
+-- (AC-11-44, AC-11-45). flavour_grammar is the catalog's for every catalog dish; a dish new after the load has no
+-- catalog grammar (no composition), so its card shows the relabel's grammar (display_flavour_grammar), for display
+-- only (AC-11-43): dish_ingredients and the dietary models read stg_catalog__dishes.flavour_grammar, which is
+-- empty for that dish.
 {%- set sweet_threshold = 0.6 %}
+{%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
+                'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
+                'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] %}
 with native as (
     select
         dish_id,
@@ -59,7 +69,7 @@ select
     c.funky_ferment,
     c.bitter,
     c.hidden_ingredient_risks,
-    c.flavour_grammar,
+    coalesce(c.display_flavour_grammar, c.flavour_grammar) as flavour_grammar,
     a.numbing_level,
     a.numbing_is_optional,
     a.numbing_ingredients,
@@ -78,7 +88,12 @@ select
     o.origin_kind,
     coalesce(o.inspired_by, '{}'::text[]) as inspired_by,
     o.origin_story,
-    o.origin_blurb
+    o.origin_blurb,
+    c.is_common_version,
+    c.rubric_version,
+    {%- for d in dims %}
+    c.{{ d }}_v1{{ ',' if not loop.last }}
+    {%- endfor %}
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

@@ -1,0 +1,40 @@
+version: 2
+
+# The relabelled catalog, rubric v2.3 + v2.4 (#258; docs/features/11-data-model.md AC-11-42 to AC-11-46, AC-11-49,
+# AC-11-50). Raw rows are upserted by `flavor-pipeline load-relabel` (flavor_pipeline/relabel.py) and kept across
+# runs, keyed by (dish_id, rubric_version). The staging models keep one row per dish id: the newest rubric version
+# (v2.4 over v2.3, AC-11-50). The error-severity gates on them are pipeline/dbt/tests/relabel/ (enums, ranges,
+# the 0.05 grid, the consistency checks C1-C4 and C6, one common version per concept, fully labelled rows).
+# stg_catalog__dishes merges them into the catalog: relabelled dims for existing dishes (the old values kept as
+# <dim>_v1) and dishes new after the load, which get no dietary data from the relabel (hidden by default).
+
+sources:
+  # Not `raw`: these tables are written by `flavor-pipeline load-relabel`, not by the `load` step (and its Dagster
+  # asset), which truncates and refills its own tables on every run.
+  - name: raw_relabel
+    description: >
+      Relabel delivery rows, upserted by `flavor-pipeline load-relabel` from staged CSVs outside the repo after
+      their sha256 matched the delivery's manifest (supabase/migrations/20261224200000_relabel_catalog.sql).
+      Empty until the owner-approved load.
+    schema: raw
+    tables:
+      - name: relabel_dishes
+        description: One row per dish id and rubric version (frozen field list + provenance; no audit columns).
+      - name: relabel_flavour_sources
+        description: The 16 flavour-source families (0-1) per dish id and rubric version.
+
+models:
+  - name: stg_relabel__dishes
+    description: >
+      raw.relabel_dishes, one row per dish id: the newest rubric version (v2.4 over v2.3, AC-11-50). Columns as
+      delivered, typed. flavour_grammar is reference and display only: no model derives composition or dietary
+      data from it (AC-11-43).
+    columns:
+      - name: dish_id
+        data_tests: [unique, not_null]
+
+  - name: stg_relabel__flavour_sources
+    description: raw.relabel_flavour_sources, one row per dish id (the newest rubric version, AC-11-50).
+    columns:
+      - name: dish_id
+        data_tests: [unique, not_null]

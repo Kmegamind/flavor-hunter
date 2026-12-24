@@ -31,7 +31,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `dish_id` | text | no | Primary key. `<area>-<country/region>-<nnn>/<variant>` |
 | `concept_id` | text | no | The dish concept (part before `/`); variants of one concept share it |
 | `source` | text | no | Always `catalog`. The app's own `llm_lookup` dishes never come from the pipeline |
-| `catalog_source` | text | no | Catalog release the row came from (`flavor_hunter_catalog`), for attribution |
+| `catalog_source` | text | no | Catalog release the row came from (`flavor_hunter_catalog`; `flavor_hunter_relabel` for a dish new after the relabel load, #258), for attribution |
 | `batch` | text | yes | Labelling batch |
 | `canonical_name` | text | no | English display name |
 | `variant_label` | text | yes | The specific version rated, e.g. `anko` |
@@ -46,8 +46,8 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `rating_source` | text | no | How the labels were made (`llm_draft` today) |
 | `label_version` | text | no | Label schema / calibration version of the row |
 | `sweet` … `bitter` | float8 | no | The 17 flavour/texture dimensions, each in [0, 1]: `sweet`, `salty`, `sour_citrus`, `sour_ferment`, `umami`, `richness`, `chili_heat`, `warm_earthy_spice`, `herbaceous_green`, `allium_pungent`, `hardness`, `elasticity`, `fracturability`, `adhesiveness_viscosity`, `serving_temp`, `funky_ferment`, `bitter`. Which carry ranking weight is decided by the dimension gate (AC-11-23), not here |
-| `hidden_ingredient_risks` | text | yes | Free-text note, e.g. "curry paste may contain shrimp" (also on every `dish_dietary` row) |
-| `flavour_grammar` | jsonb | no | `{"base": [...], "body": [...], "accent": [...]}`; each item `{ingredient, prominence, drives, optional?}`. Same content as `dish_ingredients` |
+| `hidden_ingredient_risks` | text | yes | Free-text note, e.g. "curry paste may contain shrimp" (also on every `dish_dietary` row). A dish new after the relabel load says its composition is not reviewed yet (#258) |
+| `flavour_grammar` | jsonb | no | `{"base": [...], "body": [...], "accent": [...]}`; each item `{ingredient, prominence, drives, optional?}`. Same content as `dish_ingredients`, except for a dish new after the relabel load (#258): it has no composition yet (no `dish_ingredients` rows, 13 `unknown` dietary rules), so this shows the relabel's grammar for display only (AC-11-43) |
 | `numbing_level` | smallint | no | 0 none, 1 a little (or only optional), 2 strongly numbing |
 | `numbing_is_optional` | boolean | no | Every numbing ingredient is optional ("Skip the {ingredient}.") |
 | `numbing_ingredients` | text[] | no | Grammar ingredients that matched a numbing term; empty if none |
@@ -61,6 +61,9 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `inspired_by` | text[] | no | Place codes (`places.iso2`) the dish draws on; for `shared`, the places it is eaten across (≥ 2, including its own place when it has one). `{}` for `traditional` and when unlabelled. Never the dish's own place for the other kinds. Gives no Passport stamp (AC-06-17) |
 | `origin_story` | text | yes | 1–3 factual sentences for the detail sheet's Origin block (AC-03-25); null when none |
 | `origin_blurb` | text | yes | One-line card description of a non-traditional dish; when set it takes precedence over every other description (AC-02-34). Always null for `traditional` |
+| `is_common_version` | boolean | no | #258 (AC-11-44): the version a concept is shown as by default, as the relabel delivered it; true for an unsplit dish. At most one per `concept_id`. Version rows and dishes new after the relabel load are their own rows (`<concept>/<variant>` ids) |
+| `rubric_version` | text | yes | #258 (AC-11-45, AC-11-50): `v2.3` or `v2.4`, the rubric of the relabelled values on the row (the newer wins); null for a dish the relabel did not cover |
+| `sweet_v1` … `bitter_v1` | float8 | yes | #258 (AC-11-45): the pre-relabel value of each of the 17 dimensions, the rollback (the dimension columns above hold the relabelled values). Null only for a dish new after the relabel load (all 17 or none) |
 
 ## `dish_dietary`
 

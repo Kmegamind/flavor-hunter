@@ -1,42 +1,119 @@
 -- Our catalog, one row per dish: names, place, meal role and the 17 flavour/texture dimensions.
 -- Dietary statuses live in stg_catalog__dietary (one row per dish and rule).
+--
+-- #258: the relabelled catalog (stg_relabel__dishes, newest rubric version per dish id) is merged in here, so every
+-- model and test downstream sees one catalog:
+--   - a catalog dish the relabel covers takes the 17 relabelled dims (the app reads them from this load on,
+--     AC-11-45); its old values are kept as <dim>_v1 (the rollback), with the row's rubric_version and
+--     is_common_version as delivered. Names, place, role, flags, hidden_ingredient_risks and flavour_grammar stay
+--     the catalog's: the relabel never changes composition or dietary data (AC-11-43).
+--   - a catalog dish the relabel does not cover keeps its values (<dim>_v1 = the same values, rubric_version null);
+--     it is its concept's common version unless the relabel delivered another common version for that concept.
+--   - a dish id the catalog does not have (a version row or an added dish, AC-11-44) is a new catalog row with the
+--     relabelled dims and NO composition: an empty flavour grammar, so no ingredient, dietary or numbing model has
+--     anything to derive from (the relabel's grammar is display only: display_flavour_grammar, which only
+--     dim_dish.flavour_grammar reads, for the card), 13 dietary rules all
+--     `unknown` (stg_catalog__dietary), so it is hidden by default (AC-11-49), and a hidden-ingredient-risk note
+--     saying the composition is not reviewed (the risk-note gate, AC-11-09). <dim>_v1 null (no pre-relabel value).
+--     Its place: the country of a catalog dish of the same concept, else the loader's code (subregion or region
+--     as a country), kept only when the country list (raw.countries) has it.
+{%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
+                'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
+                'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] %}
+{%- set new_dish_source = 'flavor_hunter_relabel' %}
+{%- set new_dish_rating_source = 'llm_relabel' %}
+{%- set new_dish_risk_note = 'Composition not reviewed yet: ask about every allergen.' %}
+with catalog as (
+    select * from {{ source('raw', 'catalog_dishes') }}
+),
+
+relabel as (
+    select * from {{ ref('stg_relabel__dishes') }}
+),
+
+new_dishes as (
+    select
+        r.*,
+        coalesce(
+            (select min(c.country_code) from catalog as c where c.concept_id = r.concept_id),
+            r.country_code) as place_code,
+        exists (select 1 from catalog as c
+                where c.concept_id = r.concept_id and c.country_code is not null) as place_from_concept
+    from relabel as r
+    where not exists (select 1 from catalog as c where c.dish_id = r.dish_id)
+)
+
 select
-    dish_id,
-    concept_id,
-    source,
-    batch,
-    canonical_name,
-    variant_label,
-    name_norm,
-    name_key,
-    region,
-    subregion,
-    country_code,
-    country_name,
-    country_source,
-    meal_role,
-    gated                    as is_gated,
-    eligible_after_consensus as is_eligible_after_consensus,
-    rating_source,
-    label_version,
-    sweet::float8                  as sweet,
-    salty::float8                  as salty,
-    sour_citrus::float8            as sour_citrus,
-    sour_ferment::float8           as sour_ferment,
-    umami::float8                  as umami,
-    richness::float8               as richness,
-    chili_heat::float8             as chili_heat,
-    warm_earthy_spice::float8      as warm_earthy_spice,
-    herbaceous_green::float8       as herbaceous_green,
-    allium_pungent::float8         as allium_pungent,
-    hardness::float8               as hardness,
-    elasticity::float8             as elasticity,
-    fracturability::float8         as fracturability,
-    adhesiveness_viscosity::float8 as adhesiveness_viscosity,
-    serving_temp::float8           as serving_temp,
-    funky_ferment::float8          as funky_ferment,
-    bitter::float8                 as bitter,
-    hidden_ingredient_risks,
-    flavour_grammar,
-    _loaded_at as loaded_at
-from {{ source('raw', 'catalog_dishes') }}
+    c.dish_id,
+    c.concept_id,
+    c.source,
+    c.batch,
+    c.canonical_name,
+    c.variant_label,
+    c.name_norm,
+    c.name_key,
+    c.region,
+    c.subregion,
+    c.country_code,
+    c.country_name,
+    c.country_source,
+    c.meal_role,
+    c.gated                    as is_gated,
+    c.eligible_after_consensus as is_eligible_after_consensus,
+    c.rating_source,
+    c.label_version,
+    {%- for d in dims %}
+    coalesce(r.{{ d }}, c.{{ d }})::float8 as {{ d }},
+    {%- endfor %}
+    c.hidden_ingredient_risks,
+    c.flavour_grammar,
+    null::jsonb as display_flavour_grammar,
+    coalesce(
+        r.is_common_version,
+        not exists (select 1 from relabel as o where o.concept_id = c.concept_id and o.is_common_version))
+        as is_common_version,
+    r.rubric_version,
+    {%- for d in dims %}
+    c.{{ d }}::float8 as {{ d }}_v1,
+    {%- endfor %}
+    c._loaded_at as loaded_at
+from catalog as c
+left join relabel as r on r.dish_id = c.dish_id
+
+union all
+
+select
+    n.dish_id,
+    n.concept_id,
+    '{{ new_dish_source }}' as source,
+    null::text as batch,
+    n.canonical_name,
+    n.variant_label,
+    n.name_norm,
+    n.name_key,
+    n.region,
+    n.subregion,
+    k.iso2 as country_code,
+    k.display_name as country_name,
+    case when k.iso2 is null then null when n.place_from_concept then 'concept' else 'region' end
+        as country_source,
+    n.meal_role,
+    false as is_gated,
+    false as is_eligible_after_consensus,
+    '{{ new_dish_rating_source }}' as rating_source,
+    n.rubric_version as label_version,
+    {%- for d in dims %}
+    n.{{ d }}::float8 as {{ d }},
+    {%- endfor %}
+    '{{ new_dish_risk_note }}' as hidden_ingredient_risks,
+    '{"base": [], "body": [], "accent": []}'::jsonb as flavour_grammar,
+    n.flavour_grammar as display_flavour_grammar,
+    n.is_common_version,
+    n.rubric_version,
+    {%- for d in dims %}
+    null::float8 as {{ d }}_v1,
+    {%- endfor %}
+    n.loaded_at
+from new_dishes as n
+-- the raw country list (what stg_countries reads), so this model adds no dependency on another staging model
+left join {{ source('raw', 'countries') }} as k on k.iso2 = n.place_code
