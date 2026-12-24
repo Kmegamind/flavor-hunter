@@ -53,11 +53,10 @@ schema and roles; on Supabase it does nothing.
 
 **Live status (2026-12-24):** the repo has 30 migrations (counted as the `.sql` files in `supabase/migrations/`,
 `ls supabase/migrations/*.sql | wc -l`). The first 27 were applied to the live Supabase project by 2026-12-20, each
-through an owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). For the last three, the
-apply on live is not recorded: `study_band_rank` (PR #211) and `dish_origins` (PR #217) were live-database PRs the
-owner merged on 2026-12-21, which required the apply before the merge (`docs/sprints/sprint-6-retro.md` does not
-record the dates); `answer_scale` (PR #263, merged 2026-12-24) says it must be applied before the merge, and no
-apply is recorded. Since Sprint 5, a PR whose code
+through an owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). `study_band_rank` (PR #211)
+and `dish_origins` (PR #217) were live-database PRs the owner merged on 2026-12-21 after applying them (exact dates
+not recorded). `answer_scale` (PR #263) was applied on live by the owner on 2026-12-24 before the merge: that run
+reported 1 migration applied (`20261224100000`) and 29 already applied, so all 30 are live. Since Sprint 5, a PR whose code
 needs a migration merges only after the migration is applied on live, and a migration that would sort before one
 already applied is renumbered first (`flavor-pipeline migrate` refuses it). The weekly pipeline run never applies
 migrations (`all --no-migrate`) and stops while any is pending.
