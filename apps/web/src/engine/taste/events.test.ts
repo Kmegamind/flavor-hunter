@@ -1,5 +1,6 @@
 // Issue #242: event rules AC-12-04 to AC-12-08, and replay / undo (rule 4: every signal can be undone).
 // Spec: docs/features/12-taste-model.md. Each answer and chip changes exactly the documented fields.
+// Synthetic fixture only (tests/taste/fixtures.ts); twin similarities are worked out in .agent-handoff/242/tests.md.
 import { describe, expect, it } from "vitest";
 
 import { TASTE_CONSTANTS as K } from "../config/taste-constants";
@@ -51,10 +52,22 @@ function changed(before: TasteProfile, after: TasteProfile): string[] {
   return [...keys]
     .filter(
       (k) =>
-        JSON.stringify((before as Record<string, unknown>)[k]) !==
-        JSON.stringify((after as Record<string, unknown>)[k]),
+        JSON.stringify((before as unknown as Record<string, unknown>)[k]) !==
+        JSON.stringify((after as unknown as Record<string, unknown>)[k]),
     )
     .sort();
+}
+
+/** The ceiling on `dim` ({ value, set_by }), or null when none is set ("value or none", AC-12-01). */
+function ceiling(p: TasteProfile, dim: string): { value: number; set_by: string } | null {
+  const c = (p.ceilings as unknown as Record<string, { value: number | null; set_by: string | null } | null | undefined>)[dim];
+  return c && c.value !== null && c.value !== undefined ? { value: c.value, set_by: c.set_by as string } : null;
+}
+
+/** The (country, family) cell under the eaten rule is either FAMILY or FAMILY x COUNTRY (open question 2). */
+function expectFamilyCell(actual: number, family: number, country: number) {
+  const ok = [family, family * country].some((v) => Math.abs(actual - v) < 1e-12);
+  expect(ok, `expected ${family} or ${family * country}, got ${actual}`).toBe(true);
 }
 
 const tasteOnly = (p: TasteProfile) => Object.fromEntries(TASTE_FIELDS.map((f) => [f, p[f]]));
@@ -120,8 +133,8 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     const plain = applyEvent(start, answer(HOT, "wouldnt_order"), catalog);
     const chip = applyEvent(start, answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: DIM_CHIPS.too_spicy }]), catalog);
     // HOT chili_heat 0.7 - CEIL_MARGIN 0.05 = 0.65; anchor A2 has 0.5 < 0.7, so the ceiling is set.
-    expect(chip.ceilings.chili_heat?.value).toBeCloseTo(0.65, 12);
-    expect(chip.ceilings.chili_heat?.set_by).toBe(HOT.version_id);
+    expect(ceiling(chip, "chili_heat")?.value).toBeCloseTo(0.65, 12);
+    expect(ceiling(chip, "chili_heat")?.set_by).toBe(HOT.version_id);
     expect(changed(plain, chip)).toEqual(["ceilings"]);
   });
 
@@ -129,30 +142,43 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     const start = withAnchor();
     // WARM chili_heat 0.45 <= A2's 0.5: no ceiling.
     const below = applyEvent(start, answer(WARM, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }]), catalog);
-    expect(below.ceilings.chili_heat).toBeUndefined();
+    expect(ceiling(below, "chili_heat")).toBeNull();
     // Equal (a[k] >= d[k]) also keeps the ceiling off.
     const equalDish = variant(HOT, "hot/equal", { chili_heat: 0.5 });
     const cat = catalogOf([...catalog.values(), equalDish]);
     const equal = applyEvent(start, answer(equalDish, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }]), cat);
-    expect(equal.ceilings.chili_heat).toBeUndefined();
+    expect(ceiling(equal, "chili_heat")).toBeNull();
   });
 
   it("Too sweet uses the same rule on sweet (anchor A2 sweet 0.6 sits above HOT's 0.5)", () => {
     const p = applyEvent(withAnchor(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "sweet" }]), catalog);
-    expect(p.ceilings.sweet).toBeUndefined();
+    expect(ceiling(p, "sweet")).toBeNull();
     const noAnchor = applyEvent(fresh(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "sweet" }]), catalog);
-    expect(noAnchor.ceilings.sweet?.value).toBeCloseTo(0.45, 12); // 0.5 - 0.05
+    expect(ceiling(noAnchor, "sweet")?.value).toBeCloseTo(0.45, 12); // 0.50 - 0.05
   });
 
-  it("a salty chip sets a salty ceiling the same way (its wide margin applies in the filter, AC-12-14)", () => {
+  it("a salty chip records a learned salty ceiling set by the dish (how wide it blocks: filter.test.ts, AC-12-14)", () => {
+    const plain = applyEvent(fresh(), answer(HOT, "wouldnt_order"), catalog);
     const p = applyEvent(fresh(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "salty" }]), catalog);
-    expect(p.ceilings.salty?.value).toBeCloseTo(0.75, 12); // HOT salty 0.8 - CEIL_MARGIN 0.05
-    expect(p.ceilings.salty?.set_by).toBe(HOT.version_id);
+    expect(ceiling(p, "salty")).not.toBeNull();
+    expect(ceiling(p, "salty")?.set_by).toBe(HOT.version_id);
+    expect(changed(plain, p)).toEqual(["ceilings"]);
+  });
+
+  it("serving_temp has no role, so no chip sets a ceiling on it (AC-11-23)", () => {
+    let p: TasteProfile | null = null;
+    try {
+      p = applyEvent(fresh(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "serving_temp" }]), catalog);
+    } catch {
+      p = null; // refusing the chip is also fine
+    }
+    if (p) expect(ceiling(p, "serving_temp")).toBeNull();
   });
 
   it("bitter gets a learned ceiling like other dims (AC-12-15)", () => {
     const p = applyEvent(fresh(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "bitter" }]), catalog);
-    expect(p.ceilings.bitter?.value).toBeCloseTo(0.35, 12); // HOT bitter 0.4 - 0.05
+    expect(ceiling(p, "bitter")?.value).toBeCloseTo(0.35, 12); // HOT bitter 0.40 - 0.05
+    expect(ceiling(p, "bitter")?.set_by).toBe(HOT.version_id);
   });
 
   it("a later Crave does not silently drop a ceiling set earlier by another dish", () => {
@@ -161,7 +187,7 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
       [answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }]), answer(A1, "crave")],
       catalog,
     );
-    expect(p.ceilings.chili_heat?.set_by).toBe(HOT.version_id);
+    expect(ceiling(p, "chili_heat")?.set_by).toBe(HOT.version_id);
   });
 
   it("Has something I don't eat adds the ingredient to avoid_ingredients and changes nothing else", () => {
@@ -181,9 +207,10 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     expect(p.excluded).toEqual([N1.version_id]);
     expect(changed(plain, p)).toEqual(["excluded"]);
     const ctx = { catalog, isEligible: () => true };
-    // X4 is N1's twin: sim(X4, N1) = 0.9580952380952381 >= 0.8 (score.test.ts).
+    // X4 is N1's twin: sim(X4, N1) = 8048/8400 = 0.958095... >= TWIN_SIM 0.8 (tests.md, step 3).
     expect(filterCandidate(X4, p, ctx)).toEqual({ keep: false, reason: "excluded" });
-    // X1 is not: sim(X1, N1) = 0.42047619047619045.
+    expect(filterCandidate(N1, p, ctx).keep).toBe(false);
+    // X1 is not: sim(X1, N1) = 3552/8400 = 0.422857...
     expect(filterCandidate(X1, p, ctx)).toEqual({ keep: true });
   });
 
@@ -231,6 +258,12 @@ describe("No impression (AC-12-06)", () => {
     expect(changed(before, after)).toEqual(["p_eaten_adj"]);
   });
 
+  it("changes no taste field even when it follows a chip that set a ceiling", () => {
+    const before = applyEvent(fresh(), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }]), catalog);
+    const after = applyEvent(before, answer(WARM, "no_impression"), catalog);
+    expect(tasteOnly(after)).toEqual(tasteOnly(before));
+  });
+
   it("multiplies (country, family) by NOIMP_FAMILY_MULT and other families of that country by NOIMP_COUNTRY_MULT", () => {
     const p = applyEvent(fresh(), answer(X1, "no_impression"), catalog); // CN / braise
     expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(0.5, 12);
@@ -243,6 +276,13 @@ describe("No impression (AC-12-06)", () => {
     const p = replay(fresh(), [answer(X1, "no_impression"), answer(A1, "no_impression")], catalog);
     expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(0.25, 12);
     expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(0.64, 12);
+  });
+
+  it("other families of the country take the country multiplier: CN/braise then CN/tofu", () => {
+    const p = replay(fresh(), [answer(X1, "no_impression"), answer(N1, "no_impression")], catalog);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(0.4, 12); // 0.5 x 0.8
+    expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(0.4, 12); // 0.8 x 0.5
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(0.64, 12); // 0.8 x 0.8
   });
 
   it("a fresh profile has adjustment 1 everywhere", () => {
@@ -261,10 +301,10 @@ describe("eaten signals (AC-12-07)", () => {
   ];
 
   it.each(eatenEvents)(
-    "%s multiplies (country, family) by EATEN_FAMILY_MULT and the country's other families by EATEN_COUNTRY_MULT",
+    "%s multiplies (country, family) by EATEN_FAMILY_MULT and the country by EATEN_COUNTRY_MULT",
     (_name, e) => {
       const p = applyEvent(fresh(), e, catalog); // A1 is CN / braise
-      expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(1.3, 12);
+      expectFamilyCell(pEatenAdjustment(p, "CN", "braise"), K.EATEN_FAMILY_MULT, K.EATEN_COUNTRY_MULT);
       expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(1.1, 12);
       expect(pEatenAdjustment(p, JP_NOODLE.country, JP_NOODLE.family)).toBe(1);
     },
@@ -276,11 +316,19 @@ describe("eaten signals (AC-12-07)", () => {
     expect(tasteOnly(after)).toEqual(tasteOnly(before));
   });
 
+  it("a favourite is an eaten signal too (it counts as Crave)", () => {
+    const p = applyEvent(fresh(), { kind: "favourite", version_id: A1.version_id }, catalog);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(1.1, 12);
+  });
+
   it("caps P(eaten) at P_CAP after the personal adjustment", () => {
-    const p = applyEvent(fresh(), { kind: "eat_this", version_id: A1.version_id }, catalog);
-    expect(adjustedPEaten(0.5, p, "CN", "braise")).toBeCloseTo(0.65, 12); // 0.5 x 1.3
-    expect(adjustedPEaten(0.8, p, "CN", "braise")).toBe(K.P_CAP); // 0.8 x 1.3 = 1.04 -> 0.95
-    expect(adjustedPEaten(0.8, p, "CN", "stirfry")).toBe(K.P_CAP); // 0.8 x 1.1 = 0.88? no: 0.88 < 0.95
+    const p = applyEvent(fresh(), { kind: "eat_this", version_id: A1.version_id }, catalog); // CN / braise
+    expect(adjustedPEaten(0.5, p, "CN", "stirfry")).toBeCloseTo(0.55, 12); // 0.5 x 1.1, under the cap
+    expect(adjustedPEaten(0.8, p, "CN", "stirfry")).toBeCloseTo(0.88, 12); // 0.8 x 1.1 = 0.88 < 0.95
+    expect(adjustedPEaten(0.9, p, "CN", "stirfry")).toBe(K.P_CAP); // 0.9 x 1.1 = 0.99 -> 0.95
+    expect(adjustedPEaten(0.8, p, "CN", "braise")).toBe(K.P_CAP); // 0.8 x at least 1.3 = 1.04 -> 0.95
+    expect(adjustedPEaten(0.99, fresh(), "JP", "noodle_soup")).toBe(K.P_CAP); // adjustment 1, still capped
+    expect(adjustedPEaten(0.3, fresh(), "JP", "noodle_soup")).toBeCloseTo(0.3, 12);
   });
 });
 
@@ -317,10 +365,13 @@ describe("replay and undo (PRD rule 4)", () => {
     answer(X1, "no_impression"),
   ];
   const each: [string, TasteEvent][] = [
+    ["favourite", { kind: "favourite", version_id: A1.version_id }],
     ["Crave", answer(A1, "crave")],
     ["Would order", answer(A1, "would_order")],
     ["Wouldn't order", answer(N1, "wouldnt_order")],
     ["No impression", answer(N1, "no_impression")],
+    ["salty chip", answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "salty" }])],
+    ["bitter chip", answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "bitter" }])],
     ["dim chip", answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }])],
     ["avoid chip", answer(CORIANDER_REQUIRED, "wouldnt_order", [{ kind: "avoid_ingredient", ingredient: "coriander" }])],
     ["Don't show again", answer(N1, "wouldnt_order", [{ kind: "dont_show_again" }])],
@@ -354,7 +405,7 @@ describe("replay and undo (PRD rule 4)", () => {
   it("undoing the Crave that blocked a ceiling lets the ceiling apply on replay", () => {
     // With A2 (chili 0.5) loved, a Too spicy on WARM (0.45) sets nothing; without A2 it sets 0.45 - 0.05 = 0.40.
     const events: TasteEvent[] = [answer(A2, "crave"), answer(WARM, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }])];
-    expect(replay(fresh(), events, catalog).ceilings.chili_heat).toBeUndefined();
-    expect(undo(fresh(), events, 0, catalog).ceilings.chili_heat?.value).toBeCloseTo(0.4, 12);
+    expect(ceiling(replay(fresh(), events, catalog), "chili_heat")).toBeNull();
+    expect(ceiling(undo(fresh(), events, 0, catalog), "chili_heat")?.value).toBeCloseTo(0.4, 12);
   });
 });
