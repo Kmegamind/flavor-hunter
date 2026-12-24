@@ -12,7 +12,8 @@ Layout mirrors the delivery: the manifest sits in `full_v24/` and lists paths re
   (`T-N1/ref`, `T-N2/ref`). Rows carry `rubric_version` v2.3 and v2.4; every v2.4 enum value (`sour_savoury`,
   `game`, `insect`, `rice_roll`, ...) appears at least once; boundary values sit exactly on the consistency limits
   (sweet_salty sweet 0.25, funky_savoury funky_ferment 0.5, porridge sauce_thickness 0.5, broth sauce_amount 0.85,
-  numbing source 0.25 with numbing 0). The audit columns (`v23_*`, `changed_fields_v24`, `selection_v24`) are
+  numbing source 0.25 with numbing 0). `T-3/ref` has an empty `version_note` (published as null, AC-11-44);
+  `T-7/ref` has the variant label `classic` where the catalog has none. The audit columns (`v23_*`, `changed_fields_v24`, `selection_v24`) are
   filled on `T-2/ref` and `T-12/ref` and carry the marker text `audit-marker`, which must never reach the database.
 - `full_v24/staged_flavour_sources_v2.4.csv`: the 16 flavour-source families per dish.
 - `full_v24/MANIFEST_outputs_v2.4.sha256`: the fixture's own sha256 values.

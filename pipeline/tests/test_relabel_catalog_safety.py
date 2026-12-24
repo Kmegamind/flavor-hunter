@@ -645,3 +645,92 @@ def test_relabel_grammar_marker_is_only_in_flavour_grammar_relabel_and_raw(befor
     bad = [h for h in hits if h[2] != "flavour_grammar_relabel"
            and not (h[0] not in ("public", "marts") and "relabel" in h[2])]
     assert bad == [], f"the relabel grammar reaches {bad}"
+
+
+# ------------------------------------------------------------------------------- round 5 (reviews of feadb61)
+
+
+def test_study_export_leaves_relabel_pending_dishes_out(before_after, tmp_path):
+    """AC-11-49 [safety] (review-correctness 1): a `relabel_pending` dish is hidden from every ranking, and the model
+    study scores what the app could rank. `export-study` on a database holding pending dishes must succeed, and its
+    `dishes` (and their dietary statuses) hold every catalog dish and no pending one."""
+    from flavor_pipeline import study_export as se
+
+    url, ids, _, _, _ = before_after
+    out = tmp_path / "study-export.json"
+    summary = se.export_study(url, out)
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    exported = {d["dish_id"] for d in doc["dishes"]}
+    assert exported & NEW_IDS == set(), f"the study export holds relabel_pending dishes {sorted(exported & NEW_IDS)}"
+    assert {d["source"] for d in doc["dishes"]} == {"catalog"}
+    assert exported == set(ids), "every catalog dish stays in the export"
+    assert summary["dishes"] == len(ids)
+    text = out.read_text(encoding="utf-8")
+    assert [d for d in sorted(NEW_IDS) if d in text] == [], "a pending dish id appears elsewhere in the export"
+
+
+def test_llm_dietary_label_candidates_exclude_relabel_pending_dishes(before_after):
+    """AC-11-49 [safety] (review-safety 1): a pending dish has no reviewed composition, so the LLM shellfish / egg /
+    soy draft must not be offered it (a `compatible` label would have nothing behind it). Catalog dishes still
+    unknown for those rules stay candidates (guard against an empty list)."""
+    from flavor_pipeline.label import dietary as lb
+
+    url, ids, _, _, _ = before_after
+    got = lb.candidates_from_db(url)
+    offered = {d.dish_id for dishes in got.values() for d in dishes}
+    pending = sorted(offered & NEW_IDS)
+    assert pending == [], f"LLM label candidates include relabel_pending dishes {pending}"
+    assert offered & set(ids), "no catalog dish is a candidate: the test would pass vacuously"
+
+
+def _version_fields(url: str) -> dict[str, tuple[str | None, str | None]]:
+    with psycopg.connect(url) as c:
+        cols = {r[0] for r in c.execute(
+            "select column_name from information_schema.columns "
+            "where table_schema = 'public' and table_name = 'dishes'").fetchall()}
+        assert "version_note" in cols, "public.dishes has no version_note column"
+        return {r[0]: (r[1], r[2]) for r in c.execute(
+            "select dish_id, variant_label, version_note from public.dishes").fetchall()}
+
+
+def test_version_note_from_the_delivery_reaches_public_dishes(before_after):
+    """AC-11-44 (owner, 2026-12-24): the relabelled `version_note` is published. The version row T-7/egg and the
+    catalog dish T-7/ref (both delivered with a note) carry the delivered note in public.dishes."""
+    url, _, _, _, _ = before_after
+    delivered = _delivered()
+    got = _version_fields(url)
+    for dish_id in ("T-7/egg", "T-7/ref", "T-N1/ref"):
+        assert delivered[dish_id]["version_note"], f"fixture: {dish_id} must have a note"
+        assert got[dish_id][1] == delivered[dish_id]["version_note"], dish_id
+
+
+def test_a_catalog_dish_the_relabel_covers_takes_the_relabelled_variant_label(before_after):
+    """AC-11-44 (owner, 2026-12-24): T-7/ref is a catalog dish (no variant label in the catalog) that the relabel
+    delivers with variant label `classic`: public.dishes shows `classic`. The version row T-7/egg shows its own."""
+    url, _, _, _, _ = before_after
+    delivered = _delivered()
+    got = _version_fields(url)
+    assert delivered["T-7/ref"]["variant_label"] == "classic"
+    assert got["T-7/ref"][0] == "classic", f"T-7/ref keeps the catalog variant label {got['T-7/ref'][0]!r}"
+    assert got["T-7/egg"][0] == delivered["T-7/egg"]["variant_label"]
+
+
+def test_a_row_without_a_version_note_publishes_null(before_after):
+    """AC-11-44: T-3/ref is delivered with an empty version_note: public.dishes holds null (not '' and not a made-up
+    note). Guard: the fixture row really has no note, and other delivered rows do have theirs."""
+    url, _, _, _, _ = before_after
+    assert _delivered()["T-3/ref"]["version_note"] == ""
+    got = _version_fields(url)
+    assert got["T-3/ref"][1] is None, f"T-3/ref version_note is {got['T-3/ref'][1]!r}, not null"
+    assert got["T-1/ref"][1] is not None
+
+
+def test_a_catalog_dish_the_relabel_does_not_deliver_has_no_version_note(without_t10):
+    """AC-11-44: T-10/ref is not in this delivery: version_note is null and the catalog variant label is kept."""
+    url = without_t10
+    got = _version_fields(url)
+    assert got["T-10/ref"][1] is None
+    with psycopg.connect(url) as c:
+        catalog = c.execute("select nullif(variant_label, '') from raw.catalog_dishes "
+                            "where dish_id = 'T-10/ref'").fetchone()[0]
+    assert got["T-10/ref"][0] == catalog

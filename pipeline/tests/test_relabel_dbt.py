@@ -167,7 +167,7 @@ def test_relabel_tests_exist_for_every_check_in_the_issue():
         "assert_relabel_funky_savoury_needs_funky_ferment", "assert_relabel_porridge_needs_thick_sauce",
         "assert_relabel_sweet_salty_needs_sweet", "assert_relabel_salty_conf_is_l",
         "assert_relabel_one_common_version_per_concept", "assert_relabel_rows_fully_labelled",
-        "assert_relabel_rubric_version_accepted"}
+        "assert_relabel_rubric_version_accepted", "assert_relabel_dish_and_sources_same_rubric_version"}
 
 
 def test_consistency_thresholds_match_the_frozen_field_table():
@@ -241,3 +241,31 @@ def test_broken_relabel_fixture(clone, case):
     results = _results()
     assert {t: results.get(t) for t in expected} == expected
     assert (code != 0) == any(s != "pass" for s in expected.values())
+
+
+def test_a_later_dishes_file_without_its_sources_row_stops_the_run(clone, tmp_path):
+    """AC-11-50 (review-correctness 2): the fixture has T-1/ref as v2.3 in both files. A later delivery holds T-1/ref
+    as v2.4 in the dishes file, and its sources file lacks T-1/ref. The catalog would combine v2.4 dims with v2.3
+    flavour sources; the error-severity check stops the run instead."""
+    import csv
+
+    from conftest import RELABEL_DISHES, RELABEL_FIXTURE
+
+    rl = _relabel()
+    with (RELABEL_FIXTURE / RELABEL_DISHES).open(newline="", encoding="utf-8") as f:
+        assert {r["dish_id"]: r["rubric_version"] for r in csv.DictReader(f)}["T-1/ref"] == "v2.3"
+
+    def t1_as_v24(header, rows):
+        rows = [r for r in rows if r["dish_id"] == "T-1/ref"]
+        rows[0].update(rubric_version="v2.4", run_id="fixture-run-later")
+        return header, rows
+
+    def t2_only(header, rows):
+        return header, [r for r in rows if r["dish_id"] == "T-2/ref"]
+
+    rl.load_relabel(clone, *make_relabel_delivery(tmp_path, edit_dishes=t1_as_v24, edit_sources=t2_only))
+    test = "assert_relabel_dish_and_sources_same_rubric_version"
+    code = cli.main(["dbt", "--database-url", clone, "build", "--select", *STAGING_MODELS, test,
+                     "--indirect-selection", "cautious"])
+    assert _results().get(test) == "fail"
+    assert code != 0
