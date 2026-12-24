@@ -66,6 +66,46 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 - AC-11-22: Given the human results, then the pre-registered consequences apply: human α < 0.667 → drop or coarsen; human α ≥ 0.667 but ρ CI lower bound < 0.5 → keep the concept, relabel; human ρ ≥ 0.8 within umami/funky/salty or chili/allium → merge; hardness numeric only if human α ≥ 0.8 and within-class SD ≥ 0.1; bitter restored only if human α ≥ 0.8 and ≥ 3 of 20 dishes rated ≥ 5/10.
 - AC-11-23: Given the engine configuration, then a single list of weighted dimensions exists; a dimension is on it only with a recorded pass (or coarse) result; serving temperature and bitter are off the vector until owner decision (audit §6); the list's version is stored with every pick (`engine_version`).
 
+**Catalog fields for the taste model (frozen 2026-12-23)**
+
+The field list below is **frozen as of this commit** (rubric v2.3). Any later change to it needs a `docs/decisions.md`
+entry first. Coverage is the share of the 120-dish relabel pilot, times 2,237 for a catalog estimate. Every new split
+or field must be a scale with two extreme anchor dishes and a stated coverage (owner rule, 2026-12-23).
+
+| Field | Type / scale | Low anchor | High anchor | Coverage | Source rule |
+|---|---|---|---|---|---|
+| 17 taste dims (sweet … bitter) | 0–1, step 0.05, per-field confidence | per rubric (e.g. sweet: congee 0) | (e.g. sweet: gulab jamun 1.0) | all | LLM with anchors; a taste dim is 0 unless the flavour grammar drives it. **salty: confidence fixed at `l`** |
+| flavour_grammar | JSON base / body / accent items {ingredient, prominence, drives} | — | — | all | LLM; `drives` must be complete |
+| flavour_sources (16 families) | 0–1 each | absent 0 | numbing: mala xiang guo 0.8 | all | LLM from the grammar |
+| pattern | enum, 13 values (incl. `funky_savoury`) | clean_savoury: steamed fish | mala: water-boiled fish | all | LLM; consistency checks (funky_savoury needs funky_ferment ≥ 0.5) |
+| sauce_amount | 0–1 | dry-fried green beans 0.05 | tom yum 1.0 | all | LLM |
+| sauce_thickness | 0–1 | clear broth 0.05 | cheese fondue 1.0 | all | LLM |
+| carrier | enum, 10 values (incl. `rice_cooked_dry`, `porridge`) | dry_stirfry: beef chow fun | broth: tom yum | all | LLM; checked against the sauce scales (porridge needs sauce_thickness ≥ 0.5) |
+| crisp_element | enum, 7 values | none: stew | fried_coating: guo bao rou | ≈ 28 % have one | LLM |
+| crisp_strength | 0–1 | stew 0 | tempura / cochinillo 0.9 | same ≈ 28 % | LLM; tied to the element |
+| main_ingredient | enum, 15 values (incl. `cheese_dairy`, `varies`) | — | — | all | LLM; diner-assembled dishes (hot pot, mala xiang guo) = `varies` |
+| main_seasoned | `carried` / `plain` | white-cut chicken: plain | red-braised pork: carried | all (plain ≈ 5 %) | LLM |
+| eat_format | enum, 14 values (incl. `rice_roll`) | — | — | all | LLM |
+| numbing | 0 / 1 / 2 | none 0 | mala xiang guo 2 | ≈ 4 % non-zero | LLM; tied to the numbing source |
+| funk_type | enum, 6 values | none | pungent_stinky: luosifen | ≈ 21 % non-none | LLM |
+| eaten_with | list (not scored) | — | — | all | LLM (side pickles, lime and similar go here, not into the dish's taste) |
+| version fields | `variant_label`, `version_note`, `is_common_version`; dish id `<concept>/<variant>` | — | — | all; 96 split concepts in the first batch | LLM plus the reviewed split list |
+| meal_eligible | bool | dip: false | jianbing: true | all | LLM plus the owner rule (30 snacks made meal-eligible) |
+| make_time_min | int minutes, multiple of 5, 2 servings incl. prep | fried rice 15 | braises 150 | all | LLM, median of 3 runs |
+| home_make_difficulty | 0–3 | grilled cheese 0 | xiaolongbao 3 | all | LLM |
+| needs_advance_prep, special_equipment | bool, enum list | — | — | all | LLM |
+| eat_out_us | 1–5 | home-only 1 | pizza 5 | all | LLM; low priority |
+| home_tier | `everyday` / `well_known` / `regional` / `rare` | dongpo pork: regional | mapo tofu: everyday | China mains first | Owner-reviewed list; for China, tier only (no Wikipedia) |
+| pop_global | 0–1 composite | no data 0 | top ~150 | all | Multi-language pageviews, breadth and sitelinks (separate step); no data = obscure |
+| provenance | `rubric_version`, `instruction_sha256`, `model_id`, `run_id`, `labelled_at`, per-field `conf` (h / m / l), `human_edited` | — | — | all | merge step |
+
+- AC-11-42: Given the catalog after the relabel, then every dish row has every field in the table above with its type and range enforced by error-severity tests, and the field list matches this table; a change to the list without a decisions.md entry fails review.
+- AC-11-43: Given the relabel, then dietary statuses, allergens, composition and `hidden_ingredient_risks` are **unchanged and out of scope**: current values are never overwritten; any draft goes to a separate `*_draft` column for the safety flow (07, AC-11-15). **[safety]**
+- AC-11-44: Given dishes with more than one mainstream version, then each version is its own row `<concept>/<variant>`, fully labelled, with one `is_common_version`; every user event references a version id (12, AC-12-02). The first batch is the 96 reviewed concepts; the 99 approved missing dishes are added in the same run.
+- AC-11-45: Given the new 17-dim values load, then the current values stay importable next to them (for example a `<dim>_v1` snapshot per dim with its rubric version), so a later decision can choose old or new **per dimension**. This is a requirement; the migration comes later.
+- AC-11-46: Given the one full relabel run, then: the rubric never changes mid-run; batches are mixed-region, carry anchors, and stop on anchor drift > 0.05; the run is resumable by dish id plus rubric version; a 60-dish subset is labelled twice to measure agreement; output is staged CSVs keyed by dish id with a column diff against `data/seed/catalog/dishes.csv`, and rubric, anchors, instructions and rules files are kept with them; nothing is written to the repo or a database by the run; no `.env` file is read; the human-approved benchmark diffs and the alarm checks pass before anything is loaded.
+- AC-11-47: Given the run report, then it states these known limitations: the labeller (Claude subagents with rubric v2.x) is not the DeepSeek prompt that the self-consistency study (AC-11-20) tested; the salty gates failed and stay on record (pilot D1 57 %, D2 0.60; v2.2 replacements D1′ 53 %, D2′a 0.47, D2′b CV 0.15), so salty is stored with confidence `l` and used only as a wide-margin ceiling (12, AC-12-14); and one tester's (the owner's) blind spot check did not show the new 17-dim orderings beating the old ones (n = 7–10 per list, within noise), sweet being the weakest (Spearman +0.52 vs old +0.62).
+
 **Model comparison**
 
 - AC-11-24: Given three rankers with identical eligibility filters (07): **full** (region prior + favourites + heat + in-app signals, as shipped), **region-only** (region prior + heat, no favourites or signals), **popular** (leave-one-user-out share of "Loved" among raters who ate the dish, smoothed toward the global mean; ties broken by Wikidata language-edition count), then each scores every held-out rated dish for every evaluation user.
@@ -92,7 +132,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 ## Data dependencies
 
 - Inputs: catalog CSV + per-dish country JSON (configured paths), WorldCuisines `food-kb` text columns, Wikidata SPARQL results, ingredient lexicon, place overrides.
-- App tables loaded from marts: `dishes`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `places`, `region_priors`, `engine_config` (weighted dims, constants, version).
+- App tables loaded from marts (taste-model fields in the frozen field list above; `<dim>_v1` snapshots kept): `dishes`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `places`, `region_priors`, `engine_config` (weighted dims, constants, version).
 - Study tables: `study_participants` (study_id, consent_at, withdrawn_at), `study_ratings` (study_id, dish_id, eaten, rating, would_try, created_at), `study_annotations` (study_id, dish_id, dimension, value, sure 1–3, note).
 - Analysis: `analysis/` (uv, Python 3.12) reads exports with study ids only; outputs to `docs/research/`.
 
