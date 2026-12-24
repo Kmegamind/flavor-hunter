@@ -492,8 +492,9 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
 10. **Change captions** (AC-02-36, owner 2026-12-21; UX review R5): the same pattern as the Swapped line says on the card
    what changed, so the user does not depend on the 5 s toast. After Not for me, the replacement card shows
-   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After Too spicy / Too mild /
-   Too heavy, the card shows "Noted: too spicy" (or "too mild", "too heavy") · Undo. Footnote secondary with a plain
+   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After a shared reason chip
+   (Too spicy, Too sweet, Has something I don't eat, Not the version I know; AC-02-26, AC-04-10), the card stays and
+   shows "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"; AC-02-36 revised 2026-12-24). Footnote secondary with a plain
    Undo button (subheadline 600 tint, 44 target), in the swap line's place; it stays until picks refresh or the screen is
    left. The toasts stay as specified (AC-02-26). Text, so a screen reader reads it in order; it appears with motion 5.
 
@@ -621,7 +622,9 @@ tint), destructive in `--color-destructive`. `role="alertdialog"`, focus starts 
 UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu`, `--color-surface`, `--radius-card`,
 `--shadow-float`, anchored below (or above when near the bottom) the button, over no scrim. Rows 44 high, body text,
 trailing icon 17; hairline separators; groups separated by an 8 px `--color-fill` gap. Groups: [Not for me
-(destructive, hand.thumbsdown)] · [Too spicy, Too mild, Too heavy] · [Save for later, Share] · [Report this reason].
+(destructive, hand.thumbsdown)] · [Too spicy, Too sweet, Has something I don't eat, Not the version I know] · [Save to
+Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23). Not for me records Wouldn't order with Don't
+show again and replaces the card (AC-02-27); a reason chip records Wouldn't order with that chip and the card stays (AC-04-10).
 Opens with a `--duration-base` scale-from-0.9 + fade (fade only under Reduce Motion). Arrow keys move, Escape closes;
 `role="menu"`. Share hands off to `navigator.share`, or copies text and shows a "Copied" toast where it is missing (AC-02-28).
 
@@ -648,12 +651,8 @@ slot (same style). Share opens the system share sheet with the identity-card tex
   minus margins: icon 48 secondary, title title-3 (gap 12), message subheadline secondary centred (gap 4), action (gap 16) as
   a Bordered button or Prominent when it is the only way forward. Later the icon slot may hold an approved illustration
   from the 4.6 step 2 pipeline (default; after dish images); the words never change.
-- **First-use tip** (default, owner 2026-12-21; AC-02-39, AC-05-27): one line of footnote text with a leading
-  lightbulb icon and a trailing xmark button ("Dismiss tip", 44 target), on `--color-surface-inset`, radius control,
-  padding 8 12, in the flow of the screen (not floating, no shadow, no scrim). Shown once per device (stored like the
-  Swipe tip), hidden after Dismiss or after the action it explains. Today: above the first card on the first picks ever,
-  "Tap Eat this when you decide. It stamps your Passport." My Taste: above the comfort zone on the first visit after the
-  first Picks Refreshed, "Your comfort zone moves as you swipe and give feedback." One tip per screen at a time.
+- **First-use tip**: retired 2026-12-24 (owner; AC-02-39 and AC-05-27 retired): no first-use tips on Today or My Taste;
+  the first-batch edge labels (AC-03-35) are the only first-run cue.
 
 ### 5.13 Tolerance band row (retired 2026-12-23)
 
@@ -771,8 +770,8 @@ States:
 | Eating | Eat this done state (check draws on) + Stamped line on the card (5.7 item 8) + "Stamped!" toast with Undo; level-up toast with Share after it | AC-02-23, AC-06-04, AC-06-15 · [eating toast](design/reference/light/today-eating-toast.png) |
 | Menu open | Card menu (5.10) | AC-02-26 · [menu](design/reference/light/today-card-menu.png) |
 | Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo | AC-02-27, AC-04-11, AC-02-36 |
-| Card signal | Too spicy / Too mild / Too heavy: "Noted: too spicy · Undo" on the card + toast | AC-04-10, AC-02-36 |
-| First picks ever | First-use tip above the first card (5.12) | AC-02-39 |
+| Card signal | Shared reason chip (Too spicy, Too sweet, Has something I don't eat, Not the version I know): the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast | AC-02-26, AC-04-10, AC-02-36 |
+| First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
 | Empty | Content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules), replacing items 7–9 | AC-02-30, AC-07-16, T9 (copy fixed, B7) · [no picks](design/reference/light/today-no-picks.png) |
 | Error | Content unavailable: "Couldn't load picks. Check your connection and try again." + "Try again"; hunger control stays usable | AC-02-31, T10 |
 | AI reason pending | Template reasons visible; small inline spinner after "Why this" at most | AC-02-18, T11 (replaces [reasons busy](design/reference/light/today-reasons-busy.png)) |
