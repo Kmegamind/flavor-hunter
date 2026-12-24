@@ -224,7 +224,10 @@ the note's wording; mapping them to the v2.4 enum values is open question 6.
    (Main-first rewritten 2026-12-24, owner decision.) Tag 3 (Sweet-sour-spicy / Yu xiang) never takes a main prefix.
 5. **Length**: 1–3 words, 4 with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
    UI copy uses US spelling (rewritten 2026-12-24, owner decision); catalog field names such as `flavour_grammar`
-   keep their spelling.
+   keep their spelling. Words are counted without "&" and without the "& <word>" part of a main label, so
+   "Cheese & dairy clear savory broth" counts as 4 words and keeps its prefix. If a name with a main prefix is still
+   over 4 words, the prefix is dropped and the base tag name is shown with the same examples; no name in today's
+   list reaches that, the rule is there for future tags (added 2026-12-24, owner decision).
 6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in tag names
    (rewritten 2026-12-24, owner decision; they replace the note's list): `poultry` "Chicken & duck", `grain_noodle`
    "Noodle & rice", `legume` "Bean"; every other main ingredient uses its plain English name: `pork` "Pork", `beef`
