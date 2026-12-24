@@ -59,8 +59,22 @@ const CATALOG: CatalogVersionRow[] = [
 let seq = 0;
 const nextId = (p: string) => `${p}-${++seq}`;
 
-function swipe(dish_id: string, action: string, extra: Partial<LegacySwipeRow> = {}): LegacySwipeRow {
-  return { id: nextId("sw"), dish_id, version_id: null, action, undone_at: null, created_at: T0, ...extra };
+/**
+ * A swipe row with its batch's `completed_at` (`swipe_batches.completed_at`; null = the batch was never applied,
+ * rule g). Round 3 adds `batch_completed_at` to `LegacySwipeRow`; the default here is an applied batch.
+ */
+type SwipeRow = LegacySwipeRow & { readonly batch_completed_at: string | null };
+function swipe(dish_id: string, action: string, extra: Partial<SwipeRow> = {}): SwipeRow {
+  return {
+    id: nextId("sw"),
+    dish_id,
+    version_id: null,
+    action,
+    undone_at: null,
+    created_at: T0,
+    batch_completed_at: T0,
+    ...extra,
+  };
 }
 function feedback(dish_id: string, rating: string, extra: Partial<LegacyFeedbackRow> = {}): LegacyFeedbackRow {
   return {
@@ -92,7 +106,7 @@ function signal(dish_id: string, kind: string, source: string, extra: Partial<Le
 }
 
 interface Rows {
-  swipeActions?: LegacySwipeRow[];
+  swipeActions?: SwipeRow[];
   feedback?: LegacyFeedbackRow[];
   signals?: LegacySignalRow[];
   current?: { version_id: string }[];
@@ -112,6 +126,9 @@ function readAs(rows: Rows) {
     .map(({ versionId, answer, chips, list, eatThis }) => ({ versionId, answer, chips: [...chips].sort(), list, eatThis }))
     .sort((a, b) => (a.versionId < b.versionId ? -1 : 1));
 }
+const byId = (x: { id: string }, y: { id: string }) => (x.id < y.id ? -1 : 1);
+/** A reading's row references as `{ table, id }` only (the implementer may carry more on each reference). */
+const refs = (r: LegacyReading) => r.from.map(({ table, id }) => ({ table, id })).sort(byId);
 const reading = (versionId: string, r: Partial<{ answer: string | null; chips: string[]; list: string | null; eatThis: boolean }>) => ({
   versionId,
   answer: null,
@@ -256,7 +273,7 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
     const fb = feedback(D1, "not_for_me", { reasons: ["too_spicy"], signal_ids: [neg.id, hot.id] });
     const readings = read({ feedback: [fb], signals: [neg, hot] });
     expect(readings).toHaveLength(1);
-    expect(readings[0].from).toEqual(
+    expect(refs(readings[0])).toEqual(
       expect.arrayContaining([
         { table: "feedback", id: fb.id },
         { table: "user_signals", id: neg.id },
@@ -271,10 +288,12 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
     const s = signal(D2, "negative", "swipe");
     const readings = read({ swipeActions: [sw], signals: [s] });
     expect(readings).toHaveLength(1);
-    expect([...readings[0].from].sort((x, y) => (x.id < y.id ? -1 : 1))).toEqual([
-      { table: "user_signals", id: s.id },
-      { table: "swipe_actions", id: sw.id },
-    ].sort((x, y) => (x.id < y.id ? -1 : 1)));
+    expect(refs(readings[0])).toEqual(
+      [
+        { table: "user_signals", id: s.id },
+        { table: "swipe_actions", id: sw.id },
+      ].sort(byId),
+    );
   });
 
   it("(c) on one dish, Liked wins over Want to eat (loved + want reads as Liked only)", () => {
@@ -301,17 +320,18 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
     expect(readAs(rows)).toEqual([reading(SPLIT_COMMON, { answer: "wouldnt_order" })]);
   });
 
-  it("(e) removing a reading sets undone_at on every old row it was read from, and deletes or rewrites nothing", () => {
+  // Round 3: rule (e) asks for undone_at on the entry's live user_signals; it neither requires nor forbids undone_at on
+  // the feedback row itself, so this test accepts both.
+  it("(e) removing a reading sets undone_at on its live signals, and deletes or rewrites nothing", () => {
     const s = signal(D4, "positive", "feedback");
     const fb = feedback(D4, "loved", { signal_ids: [s.id] });
     const [r] = read({ feedback: [fb], signals: [s] });
     const updates = legacyRemovalUpdates(r);
-    expect([...updates].sort((x, y) => (x.id < y.id ? -1 : 1))).toEqual(
-      [
-        { table: "feedback", id: fb.id, column: "undone_at" },
-        { table: "user_signals", id: s.id, column: "undone_at" },
-      ].sort((x, y) => (x.id < y.id ? -1 : 1)),
-    );
+    expect(updates).toContainEqual({ table: "user_signals", id: s.id, column: "undone_at" });
+    for (const u of updates) {
+      expect(u.column).toBe("undone_at");
+      expect([`feedback:${fb.id}`, `user_signals:${s.id}`]).toContain(`${u.table}:${u.id}`);
+    }
   });
 
   it("(f) the table is complete: every old value the checks allowed has a reading, and the three unused chips too", () => {
@@ -331,4 +351,118 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
     read(rows);
     expect(rows).toEqual(copy);
   });
+});
+
+// Round 3 (spec 1b70593, review-correctness findings 1-4): AC-11-48 rules (b), (e), (g) and a missing dish id.
+describe("round 3: undone signals, removal, open batches, missing dish ids (AC-11-48)", () => {
+  describe("R1: a live row whose signals are all undone reads as nothing (rule b, PRD rule 4)", () => {
+    it("swipe want, its positive swipe signal undone", () => {
+      const rows = { swipeActions: [swipe(D1, "want")], signals: [signal(D1, "positive", "swipe", { undone_at: UNDONE })] };
+      expect(readAs(rows)).toEqual([]);
+    });
+
+    it("swipe nope, its negative swipe signal undone", () => {
+      const rows = { swipeActions: [swipe(D2, "nope")], signals: [signal(D2, "negative", "swipe", { undone_at: UNDONE })] };
+      expect(readAs(rows)).toEqual([]);
+    });
+
+    it("feedback loved, the signal in its signal_ids undone", () => {
+      const s = signal(D3, "positive", "feedback", { undone_at: UNDONE });
+      expect(readAs({ feedback: [feedback(D3, "loved", { signal_ids: [s.id] })], signals: [s] })).toEqual([]);
+    });
+
+    it("feedback not_for_me, the signal in its signal_ids undone", () => {
+      const s = signal(D4, "negative", "feedback", { undone_at: UNDONE });
+      expect(readAs({ feedback: [feedback(D4, "not_for_me", { signal_ids: [s.id] })], signals: [s] })).toEqual([]);
+    });
+
+    it("feedback with empty signal_ids (written before signal_ids existed), matched by dish, source feedback and kind", () => {
+      const loved = signal(D5, "positive", "feedback", { undone_at: UNDONE });
+      const nfm = signal(D1, "negative", "feedback", { undone_at: UNDONE });
+      const rows = {
+        feedback: [feedback(D5, "loved", { signal_ids: [] }), feedback(D1, "not_for_me", { signal_ids: [] })],
+        signals: [loved, nfm],
+      };
+      expect(readAs(rows)).toEqual([]);
+    });
+
+    it("control: the same empty-signal_ids feedback with its matching signal live still reads", () => {
+      const rows = {
+        feedback: [feedback(D5, "loved", { signal_ids: [] })],
+        signals: [signal(D5, "positive", "feedback")],
+      };
+      expect(readAs(rows)).toEqual([reading(D5, { answer: "crave", list: "liked" })]);
+    });
+
+    it("control: a row that never wrote a signal follows its own undone_at", () => {
+      expect(readAs({ feedback: [feedback(D2, "loved")] })).toEqual([reading(D2, { answer: "crave", list: "liked" })]);
+      expect(readAs({ swipeActions: [swipe(D3, "want")] })).toEqual([reading(D3, { list: "want_to_eat" })]);
+    });
+  });
+
+  it("R1: an undone signal of another kind does not undo the row (empty signal_ids, matched by kind)", () => {
+    const rows = {
+      feedback: [feedback(D5, "loved", { signal_ids: [] })],
+      signals: [signal(D5, "negative", "feedback", { undone_at: UNDONE }), signal(D5, "positive", "feedback")],
+    };
+    expect(readAs(rows)).toEqual([reading(D5, { answer: "crave", list: "liked" })]);
+  });
+
+  it("R2: one of several signals still live keeps the answer; the undone chip's effect is gone", () => {
+    const neg = signal(D1, "negative", "feedback");
+    const hot = signal(D1, "too_much", "feedback", { dimension: "chili_heat", undone_at: UNDONE });
+    const rows = {
+      feedback: [feedback(D1, "not_for_me", { reasons: ["too_spicy"], signal_ids: [neg.id, hot.id] })],
+      signals: [neg, hot],
+    };
+    expect(readAs(rows)).toEqual([reading(D1, { answer: "wouldnt_order", chips: [] })]);
+  });
+
+  it("R3: removing a reading from an applied-batch swipe undoes its signal only, never the swipe_actions row (AC-03-14)", () => {
+    const sw = swipe(D2, "want", { batch_completed_at: T0 });
+    const s = signal(D2, "positive", "swipe");
+    const [r] = read({ swipeActions: [sw], signals: [s] });
+    expect(legacyRemovalUpdates(r)).toEqual([{ table: "user_signals", id: s.id, column: "undone_at" }]);
+  });
+
+  it("R4: removing an entry read from a swipe row with no signal sets that row's undone_at", () => {
+    // Under rule (g) an open-batch swipe reads as nothing, so this reading is built by hand: a reference to a swipe
+    // row and no signal reference (the only rows rule e allows to be updated directly).
+    const id = nextId("sw");
+    const r: LegacyReading = {
+      versionId: D3,
+      answer: null,
+      chips: [],
+      list: "want_to_eat",
+      eatThis: false,
+      from: [{ table: "swipe_actions", id }],
+    };
+    expect(legacyRemovalUpdates(r)).toEqual([{ table: "swipe_actions", id, column: "undone_at" }]);
+  });
+
+  it("R5: swipes in a batch never applied read as nothing (rule g, coordinator default)", () => {
+    const open = { batch_completed_at: null };
+    // seeded user A batch 2 (open): want d4, nope d8
+    expect(readAs({ swipeActions: [swipe(D4, "want", open), swipe(D5, "nope", open)] })).toEqual([]);
+  });
+
+  it("R5: an open-batch want does not add to a Want to eat entry read from an applied batch", () => {
+    const applied = swipe(D4, "want");
+    const s = signal(D4, "positive", "swipe");
+    const pending = swipe(D4, "want", { batch_completed_at: null });
+    const readings = read({ swipeActions: [applied, pending], signals: [s] });
+    expect(readings.map((x) => ({ versionId: x.versionId, list: x.list }))).toEqual([{ versionId: D4, list: "want_to_eat" }]);
+    expect(refs(readings[0]).map((x) => x.id)).not.toContain(pending.id);
+  });
+
+  it("R6: a null version_id on a dish id missing from the catalog resolves to that dish id (before #258)", () => {
+    expect(resolveVersionId({ dish_id: "FHT-XX-999/ref", version_id: null }, CATALOG)).toBe("FHT-XX-999/ref");
+    expect(readAs({ swipeActions: [swipe("FHT-XX-999/ref", "want")] })).toEqual([
+      reading("FHT-XX-999/ref", { list: "want_to_eat" }),
+    ]);
+  });
+
+  // #258 follow-up (spec round 3): once version rows exist, a missing `<concept>/ref` resolves through the concept
+  // prefix to the concept's common version.
+  it.todo("R6 after #258: a null version_id on a missing <concept>/ref resolves to the concept's common version");
 });

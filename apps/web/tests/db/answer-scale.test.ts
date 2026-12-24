@@ -30,6 +30,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
+import { legacyRemovalUpdates, readLegacyAnswers } from "../../src/server/legacy/legacy-answers";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { saveHomes } from "../../src/server/repos/onboarding";
 import { connectDb, dbUrl, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
@@ -361,6 +362,77 @@ describe("shared answer scale (#247)", () => {
         await expectAccepted(ins, [B, d(1), {}, { steps: [] }]);
         await expectAccepted(ins, [A, d(2), {}, { steps: [] }]);
       });
+    });
+
+    // Round 3, R7 (review finding 6): the new checks carry explicit names, so a later migration that drops one by name
+    // cannot hit the undone_at check by accident.
+    it("R7: the reasons and chip checks are named explicitly; user_signals_check is still the undone check", async () => {
+      const { rows } = await db.query<{ conname: string; rel: string; def: string }>(
+        `select conname, conrelid::regclass::text as rel, pg_get_constraintdef(oid) as def from pg_constraint
+          where conname = any ($1::text[]) and contype = 'c' order by conname`,
+        [["swipe_actions_reasons_check", "user_signals_chip_check", "user_signals_check"]],
+      );
+      expect(rows.map((r) => [r.conname, r.rel])).toEqual([
+        ["swipe_actions_reasons_check", "public.swipe_actions"],
+        ["user_signals_check", "public.user_signals"],
+        ["user_signals_chip_check", "public.user_signals"],
+      ]);
+      const undone = rows.find((r) => r.conname === "user_signals_check")!;
+      expect(undone.def).toMatch(/undone_at\s*>=\s*created_at/);
+      expect(undone.def).not.toMatch(/chip/);
+      expect(rows.find((r) => r.conname === "swipe_actions_reasons_check")!.def).toMatch(/reasons/);
+      expect(rows.find((r) => r.conname === "user_signals_chip_check")!.def).toMatch(/chip/);
+    });
+
+    // Round 3, R3 (review finding 2; AC-11-48 rule e, AC-03-14): removing an old Want to try read from an applied
+    // batch must be writable on the real schema: it undoes the signal and never touches the swipe row, which the
+    // swipe_actions_batch_open trigger would refuse (55000).
+    it("R3: removing a Want to eat read from an applied-batch swipe undoes its signal only, without the batch error", async () => {
+      const b = await batch(A, [d(1)]);
+      await db.query(
+        `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input)
+         values ($1, $2, 1, $3, 'want', 'button')`,
+        [A, b, d(1)],
+      );
+      await db.query("update public.swipe_batches set completed_at = now() where id = $1", [b]);
+      await db.query("insert into public.user_signals (user_id, kind, dish_id, source) values ($1, 'positive', $2, 'swipe')", [
+        A,
+        d(1),
+      ]);
+
+      const load = async () => {
+        const swipeActions = (
+          await db.query(
+            `select s.id::text, s.dish_id, s.version_id, s.action, s.undone_at::text, s.created_at::text,
+                    b.completed_at::text as batch_completed_at
+               from public.swipe_actions s join public.swipe_batches b on b.id = s.batch_id
+              where s.user_id = $1`,
+            [A],
+          )
+        ).rows;
+        const signals = (
+          await db.query(
+            `select id::text, kind, dish_id, version_id, dimension, chip, source, undone_at::text, created_at::text
+               from public.user_signals where user_id = $1`,
+            [A],
+          )
+        ).rows;
+        return readLegacyAnswers({ swipeActions, feedback: [], signals, current: [], catalog: [] });
+      };
+
+      const before = await load();
+      expect(before.map((r) => ({ versionId: r.versionId, list: r.list }))).toEqual([{ versionId: d(1), list: "want_to_eat" }]);
+      const updates = legacyRemovalUpdates(before[0]);
+      expect(updates.map((u) => u.table)).toEqual(["user_signals"]);
+      for (const u of updates) {
+        expect(await errorOf(`update public.${u.table} set undone_at = now() where id = $1`, [u.id]), `${u.table} ${u.id}`).toBeNull();
+      }
+      expect(await load()).toEqual([]);
+      const { rows } = await db.query<{ n: string }>(
+        "select count(*) as n from public.swipe_actions where user_id = $1 and undone_at is null",
+        [A],
+      );
+      expect(Number(rows[0].n)).toBe(1);
     });
 
     it("signals stay append-only: a signed-in user may update undone_at alone, not version_id or chip", async () => {
