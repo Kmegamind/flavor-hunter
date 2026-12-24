@@ -106,6 +106,28 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 - AC-11-46: Given the one full relabel run, then: the rubric never changes mid-run; batches are mixed-region, carry anchors, and stop on anchor drift > 0.05; the run is resumable by dish id plus rubric version; a 60-dish subset is labelled twice to measure agreement; output is staged CSVs keyed by dish id with a column diff against `data/seed/catalog/dishes.csv`, and rubric, anchors, instructions and rules files are kept with them; nothing is written to the repo or a database by the run; no `.env` file is read; the human-approved benchmark diffs and the alarm checks pass before anything is loaded.
 - AC-11-47: Given the run report, then it states these known limitations: the labeller (Claude subagents with rubric v2.x) is not the DeepSeek prompt that the self-consistency study (AC-11-20) tested; the salty gates failed and stay on record (pilot D1 57 %, D2 0.60; v2.2 replacements D1′ 53 %, D2′a 0.47, D2′b CV 0.15), so salty is stored with confidence `l` and used only as a wide-margin ceiling (12, AC-12-14); and one tester's (the owner's) blind spot check did not show the new 17-dim orderings beating the old ones (n = 7–10 per list, within noise), sweet being the weakest (Spearman +0.52 vs old +0.62).
 
+**User rows from before the shared answer scale (added 2026-12-24)**
+
+- AC-11-48 (added 2026-12-24, owner decision): Given `swipe_actions`, `feedback` and `user_signals` rows written before the shared answer scale (03, 04, 12), then every reader (the engine in 12, the lists in 05, eligibility in 07) interprets them **at read time** through the one table below, and the migration that adds the shared scale deletes no row, rewrites no old value and writes no new row for an old one: no `feedback.answer` is filled in, no `user_dish_lists` row and no `user_signals` row is created. The old values (`nope`, `curious`, `want`, `eat`; `loved`, `fine`, `not_for_me`; the reasons `too_spicy`, `too_mild`, `too_heavy`, `too_sour`, `not_my_thing`; signal kinds `positive`, `neutral`, `negative`, `too_much`, `too_little`) stay stored and stay accepted by the table checks. The only stored addition to an old row is the new `version_id` column, set to that row's own `dish_id` (AC-12-02). A test seeds old rows, runs the migration, and checks that row counts and every old column are unchanged and that the readers return the "Read as" column below.
+
+  | Old row (live, `undone_at` null) | Read as | Taste effect (12) | List (05) |
+  |---|---|---|---|
+  | `swipe_actions.action` `nope`, with the `negative` signal (source `swipe`) it wrote | Wouldn't order | down-rank only (AC-12-05) | none; never Not for me (AC-05-30) |
+  | `swipe_actions.action` `want`, with its `positive` signal (source `swipe`) | Want to eat entry | none | Want to eat |
+  | `swipe_actions.action` `curious` (already undone) | nothing | none | none |
+  | `swipe_actions.action` `eat`, with its `positive` signal (source `card`) | Eat this from Swipe (unchanged meaning) | as Eat this (AC-12-06) | none |
+  | `feedback.rating` `loved`, with its `positive` signal (source `feedback`) | Crave | anchor (AC-12-04) | Liked, marked ★ |
+  | `feedback.rating` `fine`, with its `neutral` signal | no answer | none | none |
+  | `feedback.rating` `not_for_me`, with its `negative` signal | Wouldn't order | down-rank only | none; never Not for me |
+  | `feedback.reasons` `too_spicy` on a `not_for_me` row, with its `too_much` `chili_heat` signal | reason chip Too spicy | heat ceiling (AC-12-05) | none |
+  | `feedback.reasons` `too_mild`, `too_heavy`, `too_sour`, `not_my_thing`, with their scoped signals | no chip | none beyond the row's answer | none |
+  | `user_signals` source `card`, kind `negative` (old Today ⋯ "Not for me") | Wouldn't order + Don't show again | dish and twins excluded (AC-12-05, AC-07-13) | Not for me |
+  | `user_signals` source `card`, `too_much` `chili_heat` (old card "Too spicy") | Wouldn't order + reason chip Too spicy | down-rank + heat ceiling | none |
+  | `user_signals` source `card`, `too_little` `chili_heat` (old "Too mild") or `too_much` `richness` (old "Too heavy") | nothing | none | none |
+  | `user_signals` source `card`, kind `positive` (old Today ⋯ "Save", not written by a swipe `eat`) | Want to eat entry | none | Want to eat |
+
+  Rules for the table: (a) an undone old row reads as nothing; (b) each old answer counts once: a `feedback` or `swipe_actions` row and the signals it wrote (`feedback.signal_ids`; the swipe-applied signal for that dish) are one answer, not two; (c) on one dish, a Liked reading wins over a Want to eat reading; (d) any record on the shared scale for the same user and `version_id` (an answer, chip, Eat this or list row written after the migration) replaces every old reading of that dish; (e) moving a dish read from an old row writes the new record (rule d); removing it sets `undone_at` on the old rows it was read from (PRD rule 4); neither deletes nor rewrites an old value; (f) the chip codes `too_sweet`, `has_avoided`, `other_version` and `dont_show` are new: no old row carries them.
+
 **Model comparison**
 
 - AC-11-24 (revised 2026-12-23): Given three rankers with identical eligibility filters (07): **full** (the taste model in 12, as shipped), **region-only** (home-country familiarity and popularity, no answers), **popular** (leave-one-user-out share of Crave among raters who know the dish, smoothed toward the global mean; ties broken by `pop_global`), then each scores every held-out rated dish for every evaluation user.

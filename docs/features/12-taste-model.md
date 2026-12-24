@@ -47,7 +47,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 
 **Profile state**
 
-- AC-12-01: Given a user, then exactly one profile state exists with: `home_countries` (a list; the user may pick several homes, 01); `region_baseline` (each home country's 17-dim offsets vs all countries, used only as a reference for display and analytics, never averaged into scores); `anchors` (version_id, weight); `answers` (version_id → answer value); `ceilings` (per dim: value or none, plus the dish that set it); `avoid_ingredients`; `downranked`; `excluded`; `p_eaten_adj` (per country and family); `version_choice` (concept → chosen version).
+- AC-12-01 (rewritten 2026-12-24, owner decision): Given a user, then exactly one profile state exists with: `home_countries` (a list; the user may pick several homes, 01; built from `user_homes.place_code` in `position` order each time the profile is read: `user_homes` is the only stored copy and no `profiles.home_countries` column exists); `region_baseline` (each home country's 17-dim offsets vs all countries, used only as a reference for display and analytics, never averaged into scores); `anchors` (version_id, weight); `answers` (version_id → answer value); `ceilings` (per dim: value or none, plus the dish that set it); `avoid_ingredients`; `downranked`; `excluded`; `p_eaten_adj` (per country and family); `version_choice` (concept → chosen version).
 - AC-12-02: Given any user event (answer, chip, Eat this, cooked, saved, list move), then it references a `version_id`, not only a concept.
 - AC-12-03: Given the profile, then no field stores an averaged layer-1 value or a sweet spot, and no screen shows a layer-1 number (05).
 

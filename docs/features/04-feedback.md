@@ -59,7 +59,7 @@ undoable, and the effect shows up later in picks and taste-profile tags, never a
 ## Data dependencies
 
 - Reads: `meal_logs` (dish_id, eaten_at, undone_at) for Recently eaten; `feedback` for the answer already given.
-- Writes: `feedback` (meal_log_id, version_id, answer: `crave` / `would_order` / `wouldnt_order`, reasons[], answered_at, undone_at), `user_signals` (kind, dish_id, version_id, chip, source: `feedback` / `card` / `swipe`, created_at, undone_at), list rows. Existing rows keep their old values; the engine reads `loved` as Crave, `not_for_me` as Wouldn't order and `fine` as no taste change.
+- Writes: `feedback` (meal_log_id, version_id, answer: `crave` / `would_order` / `wouldnt_order`, reasons[], answered_at, undone_at), `user_signals` (kind, dish_id, version_id, chip, source: `feedback` / `card` / `swipe`, created_at, undone_at), list rows. Existing rows keep their old values; the engine reads `loved` as Crave, `not_for_me` as Wouldn't order and `fine` as no taste change. Dishes with old `loved` feedback show on the Liked list with ★, derived at read time. Old feedback rows, old reasons and old Today card signals are read only through the legacy table in 11 (AC-11-48, added 2026-12-24, owner decision): no answer is filled into an old row and no list row or signal is written for it.
 - Engine: the event rules in 12 (AC-12-04 to AC-12-08), replayed from `user_signals`; dimension chips set ceilings, Has something I don't eat adds an avoid ingredient, Not the version I know switches the version, Don't show again excludes.
 - Model evaluation (11) uses `feedback` as post-consumption enjoyment (ordinal: Wouldn't order < Would order < Crave). Uneaten dishes are never treated as disliked.
 
