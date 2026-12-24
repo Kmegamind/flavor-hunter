@@ -21,7 +21,8 @@ import {
   createProfile,
   filterCandidate,
   isBitterLed,
-  isHomeCountry,
+  isHomeDish,
+  liveTasteEvents,
   pEaten,
   replay,
   type Answer,
@@ -131,7 +132,8 @@ interface EventFacts {
   readonly noImpressions: ReadonlyMap<string, readonly { readonly index: number; readonly day: number }[]>;
   /** Concept -> index of the latest eaten sign that is not an answer (cooked or Eat this). */
   readonly lastEatenSign: ReadonlyMap<string, number>;
-  /** Dims that have a Too much reason chip (AC-12-10 step 4: checked). */
+  /** Dims that have a Too much reason chip on a live answer (AC-12-10 step 4: checked; AC-12-08: a replaced answer's
+   * chips are gone). */
   readonly chipDims: ReadonlySet<FlavourDimension>;
 }
 
@@ -152,10 +154,15 @@ function readEvents(input: BuildBatchInput): EventFacts {
       (event.kind === "answer" && event.answer === "no_impression") ||
       (event.kind === "list_move" && event.to === "no_impression");
     if (ni) noImpressions.set(concept, [...(noImpressions.get(concept) ?? []), { index, day: utcDay(at) }]);
-    if (event.kind === "answer") {
-      for (const c of event.chips ?? []) if (c.kind === "too_much") chipDims.add(c.dim);
-    }
   });
+  const live = liveTasteEvents(
+    input.events.map((e) => e.event),
+    input.catalog,
+  );
+  for (const event of live) {
+    if (event.kind !== "answer") continue;
+    for (const c of event.chips ?? []) if (c.kind === "too_much") chipDims.add(c.dim);
+  }
   return { listedOrStamped, noImpressions, lastEatenSign, chipDims };
 }
 
@@ -240,7 +247,8 @@ function buildPool(input: BuildBatchInput, p: TasteProfile, facts: EventFacts, r
   const conceptOf = (id: string): string | undefined => catalog.get(id)?.concept_id;
   // Answered = a live Crave, Would order or Wouldn't order on any version of the concept (AC-12-25).
   const answered = new Set(Object.keys(p.answers).flatMap((id) => conceptOf(id) ?? []));
-  const thisBatch = new Set((input.inBatch ?? []).flatMap((b) => conceptOf(b.version_id) ?? []));
+  // This batch's answered cards stay in the pool: the batch is composed from the stored events alone, so a re-call
+  // with `inBatch` composes the same batch and continues it (buildBatch).
   const today = utcDay(input.now);
   const locked = lovedCount(p) < K.GATED_UNLOCK;
   const ctx = {
@@ -256,7 +264,7 @@ function buildPool(input: BuildBatchInput, p: TasteProfile, facts: EventFacts, r
   for (const row of shownVersions(catalog, p)) {
     const c = row.concept_id;
     if (!row.meal_eligible) continue;
-    if (answered.has(c) || thisBatch.has(c) || facts.listedOrStamped.has(c)) continue;
+    if (answered.has(c) || facts.listedOrStamped.has(c)) continue;
     if (inCooldown(c, facts, today)) continue;
     // Dietary floor (07, via isEligible), avoid ingredients, ceilings, excluded and their twins (AC-12-12).
     if (!filterCandidate(row, p, ctx).keep) continue;
@@ -341,19 +349,23 @@ const LADDER: readonly Rung[] = [
 
 interface LadderTarget {
   readonly rung: Rung;
+  /** The highest value answered on the rung; a ceiling card must sit above it. */
+  readonly highest: number;
   readonly target: number;
 }
 
 /**
- * The first rung not yet checked and its target value (one step above the highest value answered), or null when
- * every rung is checked. A rung is checked when the user has a ceiling on it (set by a chip; a loved dish above it
- * only lifts it), a Too much chip for it, or nothing is left above the highest value answered. Numbing has no learned
- * ceiling: it is checked at the top level, or after a Wouldn't order on a dish more numbing than every loved dish.
+ * The rungs not yet checked, in ladder order, each with its target value (one step above the highest value answered
+ * on a live answer). A rung is checked when the user has a ceiling on it (set by a chip; a loved dish above it only
+ * lifts it), a Too much chip on a live answer for it, or its target is above the top of the scale. Numbing has no
+ * learned ceiling: it is checked at the top level, or after a Wouldn't order on a dish more numbing than every loved
+ * dish. A rung with no passing dish above its highest value is skipped when the card is picked (Composer.ceiling).
  */
-function ladderTarget(p: TasteProfile, catalog: ReadonlyMap<string, StackRow>, facts: EventFacts): LadderTarget | null {
+function ladderTargets(p: TasteProfile, catalog: ReadonlyMap<string, StackRow>, facts: EventFacts): LadderTarget[] {
   const answered = rowsOf(Object.keys(p.answers), catalog);
   const loved = answered.filter((r) => p.answers[r.version_id] !== K.V_NO);
   const turnedDown = answered.filter((r) => p.answers[r.version_id] === K.V_NO);
+  const out: LadderTarget[] = [];
   for (const rung of LADDER) {
     const highest = Math.max(0, ...answered.map(rung.value));
     const target = roundDim(highest + rung.step);
@@ -363,9 +375,9 @@ function ladderTarget(p: TasteProfile, catalog: ReadonlyMap<string, StackRow>, f
       const lovedTop = Math.max(0, ...loved.map(rung.value));
       if (turnedDown.some((r) => rung.value(r) > lovedTop)) continue;
     }
-    return { rung, target };
+    out.push({ rung, highest, target });
   }
-  return null;
+  return out;
 }
 
 // ---- Composition ----
@@ -407,6 +419,9 @@ interface ComposeContext {
 class Composer {
   readonly picks: Pick[] = [];
   private readonly used = new Set<string>();
+  private readonly blocked = new Set<string>();
+  /** While set, only candidates it accepts are open (a replacement that fits the order rule, `replacement`). */
+  private only: ((c: Candidate) => boolean) | null = null;
   private readonly countryUse = new Map<string, number>();
   private readonly covered = new Map<string, number>();
   private readonly valueShare = new Map<string, number>();
@@ -424,14 +439,52 @@ class Composer {
     for (const v of coverageValues(r)) this.covered.set(v, (this.covered.get(v) ?? 0) + 1);
   }
 
-  private isHome(r: StackRow): boolean {
-    return isHomeCountry(r.country, this.x.input.homes);
+  /** A home dish (AC-12-09): it has a home score, so a China-region row with no pop_home_CN is not one. */
+  isHome(r: StackRow): boolean {
+    return isHomeDish(r, this.x.input.homes);
+  }
+
+  /** Concepts already shown in this batch outside the composition (a replacement never repeats them). */
+  block(concept: string): void {
+    this.blocked.add(concept);
   }
 
   /** Main-pool candidates not yet picked; in onboarding, no more home cards than HOME_CARD_MAX (AC-12-11). */
   open(): Candidate[] {
     const capHome = this.x.input.kind === "onboarding" && this.homeCards >= K.HOME_CARD_MAX;
-    return this.x.pool.main.filter((c) => !this.used.has(c.row.version_id) && !(capHome && this.isHome(c.row)));
+    return this.x.pool.main.filter(
+      (c) =>
+        !this.used.has(c.row.version_id) &&
+        !this.blocked.has(c.row.concept_id) &&
+        !(capHome && this.isHome(c.row)) &&
+        (this.only === null || this.only(c)),
+    );
+  }
+
+
+  /**
+   * One replacement card for an onboarding No impression (AC-12-11): the slot of the card it replaces, so the
+   * answered cards keep the 1 / 6 / 2 / 1 mix; coverage when that slot has nothing left. Returns the new pick.
+   */
+  replacement(slot: StackSlot, wasHome: boolean, fits: (c: Candidate) => boolean): Pick | null {
+    const before = this.picks.length;
+    const sameSlot = (): boolean =>
+      slot === "easy_yes"
+        ? this.easyYes()
+        : slot === "twin"
+          ? this.twinOf(craveAnchors(this.x.p, this.x.input.catalog), "twin")
+          : slot === "ceiling"
+            ? this.ceiling()
+            : this.coverage(!wasHome);
+    // The same slot that keeps the order rule, then the same slot anywhere, then coverage the same two ways.
+    const tries = [sameSlot, sameSlot, () => this.coverage(false), () => this.coverage(false)];
+    let ok = false;
+    for (let i = 0; !ok && i < tries.length; i += 1) {
+      this.only = i % 2 === 0 ? fits : null;
+      ok = tries[i]();
+    }
+    this.only = null;
+    return ok && this.picks.length > before ? this.picks[this.picks.length - 1] : null;
   }
 
   private use(c: Candidate): number {
@@ -473,13 +526,21 @@ class Composer {
     );
   }
 
+  /**
+   * Step 4 (AC-12-10): on the first unchecked rung that has a passing dish above the highest value answered, the
+   * dish nearest the target. A dish at or below the highest value never fills the slot; no such dish on any rung
+   * means no ceiling card.
+   */
   ceiling(): boolean {
-    const t = ladderTarget(this.x.p, this.x.input.catalog, this.x.facts);
-    if (!t) return false;
-    return this.add(
-      best(this.open(), (c) => [roundDim(Math.abs(t.rung.value(c.row) - t.target)), this.use(c)]),
-      "ceiling",
-    );
+    for (const t of ladderTargets(this.x.p, this.x.input.catalog, this.x.facts)) {
+      const above = this.open().filter((c) => t.rung.value(c.row) > t.highest);
+      if (above.length === 0) continue;
+      return this.add(
+        best(above, (c) => [roundDim(Math.abs(t.rung.value(c.row) - t.target)), this.use(c)]),
+        "ceiling",
+      );
+    }
+    return false;
   }
 
   /** Default (b): the ceiling card while a ladder dim is unchecked, else a crave check (a twin of a Crave anchor). */
@@ -506,7 +567,7 @@ class Composer {
     return this.add(
       best(cands, (c) => {
         const g = this.gain(c.row);
-        return [g > 0 ? 0 : 1, this.use(c), -g];
+        return [g > 0 ? 0 : 1, -g, this.use(c)];
       }),
       "coverage",
     );
@@ -527,8 +588,8 @@ class Composer {
   }
 }
 
-/** Onboarding (AC-12-11): 1 easy yes, 2 twins, 1 ceiling, then coverage for the rest (6, plus replacements). */
-function composeOnboarding(x: ComposeContext, total: number): Pick[] {
+/** Onboarding (AC-12-11): 1 easy yes, 2 twins, 1 ceiling, then coverage for the rest (6). */
+function composeOnboarding(x: ComposeContext, total: number): Composer {
   const k = new Composer(x);
   const twins = craveAnchors(x.p, x.input.catalog);
   const coverageNeeded = (): number => total - k.picks.length;
@@ -540,7 +601,7 @@ function composeOnboarding(x: ComposeContext, total: number): Pick[] {
     const nonHomeOnly = coverageNeeded() <= K.NONHOME_COVERAGE_MIN - k.nonHomeCoverage();
     if (!k.coverage(nonHomeOnly)) break;
   }
-  return k.picks;
+  return k;
 }
 
 /**
@@ -549,7 +610,7 @@ function composeOnboarding(x: ComposeContext, total: number): Pick[] {
  * crave check or a ceiling card instead, so coverage stays at 2; a slot nothing fits is topped up from coverage
  * only when the pool is short of everything else.
  */
-function composeBatch(x: ComposeContext): Pick[] {
+function composeBatch(x: ComposeContext): Composer {
   const k = new Composer(x);
   const latest = latestCraveOrNo(x.input, x.p);
   if (!k.twinOf(latest ? [latest] : [], "twin")) k.pickCeilingOrCraveCheck();
@@ -557,10 +618,13 @@ function composeBatch(x: ComposeContext): Pick[] {
   k.coverage(false);
   k.coverage(false);
   k.surprise();
-  while (k.picks.length < K.SWIPE_BATCH_SIZE) {
+  // A short pool (fewer passing dishes than one batch holds) shows every dish it has (AC-03-04). Otherwise a slot
+  // nothing fits stays empty, so the batch keeps exactly 2 coverage cards (AC-12-11).
+  const short = x.pool.main.length + x.pool.surprise.length < K.SWIPE_BATCH_SIZE;
+  while (short && k.picks.length < K.SWIPE_BATCH_SIZE) {
     if (!k.coverage(false)) break;
   }
-  return k.picks;
+  return k;
 }
 
 // ---- Step 6: order ----
@@ -571,9 +635,10 @@ function canFollow(a: StackRow, b: StackRow, checkCountry: boolean): boolean {
 
 /**
  * Step 6 (AC-12-10, AC-12-23): the easy yes first, then never two of the same family or country in a row. A search
- * finds such an order when one exists; otherwise (a short pool) the best-effort order keeps every card.
+ * finds such an order when one exists; otherwise (a short pool) the best-effort order keeps every card. `after` is
+ * the card shown just before the first one (the last answer of this batch), when there is one.
  */
-function arrange(picks: readonly Pick[], checkCountry: boolean): Pick[] {
+function arrange(picks: readonly Pick[], checkCountry: boolean, after: StackRow | null = null): Pick[] {
   const lead = picks.find((k) => k.slot === "easy_yes");
   const rest = picks.filter((k) => k !== lead).sort((a, b) => a.c.order - b.c.order);
   const out: Pick[] = lead ? [lead] : [];
@@ -582,9 +647,9 @@ function arrange(picks: readonly Pick[], checkCountry: boolean): Pick[] {
   const search = (): boolean => {
     if (out.length === picks.length) return true;
     if ((budget -= 1) < 0) return false;
-    const prev = out[out.length - 1];
+    const prev = out.length > 0 ? out[out.length - 1].c.row : after;
     for (let i = 0; i < rest.length; i += 1) {
-      if (taken[i] || (prev && !canFollow(prev.c.row, rest[i].c.row, checkCountry))) continue;
+      if (taken[i] || (prev && !canFollow(prev, rest[i].c.row, checkCountry))) continue;
       taken[i] = true;
       out.push(rest[i]);
       if (search()) return true;
@@ -598,30 +663,99 @@ function arrange(picks: readonly Pick[], checkCountry: boolean): Pick[] {
   const greedy: Pick[] = lead ? [lead] : [];
   const left = [...rest];
   while (left.length > 0) {
-    const prev = greedy[greedy.length - 1];
-    const i = Math.max(0, prev ? left.findIndex((k) => canFollow(prev.c.row, k.c.row, checkCountry)) : 0);
+    const prev = greedy.length > 0 ? greedy[greedy.length - 1].c.row : after;
+    const i = Math.max(0, prev ? left.findIndex((k) => canFollow(prev, k.c.row, checkCountry)) : 0);
     greedy.push(left.splice(i, 1)[0]);
   }
   return greedy;
+}
+
+/** True when no card in `seq` has the family or country of the card before it (`after` before the first). */
+function keepsOrder(seq: readonly Pick[], after: StackRow | null): boolean {
+  return seq.every((k, i) => {
+    const prev = i > 0 ? seq[i - 1].c.row : after;
+    return !prev || canFollow(prev, k.c.row, true);
+  });
 }
 
 // ---- Step 7: staple mode ----
 
 /**
  * The staple-mode cards (AC-12-10 step 7, AC-12-26): home staples first (same country may follow itself; family
- * still spaced where it can be), then default (c): when staples run out, the rest from the normal stack.
+ * still spaced where it can be), then default (c): when staples run out, the rest from the normal stack. The family
+ * rule (step 6) still holds across the whole sequence: a normal-stack card never follows a card of its family; one
+ * that cannot be placed is left out (a short batch rather than two of one family in a row).
  */
-function stapleModeCards(x: ComposeContext, normal: readonly Pick[], remaining: number): Pick[] {
+function stapleModeCards(
+  x: ComposeContext,
+  normal: readonly Pick[],
+  remaining: number,
+  shown: ReadonlySet<string>,
+  last: StackRow | null,
+): Pick[] {
   const probe = new Composer(x);
   const staples = x.pool.main
-    .filter((c) => probe.isStaple(c))
+    .filter((c) => probe.isStaple(c) && !shown.has(c.row.concept_id))
     .sort((a, b) => a.order - b.order)
     .slice(0, remaining)
     .map((c): Pick => ({ c, slot: "easy_yes" }));
-  const first = arrange(staples, false);
-  const taken = new Set(first.map((k) => k.c.row.version_id));
-  const fill = normal.filter((k) => !taken.has(k.c.row.version_id)).slice(0, remaining - first.length);
-  return [...first, ...fill];
+  const out = arrange(staples, false);
+  const taken = new Set(out.map((k) => k.c.row.version_id));
+  const left = normal.filter((k) => !taken.has(k.c.row.version_id));
+  while (out.length < remaining && left.length > 0) {
+    const prevPick = out[out.length - 1];
+    const prev = prevPick ? prevPick.c.row : last;
+    // Country spacing is lifted only between staples (step 7); a normal-stack card keeps it.
+    const checkCountry = prevPick !== undefined && prevPick.slot !== "easy_yes";
+    const i = prev ? left.findIndex((k) => canFollow(prev, k.c.row, checkCountry)) : 0;
+    if (i < 0) break;
+    out.push(left.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+// ---- Continuing a batch (inBatch) ----
+
+/**
+ * The cards still to come after this batch's answers (AC-12-11, AC-03-32). The batch is composed from the stored
+ * events alone, so every call composes the same batch; the answers are then walked in order: each answered card
+ * leaves the queue, and in onboarding a No impression (while ONBOARDING_REPLACEMENTS_MAX allows) draws one
+ * replacement of the same slot, placed at the first point of the queue where the order rule holds. So a re-call
+ * keeps the cards still to come, and the answered cards keep the AC-12-11 mix.
+ */
+function continueBatch(x: ComposeContext, k: Composer, queue: Pick[]): Pick[] {
+  const { input } = x;
+  const inBatch = input.inBatch ?? [];
+  const conceptOf = (id: string): string | undefined => input.catalog.get(id)?.concept_id;
+  let replacementsLeft: number = K.ONBOARDING_REPLACEMENTS_MAX;
+  for (const b of inBatch) {
+    const concept = conceptOf(b.version_id);
+    // Only the answers so far are blocked, so a replacement never depends on a later answer (a re-call draws the
+    // same replacement again).
+    if (concept !== undefined) k.block(concept);
+    const at = queue.findIndex((q) => q.c.row.concept_id === concept);
+    const answered = at >= 0 ? queue.splice(at, 1)[0] : null;
+    if (input.kind !== "onboarding" || b.answer !== "no_impression" || replacementsLeft === 0) continue;
+    replacementsLeft -= 1;
+    const prevRow = input.catalog.get(b.version_id) ?? null;
+    // The first point of the queue where `row` keeps the order rule (step 6), or -1.
+    const fitAt = (row: StackRow): number => {
+      for (let i = 0; i <= queue.length; i += 1) {
+        const before = i === 0 ? prevRow : queue[i - 1].c.row;
+        const after = i < queue.length ? queue[i].c.row : null;
+        if ((!before || canFollow(before, row, true)) && (!after || canFollow(row, after, true))) return i;
+      }
+      return -1;
+    };
+    const slot = answered?.slot ?? "coverage";
+    const wasHome = answered ? k.isHome(answered.c.row) : false;
+    // A replacement that fits the order rule first; only when none fits, the best one at the end (short pool).
+    const rep = k.replacement(slot, wasHome, (c) => fitAt(c.row) >= 0);
+    if (!rep) continue;
+    const pos = fitAt(rep.c.row);
+    queue.splice(pos >= 0 ? pos : queue.length, 0, rep);
+  }
+  return queue;
 }
 
 // ---- Entry point ----
@@ -629,6 +763,7 @@ function stapleModeCards(x: ComposeContext, normal: readonly Pick[], remaining: 
 /**
  * The rest of an onboarding stack or a later batch (AC-12-10, AC-12-11). In onboarding a No impression draws a
  * replacement (at most ONBOARDING_REPLACEMENTS_MAX); in a later batch it counts as one of the SWIPE_BATCH_SIZE cards.
+ * A re-call with more `inBatch` answers continues the same batch (continueBatch): the cards still to come stay.
  */
 export function buildBatch(input: BuildBatchInput): CardStack {
   const inBatch = input.inBatch ?? [];
@@ -648,16 +783,28 @@ export function buildBatch(input: BuildBatchInput): CardStack {
       : K.SWIPE_BATCH_SIZE;
   const remaining = Math.max(0, total - inBatch.length);
 
-  const composed = input.kind === "onboarding" ? composeOnboarding(x, total) : composeBatch(x);
-  const normal = arrange(composed, true);
-  // The batch was composed whole; the cards already answered took its first places (the easy yes leads), so the
-  // rest is its tail. A short pool keeps every card it has.
+  const composer = input.kind === "onboarding" ? composeOnboarding(x, K.ONBOARDING_CARDS) : composeBatch(x);
+  const queue = continueBatch(x, composer, arrange(composer.picks, true));
+  // Answers on cards that were not in this batch's queue leave it longer than the batch has room for: the rest is
+  // its tail. A short pool keeps every card it has.
+  const tail = queue.slice(Math.max(0, queue.length - remaining));
+  const shown = new Set(inBatch.flatMap((b) => input.catalog.get(b.version_id)?.concept_id ?? []));
+  const lastAnswered = inBatch.length > 0 ? (input.catalog.get(inBatch[inBatch.length - 1].version_id) ?? null) : null;
+  // Answers taken from the middle of the queue (not the card shown next) can leave two of a family or country side
+  // by side; then the rest is ordered again (step 6), when that order keeps the rule.
+  let normal = tail;
+  if (!keepsOrder(tail, lastAnswered)) {
+    const again = arrange(tail, true, lastAnswered);
+    if (keepsOrder(again, lastAnswered)) normal = again;
+  }
   const picks = inStapleMode(answerSequence(input))
-    ? stapleModeCards(x, normal, remaining)
-    : normal.slice(Math.max(0, normal.length - remaining));
+    ? stapleModeCards(x, queue, remaining, shown, lastAnswered)
+    : normal;
 
+  const fresh = (c: Candidate): boolean => !shown.has(c.row.concept_id);
   return {
     cards: picks.slice(0, remaining).map((k) => ({ version_id: k.c.row.version_id, slot: k.slot })),
-    outOfCards: pool.main.length + pool.surprise.length === 0,
+    // No dish passes the filters apart from the cards already answered in this batch (AC-03-20).
+    outOfCards: !pool.main.some(fresh) && !pool.surprise.some(fresh),
   };
 }

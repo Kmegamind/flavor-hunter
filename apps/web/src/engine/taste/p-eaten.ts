@@ -25,14 +25,6 @@ function hasChinaHome(homes: readonly string[]): boolean {
 }
 
 /**
- * True when a dish of `country` comes from one of the user's homes, counted at country level, with the China region
- * as one home (AC-12-09). Used for home staples (AC-12-26) and the onboarding home-card count (AC-12-11).
- */
-export function isHomeCountry(country: string, homes: readonly string[]): boolean {
-  return homes.includes(country) || (CHINA_REGION.has(country) && hasChinaHome(homes));
-}
-
-/**
  * The highest home score of d across the user's homes, or null when d is not a home dish (AC-12-09):
  * - China home: a China-region row with a pop_home_CN value scores by it; a China-region row with none is not a
  *   home dish (it takes the non-home path, never 0.05);
@@ -46,6 +38,15 @@ function homeScore(d: PopularityRow, homes: readonly string[]): number | null {
     scores.push(d.pop_global);
   }
   return scores.length > 0 ? Math.max(...scores) : null;
+}
+
+/**
+ * True when d is a home dish for a user with these homes (AC-12-09): exactly when it has a home score, so a
+ * China-region row with a null pop_home_CN is not a home dish for a China-home user. Used for home staples
+ * (AC-12-26) and the onboarding home-card count (AC-12-11).
+ */
+export function isHomeDish(d: PopularityRow, homes: readonly string[]): boolean {
+  return homeScore(d, homes) !== null;
 }
 
 /**
