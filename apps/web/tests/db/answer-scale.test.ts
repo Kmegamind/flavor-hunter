@@ -288,13 +288,13 @@ describe("shared answer scale (#247)", () => {
         await expectAccepted(ins, [A]);
       });
 
-      it("one My version per user and version_id, with a JSON object recipe", async () => {
+      it("one My version per user and version_id (AC-08-26)", async () => {
         await db.query("delete from public.my_versions where user_id = any ($1::uuid[])", [[A, B]]);
         const ins = "insert into public.my_versions (user_id, version_id, adjustments, recipe) values ($1, $2, $3, $4)";
         await expectAccepted(ins, [A, d(1), { less_chili: true }, { steps: ["Boil."] }]);
         await expectRefused(ins, [A, d(1), {}, { steps: [] }]);
         await expectAccepted(ins, [B, d(1), {}, { steps: [] }]);
-        await expectRefused(ins, [A, d(2), {}, JSON.stringify(["not", "an", "object"])]);
+        await expectAccepted(ins, [A, d(2), {}, { steps: [] }]);
       });
     });
 
@@ -305,11 +305,15 @@ describe("shared answer scale (#247)", () => {
        * user A, batch 1 (applied):  p1 nope d1 (undone) + nope d1 (live) · p2 nope d2 · p3 curious d3 (undone)
        *                             p4 want d4 · p5 want d5 (undone) + want d5 (live) · p6 eat d6
        * user A, batch 2 (open):     p1 want d4 · p2 nope d8
-       * user A, feedback:           d9 loved · d10 fine · d11 not_for_me [too_spicy] · d5 loved
+       * user A, feedback:           d9 loved · d10 fine · d11 not_for_me [too_spicy, too_heavy] · d5 loved
        *                             d12 loved (undone) · d1 not_for_me
-       * user A, signals:            positive d9 (feedback) · negative d11 (feedback)
+       * user A, signals:            as the old app wrote them (ledger.ts: positive from feedback = Loved, positive
+       *                             elsewhere = Want to try, negative = Not for me): positive d9 (feedback) ·
+       *                             negative d11 (feedback) · negative d1, d2 (swipe Nope) · positive d4, d5 (swipe want)
        * user A, homes:              JP (1), KR (2)
-       * user B, batch (applied):    p1 nope d1 · p2 want d2
+       * user B, batch (applied):    p1 nope d1 · p2 want d2 · signals negative d1, positive d2 (swipe)
+       *
+       * Old feedback reasons (too_heavy and the other retired chips) must survive the change (nothing deleted).
        */
       async function seed() {
         await db.query("delete from public.user_dish_lists where user_id = any ($1::uuid[])", [[A, B]]);
@@ -348,15 +352,18 @@ describe("shared answer scale (#247)", () => {
           );
         await fb(d(9), "loved");
         await fb(d(10), "fine");
-        await fb(d(11), "not_for_me", ["too_spicy"]);
+        await fb(d(11), "not_for_me", ["too_spicy", "too_heavy"]);
         await fb(d(5), "loved");
         await fb(d(12), "loved", [], true);
         await fb(d(1), "not_for_me");
 
         await db.query(
           `insert into public.user_signals (user_id, kind, dish_id, source)
-           values ($1, 'positive', $2, 'feedback'), ($1, 'negative', $3, 'feedback')`,
-          [A, d(9), d(11)],
+           values ($1, 'positive', $2, 'feedback'), ($1, 'negative', $3, 'feedback'),
+                  ($1, 'negative', $4, 'swipe'), ($1, 'negative', $5, 'swipe'),
+                  ($1, 'positive', $6, 'swipe'), ($1, 'positive', $7, 'swipe'),
+                  ($8, 'negative', $4, 'swipe'), ($8, 'positive', $5, 'swipe')`,
+          [A, d(9), d(11), d(1), d(2), d(4), d(5), B],
         );
         await db.query("insert into public.user_homes (user_id, place_code, position) values ($1, 'JP', 1), ($1, 'KR', 2)", [A]);
       }
@@ -374,8 +381,8 @@ describe("shared answer scale (#247)", () => {
               where user_id = any ($1::uuid[]) order by meal_log_id`,
           ),
           user_signals: await q(
-            `select user_id, kind, dish_id, undone_at from public.user_signals
-              where user_id = any ($1::uuid[]) order by dish_id, kind`,
+            `select user_id, kind, dish_id, source, dimension, undone_at, created_at from public.user_signals
+              where user_id = any ($1::uuid[]) order by user_id, dish_id, kind, source`,
           ),
         };
       }
@@ -399,7 +406,7 @@ describe("shared answer scale (#247)", () => {
 
         expect(after.swipe_actions).toHaveLength(12); // A: 10, B: 2
         expect(after.feedback).toHaveLength(6);
-        expect(after.user_signals).toHaveLength(2);
+        expect(after.user_signals).toHaveLength(8);
         // feedback ratings, reasons and undo stay as they were; signals are untouched
         expect(after.feedback).toEqual(before.feedback);
         expect(after.user_signals).toEqual(before.user_signals);
@@ -425,7 +432,8 @@ describe("shared answer scale (#247)", () => {
         expect(
           await count("select count(*) as n from public.swipe_actions where user_id = $1 and undone_at is null"),
         ).toBe(7);
-        // a plain Wouldn't order (old Nope or old feedback not_for_me) never lands on Not for me (AC-05-30)
+        // a plain Wouldn't order (old Nope, with its old negative swipe signal, or old feedback not_for_me) never
+        // lands on Not for me (AC-05-30)
         expect(
           await count(
             "select count(*) as n from public.user_dish_lists where user_id = any ($1::uuid[]) and list = 'not_for_me'",
@@ -472,7 +480,18 @@ describe("shared answer scale (#247)", () => {
       it("Want to eat entries carry no taste weight: no signal is added", async () => {
         await seed();
         await db.query("select public.map_legacy_answers()");
-        expect(await count("select count(*) as n from public.user_signals where user_id = any ($1::uuid[])", [[A, B]])).toBe(2);
+        expect(await count("select count(*) as n from public.user_signals where user_id = any ($1::uuid[])", [[A, B]])).toBe(8);
+      });
+
+      it("keeps the retired feedback reasons on old rows (nothing deleted)", async () => {
+        await seed();
+        await db.query("select public.map_legacy_answers()");
+        const { rows } = await db.query<{ reasons: string[] }>(
+          `select f.reasons from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
+            where f.user_id = $1 and m.dish_id = $2`,
+          [A, d(11)],
+        );
+        expect(rows).toEqual([{ reasons: ["too_spicy", "too_heavy"] }]);
       });
 
       it("backfills version_id from the dish id on every old row (AC-12-02)", async () => {
@@ -486,7 +505,14 @@ describe("shared answer scale (#247)", () => {
         ).toBe(0);
         expect(
           await count(
-            "select count(*) as n from public.user_signals where user_id = $1 and version_id is distinct from dish_id",
+            "select count(*) as n from public.user_signals where user_id = any ($1::uuid[]) and version_id is distinct from dish_id",
+            [[A, B]],
+          ),
+        ).toBe(0);
+        expect(
+          await count(
+            `select count(*) as n from public.feedback f join public.meal_logs m on m.id = f.meal_log_id
+              where f.user_id = $1 and f.version_id is distinct from m.dish_id`,
           ),
         ).toBe(0);
       });
@@ -556,6 +582,19 @@ describe("shared answer scale (#247)", () => {
       expect(rows[0].home_countries).toEqual(["TH"]);
       expect((await asB.from("profiles").select("home_countries").eq("user_id", B)).data).toEqual([
         { home_countries: ["TH"] },
+      ]);
+    });
+
+    it("signals stay append-only: a signed-in user may update undone_at alone, not version_id or chip", async () => {
+      const { rows } = await db.query<{ col: string; ok: boolean }>(
+        `select c as col, has_column_privilege('authenticated', 'public.user_signals', c, 'update') as ok
+           from unnest(array['undone_at', 'version_id', 'chip', 'kind']) as c order by c`,
+      );
+      expect(rows).toEqual([
+        { col: "chip", ok: false },
+        { col: "kind", ok: false },
+        { col: "undone_at", ok: true },
+        { col: "version_id", ok: false },
       ]);
     });
 
