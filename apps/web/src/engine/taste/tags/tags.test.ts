@@ -194,6 +194,61 @@ describe("C = mean of C[s, v] over the defining slots, must be > 0 (AC-12-19 wit
   it("hidden after also hiding {main: pork}: C = ((0.325 - 0.3) + (0.1 - 0.3)) / 2 = -0.0875", () => {
     expect(shown(hideTag(hideTag(p, H_CARRIER), H_MAIN))).toEqual([]);
   });
+
+  it("a pattern x carrier tag reads the combined slot once for C (naming rule 8: 2 conditions for rank, one slot for C)", () => {
+    // Rule {main: pork, pattern_carrier: rich_savoury|porridge}; its dishes are 3 Would orders.
+    //   C[main, pork]            = 0.9 / (3 + 2) = 0.18
+    //   C[pattern_carrier, r|p]  = 0.18, then hiding {pattern_carrier: r|p} gives 0.18 - 0.3 = -0.12
+    //   one slot:  (0.18 - 0.12) / 2      =  0.03 > 0, shows
+    //   (counted twice it would be (0.18 - 0.12 - 0.12) / 3 = -0.02 and hide the tag)
+    const PC = tagSeries("pc1", 3, { main: "pork", pattern: "rich_savoury", carrier: "porridge" });
+    const cat = catalogOf(PC);
+    const q = replay(base(), PC.map((d) => ans(d, "would_order")), cat);
+    const R_PC: TagRule = { tag_id: "pork_rich_porridge", name: "Synthetic pork porridge", group: "A", match: { main: "pork", pattern_carrier: "rich_savoury|porridge" } };
+    const H_PC: TagRule = { tag_id: "h_pc", name: "Synthetic porridge", group: "A", match: { pattern_carrier: "rich_savoury|porridge" } };
+    expect(ids(tagsFor(hideTag(q, H_PC), cat, { ...allEligible, rules: [R_PC] }))).toEqual([R_PC.tag_id]);
+  });
+});
+
+describe("evidence is counted per concept, not per version (AC-12-19 with AC-12-25)", () => {
+  // An answer on any version of a concept counts as answering the dish (AC-12-25); "TAG_MIN_EVIDENCE dishes" are
+  // concepts. Every version in these scenarios has the same slots and the same answer (no disagreement between
+  // versions; that case is an open question in tests.md).
+  const n = K.TAG_MIN_EVIDENCE;
+  const va = tagDish("gv", { ...GAME, variant: "a" });
+  const vb = tagDish("gv", { ...GAME, variant: "b" });
+
+  it("Crave on two versions of one dish plus TAG_MIN_EVIDENCE - 2 other dishes: TAG_MIN_EVIDENCE - 1 dishes, no tag", () => {
+    const others = GAME_DISHES.slice(0, n - 2);
+    const events = [ans(va, "crave"), ans(vb, "crave"), ...others.map((d) => ans(d, "crave"))];
+    expect(tagsAfter(events, [...GAME_DISHES, va, vb], [R_GAME])).toEqual([]);
+  });
+
+  it("TAG_MIN_EVIDENCE dishes, one of them answered on two versions: n_evidence = TAG_MIN_EVIDENCE, not + 1", () => {
+    const others = GAME_DISHES.slice(0, n - 1);
+    const events = [ans(va, "crave"), ...others.map((d) => ans(d, "crave")), ans(vb, "crave")];
+    const tags = tagsAfter(events, [...GAME_DISHES, va, vb], [R_GAME]);
+    expect(ids(tags)).toEqual([R_GAME.tag_id]);
+    expect(tags[0].n_evidence).toBe(n);
+  });
+
+  it("evidence weight per concept: T2 3 Crave + 1 Would order (10) ranks before T1 3 Crave dishes + a second version (9, not 12)", () => {
+    // T1 is answered last, so it has the newest Crave: only the weight can put T2 first.
+    const t1 = ORDER_DISHES[0];
+    const t1b = tagDish("o1-0", { ...DISJOINT_TAG_SLOTS[0], variant: "b" });
+    const t2 = ORDER_DISHES[1];
+    const events = [
+      ...t2.slice(0, 3).map((d) => ans(d, "crave")),
+      ans(t2[3], "would_order"),
+      ...t1.slice(0, 3).map((d) => ans(d, "crave")),
+      ans(t1b, "crave"),
+    ];
+    expect(3 * K.TAG_EVIDENCE_CRAVE + K.TAG_EVIDENCE_LIKE).toBeGreaterThan(3 * K.TAG_EVIDENCE_CRAVE);
+    expect(4 * K.TAG_EVIDENCE_CRAVE).toBeGreaterThan(3 * K.TAG_EVIDENCE_CRAVE + K.TAG_EVIDENCE_LIKE);
+    const tags = tagsAfter(events, [...ORDER_DISHES.flat(), t1b], ORDER_RULES.slice(0, 2));
+    expect(ids(tags)).toEqual(["T2", "T1"]);
+    expect(tags.map((t) => t.n_evidence)).toEqual([4, 3]);
+  });
 });
 
 describe("rank: evidence, then the newest Crave, then the most specific, then tag_id; at most TAG_MAX_SHOWN (AC-12-19)", () => {
@@ -214,6 +269,13 @@ describe("rank: evidence, then the newest Crave, then the most specific, then ta
     expect(ids(tagsAfter(events, dishes, [...ORDER_RULES].reverse()))).toEqual(
       ["T1", "T6", "T5", "T4", "T3", "T2"].slice(0, K.TAG_MAX_SHOWN),
     );
+  });
+
+  it("answering Crave again on a dish makes it the newest Crave: T1 re-Craved after T2 ranks first", () => {
+    // T1 and T2 have 3 Craves each (9 = 9). T2's Craves come after T1's, then the user Craves T1's first dish again
+    // (for example on Today): T1 now holds the newest star.
+    const events = [...crave3(0), ...crave3(1), ans(ORDER_DISHES[0][0], "crave")];
+    expect(ids(tagsAfter(events, dishes, ORDER_RULES.slice(0, 2)))).toEqual(["T1", "T2"]);
   });
 
   it("evidence ranks before the newest Crave: T1 3 Crave + 1 Would order (10) before T2 3 Crave (9, newer star)", () => {
@@ -265,6 +327,16 @@ describe("rank: evidence, then the newest Crave, then the most specific, then ta
     const events = crave3(1);
     expect(ids(tagsAfter(events, dishes, [BROAD, NARROW]))).toEqual(["narrow", "broad"]);
     expect(ids(tagsAfter(events, dishes, [NARROW, BROAD]))).toEqual(["narrow", "broad"]);
+  });
+
+  it("most specific: a pattern x carrier slot counts as 2 conditions, so it ranks before a 1-condition tag (naming rule 8)", () => {
+    // Same 3 Craves for both rules (same evidence 9, same newest Crave). PC_ONLY has one combined slot = 2
+    // conditions; ONE_SLOT has 1. The tag_ids are chosen so the tag_id tie-break alone would give the opposite order.
+    const PC_ONLY: TagRule = { tag_id: "b_pc", name: "Synthetic pc", group: "A", match: { pattern_carrier: `${SP.pattern}|${SP.carrier}` } };
+    const ONE_SLOT: TagRule = { tag_id: "a_main", name: "Synthetic main", group: "A", match: { main: SP.main } };
+    const events = crave3(1);
+    expect(ids(tagsAfter(events, dishes, [ONE_SLOT, PC_ONLY]))).toEqual(["b_pc", "a_main"]);
+    expect(ids(tagsAfter(events, dishes, [PC_ONLY, ONE_SLOT]))).toEqual(["b_pc", "a_main"]);
   });
 
   it("equal evidence: the newest Crave decides before specificity", () => {
@@ -401,7 +473,7 @@ describe("dietary floor on the examples (AC-12-19; CLAUDE.md: every surface that
   // share (owner answer 11); only names and examples are filtered.
   const SHELLFISH_RULE = makeRules(["shellfish_free"]);
   const NO_RULE = makeRules([]);
-  /** Names that put forward shellfish (MAIN_LABELS shellfish = "Shrimp & crab"). */
+  /** Names that put forward shellfish (main label of `shellfish` = "Shellfish", naming rule 6 as of 2026-12-24). */
   const SHELLFISH_WORDS = /shrimp|crab|shellfish/i;
 
   function dietaryCatalog(refused: readonly SyntheticDish[], unknown: readonly SyntheticDish[], ok: readonly SyntheticDish[]) {
@@ -416,7 +488,7 @@ describe("dietary floor on the examples (AC-12-19; CLAUDE.md: every surface that
     };
   }
 
-  it("regression: 3 refused shellfish + 2 eligible mala broths never give the name Shrimp & crab mala broth", () => {
+  it("regression: 3 refused shellfish + 2 eligible mala broths never give the name Shellfish mala broth", () => {
     // Before the shellfish rule the user Craved 3 shellfish mala broths (2 not_compatible, 1 unknown), plus a tofu and
     // a vegetable mala broth. Evidence 5 (refused dishes count), but only 2 dishes are showable, and their mains
     // differ, so no main reaches TAG_MAIN_PREFIX_MIN among them: the name may not carry any main prefix.
@@ -443,13 +515,13 @@ describe("dietary floor on the examples (AC-12-19; CLAUDE.md: every surface that
 
     // Control: without the rule the same answers do give the shellfish prefix, so the test above is not vacuous.
     const control = tagsFor(p, cat, { isEligible: isEligibleFor(NO_RULE) });
-    expect(control.map((t) => t.name)).toContain("Shrimp & crab mala broth");
+    expect(control.map((t) => t.name)).toContain("Shellfish mala broth");
   });
 
   it("default TAG_RULES with refused dishes mixed in: every shown name and example comes from eligible dishes only", () => {
     // Refused (shellfish_free not_compatible or unknown): 3 shellfish mala broths with coconut 0.6 (Mala broth,
     // Coconut broth, Mala), 1 shellfish sour_spicy fried_dry with crisp fried coating (a second pattern, so a
-    // standalone Shrimp & crab main tag is possible). Eligible: 2 tofu and vegetable mala broths, 3 pork dishes with
+    // standalone Shellfish main tag is possible). Eligible: 2 tofu and vegetable mala broths, 3 pork dishes with
     // crisp fried coating on fried_dry over 3 patterns (Crispy fried, Pork prefix, a standalone Pork tag), and a
     // poultry mala dry_stirfry (Mala spans two carriers).
     const refused = [

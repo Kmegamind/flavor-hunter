@@ -205,4 +205,85 @@ describe("Yu xiang only when every example dish is Chinese (AC-12-19, naming rul
     expect(names).toContain("Sweet-sour-spicy sauce");
     expect(names.some((x) => /yu xiang/i.test(x))).toBe(false);
   });
+
+  it("a Thai Would order is evidence but not an example (the 3 Chinese Craves fill the examples): Yu xiang stays", () => {
+    // 4 dishes (mains pork, beef, lamb_goat, egg: no prefix). Examples are Crave first, at most TAG_EXAMPLES_MAX = 3,
+    // so the Thai Would order is evidence (n_evidence 4) but never an example; the rule reads the examples.
+    expect(K.TAG_EXAMPLES_MAX).toBe(3);
+    const names = namesFor(
+      many(4, { pattern: "sweet_sour_spicy", carrier: "thick_sauce" }, (i) => ({ country: i === 3 ? "TH" : "CN" })),
+      ["crave", "crave", "crave", "would_order"],
+    );
+    expect(names).toEqual(["Yu xiang (fish-fragrant) sauce"]);
+  });
+
+  it("never a main prefix: 3 Chinese fish dishes give exactly Yu xiang (fish-fragrant) sauce (naming rule 4 and 7)", () => {
+    const names = namesFor(many(K.TAG_MAIN_PREFIX_MIN, { pattern: "sweet_sour_spicy", carrier: "thick_sauce", main: "fish", country: "CN" }));
+    expect(names).toEqual(["Yu xiang (fish-fragrant) sauce"]);
+  });
+
+  it("never a main prefix in the other name either: 3 fish dishes, one Thai, give exactly Sweet-sour-spicy sauce", () => {
+    const names = namesFor(
+      many(K.TAG_MAIN_PREFIX_MIN, { pattern: "sweet_sour_spicy", carrier: "thick_sauce", main: "fish" }, (i) => ({ country: i === 1 ? "TH" : "CN" })),
+    );
+    expect(names).toEqual(["Sweet-sour-spicy sauce"]);
+  });
+});
+
+describe("main labels in tag names (Appendix A naming rule 6, rewritten 2026-12-24; AC-12-19)", () => {
+  // All 17 main_ingredient values of rubric v2.4. 15 have a label; mixed and varies have none.
+  const LABELS: readonly [string, string][] = [
+    ["pork", "Pork"],
+    ["beef", "Beef"],
+    ["lamb_goat", "Lamb & goat"],
+    ["poultry", "Chicken & duck"],
+    ["fish", "Fish"],
+    ["shellfish", "Shellfish"],
+    ["mixed_seafood", "Seafood"],
+    ["game", "Game"],
+    ["insect", "Insect"],
+    ["tofu_soy", "Tofu & soy"],
+    ["egg", "Egg"],
+    ["vegetable", "Vegetable"],
+    ["legume", "Bean"],
+    ["grain_noodle", "Noodle & rice"],
+    ["cheese_dairy", "Cheese & dairy"],
+  ];
+  const NO_LABEL = ["mixed", "varies"];
+  /** Three Craves with one main over 3 patterns and 3 carriers: only the standalone main tag can show. */
+  const SPREAD: Partial<TagSlots>[] = [
+    { pattern: "mala", carrier: "broth" },
+    { pattern: "sour_spicy", carrier: "fried_dry" },
+    { pattern: "clean_savoury", carrier: "plain" },
+  ];
+
+  it("covers the 17 main_ingredient values once each", () => {
+    const all = [...LABELS.map(([m]) => m), ...NO_LABEL];
+    expect(new Set(all).size).toBe(17);
+  });
+
+  it.each(LABELS)("main %s: the prefix is %s, first in the name", (main, label) => {
+    const names = namesFor(many(K.TAG_MAIN_PREFIX_MIN, { pattern: "mala", carrier: "broth", main }));
+    expect(names).toEqual([`${label} mala broth`]);
+  });
+
+  it.each(LABELS)("main %s: the standalone main tag is named %s", (main, label) => {
+    expect(namesFor(many(K.TAG_MAIN_CRAVE_MIN, { main }, (i) => SPREAD[i]))).toEqual([label]);
+  });
+
+  it.each(NO_LABEL)("main %s: no prefix (plain Mala broth)", (main) => {
+    expect(namesFor(many(K.TAG_MAIN_PREFIX_MIN, { pattern: "mala", carrier: "broth", main }))).toEqual(["Mala broth"]);
+  });
+
+  it.each(NO_LABEL)("main %s: no standalone main tag", (main) => {
+    expect(namesFor(many(K.TAG_MAIN_CRAVE_MIN, { main }, (i) => SPREAD[i]))).toEqual([]);
+  });
+});
+
+describe("most specific: pattern x carrier counts as 2 conditions (naming rule 8, AC-12-19)", () => {
+  it("3 mala-broth Craves with crisp skin: Mala broth (2 conditions) ranks before Crispy skin (1)", () => {
+    // Same 3 dishes (evidence 9, same newest Crave) for both tags; Mala (D) hides behind Mala broth. With the
+    // combined slot counted once, the two would tie and tag_id would decide.
+    expect(namesFor(many(3, { pattern: "mala", carrier: "broth", crisp: "crisp_skin" }))).toEqual(["Mala broth", "Crispy skin"]);
+  });
 });

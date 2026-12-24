@@ -23,7 +23,7 @@ import {
   type TasteEvent,
   type TasteProfile,
 } from "../index";
-import { hideTag, tagsFor, unhideTag, type TagRule } from "./index";
+import { TAG_RULES, hideTag, mainTagRule, tagsFor, unhideTag, type TagRule } from "./index";
 
 const DIGITS = 9;
 const base = (): TasteProfile => createProfile({ home_countries: ["CN"] });
@@ -187,5 +187,166 @@ describe("Undo restores (PRD rule 4) and replay keeps the hidden state (AC-12-08
   it("Undo after later answers equals the profile of a user who never hid the tag", () => {
     const later = replay(hideTag(base(), R_PATTERN), events, catalog);
     expect(unhideTag(later, R_PATTERN.tag_id)).toEqual(p);
+  });
+});
+
+// ---- round 5 (owner approved 2026-12-24): default TAG_RULES, standalone main tag, source tags, multi-value slots ----
+//
+// These tests call hideTag(profile, rule, catalog). The catalog is the third argument because AC-12-20 now drops
+// V_NO only on the values a multi-value tag's own evidence dishes have, which needs the dishes' slots. An
+// implementation that works this out later (in slotStats) may ignore the argument; it must be optional so the
+// two-argument calls above still type-check.
+
+const FREE = ["funky_savoury", "sour_savoury", "rich_savoury"];
+const ruleNamed = (name: string): TagRule => {
+  const r = TAG_RULES.find((x) => x.name === name);
+  if (!r) throw new Error(`test: no TAG_RULES entry named ${name}`);
+  return r;
+};
+const namesOf = (q: TasteProfile, cat: ReturnType<typeof catalogOf>, rules?: readonly TagRule[]) =>
+  tagsFor(q, cat, { ...allEligible, ...(rules ? { rules } : {}) }).map((t) => t.name);
+
+describe("hiding a standalone main tag (AC-12-20; correctness review finding 8.1)", () => {
+  // 3 fish Craves over 3 patterns and 3 carriers: the only tag is the standalone main tag "Fish".
+  // C[main, fish] = 3 x 1.0 / (3 + 2) = 0.6; after the hide 0.6 + V_NO = 0.3.
+  const SPREAD = [
+    { pattern: "mala", carrier: "broth" },
+    { pattern: "sour_spicy", carrier: "fried_dry" },
+    { pattern: "clean_savoury", carrier: "plain" },
+  ];
+  const FISH = SPREAD.map((s, i) => tagDish(`mf-${i}`, { main: "fish", ...s }));
+  const cat = catalogOf(FISH);
+  const q = replay(base(), FISH.map((d) => ans(d, "crave")), cat);
+  const rule = mainTagRule("fish");
+
+  it("the main tag shows before, is stored as hidden and no longer shows after", () => {
+    expect(rule).toBeDefined();
+    expect(namesOf(q, cat)).toEqual(["Fish"]);
+    const hidden = hideTag(q, rule!, cat);
+    expect(hiddenIds(hidden)).toEqual([rule!.tag_id]);
+    expect(tagsFor(hidden, cat, allEligible)).toEqual([]);
+  });
+
+  it("C[main, fish] drops from 0.6 to 0.3; every other slot is unchanged", () => {
+    const before = slotStats(q, cat);
+    const after = slotStats(hideTag(q, rule!, cat), cat);
+    expect(before.main.fish).toBeCloseTo(0.6, DIGITS);
+    expect(after.main.fish).toBeCloseTo(0.3, DIGITS);
+    for (const s of ["pattern", "carrier", "pattern_carrier", "main_plain", "aroma", "texture", "format"] as const) {
+      expect(after[s], s).toEqual(before[s]);
+    }
+  });
+});
+
+describe("hiding a flavor-source tag with no slot behind it only hides the tag (AC-12-20, 2026-12-24)", () => {
+  // numbing, marine and fermented_bean are not aroma families, so no slot holds them. For each, 3 Craves of its own
+  // with that source at 0.6, over 3 patterns (span 3 >= TAG_SOURCE_SPAN_MIN) and 3 mains (no prefix): Sichuan
+  // pepper, Sea umami and Soy & bean paste all show. (Own dishes per source, so the TAG_EXAMPLE_MAX_TAGS cap does
+  // not starve the third tag of examples.)
+  const FAMILIES = ["numbing", "marine", "fermented_bean"];
+  const dishes = FAMILIES.flatMap((family) =>
+    ["pork", "beef", "lamb_goat"].map((main, i) =>
+      tagDish(`src-${family}-${i}`, { main, pattern: FREE[i], carrier: "plain", sources: { [family]: 0.6 } }),
+    ),
+  );
+  const Y = tagDish("src-y", { main: "pork", pattern: "funky_savoury", carrier: "plain", sources: { numbing: 0.6, marine: 0.6, fermented_bean: 0.6 } });
+  const cat = catalogOf([...dishes, Y]);
+  const q = replay(base(), dishes.map((d) => ans(d, "crave")), cat);
+  const NAMES = ["Sichuan pepper", "Sea umami", "Soy & bean paste"];
+
+  it("precondition: all three source tags show", () => {
+    expect([...namesOf(q, cat)].sort()).toEqual([...NAMES].sort());
+  });
+
+  it.each(NAMES)("hiding %s: stored, no longer shown, the other two still show", (name) => {
+    const hidden = hideTag(q, ruleNamed(name), cat);
+    expect(hiddenIds(hidden)).toEqual([ruleNamed(name).tag_id]);
+    const shown = namesOf(hidden, cat);
+    expect(shown).not.toContain(name);
+    expect([...shown].sort()).toEqual(NAMES.filter((n) => n !== name).sort());
+  });
+
+  it.each(NAMES)("hiding %s changes no slot statistic and no score", (name) => {
+    const hidden = hideTag(q, ruleNamed(name), cat);
+    expect(slotStats(hidden, cat)).toEqual(slotStats(q, cat));
+    expect(scoreDish(Y, hidden, cat)).toEqual(scoreDish(Y, q, cat));
+  });
+});
+
+describe("a tag with several values on one slot: hide and C use only its evidence dishes' values (AC-12-19, AC-12-20)", () => {
+  // Crispy & sauced (Appendix A tag 19): C = thick sauce and X = any crisp element.
+  const CS = ruleNamed("Crispy & sauced");
+
+  it("evidence all fried_coating: hiding drops texture fried_coating and carrier thick_sauce only (0.6 -> 0.3)", () => {
+    const ds = ["pork", "beef", "lamb_goat"].map((main, i) =>
+      tagDish(`csa-${i}`, { main, pattern: FREE[i], carrier: "thick_sauce", crisp: "fried_coating" }),
+    );
+    const cat = catalogOf(ds);
+    const q = replay(base(), ds.map((d) => ans(d, "crave")), cat);
+    expect(namesOf(q, cat, [CS])).toEqual(["Crispy & sauced"]);
+    const before = slotStats(q, cat);
+    const after = slotStats(hideTag(q, CS, cat), cat);
+    expect(before.texture.fried_coating).toBeCloseTo(0.6, DIGITS);
+    expect(after.texture.fried_coating).toBeCloseTo(0.3, DIGITS);
+    expect(after.carrier.thick_sauce).toBeCloseTo(0.3, DIGITS);
+    // No other crisp element gets a C: rice_crust, crisp_skin, pan_fried_base, crisp_flatbread, crunchy_topping.
+    expect(Object.keys(after.texture)).toEqual(["fried_coating"]);
+  });
+
+  it("evidence fried_coating x2 + crisp_skin x1: both drop (0.5 -> 0.2, 1/3 -> 1/30); rice_crust untouched, so its score holds", () => {
+    const ds = [
+      tagDish("csb-0", { main: "pork", pattern: FREE[0], carrier: "thick_sauce", crisp: "fried_coating" }),
+      tagDish("csb-1", { main: "beef", pattern: FREE[1], carrier: "thick_sauce", crisp: "fried_coating" }),
+      tagDish("csb-2", { main: "lamb_goat", pattern: FREE[2], carrier: "thick_sauce", crisp: "crisp_skin" }),
+    ];
+    // Shares no hidden value: carrier light_sauce, crisp rice_crust.
+    const Y = tagDish("csb-y", { main: "egg", pattern: "funky_savoury", carrier: "light_sauce", crisp: "rice_crust" });
+    const cat = catalogOf([...ds, Y]);
+    const q = replay(base(), ds.map((d) => ans(d, "crave")), cat);
+    expect(namesOf(q, cat, [CS])).toEqual(["Crispy & sauced"]);
+    const hidden = hideTag(q, CS, cat);
+    const after = slotStats(hidden, cat);
+    expect(after.texture.fried_coating).toBeCloseTo(2 / 4 + K.V_NO, DIGITS);
+    expect(after.texture.crisp_skin).toBeCloseTo(1 / 3 + K.V_NO, DIGITS);
+    expect(Object.keys(after.texture).sort()).toEqual(["crisp_skin", "fried_coating"]);
+    expect(scoreDish(Y, hidden, cat).combination).toBeCloseTo(scoreDish(Y, q, cat).combination, DIGITS);
+  });
+
+  it("C = mean over the slots; the texture slot is the mean over its distinct evidence values, not over dishes", () => {
+    // Evidence (thick_sauce with a crisp element; share 4/4):
+    //   1 fried_coating Crave, 3 crisp_skin Would orders (mains differ: no standalone main tag from them).
+    // Not evidence (carrier or crisp element misses the rule), but they set the C cells:
+    //   8 fried_coating Craves on carrier plain, 30 crisp_skin Wouldn't orders on carrier plain,
+    //   20 thick_sauce Wouldn't orders with no crisp element.
+    //   C[texture, fried_coating] = (1 + 8) / (9 + 2)               =  9 / 11   =  0.818182
+    //   C[texture, crisp_skin]    = (0.9 - 9) / (33 + 2)            = -8.1 / 35 = -0.231429
+    //   C[carrier, thick_sauce]   = (1 + 0.9 - 6) / (24 + 2)        = -4.1 / 26 = -0.157692
+    //   texture over distinct values: (0.818182 - 0.231429) / 2      =  0.293377
+    //   tag C = (-0.157692 + 0.293377) / 2 = 0.067842 > 0: shows.
+    //   (Averaged over the 4 dishes instead: texture (0.818182 - 3 x 0.231429) / 4 = 0.030974, tag C = -0.063359.)
+    const fc = tagDish("csm-fc", { main: "pork", pattern: FREE[0], carrier: "thick_sauce", crisp: "fried_coating" });
+    const cs = ["beef", "lamb_goat", "egg"].map((main, i) =>
+      tagDish(`csm-cs-${i}`, { main, pattern: FREE[i], carrier: "thick_sauce", crisp: "crisp_skin" }),
+    );
+    const fcPlain = tagSeries("csm-fp", 8, { main: "vegetable", pattern: "sour_savoury", carrier: "plain", crisp: "fried_coating" });
+    const csPlain = tagSeries("csm-cp", 30, { main: "game", pattern: "sour_savoury", carrier: "plain", crisp: "crisp_skin" });
+    const thickNone = tagSeries("csm-tn", 20, { main: "insect", pattern: "sour_savoury", carrier: "thick_sauce" });
+    const all = [fc, ...cs, ...fcPlain, ...csPlain, ...thickNone];
+    const cat = catalogOf(all);
+    const events = [
+      ans(fc, "crave"),
+      ...cs.map((d) => ans(d, "would_order")),
+      ...fcPlain.map((d) => ans(d, "crave")),
+      ...csPlain.map((d) => ans(d, "wouldnt_order")),
+      ...thickNone.map((d) => ans(d, "wouldnt_order")),
+    ];
+    const q = replay(base(), events, cat);
+    const c = slotStats(q, cat);
+    expect(c.texture.fried_coating).toBeCloseTo(9 / 11, DIGITS);
+    expect(c.texture.crisp_skin).toBeCloseTo(-8.1 / 35, DIGITS);
+    expect(c.carrier.thick_sauce).toBeCloseTo(-4.1 / 26, DIGITS);
+    const shown = tagsFor(q, cat, { ...allEligible, rules: [CS] });
+    expect(shown.map((t) => t.tag_id)).toContain(CS.tag_id);
+    expect(shown.find((t) => t.tag_id === CS.tag_id)?.n_evidence).toBe(4);
   });
 });
