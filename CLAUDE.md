@@ -124,6 +124,8 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   retried later. **Own PR instead:** live database changes, and changes to the eligibility (dietary safety)
   core. Procedure: `docs/process/merging.md`.
 - UI PRs follow the visual PR gate in `docs/DESIGN.md` §10 (screenshots light + dark, token check output).
+- Product work runs through role agents (spec writer, test writer, implementer, independent reviewers, release watcher,
+  scribe) defined in `.claude/agents/`; pipeline, handoff files and gates: `docs/process/agents.md`.
 - Write the failing test first; run the checks and read the output before claiming anything is done.
 - Log every decision in `docs/decisions.md` (date, decision, why).
 - **Update `docs/build-log.md` after every major action**: a data source added, a pipeline layer finished,

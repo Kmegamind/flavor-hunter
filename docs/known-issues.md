@@ -89,6 +89,36 @@ Problems noticed but out of scope for the change that found them. Each becomes a
 | 2026-12-21 | Picks Refreshed can say "Your taste is steady" and My Taste then show Heat "Changed": the sheet compares before and after the batch (AC-03-18), My Taste compares with the last visit (AC-05-07), and a card signal such as Too spicy moves a band between them. Each is correct by its AC (UX review 3.4). | `apps/web/src/features/swipe/refreshed/`, `apps/web/src/server/bands/comfort-zone.ts` | Clarify the ACs, or have the sheet mention changes since the last My Taste visit; owner decision. |
 | 2026-12-21 | The swipe commit calls `navigator.vibrate?.(10)` directly instead of the shared `src/lib/haptic.ts` helper that Eat this and the new stamp use (issue 223 review). | `apps/web/src/features/swipe/stack/swipe-stack.tsx:217` | Call `haptic(10)`. |
 | 2026-12-21 | The 2026-12-18 row above says "`isGated` is unused"; that is stale: Swipe filters gated dishes in `apps/web/src/engine/swipe/batch.ts:197` (since #46); only Today does not use it. The Swipe redesign (issue 222) removes Curious, which AC-03-03 uses to open gated dishes. | `docs/known-issues.md`, `apps/web/src/engine/swipe/batch.ts` | Correct the row; decide what opens gated dishes once Curious is gone (issue 222). |
+| 2026-12-23 | Localisation TODO: UI copy in the specs is English only (repo rule). The Chinese copy needs a localisation file: Crave \u998b, Would order \u4f1a\u70b9, Wouldn't order \u4e0d\u4f1a\u70b9, No impression \u6ca1\u5370\u8c61; the recap chip "+ Want to eat" keeps \u60f3\u8bd5\u8bd5 while the list Want to eat is \u60f3\u5403; the Not for me list is \u4e0d\u559c\u6b22; Taste profile \u53e3\u5473\u6863\u6848; My dishes \u6211\u7684\u83dc (written as Unicode escapes here). | `apps/web` copy | Add a localisation file before a Chinese UI ships. |
+
+## Catalog data issues from the taste-model review (2026-12-23)
+
+Found in the owner's live taste-model test and the label audit. Fix routes: **relabel run** (the one full run, 11),
+**version split** (version rows), **missing-dish add**, **popularity pull**, **availability later**.
+
+| ID | Issue | Fix route |
+|---|---|---|
+| A1 | One `/ref` row per concept; the reference version is not always the common one (paella). | version split |
+| A2 | `eat_out_us` is empty, so eat-out availability is unknown. | availability later |
+| A3 | `make_time_min` and `home_make_difficulty` are empty, so the cook / eat-out split uses a proxy. | relabel run |
+| A4 | No popularity field per dish or place. | popularity pull |
+| A5 | Everyday dishes missing (e.g. guo bao rou, plain egg fried rice). | missing-dish add |
+| A6 | The Wikidata sitelink proxy covers about half of mains and ranks fame, not everyday eating. | popularity pull |
+| A7 | Salty is compressed (most mains 0.5–0.6). | relabel run (contained: ceiling-only, low confidence) |
+| A8 | Sweet is inflated in savoury mains. | relabel run |
+| A9 | No main ingredient, numbing, funk type, carrier or eaten-with fields. | relabel run |
+| A10 | Viscosity does not mark thick sauces. | relabel run |
+| A11 | Salty follows meat, not seasoning. | relabel run |
+| A12 | One country batch sits lower on salty and umami than its neighbours. | relabel run |
+| A13 | Side pickles and lime counted in the dish's sour. | relabel run |
+| A14 | Fried dishes lose crispness once sauced. | relabel run |
+| A15 | Crusts push hardness up (paella, Peking duck). | relabel run |
+| A16 | Absent dims floored at 0.05–0.15. | relabel run |
+| A17 | Umami squeezed into 0.55–0.65. | relabel run |
+| A18 | `drives` tags disagree with values. | relabel run |
+| A19 | Sushi serving temperature wrong. | relabel run |
+| A20 | Sweet and sour tenderloin is missing; answers for it sit on a different Cantonese dish. | missing-dish add |
+| G1 | 40 diner-assembled mains (hot pot, mala xiang guo) are not servable. | relabel run (servable, main ingredient `varies`) |
 
 ## Resolved
 

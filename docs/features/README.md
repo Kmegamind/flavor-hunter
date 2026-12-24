@@ -10,17 +10,18 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 
 | # | Feature | v1 status | User stories | Acceptance criteria |
 |---|---|---|---:|---:|
-| 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home, top 3 dishes, no-gos, heat, reveal | Build | 6 | 23 |
-| 02 | [Today](02-today.md): hunger level, Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 32 |
-| 03 | [Swipe](03-swipe.md): Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | 6 | 24 |
-| 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
-| 05 | [My Taste](05-my-taste.md): identity card, level, tolerance bands, My rules, ledger with undo, settings | Build | 6 | 26 |
-| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
+| 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home (country), top 3 dishes, no-gos, heat, 10-card stack, reveal | Build | 6 | 25 |
+| 02 | [Today](02-today.md): hunger level, 6 slots split Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 40 (+ 1 retired) |
+| 03 | [Swipe](03-swipe.md): Crave / Would order / Wouldn't order / No impression, card stack, recap, Picks Refreshed | Build | 7 | 30 (+ 2 retired) |
+| 04 | [Feedback](04-feedback.md): "How was it?" on the shared scale (Crave / Would order / Wouldn't order), reason chips, card feedback | Build | 4 | 13 (+ 3 retired) |
+| 05 | [My Taste](05-my-taste.md): identity card, level, taste profile tags, food rules, My dishes lists with undo, settings | Build | 6 | 20 (+ 10 retired) |
+| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 18 |
 | 07 | [Dietary rules and safety](07-dietary-safety.md): 13 rules, unknown hidden, heat, numbing, skips | Build (must) | 5 | 24 |
-| 08 | [AI features](08-ai.md): dish lookup, Why this, recipes, enrichment (server-side) | Build | 5 | 24 |
+| 08 | [AI features](08-ai.md): dish lookup, Why this, recipes, card back with My version, enrichment (server-side) | Build | 5 | 26 |
 | 09 | [Account and privacy](09-account-privacy.md): email + Google sign-in, Start over, delete account | Build | 5 | 17 |
 | 10 | [Group recommendations](10-group.md) | Specify only (next round) | 5 | 17 |
-| 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool | Build | 5 | 34 |
+| 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool, frozen taste-model field list | Build | 5 | 46 (+ 1 retired) |
+| 12 | [Taste model](12-taste-model.md): answer scale, profile state, familiarity, card stack, scoring, Today slots, tags, constants | Build | 4 | 21 |
 
 Counts are maintained by hand; recount when a file changes.
 
@@ -47,7 +48,7 @@ recorded for review and for model evaluation.
 | M2 | Share of Today sessions that end in Eat this |
 | M3 | Taste of home pick chosen vs other picks |
 | M4 | Swap use per session |
-| M5 | Swipe batch completion (reaching card 10) |
+| M5 | Swipe batch completion (reaching the recap) |
 | M6 | Today acceptance before vs after the first completed batch |
 | M7 | Feedback response rate and reason-chip use |
 | M8 | Not for me undo rate |

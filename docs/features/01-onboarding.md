@@ -8,9 +8,11 @@
 
 ## Summary
 
-Four short steps turn a new account into a first taste profile: where home is, three dishes the user loves, what they
-cannot eat, and how they handle heat. The answers seed the taste model (region prior + favourites + heat) and set the
-hard filters, so the first Today picks are safe and personal. It ends on a short reveal ("you're a…") and lands on Today.
+Four short steps and one card stack turn a new account into a first taste profile: where home is (country level),
+three dishes the user loves, what they cannot eat, how they handle heat, then a 10-card stack answered on the shared
+scale (03, 12). Home sets familiarity and the reference baseline; favourites become the first Crave anchors; rules
+and heat set the hard filters, so the first Today picks are safe and personal. It ends on a short reveal of the
+user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 
 ## User stories
 
@@ -25,14 +27,14 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 
 **Flow and progress**
 
-- AC-01-01: Given a signed-in user with no completed onboarding, when they open the app, then they see step 1 of 4 ("Where's home?") with a visible progress indicator and no tab bar.
+- AC-01-01 (revised 2026-12-23): Given a signed-in user with no completed onboarding, when they open the app, then they see step 1 of 5 ("Where's home?") with a visible progress indicator and no tab bar.
 - AC-01-02: Given any step after step 1, when the user taps Back, then the previous step shows with their earlier answers kept.
 - AC-01-03: Given the user leaves the app mid-onboarding, when they return (same or another device), then onboarding resumes at the same step with answers kept (answers are saved per step on the server).
 - AC-01-04: Given a user who completed onboarding, when they open the app, then onboarding never shows again (until Start over, see 09).
 
 **Step 1 · Where's home?**
 
-- AC-01-05: Given step 1, when the user types in the search field, then the place list filters by name and common alternative names (e.g. "Korea" finds South Korea), and each row shows flag + name.
+- AC-01-05: Given step 1 (home is chosen at country or territory level in v1; no region or province), when the user types in the search field, then the place list filters by name and common alternative names (e.g. "Korea" finds South Korea), and each row shows flag + name.
 - AC-01-06: Given the place list, when places are shown, then each name is the display name from the places table (06, AC-06-12).
 - AC-01-07: Given the user selects two or more places, then all are kept as homes, listed in a "Selected" section, each removable.
 - AC-01-08: Given step 1, an optional first-name field is shown; when it is left empty, then the app never shows a name (greeting and reveal use neutral wording).
@@ -58,9 +60,14 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 
 - AC-01-20: Given step 4, then heat is a single choice of Not spicy, Mild, Medium (preselected), Hot, Extra hot, and numbing a single choice of No numbing, A little, Bring the tingle (preselected: A little). The primary button reads "Build my taste".
 
+**Step 5 · Card stack (added 2026-12-23)**
+
+- AC-01-24: Given the user taps "Build my taste" after step 4, then the profile is created (homes, favourites as Crave anchors, heat, rules stored) and a stack of `ONBOARDING_CARDS` (10) cards shows with the Swipe card, gestures, buttons and first-batch edge labels of 03; cards come from the onboarding stack in 12 (AC-12-11): at most `HOME_CARD_MAX` (6) home-country cards and at least `NONHOME_COVERAGE_MIN` (2) coverage cards from outside the home cuisine when the pool allows. No impression answers do not count toward the 10; the stack draws a replacement.
+- AC-01-25: Given the 10th answered card, then the batch recap (03, AC-03-33) shows; "Done" applies the answers and opens the reveal.
+
 **Finish**
 
-- AC-01-21: Given the user taps "Build my taste", then within 2 s the profile is created (region prior for each home, favourites as positive signals, heat seed, rules stored) and the reveal shows: "{Name}, you're a…" (or "You're a…"), 2–3 identity tags (05), the three favourites, and a "Show my picks" button.
+- AC-01-21 (revised 2026-12-23): Given the recap's "Done", then within 2 s the answers are applied and the reveal shows: the user's starting dishes (the three favourites and any Crave answers), any taste-profile tag that already meets the evidence rule in 12 (AC-12-19), and a "Show my picks" button. No "You're a…" line or label of the person appears (05).
 - AC-01-22: Given profile creation fails (network or server error), then the reveal does not show; a message "We couldn't save your answers. Try again." with Try again appears, and no answers are lost.
 - AC-01-23: Given the user taps "Show my picks", then Today opens with Hungry selected and picks loading (02), and `onboarding_completed` is recorded.
 
@@ -76,7 +83,7 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 
 - Reads: catalog dishes (name, aliases, country code, region, 3 top flavour words) via a search endpoint; `places` list with display names (11); region priors per place (11).
 - Writes: `profiles` (display name, onboarding step, completed_at), `user_homes` (place code, order), `user_favourites` (dish_id or custom_dish_id, position), `user_rules` (13 booleans), `user_skip_terms`, `user_heat` (level 0–4, numbing 0–2), first `taste_profile` snapshot.
-- Model: initial profile = region prior(s) + favourites as strong positive signals + heat seed (11, engine).
+- Model: initial profile = home country (familiarity and reference baseline) + favourites as Crave anchors + the 10 stack answers (12); heat and rules are filters (07).
 - AI: dish lookup (08) for favourites not in the catalog; result stored as a user-only provisional dish, never recommended.
 
 ## Analytics events
@@ -84,7 +91,7 @@ hard filters, so the first Today picks are safe and personal. It ends on a short
 | event_name | props | Feeds |
 |---|---|---|
 | `onboarding_started` | — | M9 |
-| `onboarding_step_completed` | `step` (1–4), `duration_ms`, `skipped` (bool) | M9 |
+| `onboarding_step_completed` | `step` (1–5), `duration_ms`, `skipped` (bool), for step 5 `n_no_impression` | M9 |
 | `favourite_added` | `source` (`catalog` / `lookup`), `lookup_outcome` (`found` / `choice` / `not_found` / `error`) | M9, 08 quality |
 | `onboarding_completed` | `duration_ms`, `n_homes`, `n_rules`, `n_skip_terms`, `heat`, `numbing`, `has_name` | M9 |
 | `onboarding_failed` | `step`, `error_code` | M9 |
