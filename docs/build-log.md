@@ -1654,6 +1654,8 @@ reliably either.
 ## 50 · 2026-12-21 · How should Swipe and the app's look change after the design reviews?
 Area: product and design
 
+> **Update 2026-12-24:** the Swipe part of this entry (Want to try / Not for me / Had it) was superseded on 2026-12-23 by the shared answer scale (Crave / Would order / Wouldn't order / No impression, `docs/features/12-taste-model.md`) and reverted in PR #238 before merging. The look decisions stand, adjusted as in decisions.md 2026-12-24.
+
 **Q: What was the situation?**
 Two design reviews (PR #218) found the built app quieter than the prototype: no illustrations, few payoff moments,
 and feedback that lived only in toasts. Separately, the owner found Swipe's three actions (Nope / Curious / Want to
