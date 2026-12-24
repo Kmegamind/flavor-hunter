@@ -558,6 +558,24 @@ describe("list moves replace the answer (AC-12-08)", () => {
     expect(tasteOnly(moved)).toEqual(tasteOnly(replay(fresh(), [answer(CORIANDER_REQUIRED, "crave")], catalog)));
   });
 
+  // #243 review round 1 finding 6. AC-12-08: a move replaces the old answer and nothing the old answer caused
+  // survives, so the No impression cut (x0.5 on CN/braise, x0.8 on other CN families) goes; AC-12-07: the new answer
+  // is a Crave / Would order, an eaten signal, so (CN, braise) x1.3 and other CN families x1.1. Expected: exactly the
+  // profile of a direct answer: braise 1.3 (not 0.5, not 0.5 x 1.3 = 0.65), stirfry 1.1 (not 0.8 or 0.88).
+  it.each(["crave", "would_order"] as const)(
+    "No impression -> %s by a move gives the full eaten boost: (CN, braise) 1.3, other CN families 1.1",
+    (to) => {
+      const moved = replay(
+        fresh(),
+        [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to }],
+        catalog,
+      );
+      expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(1.3, 12);
+      expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(1.1, 12);
+      expect(moved.p_eaten_adj).toEqual(replay(fresh(), [answer(A1, to)], catalog).p_eaten_adj);
+    },
+  );
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),

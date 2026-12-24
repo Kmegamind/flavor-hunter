@@ -33,6 +33,7 @@ import {
   STACK_FAV_TWINS,
   STACK_GATED,
   STACK_HOME,
+  STACK_LADDER,
   STACK_LOW_GLOBAL,
   STACK_LOW_HOME,
   STACK_NEVER,
@@ -688,5 +689,205 @@ describe("No impression inside a batch (AC-12-10 step 7, AC-12-11, AC-12-26, AC-
     const four = pile(STACK_NONHOME.slice(0, 4), "no_impression");
     const r = run({ events, inBatch: four });
     expect(r.cards).toHaveLength(K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX - four.length);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Correctness review round 1 (.agent-handoff/243/review-correctness.md), findings 1, 2, 4, 5, 7 and 8.
+
+describe("walking a batch one answer at a time with inBatch (review finding 1; AC-12-11, AC-03-32)", () => {
+  type Shown = { version_id: string; slot: string; answer: Answer };
+  const NON_NI: Answer[] = ["would_order", "crave", "wouldnt_order"];
+
+  /**
+   * Calls buildBatch again after every answer, as the client does. Each call must keep the cards still to come:
+   * the rest of the previous result, unchanged and in order; an onboarding No impression (while replacements are
+   * left) adds exactly one replacement card among them.
+   */
+  function walk(kind: "onboarding" | "batch", seed: string, events: readonly Dated[], niAt: ReadonlySet<number>): Shown[] {
+    const inBatch: InBatch[] = [];
+    const shown: Shown[] = [];
+    let replacementsLeft = K.ONBOARDING_REPLACEMENTS_MAX;
+    let prev = run({ kind, seed, events });
+    for (let i = 0; prev.cards.length > 0 && i < 30; i += 1) {
+      const card = prev.cards[0];
+      const answer = niAt.has(i) ? "no_impression" : NON_NI[i % NON_NI.length];
+      shown.push({ version_id: card.version_id, slot: card.slot, answer });
+      inBatch.push({ version_id: card.version_id, answer });
+      const next = run({ kind, seed, events, inBatch: [...inBatch] });
+      const rest = prev.cards.slice(1);
+      const restIds = new Set(rest.map((c) => c.version_id));
+      if (kind === "onboarding" && answer === "no_impression" && replacementsLeft > 0) {
+        replacementsLeft -= 1;
+        expect(next.cards, `seed ${seed}, after answer ${i} (No impression): one replacement`).toHaveLength(rest.length + 1);
+        expect(next.cards.filter((c) => restIds.has(c.version_id)), `seed ${seed}, answer ${i}: cards to come kept`).toEqual(rest);
+      } else {
+        expect(next.cards, `seed ${seed}, after answer ${i} (${answer}): cards to come kept`).toEqual(rest);
+      }
+      prev = next;
+    }
+    return shown;
+  }
+
+  const count = (xs: readonly Shown[], slot: string) => xs.filter((x) => x.slot === slot).length;
+  const catalog = catalogOf(STACK_DISHES);
+
+  it("onboarding with 2 No impressions: 12 cards shown; the 10 answered ones are 1 easy yes, 6 coverage, 2 twins, 1 ceiling", () => {
+    for (const seed of SEEDS) {
+      const shown = walk("onboarding", seed, [fav(STACK_FAV)], new Set([1, 4]));
+      expect(shown, `seed ${seed}`).toHaveLength(K.ONBOARDING_CARDS + 2);
+      const answered = shown.filter((s) => s.answer !== "no_impression");
+      expect(count(answered, "easy_yes"), `seed ${seed}`).toBe(1);
+      expect(count(answered, "coverage"), `seed ${seed}`).toBe(6);
+      expect(count(answered, "twin"), `seed ${seed}`).toBe(2);
+      expect(count(answered, "ceiling"), `seed ${seed}`).toBe(1);
+      const home = shown.filter((s) => (catalog.get(s.version_id) as SyntheticDish).country === "CN");
+      expect(home.length, `seed ${seed}`).toBeLessThanOrEqual(K.HOME_CARD_MAX);
+      expect(new Set(shown.map((s) => s.version_id)).size).toBe(shown.length);
+    }
+  });
+
+  it("onboarding with no No impression: 10 cards, the AC-12-11 mix", () => {
+    for (const seed of SEEDS) {
+      const shown = walk("onboarding", seed, [fav(STACK_FAV)], new Set());
+      expect(shown, `seed ${seed}`).toHaveLength(K.ONBOARDING_CARDS);
+      expect([count(shown, "easy_yes"), count(shown, "coverage"), count(shown, "twin"), count(shown, "ceiling")]).toEqual([1, 6, 2, 1]);
+    }
+  });
+
+  it("later batch with a No impression (it counts as one of the 5): 2 coverage, 1 twin, 1 ceiling or crave check, 1 surprise", () => {
+    const events = [fav(STACK_FAV, -30), ans(STACK_NONHOME[0], "crave", -20), ans(STACK_NO, "wouldnt_order", -10)];
+    for (const seed of SEEDS) {
+      for (const niAt of [new Set<number>(), new Set([2])]) {
+        const shown = walk("batch", seed, events, niAt);
+        expect(shown, `seed ${seed}`).toHaveLength(K.SWIPE_BATCH_SIZE);
+        expect(count(shown, "coverage"), `seed ${seed}`).toBe(2);
+        expect(count(shown, "twin"), `seed ${seed}`).toBe(1);
+        expect(count(shown, "ceiling") + count(shown, "crave_check"), `seed ${seed}`).toBe(1);
+        expect(count(shown, "surprise"), `seed ${seed}`).toBe(1);
+      }
+    }
+  });
+});
+
+describe("coverage is greedy by gain; country use is only the tie-break (review finding 2; AC-12-10 step 2)", () => {
+  // Covered values (2 answered dishes each): pattern cvp, carrier cvc, main cvm, sources cvs1 and cvs2.
+  const covered = { pattern: "cvp", carrier: "cvc", main: "cvm", aroma: ["cvs1", "cvs2"] as [string, string], pop_global: 0.9 };
+  const AN1 = dish({ ...covered, id: "cvan1/common", country: "AR", family: "cv_f1", format: "bowl_rice" });
+  const AN2 = dish({ ...covered, id: "cvan2/common", country: "CL", family: "cv_f2", format: "bowl_soup" });
+  // A: 5 uncovered values, country UY. B: 4 uncovered values (sb1 is new, cvs1 covered), also UY.
+  // C: 1 uncovered value (its pattern), from an unused country. Every uncovered value occurs in one reachable dish,
+  // so all carry the same weight: gains 5, 4 and 1.
+  const A = dish({ id: "cva/common", country: "UY", family: "cv_fa", pattern: "pa", carrier: "ca", main: "ma", aroma: ["sa1", "sa2"], format: "plate_shared", pop_global: 0.9 });
+  const B = dish({ id: "cvb/common", country: "UY", family: "cv_fb", pattern: "pb", carrier: "cb", main: "mb", aroma: ["sb1", "cvs1"], format: "plate_shared", pop_global: 0.9 });
+  const C = dish({ ...covered, id: "cvc/common", country: "PY", family: "cv_fc", pattern: "pc", format: "handheld" });
+  const F1 = dish({ ...covered, id: "cvf1/common", country: "BO", family: "cv_ff1", format: "plate_shared", crisp: "fried_coating" });
+  const F2 = dish({ ...covered, id: "cvf2/common", country: "EC", family: "cv_ff2", format: "bowl_noodle", crisp: "fried_coating" });
+  const dishes = [AN1, AN2, A, B, C, F1, F2];
+  const events = [ans(AN1, "would_order", -20), ans(AN2, "would_order", -10)];
+
+  it("the 2 coverage cards are A (gain 5) and B (gain 4, same country as A), not C (gain 1, new country)", () => {
+    for (const seed of SEEDS) {
+      const r = run({ kind: "batch", seed, dishes, events });
+      const coverage = r.cards.filter((c) => c.slot === "coverage").map((c) => c.version_id).sort();
+      expect(coverage, `seed ${seed}`).toEqual([A.version_id, B.version_id].sort());
+    }
+  });
+});
+
+describe("ceiling ladder: only live answers count (review findings 4 and 7; AC-12-08, AC-12-10 step 4)", () => {
+  const [T1] = STACK_FAV_TWINS;
+  const ladderRow = (id: string, heat: number) =>
+    dish({
+      id,
+      country: "TH",
+      family: "curry",
+      pattern: STACK_FAV.pattern,
+      carrier: STACK_FAV.carrier,
+      main: STACK_FAV.main_ingredient,
+      aroma: ["coconut", "lemongrass"],
+      format: "handheld",
+      crisp: "fried_coating",
+      pop_global: 0.9,
+      dims: { chili_heat: heat },
+    });
+  const L35 = ladderRow("ladder35/common", 0.35);
+  const L65 = ladderRow("ladder65/common", 0.65);
+  const SPICY = plain("moved_spicy", "SN", { dims: { chili_heat: 0.5 } });
+  const dishes = [...STACK_DISHES, L35, L65, SPICY];
+
+  it("a Too spicy chip on an answer later moved to Crave is gone: heat is unchecked, the rung is 0.50 + 0.15 = 0.65", () => {
+    const events = [
+      fav(STACK_FAV, -20),
+      fav(T1, -10),
+      at(-5, { kind: "answer", version_id: SPICY.version_id, answer: "wouldnt_order", chips: [{ kind: "too_much", dim: "chili_heat" }] }),
+      at(-4, { kind: "list_move", version_id: SPICY.version_id, to: "crave" }),
+    ];
+    for (const seed of SEEDS) {
+      const ceiling = run({ seed, dishes, events }).cards.filter((c) => c.slot === "ceiling");
+      expect(ceiling.map((c) => c.version_id), `seed ${seed}`).toEqual([L65.version_id]);
+    }
+  });
+
+  it("the ceiling card is above the highest value answered: with the ladder rows the card is one of them (heat 0.50 > 0.20)", () => {
+    const ladderIds = new Set(STACK_LADDER.map((d) => d.version_id));
+    for (const seed of SEEDS) {
+      const ceiling = run({ seed, events: [fav(STACK_FAV)] }).cards.filter((c) => c.slot === "ceiling");
+      expect(ceiling, `seed ${seed}`).toHaveLength(1);
+      expect(ladderIds.has(ceiling[0].version_id), `${ceiling[0].version_id} (seed ${seed})`).toBe(true);
+    }
+  });
+
+  it("a mild dish never fills the ceiling slot: with no dish above the answered values on any ladder dim, there is no ceiling card", () => {
+    // Every row below sits at the base dims (heat 0.20, numbing 0, funk 0, sour 0.10, sweet 0.30) or lower (MILD heat
+    // 0.00), never above the favourite's values, so no row can be a ladder card.
+    const MILD = plain("mild", "SN", { dims: { chili_heat: 0 } });
+    const ladderFree = [...STACK_DISHES.filter((d) => !STACK_LADDER.includes(d)), MILD];
+    for (const seed of SEEDS) {
+      const r = run({ seed, dishes: ladderFree, events: [fav(STACK_FAV)] });
+      expect(countSlots(r, "ceiling"), `seed ${seed}`).toBe(0);
+    }
+  });
+});
+
+describe("a China-region dish with no pop_home_CN is not a home dish (review finding 5; owner answer 4, AC-12-09, AC-12-26)", () => {
+  const nullRow = { country: "CN", family: "cn_null_fam", carrier: "broth", main: "duck", format: "bowl_rice", pop_global: 0.9 };
+  // P = 0.7 x 0.90 x 1.3 (a Crave in its family) = 0.819 >= STAPLE_P, but it is not a home dish, so not a staple.
+  const CN_NULL = dish({ ...nullRow, id: "cnnull/common", pattern: "cn_null_pat", aroma: ["n1", "n2"] });
+  const BOOST = dish({ ...nullRow, id: "cnnullboost/common", pattern: "cn_null_boost", aroma: ["n3", "n4"], pop_home_CN: 0.5 });
+  // Real home rows here are not staples: 0.9 x 0.75 x 1.1 = 0.7425 < STAPLE_P.
+  const dishes = [CN_NULL, BOOST, ...STACK_HOME.slice(8, 12), ...STACK_NONHOME.slice(0, 8)];
+  const events = [ans(BOOST, "crave")];
+
+  it("it is never the easy yes, even with P(eaten) 0.819", () => {
+    expect(pEaten(CN_NULL, profileOf(events, catalogOf(dishes)))).toBeCloseTo(0.819, 9);
+    for (const seed of SEEDS) {
+      const easy = run({ seed, dishes, events }).cards.filter((c) => c.slot === "easy_yes").map((c) => c.version_id);
+      expect(easy, `seed ${seed}`).not.toContain(CN_NULL.version_id);
+    }
+  });
+});
+
+describe("staple mode keeps the family rule (review finding 8; AC-12-10 steps 6 and 7)", () => {
+  // One home staple S (CN, family fam_a, 0.9 x 0.95 = 0.855) and fillers of the same family from other countries.
+  // Back-to-back countries are allowed in staple mode (owner answer 7); back-to-back families are not.
+  const S = dish({ id: "cnstaple_a/common", country: "CN", family: "fam_a", pattern: "pat_s", carrier: "broth", main: "pork", aroma: ["s1", "s2"], format: "bowl_rice", pop_home_CN: 0.95 });
+  const FILLERS = ["SE", "NO", "FI"].map((country, i) =>
+    dish({ id: `filler${i}/common`, country, family: "fam_a", pattern: `pat_f${i}`, carrier: "dressed", main: "fish", aroma: [`f${i}a`, `f${i}b`], format: "plate_shared", pop_global: 0.9 }),
+  );
+  const dishes = [S, ...FILLERS, ...STACK_NONHOME.slice(0, 3)];
+  const inBatch = pile(STACK_NONHOME.slice(0, K.NOIMP_STREAK), "no_impression");
+
+  it("after the staples, no card has the family of the card before it", () => {
+    const catalog = catalogOf(dishes);
+    for (const seed of SEEDS) {
+      const out = ids(run({ seed, dishes, inBatch }));
+      expect(out[0], `seed ${seed}`).toBe(S.version_id);
+      for (let i = 1; i < out.length; i += 1) {
+        const a = catalog.get(out[i - 1]) as SyntheticDish;
+        const b = catalog.get(out[i]) as SyntheticDish;
+        expect(a.family, `seed ${seed}, positions ${i - 1} and ${i}`).not.toBe(b.family);
+      }
+    }
   });
 });

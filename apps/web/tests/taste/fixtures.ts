@@ -763,7 +763,18 @@ export const STACK_NEVER: readonly SyntheticDish[] = [
   STACK_VERSION_OTHER,
 ];
 
+/**
+ * Two ladder rows (review round 1, finding 7): chili_heat 0.50, above the heat answered by the stack users (0.20),
+ * so the onboarding ceiling slot has a real heat-ladder card. Every other STACK row sits at the base dims, which are
+ * never above the favourite's values on any ladder dim.
+ */
+export const STACK_LADDER: readonly SyntheticDish[] = [
+  dish({ ...FAV_ARGS, id: "nphot/common", country: "NP", family: "np_hot", pattern: "np_hot_pat", aroma: ["timur", "chili"], dims: { chili_heat: 0.5 } }),
+  dish({ ...FAV_ARGS, id: "khhot/common", country: "KH", family: "kh_hot", pattern: "kh_hot_pat", aroma: ["kroeung", "chili"], dims: { chili_heat: 0.5 } }),
+];
+
 export const STACK_DISHES: readonly SyntheticDish[] = [
+  ...STACK_LADDER,
   ...STACK_NONHOME,
   ...STACK_HOME,
   STACK_FAV,

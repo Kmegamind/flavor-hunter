@@ -143,6 +143,17 @@ describe("filters before scoring (AC-12-12)", () => {
     const p = applyAnswer(fresh(), answer(A1, a), catalog);
     expect(filterCandidate(A1, p, allEligible)).toEqual({ keep: false, reason: "answered" });
   });
+
+  // #243 review round 1 finding 3 (AC-12-12, rewritten 2026-12-24): the answered clause applies to new Swipe cards
+  // only; on Today the familiar slot may use Liked dishes (AC-12-16) and a Wouldn't order dish is only down-ranked.
+  it.each(["crave", "would_order", "wouldnt_order"] as const)(
+    "the answered clause is Swipe only: a dish answered %s is kept on Today and dropped on Swipe",
+    (a) => {
+      const p = applyAnswer(fresh(), answer(A1, a), catalog);
+      expect(filterCandidate(A1, p, { ...allEligible, surface: "today" })).toEqual({ keep: true });
+      expect(filterCandidate(A1, p, { ...allEligible, surface: "swipe" })).toEqual({ keep: false, reason: "answered" });
+    },
+  );
 });
 
 describe("salty block point: AC-12-14 worked example (chip on 0.80 -> ceiling 0.75 -> 0.90 kept, 0.95 blocked)", () => {
