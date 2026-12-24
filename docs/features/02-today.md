@@ -57,6 +57,8 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 - AC-02-33: Given a dish whose catalog `origin_kind` (11, AC-11-35) is `fusion`, `diaspora` or `modern`, then the card's place line adds one word after the place: "{flag} {place} · {subregion} · Fusion" (or "Diaspora", "Modern"); the screen reader reads "Origin: {place}, {kind}". Given `shared`, then the place line reads "Eaten across {place}, {place}…" with the `inspired_by` places (display names from the places table, AC-06-12) and names no single origin. Given `traditional` or no kind, then the place line is unchanged. No card names an inspired-by place as the dish's origin.
 - AC-02-34: Given a dish with a catalog `origin_blurb`, then that line is the card's one-line description, ahead of any AI or template description; given none, the card keeps its usual description. The blurb is catalog data, so it shows at once and never waits for AI.
 - AC-02-17: Given a "New for you" tag, then it appears only on dishes from a cuisine region the user has not eaten, loved, liked or set as home.
+- AC-02-37 (added 2026-12-21, owner decision): Given a dish card (Today card, Swipe card, detail sheet), then the meta line starts with the dish's heat as 0–3 small chili icons from the catalog `chili_heat`, with the cut points read from configuration (`display.heatGlyphCuts`, not code); level 0 shows nothing; a screen reader reads it as text ("Mild heat", "Medium heat", "Hot"). It shows an attribute of the dish and is not a control: it cannot be dragged, tapped or edited.
+- AC-02-38 (added 2026-12-21, owner decision): Given a dish card, then its picture is, in order: the dish's approved illustration (11, AC-11-40); else its `eat_format` icon (AC-11-42, DESIGN 4.6); else the food emoji; on a tile tinted softly by the dish's cuisine region (colour from data, never the whole card). On the Today card the tile spans the card width (DESIGN 4.6, 5.7), and the place mark stays with its place name in the origin line.
 
 **Why this**
 
@@ -74,12 +76,14 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 - AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to eat if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
 - AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, its Recently eaten row and button state are all reverted.
 - AC-02-25: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
+- AC-02-35 (added 2026-12-21, owner decision): Given a saved Eat this on a Today card, then the done state's checkmark draws on (about 300 ms; complete at once under Reduce Motion) and a line "Stamped · {place}" (stamp mark, place mark and display name from the places table, AC-06-12; region name per AC-06-11 when the dish has no place) shows under the card's actions for the rest of the local day, also after a reload; Undo (AC-02-24) removes it.
 
 **Overflow menu**
 
 - AC-02-26 (revised 2026-12-23): Given the user opens ⋯, then the menu offers: Not for me (destructive style), the shared reason chips Too spicy, Too sweet, Has something I don't eat, Not the version I know, then Save to Want to eat, Share, Report this reason. A reason chip records Wouldn't order with that chip (12, AC-12-05); each signal action shows a toast with Undo (04, 05).
 - AC-02-27 (revised 2026-12-23): Given "Not for me", then it is recorded as Wouldn't order with Don't show again (12, AC-12-05): the dish and its twins are excluded, the dish goes to the Not for me list (05), and the card is replaced by the next best eligible dish in the same segment (guarantee kept).
 - AC-02-28: Given "Share", then the system share sheet opens with the dish name, place and one-line description (no user data).
+- AC-02-36 (added 2026-12-21, revised 2026-12-24 to the shared scale): Given "Not for me" on a card (Wouldn't order + Don't show again, AC-02-27), then the replacement card shows "Replaced {old dish} · Undo", and Undo there restores the old dish and undoes the answer; given a shared reason chip (Too spicy, Too sweet, Has something I don't eat, Not the version I know), then the card shows "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"). Captions name the dish or the chip only. The line sits where the swap line is and stays until picks refresh or the user leaves Today.
 
 **Recipe**
 
@@ -94,11 +98,12 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 - AC-02-40: Given picks are built, then the six dishes fill the slots in 12 (AC-12-16): 1 home, 1 familiar, 2 best match, 2 explore, no two from the same family; then the same ranked set is split into 3 Cook at home and 3 Eat out by complexity (make time and difficulty within the hunger level; until practicality data exists, the documented proxy in AC-02-15) (AC-12-17).
 - AC-02-41: Given Today, then the only input asked before picks is the hunger level: there is no "Cook or eat out?" or "How much time do you have?" question.
 - AC-02-32: Given every gesture-free path, then all actions are reachable by button and keyboard, and every icon-only button has an accessible name.
+- ~~AC-02-39~~ Retired 2026-12-24 (owner): first-use tips are removed; the first-batch edge labels (AC-03-35) are the only first-run cue.
 
 ## Out of scope (v1)
 
 - Restaurant layer: distance, open status, price band, "Find a spot", location permission, "Turn on location", "Nothing open nearby", Eat out filters by price or travel time, Cheaper/Closer swaps (decisions.md; audit X1–X6).
-- Photos (emoji image tiles until real photos exist), a 9:16 share image.
+- Photos (dish-form icons, and owner-approved illustrations once AC-11-40 exists, until real photos exist), a 9:16 share image.
 - Group picks (10). Ingredient-based ("what's in my fridge") picks (US7, Could).
 
 ## Data dependencies
