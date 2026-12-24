@@ -391,7 +391,8 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
   the card button in the DOM (placed after it and positioned over the corner), never nested inside it, so the card
   keeps one button and the star is its own tab stop. A tap does exactly what an upward swipe does: for the pressed
   state the outline star switches to the filled star and the colours stay the same (white text on `--color-pea` is
-  4.45:1 in light, below the 4.5:1 text minimum, so the capsule never turns solid), then the card flies up.
+  4.45:1 in light, below the 4.5:1 text minimum, so the capsule never turns solid; owner decision 2026-12-24: fill the
+  star only, no new token), then the card flies up.
   A pointer down on the star never starts a drag or opens the detail sheet. The tile stays centred, so the corner is free
   at every card height; the star moves and rotates with the card.
 - **Next card peek** (S3, A11): the next card sits behind, `scale(0.95)` and 12 px lower, no shadow, no rotation. When the
@@ -411,7 +412,8 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
   on each edge: top "Crave"
   (`--color-pea-text`), right "Would order" (`--color-matcha-text`), bottom "No impression" (`--color-label-secondary`),
   left "Wouldn't order" (`--color-chili-text`). Caption-2, weight 400, no fill, no icon; left and right run vertically
-  (`writing-mode: vertical-rl`, and both the left and the right label turned 180°, so both read from bottom to top). "Faint" comes from the
+  (`writing-mode: vertical-rl`, and both the left and the right label turned 180°, so both read from bottom to top; accepted by the owner 2026-12-24, to be checked in the first usability test,
+  `docs/known-issues.md`). "Faint" comes from the
   small size and regular weight, not from lowered opacity, so every label keeps its 4.5:1 pair on `--color-surface`.
   The top label sits between the card's leading edge and the star, centred in the free width. They are `aria-hidden`
   (the buttons carry the same names) and move with the card. They are not drawn in any later batch; there is no tip
@@ -435,8 +437,9 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
 Custom list screen at the end of every batch (AC-03-33, AC-03-34), before anything is applied. It is part of the Swipe
 tab (no URL of its own; it resumes like the batch, AC-03-05).
 
-- **Bars.** Inline navigation title "Swipe", no bar buttons (Undo is hidden: the recap itself is the correction).
-  Tab bar hidden; a bottom action bar (5.1) holds the only button, Prominent "Done" (AC-03-17).
+- **Bars.** Inline navigation title "Swipe", no bar buttons (Undo is hidden: moving a dish between piles is the correction).
+  Tab bar hidden: the recap is a focused step that ends with Done; a bottom action bar (5.1) holds the only button,
+  Prominent "Done" (AC-03-17). Both approved by the owner 2026-12-24.
 - **Piles.** Four inset grouped sections in a fixed order, 32 apart: ★ Crave, ♥ Would order, × Wouldn't order, No impression.
   Each section header is the pile's label only: icon (1em) + label in headline `--color-label`, padding 0 4 8. Icon
   colours: star `--color-pea-text`, heart `--color-matcha-text`, xmark `--color-chili-text`, minus `--color-label-secondary`.
@@ -444,9 +447,8 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
 - **Dish row.** Grouped list row (5.4) with `tile-sm`, name (body), subtitle "{flag} {place}" (footnote secondary).
   Trailing, in the ♥ Would order pile: an outline star button (44 target, icon 20 `--color-pea-text`, name
   "Move {dish} to Crave"); in the ★ Crave pile: the filled star (same size, name "Move {dish} to Would order",
-  `aria-pressed="true"`). A tap on the star moves the dish between those two piles (AC-03-33). No other trailing control.
-  Pending the owner: AC-03-33 defines only ★ on a Would order dish → Crave; whether the filled star in the Crave pile
-  moves a dish back to Would order (or is display only) is open (`spec.md` of #255).
+  `aria-pressed="true"`). A tap on the star moves the dish between those two piles, the same toggle as the star on the
+  card (AC-03-33; owner decision 2026-12-24). No other trailing control.
 - **Empty pile.** The header stays; the group is a drop zone 44 high with a 1 px dashed `--color-separator` border and
   `--radius-card`, no text, `aria-hidden`. Piles are never hidden, so every pile is always a drop target.
 - **Reason chips** (AC-03-34): inside each row of the × Wouldn't order pile, under the subtitle (gap 8), aligned with the
@@ -458,9 +460,8 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
 - **Moving by drag** (AC-03-33): press and hold a row for 300 ms with touch (or press and move 8 px with a mouse) to
   lift it: the row gets `--shadow-float` on `--color-surface` and follows the pointer vertically; the pile under the
   pointer shows a 2 px `--color-tint` outline around its group. Dropping puts the dish at the top of that pile and
-  replaces its answer; chips that do not belong to the new pile are cleared (pending the owner: whether chips are
-  cleared or kept on a move is open, `spec.md` of #255). Dropping outside any pile, or Escape,
-  returns it. The page scrolls when the lifted row nears the top or bottom edge.
+  replaces its answer; chips that do not apply to the new pile are cleared and chips that still apply are kept
+  (AC-03-33; owner decision 2026-12-24). Dropping outside any pile, or Escape, returns it. The page scrolls when the lifted row nears the top or bottom edge.
 - **Moving without drag** (keyboard, screen readers and anyone who prefers taps): a tap, Enter or Space on the row
   (outside its star and chips) opens a menu (5.10) anchored to the row with the three other piles as items, each with
   its icon and label ("★ Crave", "♥ Would order", "× Wouldn't order", "No impression"). Choosing one moves the dish as a
@@ -701,7 +702,7 @@ Large title "My Taste"; trailing bar button Settings (gear, "Settings"). Order:
 | Order | Section | Spec | AC / ref |
 |---|---|---|---|
 | 1 | Identity card | `--color-tint` card, `--radius-card`, padding 20, text `--color-on-tint`. Level capsule (height 24, `--color-mango` / `--color-on-mango`, caption-1 600) "Level 4 · Wanderer"; name title-1 (gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint` text on `on-tint` at 16 % mix, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}"; progress bar (track `on-tint` at 24 % mix, fill Mango) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
-| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, diet · allergies · ingredients the user doesn't eat · spice level in words ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; pending the owner: this order follows AC-05-29, while AC-05-13's example puts heat first), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-12-19, AC-12-20 |
+| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-12-19, AC-12-20 |
 | 3 | My dishes | Prominent header "My dishes". Group of 3 rows: Liked (heart, `--color-matcha-text`), Want to eat (bookmark, `--color-tint`), Not for me (xmark, `--color-chili-text`); trailing count (body secondary) + chevron → List screen. No No impression row. | AC-05-17 · [ledger](design/reference/light/mytaste-ledger-open.png) (content only) |
 | 4 | Food passport | Prominent header with trailing "See all" (when > 8 stamps); stamp grid of the latest 8, then at most one row of empty slots; empty: footnote "Tap Eat this on a pick to collect your first stamp." + one empty row | AC-06-07, AC-06-08 · [passport](design/reference/light/mytaste-passport.png) |
 
