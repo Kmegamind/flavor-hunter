@@ -368,8 +368,12 @@ describe("shared answer scale (#247)", () => {
     // cannot hit the undone_at check by accident.
     it("R7: the reasons and chip checks are named explicitly; user_signals_check is still the undone check", async () => {
       const { rows } = await db.query<{ conname: string; rel: string; def: string }>(
-        `select conname, conrelid::regclass::text as rel, pg_get_constraintdef(oid) as def from pg_constraint
-          where conname = any ($1::text[]) and contype = 'c' order by conname`,
+        // regclass::text drops the schema when it is on the search path, so build the qualified name from the catalog
+        `select c.conname, n.nspname || '.' || t.relname as rel, pg_get_constraintdef(c.oid) as def
+           from pg_constraint c
+           join pg_class t on t.oid = c.conrelid
+           join pg_namespace n on n.oid = t.relnamespace
+          where c.conname = any ($1::text[]) and c.contype = 'c' order by c.conname`,
         [["swipe_actions_reasons_check", "user_signals_chip_check", "user_signals_check"]],
       );
       expect(rows.map((r) => [r.conname, r.rel])).toEqual([
