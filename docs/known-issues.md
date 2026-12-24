@@ -85,6 +85,35 @@ Problems noticed but out of scope for the change that found them. Each becomes a
 | 2026-12-20 | A recipe change that names no ingredient is not refused up front; the re-check of the changed recipe still blocks any violation (PR #203, #102). | `apps/web/src/server/ai/recipe/` | Accept. |
 | 2026-12-20 | List actions: the toast clamps to 2 lines and cuts the AC-05-21 copy at 390 px; Undo from the Today card menu logs `card_signal_undone`, not `not_for_me_undone` (PR #203, #103). | `apps/web/src/features/ledger/`, `apps/web/src/features/card-menu/` | Let the toast wrap; align the event. |
 
+## Catalog data issues from the taste-model review (2026-12-23)
+
+Found in the owner's live taste-model test and the label audit. Fix routes: **relabel run** (the one full run, 11),
+**version split** (version rows), **missing-dish add**, **popularity pull**, **availability later**.
+
+| ID | Issue | Fix route |
+|---|---|---|
+| A1 | One `/ref` row per concept; the reference version is not always the common one (paella). | version split |
+| A2 | `eat_out_us` is empty, so eat-out availability is unknown. | availability later |
+| A3 | `make_time_min` and `home_make_difficulty` are empty, so the cook / eat-out split uses a proxy. | relabel run |
+| A4 | No popularity field per dish or place. | popularity pull |
+| A5 | Everyday dishes missing (e.g. guo bao rou, plain egg fried rice). | missing-dish add |
+| A6 | The Wikidata sitelink proxy covers about half of mains and ranks fame, not everyday eating. | popularity pull |
+| A7 | Salty is compressed (most mains 0.5–0.6). | relabel run (contained: ceiling-only, low confidence) |
+| A8 | Sweet is inflated in savoury mains. | relabel run |
+| A9 | No main ingredient, numbing, funk type, carrier or eaten-with fields. | relabel run |
+| A10 | Viscosity does not mark thick sauces. | relabel run |
+| A11 | Salty follows meat, not seasoning. | relabel run |
+| A12 | One country batch sits lower on salty and umami than its neighbours. | relabel run |
+| A13 | Side pickles and lime counted in the dish's sour. | relabel run |
+| A14 | Fried dishes lose crispness once sauced. | relabel run |
+| A15 | Crusts push hardness up (paella, Peking duck). | relabel run |
+| A16 | Absent dims floored at 0.05–0.15. | relabel run |
+| A17 | Umami squeezed into 0.55–0.65. | relabel run |
+| A18 | `drives` tags disagree with values. | relabel run |
+| A19 | Sushi serving temperature wrong. | relabel run |
+| A20 | Sweet and sour tenderloin is missing; answers for it sit on a different Cantonese dish. | missing-dish add |
+| G1 | 40 diner-assembled mains (hot pot, mala xiang guo) are not servable. | relabel run (servable, main ingredient `varies`) |
+
 ## Resolved
 
 Kept for the record: what was fixed, and by which PR.

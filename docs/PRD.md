@@ -43,10 +43,11 @@ each explained in plain words, and always including a taste of home.
 Three jobs, one per tab:
 - **Today (primary):** turn "I'm hungry and can't decide" into one confident choice.
 - **Swipe (secondary):** build taste confidence when not hungry, so picks improve without feeling like a survey.
-- **My Taste (supporting):** show people why the app knows them, let them correct it, and keep a Passport of what they ate.
+- **My Taste (supporting):** show people why the app knows them (a taste profile of dish-named tags), let them correct it (My dishes lists), and keep a Passport of what they ate.
 
 Two capabilities make this work: a **taste model per user** (initialised from a few onboarding answers, updated from feedback)
 and a **curated dish library** with flavour, texture and dietary data for dishes from many cuisines.
+The model learns from one shared answer scale on every surface: Crave, Would order, Wouldn't order, No impression ([`features/12-taste-model.md`](features/12-taste-model.md)).
 
 ## 4. Goals, non-goals, anti-goals
 
@@ -72,11 +73,11 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 
 | # | Feature | v1 | PRD |
 |---|---|---|---|
-| 01 | Onboarding: home, three favourite dishes, no-gos, heat | Build | [`features/01-onboarding.md`](features/01-onboarding.md) |
-| 02 | Today: hunger level, Cook at home / Eat out (3 + 3), Taste of home guarantee, "Why this", swaps, Eat this | Build (restaurant layer deferred) | [`features/02-today.md`](features/02-today.md) |
+| 01 | Onboarding: home (country), three favourite dishes, no-gos, heat, 10-card stack | Build | [`features/01-onboarding.md`](features/01-onboarding.md) |
+| 02 | Today: hunger level, 1 home + 1 familiar + 2 best match + 2 explore split Cook at home / Eat out (3 + 3), Taste of home guarantee, "Why this", swaps, Eat this | Build (restaurant layer deferred) | [`features/02-today.md`](features/02-today.md) |
 | 03 | Swipe: Crave / Would order / Wouldn't order / No impression, card stack, batch recap, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
 | 04 | Feedback and learning: "How was it?", Loved / Fine / Not for me, reason chips | Build | [`features/04-feedback.md`](features/04-feedback.md) |
-| 05 | My Taste: identity card and level, tolerance bands, ledger with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
+| 05 | My Taste: identity card and level, taste profile tags and food rules, My dishes lists with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
 | 06 | Passport: stamps from Eat this, counted by place (country or territory) | Build | [`features/06-passport.md`](features/06-passport.md) |
 | 07 | Dietary rules and safety | Build (must) | [`features/07-dietary-safety.md`](features/07-dietary-safety.md) |
 | 08 | AI dish lookup, recipes and explanations (server-side) | Build | [`features/08-ai.md`](features/08-ai.md) |
@@ -85,7 +86,7 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 | 11 | Data and model (internal) | Build | [`features/11-data-model.md`](features/11-data-model.md) |
 | 12 | Taste model (internal): answer scale, familiarity, scoring, Today slots, tags | Build | [`features/12-taste-model.md`](features/12-taste-model.md) |
 
-Main flow for v1: **sign up → onboarding → Today → Eat this → Swipe 10 cards → Picks Refreshed → My Taste / Passport.**
+Main flow for v1: **sign up → onboarding (ends with a 10-card stack) → Today → Eat this → Swipe batch → recap → Picks Refreshed → My Taste / Passport.**
 
 ## 6. Product rules (apply to every feature)
 
@@ -131,7 +132,7 @@ Success for v1 is **the owner's judgement after using it with friends**. These e
 | M2 | Share of Today sessions that end in Eat this | Is the core loop working? |
 | M3 | Taste of home pick chosen vs other picks | Is the guarantee used? |
 | M4 | Swap use per session | Was the first pick close but not right? |
-| M5 | Swipe batch completion (reaching card 10) | Will people teach the app? (untested hypothesis H6) |
+| M5 | Swipe batch completion (reaching the recap) | Will people teach the app? (untested hypothesis H6) |
 | M6 | Today acceptance before vs after the first completed batch | Does Swipe improve picks? |
 | M7 | Feedback response rate and reason-chip use | Is the learning signal flowing? |
 | M8 | Not for me undo rate | Is Nope too easy to trigger? |
