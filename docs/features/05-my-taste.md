@@ -64,8 +64,8 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 
 **Taste profile (added 2026-12-23)**
 
-- AC-05-28: Given My Taste, then a "Taste profile" section shows up to `TAG_MAX_SHOWN` (5) tags chosen by the rules in 12 (AC-12-19: ≥ 3 positive dishes, positive share ≥ 0.75, ties to the newest ★ then the most specific tag), each named after the food (never the person) with 2–3 example dishes the user answered, Crave first. Given no tag qualifies, then it lists the user's starting dishes instead. Each tag has a "Not right" action that hides it (AC-12-20) with Undo.
-- AC-05-29: Given the Taste profile, then a "Food rules" part sits under the tags: diet, allergies, ingredients the user doesn't eat, and spice level in words; it opens My rules (AC-05-13, AC-05-14). Nothing shows a layer-1 dimension, score, band or sweet spot.
+- AC-05-28 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given My Taste, then a "Taste profile" section shows up to `TAG_MAX_SHOWN` (5) tags chosen by the rules in 12 (AC-12-19 and Appendix A: ≥ 3 positive dishes, positive share ≥ 0.75, ranked by evidence (Crave 3, Would order 1), then the newest ★, then the most specific tag), each named after the food (never the person) with `TAG_EXAMPLES_MIN`–`TAG_EXAMPLES_MAX` (2–3) example dishes the user answered, Crave first. Given no tag qualifies, then it lists the user's starting dishes instead. Each tag has a "Not right" action that hides it (AC-12-20) with Undo.
+- AC-05-29 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given the Taste profile, then a "Food rules" part sits under the tags: diet, allergies, ingredients the user doesn't eat (the skip terms, including those picked through "Has something I don't eat", which are the same list as the profile's `avoid_ingredients`, 12, AC-12-05), and spice level in words; it opens My rules (AC-05-13, AC-05-14). Nothing shows a layer-1 dimension, score, band or sweet spot.
 - AC-05-30: Given the Not for me list, then it holds only dishes answered with Don't show again (03, 02); a plain Wouldn't order answer never adds a dish to it. Moving a dish between any two lists replaces its answer (AC-12-08).
 
 - AC-05-23: Given the Settings button, then a pushed Settings screen shows Name (editable), Account (09), Start over and Delete account (09).
@@ -105,5 +105,5 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 
 1. ~~Ledger lists (Q2)~~, ~~tolerance bands (Q5)~~ and ~~identity tags (Q7)~~: decided 2026-12-23 (decisions.md: My dishes lists; no layer-1 display; taste-profile tags from fixed naming rules, no AI call).
 4. **Eat this on Want to eat rows** (Q18, PRD open question 2). *Default: yes.*
-5. **My rules vs PRD §6.3** (Q25): heat and numbing are editable in My rules, while PRD §6.3 says users steer only with food. *Default: rules are settings that filter, not edits of the learned profile; changing heat re-seeds the heat band as "Still learning". PRD wording to be clarified.*
+5. ~~My rules vs PRD §6.3 (Q25)~~: retired 2026-12-24 (owner, spec-gap sweep): the heat setting is a hard user rule (07, AC-07-25); the learned ceiling applies inside it and a Crave never lifts the user's own setting (12, AC-12-28). There is no heat band to re-seed.
 6. ~~Which 6 dimensions show by default~~: moot, no dimensions are shown (2026-12-23).

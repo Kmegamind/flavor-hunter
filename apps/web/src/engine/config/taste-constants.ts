@@ -8,7 +8,7 @@
 import { FLAVOUR_DIMENSIONS, type FlavourDimension } from "../types";
 
 /** Version of the taste rules and constants below; stored with every pick (`engine_version`, AC-11-23). */
-export const TASTE_ENGINE_VERSION = "taste-2026-12-24.1";
+export const TASTE_ENGINE_VERSION = "taste-2026-12-24.2";
 
 const SLOT_WEIGHT_TABLE = Object.freeze({
   pattern_carrier: 1.0,
@@ -62,6 +62,23 @@ export const TASTE_CONSTANTS = Object.freeze({
   TAG_MIN_EVIDENCE: 3,
   TAG_MAX_SHOWN: 5,
   TAG_POS_SHARE: 0.75,
+  LADDER_STEP: 0.15,
+  SURPRISE_P_MIN: 0.1,
+  ONBOARDING_REPLACEMENTS_MAX: 3,
+  HOME_REGION_FALLBACK_MIN: 3,
+  AROMA_SOURCES_MAX: 2,
+  AROMA_SOURCE_MIN: 0.3,
+  TAG_EVIDENCE_CRAVE: 3,
+  TAG_EVIDENCE_LIKE: 1,
+  TAG_EXAMPLE_MAX_TAGS: 2,
+  TAG_MAIN_PREFIX_MIN: 3,
+  TAG_MAIN_CRAVE_MIN: 3,
+  TAG_MAIN_PATTERNS_MIN: 2,
+  TAG_EXAMPLES_MIN: 2,
+  TAG_EXAMPLES_MAX: 3,
+  TAG_WOK_HEI_ROASTED_MIN: 0.4,
+  TAG_SOURCE_MIN: 0.5,
+  TAG_SOURCE_SPAN_MIN: 2,
 });
 
 export type TasteConstantName = keyof typeof TASTE_CONSTANTS;
@@ -78,6 +95,8 @@ export const PROVISIONAL_CONSTANTS: readonly TasteConstantName[] = Object.freeze
   "NONHOME_COVERAGE_MIN",
   "GATED_UNLOCK",
   "TAG_POS_SHARE",
+  "LADDER_STEP",
+  "SURPRISE_P_MIN",
 ] as const);
 
 /**
