@@ -72,6 +72,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 - AC-05-24: Given the user taps the My Taste tab while it has a dot badge (after Picks Refreshed or a new stamp), then the badge clears.
 - AC-05-25: Given My Taste fails to load, then an error message with Try again shows; cached data, if any, is shown read-only with "Couldn't refresh".
 - AC-05-26: Given dark mode, then the identity card and every section use semantic colours (no fixed light colours; audit B6).
+- ~~AC-05-27~~ Retired 2026-12-24 (owner): first-use tips are removed (labels-only rule); the comfort zone it pointed at is retired too.
 
 ## Out of scope (v1)
 

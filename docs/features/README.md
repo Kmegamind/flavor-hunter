@@ -11,16 +11,16 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 | # | Feature | v1 status | User stories | Acceptance criteria |
 |---|---|---|---:|---:|
 | 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home (country), top 3 dishes, no-gos, heat, 10-card stack, reveal | Build | 6 | 25 |
-| 02 | [Today](02-today.md): hunger level, 6 slots split Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 36 |
+| 02 | [Today](02-today.md): hunger level, 6 slots split Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 40 (+ 1 retired) |
 | 03 | [Swipe](03-swipe.md): Crave / Would order / Wouldn't order / No impression, card stack, recap, Picks Refreshed | Build | 7 | 30 (+ 2 retired) |
 | 04 | [Feedback](04-feedback.md): "How was it?" on the shared scale (Crave / Would order / Wouldn't order), reason chips, card feedback | Build | 4 | 13 (+ 3 retired) |
-| 05 | [My Taste](05-my-taste.md): identity card, level, taste profile tags, food rules, My dishes lists with undo, settings | Build | 6 | 20 (+ 9 retired) |
-| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
+| 05 | [My Taste](05-my-taste.md): identity card, level, taste profile tags, food rules, My dishes lists with undo, settings | Build | 6 | 20 (+ 10 retired) |
+| 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 18 |
 | 07 | [Dietary rules and safety](07-dietary-safety.md): 13 rules, unknown hidden, heat, numbing, skips | Build (must) | 5 | 24 |
 | 08 | [AI features](08-ai.md): dish lookup, Why this, recipes, card back with My version, enrichment (server-side) | Build | 5 | 26 |
 | 09 | [Account and privacy](09-account-privacy.md): email + Google sign-in, Start over, delete account | Build | 5 | 17 |
 | 10 | [Group recommendations](10-group.md) | Specify only (next round) | 5 | 17 |
-| 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool, frozen taste-model field list | Build | 5 | 44 |
+| 11 | [Data and model](11-data-model.md): pipeline, quality gates, dietary completeness, 17-dim validation, model comparison, rating tool, frozen taste-model field list | Build | 5 | 46 (+ 1 retired) |
 | 12 | [Taste model](12-taste-model.md): answer scale, profile state, familiarity, card stack, scoring, Today slots, tags, constants | Build | 4 | 21 |
 
 Counts are maintained by hand; recount when a file changes.
