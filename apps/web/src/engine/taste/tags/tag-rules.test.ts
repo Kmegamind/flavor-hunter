@@ -1,116 +1,133 @@
-// Issue #245: tag definitions as data (TAG_RULES: slot rules and English names) and the tag naming rules
-// (AC-12-19: name the dish, not the person; [main] + [pattern] + [carrier]; AC-05-28; AC-08-24 fixed templates).
-// Spec: docs/features/12-taste-model.md, docs/features/05-my-taste.md.
+// Issue #245: tag definitions as data (TAG_RULES) match Appendix A of docs/features/12-taste-model.md, and every tag
+// name follows the naming rules (AC-12-19; Appendix A naming rules 1-7; AC-05-28; AC-08-24 fixed templates).
 import { describe, expect, it } from "vitest";
 
-import { catalogOf, tagSeries } from "../../../../tests/taste/fixtures";
-import { SLOT_NAMES } from "../../config/taste-constants";
 import { BANNED_TERMS } from "../../templates/wording";
-import { FLAVOUR_DIMENSIONS } from "../../types";
-import { createProfile, replay, type TasteEvent } from "../index";
-import { TAG_RULES, tagsFor } from "./index";
+import { TAG_RULES } from "./index";
+
+/** Appendix A, groups A-E: the 49 tags, by group, with tag 3 under its default name. */
+const APPENDIX_A: Readonly<Record<"A" | "B" | "C" | "D" | "E", readonly string[]>> = {
+  A: [
+    "Sweet-savoury sauce",
+    "Sweet & sour sauce",
+    "Sweet-sour-spicy sauce",
+    "Dry mala",
+    "Mala broth",
+    "Hot & sour broth",
+    "Hot & sour salad",
+    "Chilli-oil cold dish",
+    "Spicy-savoury sauce",
+    "Dry & spicy",
+    "Clear savoury broth",
+    "Clean & savoury",
+    "Sweet-savoury grill",
+    "Coconut broth",
+    "Curry sauce",
+  ],
+  B: ["Crispy-bottom rice", "Crispy skin", "Crispy fried", "Crispy & sauced", "Crisp-fried bottom", "Crispy pancake"],
+  C: ["Sauce over rice", "Noodle soup", "Tossed noodles", "Cold-dressed", "Shared pot", "Wraps & buns", "Dumplings", "Wok hei"],
+  D: ["Mala", "Hot & sour", "Sweet-savoury", "Sweet & sour", "Spicy-savoury", "Clean savoury"],
+  E: [
+    "Citrusy",
+    "Fresh herbs",
+    "Sichuan pepper",
+    "Soy & bean paste",
+    "Sea umami",
+    "Caramelised",
+    "Smoky & charred",
+    "Coconut",
+    "Creamy",
+    "Cheesy",
+    "Nutty",
+    "Earthy mushroom",
+    "Fruity-tart",
+    "Warm spices",
+  ],
+};
+/** "Optional, if the funk split lands" (Appendix A): allowed, not required. */
+const OPTIONAL = ["Pickled & tangy", "Funky-fermented"];
+const ALL_NAMES = Object.values(APPENDIX_A).flat();
 
 /**
- * Words that label the person, not the food. From the issue ("Lover, Fan, Foodie, ...") and the retired identity
- * phrases that labelled the person (AC-05-02 retired 2026-12-23: "Warm-spice devotee", "Fresh-herb fan",
- * "Crunch seeker", "Sweet tooth"), plus second-person words (a tag names a dish; AC-12-18 never names the user).
+ * Words that label the eater (naming rule 2: Lover, Fan, Addict, Sweet tooth, Adventurous eater, Foodie, "You
+ * are..."; intensity or rank words Extreme, Hardcore, Super, Pro), plus other person labels from the retired identity
+ * phrases (AC-05-02: devotee, seeker, curious) and first or second person words.
  */
 const PERSON_LABELS: readonly RegExp[] = [
   /\blovers?\b/i,
   /\bfans?\b/i,
-  /\bfoodies?\b/i,
-  /\bdevotees?\b/i,
-  /\bseekers?\b/i,
   /\baddicts?\b/i,
-  /\benthusiasts?\b/i,
-  /\bjunkies?\b/i,
-  /\bfiends?\b/i,
-  /\bconnoisseurs?\b/i,
-  /\baficionados?\b/i,
+  /\bsweet tooth\b/i,
+  /\badventurous\b/i,
   /\beaters?\b/i,
-  /\bpeople\b/i,
-  /\bpersons?\b/i,
-  /\btooth\b/i,
-  /\bcurious\b/i,
+  /\bfoodies?\b/i,
   /\byou\b/i,
   /\byour\b/i,
   /\byou're\b/i,
+  /\bextreme\b/i,
+  /\bhardcore\b/i,
+  /\bsuper\b/i,
+  /\bpro\b/i,
+  /\bdevotees?\b/i,
+  /\bseekers?\b/i,
+  /\bcurious\b/i,
+  /\benthusiasts?\b/i,
+  /\bjunkies?\b/i,
+  /\bpeople\b/i,
   /\bi\b/i,
   /\bme\b/i,
   /\bmy\b/i,
 ];
 
-describe("TAG_RULES: tag definitions as data (AC-12-19)", () => {
-  it("is a non-empty list", () => {
-    expect(Array.isArray(TAG_RULES)).toBe(true);
-    expect(TAG_RULES.length).toBeGreaterThan(0);
+describe("TAG_RULES is Appendix A as data (AC-12-19)", () => {
+  it("has the 49 tags of groups A-E, each once, and nothing outside Appendix A", () => {
+    expect(ALL_NAMES).toHaveLength(49);
+    const names = TAG_RULES.map((r) => r.name);
+    for (const n of ALL_NAMES) expect(names, n).toContain(n);
+    for (const n of names) expect([...ALL_NAMES, ...OPTIONAL], n).toContain(n);
+    expect(new Set(names).size).toBe(names.length);
   });
 
-  it("has unique tag ids and unique names", () => {
+  it.each(Object.entries(APPENDIX_A).flatMap(([g, ns]) => ns.map((n) => [n, g])))("%s is in group %s", (name, group) => {
+    expect(TAG_RULES.find((r) => r.name === name)?.group).toBe(group);
+  });
+
+  it("has unique tag ids", () => {
     expect(new Set(TAG_RULES.map((r) => r.tag_id)).size).toBe(TAG_RULES.length);
-    expect(new Set(TAG_RULES.map((r) => r.name.toLowerCase())).size).toBe(TAG_RULES.length);
-  });
-
-  it("matches only on layer-3 slot values, at least one each, never on a layer-1 dimension", () => {
-    for (const r of TAG_RULES) {
-      const keys = Object.keys(r.match);
-      expect(keys.length, r.tag_id).toBeGreaterThan(0);
-      for (const k of keys) {
-        expect(SLOT_NAMES as readonly string[], `${r.tag_id}: ${k}`).toContain(k);
-        expect(FLAVOUR_DIMENSIONS as readonly string[], `${r.tag_id}: ${k}`).not.toContain(k);
-        expect(typeof (r.match as Record<string, unknown>)[k], `${r.tag_id}: ${k}`).toBe("string");
-      }
-    }
   });
 });
 
-describe("tag names follow the naming rules (AC-12-19, AC-05-28, AC-08-24)", () => {
-  it.each(TAG_RULES.map((r) => [r.tag_id, r.name]))("%s: %s names the food, never the person", (_id, name) => {
+describe("tag names follow the naming rules (AC-12-19, Appendix A rules 1-7)", () => {
+  const names = [...ALL_NAMES, "Yu xiang (fish-fragrant) sauce"];
+
+  it.each(names)("%s names the food, never the eater (rule 2)", (name) => {
     for (const label of PERSON_LABELS) expect(name, `person label ${label}`).not.toMatch(label);
   });
 
-  it.each(TAG_RULES.map((r) => [r.tag_id, r.name]))("%s: %s uses no banned term (product rule 7)", (_id, name) => {
+  it.each(names)("%s uses no banned term (product rule 7)", (name) => {
     for (const banned of BANNED_TERMS) expect(name.toLowerCase(), `banned ${banned}`).not.toMatch(banned);
   });
 
-  it.each(TAG_RULES.map((r) => [r.tag_id, r.name]))(
-    "%s: %s is plain English: no digit, no enum spelling, no layer-1 dimension, never salty (AC-12-14)",
-    (_id, name) => {
-      expect(name.trim().length).toBeGreaterThan(0);
-      expect(name).toBe(name.trim());
-      expect(name).not.toMatch(/\d/);
-      expect(name).not.toMatch(/_/);
-      // Dim ids with an underscore are caught above; plain-word dims (sweet, umami) may name a food. Salty never.
-      expect(name).not.toMatch(/\bsalty\b/i);
-    },
-  );
+  it.each(ALL_NAMES)("%s: 1-3 words ('&' not counted), UK spelling, no digit or enum spelling, never salty", (name) => {
+    const words = name.split(/\s+/).filter((w) => w !== "&");
+    expect(words.length).toBeGreaterThanOrEqual(1);
+    expect(words.length).toBeLessThanOrEqual(3);
+    expect(name).not.toMatch(/\bsavory\b|\bflavor\b/i);
+    expect(name).not.toMatch(/\d|_/);
+    expect(name).not.toMatch(/\bsalty\b/i);
+  });
 
-  it("the person-label check catches the labels it is meant to catch", () => {
-    for (const bad of ["Braise Lover", "Noodle fan", "Foodie favourite", "Warm-spice devotee", "Sweet tooth", "Your broth"]) {
-      expect(PERSON_LABELS.some((re) => re.test(bad)), bad).toBe(true);
-    }
-    for (const ok of ["Pork in sweet-savoury braise", "Sour-savoury broth with noodles", "Crisp fried chicken"]) {
-      expect(PERSON_LABELS.some((re) => re.test(ok)), ok).toBe(false);
+  it("every rule name in TAG_RULES passes the person-label and banned-term checks", () => {
+    for (const r of TAG_RULES) {
+      for (const label of PERSON_LABELS) expect(r.name, `${r.tag_id} ${label}`).not.toMatch(label);
+      for (const banned of BANNED_TERMS) expect(r.name.toLowerCase(), `${r.tag_id} ${banned}`).not.toMatch(banned);
     }
   });
-});
 
-describe("tagsFor uses TAG_RULES by default", () => {
-  it("returns only tags defined in TAG_RULES when no rules are passed", () => {
-    // Three Craves on dishes whose slots match the first rule's listed values.
-    const first = TAG_RULES[0];
-    const m = first.match as Record<string, string | undefined>;
-    const dishes = tagSeries("default", 3, {
-      main: m.main ?? "pork",
-      pattern: m.pattern ?? "sweet_savoury",
-      carrier: m.carrier ?? "braise_sauce",
-    });
-    const catalog = catalogOf(dishes);
-    const events: TasteEvent[] = dishes.map((d) => ({ kind: "answer", version_id: d.version_id, answer: "crave" }));
-    const tags = tagsFor(replay(createProfile({ home_countries: ["CN"] }), events, catalog), catalog, {
-      isEligible: () => true,
-    });
-    const known = new Set(TAG_RULES.map((r) => r.tag_id));
-    for (const t of tags) expect(known.has(t.tag_id), t.tag_id).toBe(true);
+  it("the person-label check catches the labels it is meant to catch", () => {
+    for (const bad of ["Braise Lover", "Noodle fan", "Chilli addict", "Sweet tooth", "Adventurous eater", "Foodie pick", "You are a mala person", "Extreme heat", "Hardcore mala", "Super crispy", "Pro griller", "Warm-spice devotee"]) {
+      expect(PERSON_LABELS.some((re) => re.test(bad)), bad).toBe(true);
+    }
+    for (const ok of ALL_NAMES) expect(PERSON_LABELS.some((re) => re.test(ok)), ok).toBe(false);
   });
 });

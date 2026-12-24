@@ -1,0 +1,204 @@
+// Issue #245: the Appendix A tag list (TAG_RULES, the default rules) against the AC-12-19 rules for main prefixes,
+// standalone main tags, flavour-source tags, Wok hei, Yu xiang and parent hiding. Spec: docs/features/12-taste-model.md
+// (AC-12-19, Appendix A). Synthetic fixture only.
+//
+// A sample, not all 49 tags: the tests use only triggers whose v2.4 enum value is not in doubt (open question 6 of 12
+// leaves the mapping of "thick sauce", "dry / crisp", "sweet-savoury" and main labels open). Sampled: 3 (Yu xiang /
+// Sweet-sour-spicy sauce), 5 Mala broth, 6 Hot & sour broth, 11 Clear savoury broth, 14 Coconut broth, 16 Crispy-bottom
+// rice, 17 Crispy skin, 18 Crispy fried, 19 Crispy & sauced, 20 Crisp-fried bottom, 21 Crispy pancake, 23 Noodle soup,
+// 26 Shared pot, 28 Dumplings, 29 Wok hei, 30 Mala, 31 Hot & sour, 43 Coconut. Mapping used: pattern mala = mala,
+// sour-spicy = sour_spicy, clean-savoury = clean_savoury, sweet-sour-spicy = sweet_sour_spicy; carrier broth = broth,
+// thick sauce = thick_sauce; crisp elements by their enum names; E noodles with broth = noodle_soup; shared pot =
+// shared_pot; dumpling = dumpling_bun; S coconut = coconut, S roasted = roasted_smoky; main Fish = fish.
+//
+// Every scenario answers Crave on 3 or 4 dishes. Unless a test is about the main, the dishes have 3 different mains
+// (pork, beef, lamb_goat), so no main prefix applies, and patterns without a group-D tag (funky_savoury,
+// sour_savoury, rich_savoury) where the pattern is not the point.
+import { describe, expect, it } from "vitest";
+
+import { catalogOf, tagDish, type SyntheticDish, type TagSlots } from "../../../../tests/taste/fixtures";
+import { TASTE_CONSTANTS as K } from "../../config/taste-constants";
+import { createProfile, replay, type Answer, type TasteEvent } from "../index";
+import { tagsFor } from "./index";
+
+const MAINS = ["pork", "beef", "lamb_goat", "egg"];
+const FREE_PATTERNS = ["funky_savoury", "sour_savoury", "rich_savoury"];
+
+/** Dishes from slot lists; answers default to Crave. Returns the shown tag names under the default TAG_RULES. */
+function namesFor(slots: readonly TagSlots[], answers?: readonly Answer[]): string[] {
+  const dishes: SyntheticDish[] = slots.map((s, i) => tagDish(`ap-${i}`, s));
+  const catalog = catalogOf(dishes);
+  const events: TasteEvent[] = dishes.map((d, i) => ({ kind: "answer", version_id: d.version_id, answer: answers?.[i] ?? "crave" }));
+  const p = replay(createProfile({ home_countries: ["CN"] }), events, catalog);
+  return tagsFor(p, catalog, { isEligible: () => true }).map((t) => t.name);
+}
+
+/** n dishes sharing `common`, with different mains (no prefix) unless `common` sets one. */
+function many(n: number, common: Partial<TagSlots>, vary: (i: number) => Partial<TagSlots> = () => ({})): TagSlots[] {
+  return Array.from({ length: n }, (_, i) => ({
+    main: MAINS[i % MAINS.length],
+    pattern: FREE_PATTERNS[i % FREE_PATTERNS.length],
+    carrier: "plain",
+    ...common,
+    ...vary(i),
+  }));
+}
+
+describe("preconditions: constants the scenarios are built on", () => {
+  it("TAG_MAIN_PREFIX_MIN 3, TAG_MAIN_CRAVE_MIN 3, TAG_MAIN_PATTERNS_MIN 2, TAG_SOURCE_MIN 0.5, TAG_SOURCE_SPAN_MIN 2, TAG_WOK_HEI_ROASTED_MIN 0.4", () => {
+    expect([K.TAG_MAIN_PREFIX_MIN, K.TAG_MAIN_CRAVE_MIN, K.TAG_MAIN_PATTERNS_MIN]).toEqual([3, 3, 2]);
+    expect([K.TAG_SOURCE_MIN, K.TAG_SOURCE_SPAN_MIN, K.TAG_WOK_HEI_ROASTED_MIN]).toEqual([0.5, 2, 0.4]);
+    expect(K.TAG_MIN_EVIDENCE).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("group A: pattern x carrier tags (sample)", () => {
+  it.each([
+    ["Mala broth", "mala", "broth"],
+    ["Hot & sour broth", "sour_spicy", "broth"],
+    ["Clear savoury broth", "clean_savoury", "broth"],
+  ])("%s from 3 Craves with pattern %s and carrier %s", (name, pattern, carrier) => {
+    expect(namesFor(many(3, { pattern, carrier }))).toContain(name);
+  });
+
+  it("Coconut broth: broth with coconut >= TAG_SOURCE_MIN, across patterns", () => {
+    expect(namesFor(many(3, { carrier: "broth", sources: { coconut: 0.6 } }))).toContain("Coconut broth");
+  });
+});
+
+describe("group B: crispy element (sample)", () => {
+  it.each([
+    ["Crispy-bottom rice", "rice_crust"],
+    ["Crispy skin", "crisp_skin"],
+    ["Crisp-fried bottom", "pan_fried_base"],
+    ["Crispy pancake", "crisp_flatbread"],
+  ])("%s from 3 Craves with crisp element %s", (name, crisp) => {
+    expect(namesFor(many(3, { crisp, carrier: "plain" }))).toContain(name);
+  });
+
+  it("Crispy fried: fried coating on a carrier other than thick sauce; not Crispy & sauced", () => {
+    const names = namesFor(many(3, { crisp: "fried_coating", carrier: "fried_dry" }));
+    expect(names).toContain("Crispy fried");
+    expect(names).not.toContain("Crispy & sauced");
+  });
+
+  it("Crispy & sauced: a crisp element with thick sauce; not Crispy fried", () => {
+    const names = namesFor(many(3, { crisp: "fried_coating", carrier: "thick_sauce" }));
+    expect(names).toContain("Crispy & sauced");
+    expect(names).not.toContain("Crispy fried");
+  });
+});
+
+describe("group C: carrier and format (sample)", () => {
+  it("Noodle soup: broth eaten as noodle soup", () => {
+    expect(namesFor(many(3, { carrier: "broth", format: "noodle_soup" }))).toContain("Noodle soup");
+  });
+  it("Shared pot: eat format shared_pot", () => {
+    expect(namesFor(many(3, { format: "shared_pot" }))).toContain("Shared pot");
+  });
+  it("Dumplings: eat format dumpling_bun", () => {
+    expect(namesFor(many(3, { format: "dumpling_bun" }))).toContain("Dumplings");
+  });
+  it("Wok hei: dry stir-fry with roasted_smoky exactly TAG_WOK_HEI_ROASTED_MIN shows", () => {
+    expect(namesFor(many(3, { carrier: "dry_stirfry", sources: { roasted_smoky: K.TAG_WOK_HEI_ROASTED_MIN } }))).toContain("Wok hei");
+  });
+  it("Wok hei: roasted_smoky below TAG_WOK_HEI_ROASTED_MIN (0.35) does not", () => {
+    expect(namesFor(many(3, { carrier: "dry_stirfry", sources: { roasted_smoky: K.TAG_WOK_HEI_ROASTED_MIN - 0.05 } }))).not.toContain("Wok hei");
+  });
+});
+
+describe("parent tags hide behind a child that covers all their evidence (AC-12-19)", () => {
+  it("3 mala broth Craves: Mala broth shows, its parent Mala (D) does not", () => {
+    const names = namesFor(many(3, { pattern: "mala", carrier: "broth" }));
+    expect(names).toContain("Mala broth");
+    expect(names).not.toContain("Mala");
+  });
+  it("a 4th mala Crave on another carrier: Mala shows as well", () => {
+    const names = namesFor(many(4, { pattern: "mala", carrier: "broth" }, (i) => (i === 3 ? { carrier: "dry_stirfry" } : {})));
+    expect(names).toContain("Mala broth");
+    expect(names).toContain("Mala");
+  });
+  it("3 hot & sour broth Craves: Hot & sour (D) hides behind Hot & sour broth", () => {
+    expect(namesFor(many(3, { pattern: "sour_spicy", carrier: "broth" }))).not.toContain("Hot & sour");
+  });
+  it("Coconut (E) hides behind Coconut broth when every coconut dish is a broth", () => {
+    expect(namesFor(many(3, { carrier: "broth", sources: { coconut: 0.6 } }))).not.toContain("Coconut");
+  });
+});
+
+describe("flavour-source tags (group E): S >= TAG_SOURCE_MIN and a span of patterns or carriers (AC-12-19)", () => {
+  it("Coconut shows: coconut 0.6 on thick sauce over 3 patterns", () => {
+    expect(namesFor(many(3, { carrier: "thick_sauce", sources: { coconut: 0.6 } }))).toContain("Coconut");
+  });
+  it("Coconut shows: one pattern (funky_savoury) over 3 carriers", () => {
+    const carriers = ["thick_sauce", "light_sauce", "plain"];
+    expect(namesFor(many(3, { pattern: "funky_savoury", sources: { coconut: 0.6 } }, (i) => ({ carrier: carriers[i] })))).toContain("Coconut");
+  });
+  it("no Coconut below TAG_SOURCE_MIN (0.45)", () => {
+    expect(namesFor(many(3, { carrier: "thick_sauce", sources: { coconut: K.TAG_SOURCE_MIN - 0.05 } }))).not.toContain("Coconut");
+  });
+  it("no Coconut when all dishes share one pattern and one carrier (no span)", () => {
+    expect(namesFor(many(3, { pattern: "funky_savoury", carrier: "thick_sauce", sources: { coconut: 0.6 } }))).not.toContain("Coconut");
+  });
+});
+
+describe("main prefix and standalone main tag (AC-12-19, naming rule 6)", () => {
+  const n = K.TAG_MAIN_PREFIX_MIN;
+
+  it("TAG_MAIN_PREFIX_MIN dishes share main fish: the tag name starts with Fish", () => {
+    const names = namesFor(many(n, { pattern: "mala", carrier: "broth", main: "fish" }));
+    const tag = names.find((x) => /mala broth$/i.test(x));
+    expect(tag).toBeDefined();
+    expect(tag).toMatch(/^Fish\b/);
+  });
+
+  it("one fewer fish dish: no prefix, the name is plain Mala broth", () => {
+    const names = namesFor(many(n, { pattern: "mala", carrier: "broth" }, (i) => ({ main: i === 0 ? "pork" : "fish" })));
+    expect(names).toContain("Mala broth");
+  });
+
+  it("main varies never gives a prefix", () => {
+    expect(namesFor(many(n, { pattern: "mala", carrier: "broth", main: "varies" }))).toContain("Mala broth");
+  });
+
+  it("standalone main tag: TAG_MAIN_CRAVE_MIN fish Craves over 3 patterns and 3 carriers give one tag, naming fish", () => {
+    const shapes: Partial<TagSlots>[] = [
+      { pattern: "mala", carrier: "broth" },
+      { pattern: "sour_spicy", carrier: "fried_dry" },
+      { pattern: "clean_savoury", carrier: "plain" },
+    ];
+    const names = namesFor(many(K.TAG_MAIN_CRAVE_MIN, { main: "fish" }, (i) => shapes[i]));
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/\bfish\b/i);
+  });
+
+  it("no standalone main tag when one of the fish dishes is a Would order, not a Crave", () => {
+    const shapes: Partial<TagSlots>[] = [
+      { pattern: "mala", carrier: "broth" },
+      { pattern: "sour_spicy", carrier: "fried_dry" },
+      { pattern: "clean_savoury", carrier: "plain" },
+    ];
+    expect(namesFor(many(3, { main: "fish" }, (i) => shapes[i]), ["crave", "crave", "would_order"])).toEqual([]);
+  });
+
+  it("no standalone main tag when the fish Craves share one pattern (span below TAG_MAIN_PATTERNS_MIN)", () => {
+    // The only tag left is the pattern tag Mala (group D, 3 evidence; no child has 3), with its Fish prefix.
+    const names = namesFor(many(3, { main: "fish", pattern: "mala" }, (i) => ({ carrier: ["broth", "fried_dry", "plain"][i] })));
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/mala$/i);
+  });
+});
+
+describe("Yu xiang only when every example dish is Chinese (AC-12-19, naming rule 7)", () => {
+  it("3 Chinese sweet-sour-spicy thick-sauce Craves: Yu xiang (fish-fragrant) sauce", () => {
+    const names = namesFor(many(3, { pattern: "sweet_sour_spicy", carrier: "thick_sauce", country: "CN" }));
+    expect(names).toContain("Yu xiang (fish-fragrant) sauce");
+    expect(names).not.toContain("Sweet-sour-spicy sauce");
+  });
+
+  it("one of the 3 examples is Thai: Sweet-sour-spicy sauce", () => {
+    const names = namesFor(many(3, { pattern: "sweet_sour_spicy", carrier: "thick_sauce" }, (i) => ({ country: i === 1 ? "TH" : "CN" })));
+    expect(names).toContain("Sweet-sour-spicy sauce");
+    expect(names.some((x) => /yu xiang/i.test(x))).toBe(false);
+  });
+});

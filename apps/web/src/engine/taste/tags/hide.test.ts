@@ -4,8 +4,11 @@
 // Interface these tests ask for (apps/web/src/engine/taste/tags/):
 //   hideTag(profile, rule) -> profile      stores the tag as hidden (profile.hidden_tags, entries with `tag_id`)
 //   unhideTag(profile, tag_id) -> profile  the Undo
-// The hidden state lives in the profile, so slotStats / scoreDish (#242) read it: each slot value the rule lists has
-// its C lowered by V_NO (C + V_NO) for future scoring. Expected values are worked out by hand in
+// The hidden state lives in the profile (coordinator default: the server loads it from the #247 table
+// user_hidden_tags into profile.hidden_tags), so slotStats / scoreDish (#242) read it: each slot value that defines a
+// hidden tag has its C lowered by V_NO (C + V_NO) once, however many hidden tags share it (AC-12-20 as rewritten
+// 2026-12-24). A pattern x carrier rule defines the one combined pattern_carrier slot (coordinator default).
+// Expected values are worked out by hand in
 // .agent-handoff/245/tests.md. SLOT_WEIGHTS sum to 5.0. Tolerance 1e-9.
 import { describe, expect, it } from "vitest";
 
@@ -38,8 +41,26 @@ const catalog = catalogOf([...H_DISHES, X]);
 const events = H_DISHES.map((d) => ans(d, "crave"));
 const p = replay(base(), events, catalog);
 
-const R_PATTERN: TagRule = { tag_id: "sour_savoury_any", name: "Synthetic sour-savoury", match: { pattern: "sour_savoury" } };
-const R_FULL: TagRule = { tag_id: "game_sour_savoury_broth", name: "Synthetic game broth", match: { ...H } };
+const R_PATTERN: TagRule = {
+  tag_id: "sour_savoury_any",
+  name: "Synthetic sour-savoury",
+  group: "D",
+  match: { pattern: "sour_savoury" },
+};
+/** Main + the one combined pattern x carrier slot (coordinator default): 2 defining slots. */
+const R_FULL: TagRule = {
+  tag_id: "game_sour_savoury_broth",
+  name: "Synthetic game broth",
+  group: "A",
+  match: { main: "game", pattern_carrier: "sour_savoury|broth" },
+};
+/** Shares the slot value pattern = sour_savoury with R_PATTERN. */
+const R_SHARED: TagRule = {
+  tag_id: "game_sour_savoury",
+  name: "Synthetic game sour-savoury",
+  group: "A",
+  match: { main: "game", pattern: "sour_savoury" },
+};
 
 describe("hiding a tag stores it as hidden (AC-12-20)", () => {
   it("a new profile has no hidden tag", () => {
@@ -68,7 +89,12 @@ describe("hiding a tag stores it as hidden (AC-12-20)", () => {
 
   it("a hidden tag frees its place for the next tag (TAG_MAX_SHOWN still applies)", () => {
     const series = DISJOINT_TAG_SLOTS.map((s, k) => tagSeries(`h${k + 1}`, 3, s));
-    const rules: TagRule[] = DISJOINT_TAG_SLOTS.map((s, k) => ({ tag_id: `T${k + 1}`, name: `Synthetic T${k + 1}`, match: { ...s } }));
+    const rules: TagRule[] = DISJOINT_TAG_SLOTS.map((s, k) => ({
+      tag_id: `T${k + 1}`,
+      name: `Synthetic T${k + 1}`,
+      group: "A",
+      match: { main: s.main, pattern_carrier: `${s.pattern}|${s.carrier}` },
+    }));
     const cat = catalogOf(series.flat());
     const q = replay(base(), series.flat().map((d) => ans(d, "crave")), cat);
     const shown = tagsFor(hideTag(q, rules[5]), cat, { ...allEligible, rules }).map((t) => t.tag_id);
@@ -94,14 +120,34 @@ describe("its slot values' C drop by V_NO for future scoring (AC-12-20)", () => 
     }
   });
 
-  it("three-slot rule {main, pattern, carrier}: each listed slot value drops by V_NO to 0.3", () => {
+  it("rule {main, pattern_carrier}: C[main, game] and C[pattern_carrier, sour_savoury|broth] drop to 0.3; pattern and carrier do not", () => {
     const before = slotStats(p, catalog);
     const after = slotStats(hideTag(p, R_FULL), catalog);
     expect(after.main.game).toBeCloseTo(0.3, DIGITS);
+    expect(after.pattern_carrier["sour_savoury|broth"]).toBeCloseTo(0.3, DIGITS);
+    for (const s of ["pattern", "carrier", "main_plain", "aroma", "texture", "format"] as const) {
+      expect(after[s], s).toEqual(before[s]);
+    }
+  });
+
+  it("two hidden tags sharing pattern = sour_savoury: that value drops by V_NO once (0.3, not 0.0)", () => {
+    const after = slotStats(hideTag(hideTag(p, R_PATTERN), R_SHARED), catalog);
     expect(after.pattern.sour_savoury).toBeCloseTo(0.3, DIGITS);
-    expect(after.carrier.broth).toBeCloseTo(0.3, DIGITS);
-    // Slots the rule does not list stay as they were (pattern_carrier is left open: tests.md, open question 4).
-    for (const s of ["main_plain", "aroma", "texture", "format"] as const) expect(after[s], s).toEqual(before[s]);
+    expect(after.main.game).toBeCloseTo(0.3, DIGITS);
+    const other = slotStats(hideTag(hideTag(p, R_SHARED), R_PATTERN), catalog);
+    expect(other).toEqual(after);
+  });
+
+  it("hiding a tag that is already hidden changes nothing", () => {
+    const once = hideTag(p, R_PATTERN);
+    expect(hideTag(once, R_PATTERN)).toEqual(once);
+    expect(slotStats(hideTag(once, R_PATTERN), catalog).pattern.sour_savoury).toBeCloseTo(0.3, DIGITS);
+  });
+
+  it("unhiding one of two tags that share a value keeps the drop for the other", () => {
+    const both = hideTag(hideTag(p, R_PATTERN), R_SHARED);
+    const after = slotStats(unhideTag(both, R_PATTERN.tag_id), catalog);
+    expect(after.pattern.sour_savoury).toBeCloseTo(0.3, DIGITS);
   });
 
   it("scoreDish reads the drop: combination 2.04 / 5 = 0.408 -> 1.86 / 5 = 0.372; score down by 0.2 x 0.036 = 0.0072", () => {
