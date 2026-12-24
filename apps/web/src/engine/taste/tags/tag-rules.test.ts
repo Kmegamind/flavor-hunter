@@ -8,32 +8,32 @@ import { TAG_RULES } from "./index";
 /** Appendix A, groups A-E: the 49 tags, by group, with tag 3 under its default name. */
 const APPENDIX_A: Readonly<Record<"A" | "B" | "C" | "D" | "E", readonly string[]>> = {
   A: [
-    "Sweet-savoury sauce",
+    "Sweet-savory sauce",
     "Sweet & sour sauce",
     "Sweet-sour-spicy sauce",
     "Dry mala",
     "Mala broth",
     "Hot & sour broth",
     "Hot & sour salad",
-    "Chilli-oil cold dish",
-    "Spicy-savoury sauce",
+    "Chili-oil cold dish",
+    "Spicy-savory sauce",
     "Dry & spicy",
-    "Clear savoury broth",
-    "Clean & savoury",
-    "Sweet-savoury grill",
+    "Clear savory broth",
+    "Clean & savory",
+    "Sweet-savory grill",
     "Coconut broth",
     "Curry sauce",
   ],
   B: ["Crispy-bottom rice", "Crispy skin", "Crispy fried", "Crispy & sauced", "Crisp-fried bottom", "Crispy pancake"],
   C: ["Sauce over rice", "Noodle soup", "Tossed noodles", "Cold-dressed", "Shared pot", "Wraps & buns", "Dumplings", "Wok hei"],
-  D: ["Mala", "Hot & sour", "Sweet-savoury", "Sweet & sour", "Spicy-savoury", "Clean savoury"],
+  D: ["Mala", "Hot & sour", "Sweet-savory", "Sweet & sour", "Spicy-savory", "Clean savory"],
   E: [
     "Citrusy",
     "Fresh herbs",
     "Sichuan pepper",
     "Soy & bean paste",
     "Sea umami",
-    "Caramelised",
+    "Caramelized",
     "Smoky & charred",
     "Coconut",
     "Creamy",
@@ -47,6 +47,9 @@ const APPENDIX_A: Readonly<Record<"A" | "B" | "C" | "D" | "E", readonly string[]
 /** "Optional, if the funk split lands" (Appendix A): allowed, not required. */
 const OPTIONAL = ["Pickled & tangy", "Funky-fermented"];
 const ALL_NAMES = Object.values(APPENDIX_A).flat();
+
+/** UK forms that naming rule 5 (US spelling, 2026-12-24) rules out in tag names. */
+const UK_SPELLINGS: readonly RegExp[] = [/savoury/i, /flavour/i, /chilli/i, /caramelis/i, /colour/i, /centre/i];
 
 /**
  * Words that label the eater (naming rule 2: Lover, Fan, Addict, Sweet tooth, Adventurous eater, Foodie, "You
@@ -108,13 +111,32 @@ describe("tag names follow the naming rules (AC-12-19, Appendix A rules 1-7)", (
     for (const banned of BANNED_TERMS) expect(name.toLowerCase(), `banned ${banned}`).not.toMatch(banned);
   });
 
-  it.each(ALL_NAMES)("%s: 1-3 words ('&' not counted), UK spelling, no digit or enum spelling, never salty", (name) => {
+  it.each(ALL_NAMES)("%s: 1-3 words ('&' not counted), US spelling, no digit or enum spelling, never salty", (name) => {
     const words = name.split(/\s+/).filter((w) => w !== "&");
     expect(words.length).toBeGreaterThanOrEqual(1);
     expect(words.length).toBeLessThanOrEqual(3);
-    expect(name).not.toMatch(/\bsavory\b|\bflavor\b/i);
+    for (const uk of UK_SPELLINGS) expect(name, `UK spelling ${uk}`).not.toMatch(uk);
     expect(name).not.toMatch(/\d|_/);
     expect(name).not.toMatch(/\bsalty\b/i);
+  });
+
+  it("every rule name in TAG_RULES uses US spelling (rule 5; decision 2026-12-19)", () => {
+    for (const r of TAG_RULES) for (const uk of UK_SPELLINGS) expect(r.name, `${r.tag_id} ${uk}`).not.toMatch(uk);
+  });
+
+  it("the spelling check fails UK spellings and passes their US forms", () => {
+    const pairs: [string, string][] = [
+      ["Sweet-savoury sauce", "Sweet-savory sauce"],
+      ["Clean & savoury", "Clean & savory"],
+      ["Chilli-oil cold dish", "Chili-oil cold dish"],
+      ["Caramelised", "Caramelized"],
+      ["Flavour sources", "Flavor sources"],
+      ["Coloured rice", "Colored rice"],
+    ];
+    for (const [uk, us] of pairs) {
+      expect(UK_SPELLINGS.some((re) => re.test(uk)), uk).toBe(true);
+      expect(UK_SPELLINGS.some((re) => re.test(us)), us).toBe(false);
+    }
   });
 
   it("every rule name in TAG_RULES passes the person-label and banned-term checks", () => {
@@ -125,7 +147,7 @@ describe("tag names follow the naming rules (AC-12-19, Appendix A rules 1-7)", (
   });
 
   it("the person-label check catches the labels it is meant to catch", () => {
-    for (const bad of ["Braise Lover", "Noodle fan", "Chilli addict", "Sweet tooth", "Adventurous eater", "Foodie pick", "You are a mala person", "Extreme heat", "Hardcore mala", "Super crispy", "Pro griller", "Warm-spice devotee"]) {
+    for (const bad of ["Braise Lover", "Noodle fan", "Chili addict", "Sweet tooth", "Adventurous eater", "Foodie pick", "You are a mala person", "Extreme heat", "Hardcore mala", "Super crispy", "Pro griller", "Warm-spice devotee"]) {
       expect(PERSON_LABELS.some((re) => re.test(bad)), bad).toBe(true);
     }
     for (const ok of ALL_NAMES) expect(PERSON_LABELS.some((re) => re.test(ok)), ok).toBe(false);

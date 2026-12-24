@@ -43,7 +43,7 @@ const p = replay(base(), events, catalog);
 
 const R_PATTERN: TagRule = {
   tag_id: "sour_savoury_any",
-  name: "Synthetic sour-savoury",
+  name: "Synthetic sour-savory",
   group: "D",
   match: { pattern: "sour_savoury" },
 };
@@ -57,7 +57,7 @@ const R_FULL: TagRule = {
 /** Shares the slot value pattern = sour_savoury with R_PATTERN. */
 const R_SHARED: TagRule = {
   tag_id: "game_sour_savoury",
-  name: "Synthetic game sour-savoury",
+  name: "Synthetic game sour-savory",
   group: "A",
   match: { main: "game", pattern: "sour_savoury" },
 };

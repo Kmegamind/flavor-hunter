@@ -1,13 +1,13 @@
 // Issue #245: the Appendix A tag list (TAG_RULES, the default rules) against the AC-12-19 rules for main prefixes,
-// standalone main tags, flavour-source tags, Wok hei, Yu xiang and parent hiding. Spec: docs/features/12-taste-model.md
-// (AC-12-19, Appendix A). Synthetic fixture only.
+// standalone main tags, flavor-source tags, Wok hei, Yu xiang and parent hiding. Spec: docs/features/12-taste-model.md
+// (AC-12-19, Appendix A: US spelling, main first, owner 2026-12-24). Synthetic fixture only.
 //
 // A sample, not all 49 tags: the tests use only triggers whose v2.4 enum value is not in doubt (open question 6 of 12
-// leaves the mapping of "thick sauce", "dry / crisp", "sweet-savoury" and main labels open). Sampled: 3 (Yu xiang /
-// Sweet-sour-spicy sauce), 5 Mala broth, 6 Hot & sour broth, 11 Clear savoury broth, 14 Coconut broth, 16 Crispy-bottom
+// leaves the mapping of "thick sauce", "dry / crisp", "sweet-savory" and main labels open). Sampled: 3 (Yu xiang /
+// Sweet-sour-spicy sauce), 5 Mala broth, 6 Hot & sour broth, 11 Clear savory broth, 14 Coconut broth, 16 Crispy-bottom
 // rice, 17 Crispy skin, 18 Crispy fried, 19 Crispy & sauced, 20 Crisp-fried bottom, 21 Crispy pancake, 23 Noodle soup,
 // 26 Shared pot, 28 Dumplings, 29 Wok hei, 30 Mala, 31 Hot & sour, 43 Coconut. Mapping used: pattern mala = mala,
-// sour-spicy = sour_spicy, clean-savoury = clean_savoury, sweet-sour-spicy = sweet_sour_spicy; carrier broth = broth,
+// sour-spicy = sour_spicy, clean-savory = clean_savoury (enum value), sweet-sour-spicy = sweet_sour_spicy; carrier broth = broth,
 // thick sauce = thick_sauce; crisp elements by their enum names; E noodles with broth = noodle_soup; shared pot =
 // shared_pot; dumpling = dumpling_bun; S coconut = coconut, S roasted = roasted_smoky; main Fish = fish.
 //
@@ -56,7 +56,7 @@ describe("group A: pattern x carrier tags (sample)", () => {
   it.each([
     ["Mala broth", "mala", "broth"],
     ["Hot & sour broth", "sour_spicy", "broth"],
-    ["Clear savoury broth", "clean_savoury", "broth"],
+    ["Clear savory broth", "clean_savoury", "broth"],
   ])("%s from 3 Craves with pattern %s and carrier %s", (name, pattern, carrier) => {
     expect(namesFor(many(3, { pattern, carrier }))).toContain(name);
   });
@@ -126,7 +126,7 @@ describe("parent tags hide behind a child that covers all their evidence (AC-12-
   });
 });
 
-describe("flavour-source tags (group E): S >= TAG_SOURCE_MIN and a span of patterns or carriers (AC-12-19)", () => {
+describe("flavor-source tags (group E): S >= TAG_SOURCE_MIN and a span of patterns or carriers (AC-12-19)", () => {
   it("Coconut shows: coconut 0.6 on thick sauce over 3 patterns", () => {
     expect(namesFor(many(3, { carrier: "thick_sauce", sources: { coconut: 0.6 } }))).toContain("Coconut");
   });
@@ -145,11 +145,15 @@ describe("flavour-source tags (group E): S >= TAG_SOURCE_MIN and a span of patte
 describe("main prefix and standalone main tag (AC-12-19, naming rule 6)", () => {
   const n = K.TAG_MAIN_PREFIX_MIN;
 
-  it("TAG_MAIN_PREFIX_MIN dishes share main fish: the tag name starts with Fish", () => {
+  it("TAG_MAIN_PREFIX_MIN dishes share main fish: main first, Fish mala broth (naming rule 4)", () => {
     const names = namesFor(many(n, { pattern: "mala", carrier: "broth", main: "fish" }));
-    const tag = names.find((x) => /mala broth$/i.test(x));
-    expect(tag).toBeDefined();
-    expect(tag).toMatch(/^Fish\b/);
+    expect(names).toContain("Fish mala broth");
+    expect(names).not.toContain("Mala broth");
+  });
+
+  it("main first on a US-spelled tag: Fish clear savory broth", () => {
+    const names = namesFor(many(n, { pattern: "clean_savoury", carrier: "broth", main: "fish" }));
+    expect(names).toContain("Fish clear savory broth");
   });
 
   it("one fewer fish dish: no prefix, the name is plain Mala broth", () => {
