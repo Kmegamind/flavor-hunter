@@ -681,10 +681,11 @@ function keepsOrder(seq: readonly Pick[], after: StackRow | null): boolean {
 // ---- Step 7: staple mode ----
 
 /**
- * The staple-mode cards (AC-12-10 step 7, AC-12-26): home staples first (same country may follow itself; family
- * still spaced where it can be), then default (c): when staples run out, the rest from the normal stack. The family
- * rule (step 6) still holds across the whole sequence: a normal-stack card never follows a card of its family; one
- * that cannot be placed is left out (a short batch rather than two of one family in a row).
+ * The staple-mode cards (AC-12-10 step 7, AC-12-26): home staples first (same country may follow itself), then
+ * default (c): when staples run out, the rest from the normal stack. The family rule (step 6) holds across the whole
+ * sequence, counted from the last answered card: no card follows a card of its family. When every staple left shares
+ * the family of the card just shown, a normal-stack card goes in between; a normal card that cannot be placed is left
+ * out (a short batch rather than two of one family in a row).
  */
 function stapleModeCards(
   x: ComposeContext,
@@ -699,14 +700,28 @@ function stapleModeCards(
     .sort((a, b) => a.order - b.order)
     .slice(0, remaining)
     .map((c): Pick => ({ c, slot: "easy_yes" }));
-  const out = arrange(staples, false);
-  const taken = new Set(out.map((k) => k.c.row.version_id));
-  const left = normal.filter((k) => !taken.has(k.c.row.version_id));
-  while (out.length < remaining && left.length > 0) {
+  const stapleIds = new Set(staples.map((k) => k.c.row.version_id));
+  const left = normal.filter((k) => !stapleIds.has(k.c.row.version_id));
+  const out: Pick[] = [];
+  while (out.length < remaining && (staples.length > 0 || left.length > 0)) {
     const prevPick = out[out.length - 1];
     const prev = prevPick ? prevPick.c.row : last;
-    // Country spacing is lifted only between staples (step 7); a normal-stack card keeps it.
-    const checkCountry = prevPick !== undefined && prevPick.slot !== "easy_yes";
+    // A staple first: only the family is checked (step 7 lifts the country part). Among the staples that fit, the
+    // one whose family has the most staples left, so fewer normal cards are needed between them.
+    const familyLeft = (f: string): number => staples.filter((k) => k.c.row.family === f).length;
+    let si = -1;
+    staples.forEach((k, i) => {
+      if (prev && !canFollow(prev, k.c.row, false)) return;
+      if (si < 0 || familyLeft(k.c.row.family) > familyLeft(staples[si].c.row.family)) si = i;
+    });
+    if (si >= 0) {
+      out.push(staples.splice(si, 1)[0]);
+      continue;
+    }
+    // No staple fits (every one left shares the family of the card just shown, or none is left): a normal-stack
+    // card goes in between (coordinator default 2026-12-24); the staples wait for the next slot, never dropped.
+    // Country spacing is lifted only between staples (step 7); a normal-stack card keeps it after a normal card.
+    const checkCountry = prevPick !== undefined && !stapleIds.has(prevPick.c.row.version_id);
     const i = prev ? left.findIndex((k) => canFollow(prev, k.c.row, checkCountry)) : 0;
     if (i < 0) break;
     out.push(left.splice(i, 1)[0]);

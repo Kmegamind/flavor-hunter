@@ -261,10 +261,11 @@ function isEatenAnswer(e: TasteEvent): boolean {
 /**
  * The live answers in order: an answer that a later event on the same dish changes to something else keeps only its
  * eaten signal (a replaced list move keeps nothing, its eaten signal was counted with the first answer; a replaced
- * move to No impression keeps its familiarity effect, like a No impression answer).
+ * move to the No impression pile keeps nothing either, so Crave -> No impression pile -> Crave equals Crave).
  *
  * A No impression answer followed by a list or pile move of the same dish is replaced by that move (AC-12-08): its
- * familiarity cut is gone. When the dish ends in a list (Crave, Would order, Wouldn't order) through a move and no
+ * familiarity cut is gone. A No impression answer followed by a later direct Crave, Would order or Wouldn't order
+ * answer (a re-ask, AC-03-32) is replaced the same way (coordinator default 2026-12-24, owner answer pending). When the dish ends in a list (Crave, Would order, Wouldn't order) through a move and no
  * answer of it ever carried an eaten signal, the move is the dish's eaten signal (AC-12-07), counted once.
  */
 function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
@@ -274,12 +275,18 @@ function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
   const finalMove = new Map<string, MoveTarget | null>();
   const movedLater = new Set<string>();
   const eatenFromMove = new Set<string>();
+  /** Dishes with a later direct list answer (or favourite) that is an eaten signal: a re-ask answer (AC-03-32). */
+  const laterEatenAnswer = new Set<string>();
   const out: InternalEvent[] = [];
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     const key = answerKey(e);
     if (key === null) {
-      if (e.kind === "answer" && e.answer === "no_impression" && movedLater.has(e.version_id)) {
+      if (
+        e.kind === "answer" &&
+        e.answer === "no_impression" &&
+        (movedLater.has(e.version_id) || laterEatenAnswer.has(e.version_id))
+      ) {
         const to = finalMove.get(e.version_id) ?? null;
         if (to !== null && to !== "no_impression" && !answeredEaten.has(e.version_id) && !eatenFromMove.has(e.version_id)) {
           eatenFromMove.add(e.version_id);
@@ -296,7 +303,8 @@ function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
     const replaced = key !== NOT_MY_VERSION && [...later].some((k) => k !== key);
     if (!replaced) out.push(e);
     else if (e.kind !== "list_move") out.push({ kind: "eaten_only", version_id: e.version_id });
-    else if (e.to === "no_impression") out.push({ kind: "answer", version_id: e.version_id, answer: "no_impression" });
+    // A replaced list move, including a move to the No impression pile, keeps nothing (AC-12-08).
+    if (isEatenAnswer(e)) laterEatenAnswer.add(e.version_id);
     later.add(key);
     laterKeys.set(e.version_id, later);
   }
