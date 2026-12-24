@@ -111,7 +111,7 @@ function expectNoAdjacentFamilyOrCountry(cardIds: readonly string[], catalog: Sy
 /** A plain non-home row: its own country, family and pattern, pop_global 0.90 (P 0.63) unless given. */
 function plain(id: string, country: string, extra: Partial<Parameters<typeof dish>[0]> = {}): SyntheticDish {
   return dish({
-    id,
+    id: `${id}/common`, // dish id `<concept>/<variant>` (AC-11-44)
     country,
     family: `${id}_fam`,
     pattern: `${id}_pat`,
