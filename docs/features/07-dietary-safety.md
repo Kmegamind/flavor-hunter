@@ -45,6 +45,8 @@ same way. One shared eligibility function decides every surface, and automated t
 - AC-07-11: Given numbing "No numbing", then dishes with a non-optional numbing ingredient (Sichuan pepper, timur, sansho and similar) are ineligible, and dishes where it is optional show "Skip the {ingredient}."; given "A little", only strongly numbing dishes (level 2) are ineligible; given "Bring the tingle", no numbing limit applies (Q13).
 - AC-07-12: Given a skip term (e.g. "cilantro"), then dishes with a non-optional ingredient matching the term or a listed synonym (e.g. cilantro = coriander leaf) are ineligible, and dishes where it is optional show "Skip the {ingredient}." (Q14)
 - AC-07-13: Given a dish the user marked Not for me, then it is ineligible until the user undoes it.
+- AC-07-25 (added 2026-12-24, owner decision, spec-gap sweep): Given the user's heat setting (AC-07-10), then it is a hard user rule: the learned heat ceiling (12, AC-12-05, AC-12-22) applies inside it and can only hide more dishes, and a Crave or Would order answer on a hotter dish never raises the setting or shows a dish above it. **[safety]**
+- AC-07-26 (added 2026-12-24, owner decision, spec-gap sweep): Given the user picks an ingredient through the "Has something I don't eat" chip (03, 02, 04), then it is added to the user's skip terms (`user_skip_terms`, the same list as the profile's `avoid_ingredients`, 12) and is applied as in AC-07-12; it shows in Food rules and My rules (05).
 
 **Display and copy**
 
@@ -96,7 +98,7 @@ No event stores which allergens a user has beyond the user's own `user_rules` ro
 1. **`omit_on_request`** (Q9): prototype shows these with "Ask for it without…" for every rule; research E6 says LLM inference alone never verifies omittability. *Default: show for Vegetarian, Vegan, No pork; hide for allergens and Halal.*
 2. **Shellfish / egg / soy** (Q10). *Default: ingredient evidence may set `not_compatible`; never `compatible`.* Consequence: until labelling, a user with any of these rules sees very few dishes; labelling them is the first pipeline task (11).
 3. **Legacy fish status** (Q11). *Default: keep using it for Fish until relabelled.*
-4. **Heat ceiling** (Q12): hard ceiling (prototype) or only a starting band (design.md §13)? *Default: hard ceiling + seeded band.*
+4. ~~Heat ceiling (Q12)~~: decided 2026-12-24 (owner, spec-gap sweep): the heat setting is a hard user rule; the learned ceiling applies inside it (AC-07-25).
 5. **Numbing** (Q13). *Default: derive a 0/1/2 level from ingredients in the pipeline.*
 6. **Skip terms** (Q14). *Default: keep as flexible no-gos with a small synonym list.*
 7. **Opt-in for unknown dishes** (Q16). *Default: none in v1.*
