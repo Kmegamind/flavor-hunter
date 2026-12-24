@@ -18,13 +18,21 @@ The fixture (fixtures/relabel/) is invented; only its header is the real deliver
 
 import csv
 import json
+import re
 import subprocess
 from decimal import Decimal
 from pathlib import Path
 
 import psycopg
 import pytest
-from conftest import RELABEL_DISHES, RELABEL_FIXTURE, RELABEL_MANIFEST, RELABEL_SOURCES, make_relabel_delivery
+from conftest import (
+    RELABEL_DISHES,
+    RELABEL_FIXTURE,
+    RELABEL_MANIFEST,
+    RELABEL_SOURCES,
+    STAGING_FIXTURES,
+    make_relabel_delivery,
+)
 
 from flavor_pipeline.database import REPO_ROOT
 from flavor_pipeline.migrate import MIGRATIONS_DIR, migrate
@@ -453,6 +461,24 @@ def test_cli_load_relabel_loads_a_delivery(test_db, relabel_delivery):
                      "--manifest", str(manifest)]) == 0
     with psycopg.connect(test_db) as c:
         assert c.execute(f"select count(*) from {DISHES_TABLE}").fetchone()[0] == 13
+
+
+def test_cli_load_relabel_states_the_relabel_pending_count(test_db, relabel_delivery, capsys):
+    """AC-11-49 (#258 round 3): the load output states how many dishes are `relabel_pending` (the PR description
+    quotes it). The fixture catalog has 10 dishes; the delivery adds T-7/egg, T-N1/ref and T-N2/ref: 3 pending."""
+    from flavor_pipeline import cli
+    from flavor_pipeline.load import load
+
+    test_cli_has_a_load_relabel_command_with_path_arguments()
+    migrate(test_db)
+    load(test_db, STAGING_FIXTURES)
+    dishes, sources, manifest = relabel_delivery
+    capsys.readouterr()
+    assert cli.main(["load-relabel", "--database-url", test_db, "--dishes", str(dishes), "--sources", str(sources),
+                     "--manifest", str(manifest)]) == 0
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if "relabel_pending" in ln]
+    assert lines, "the load-relabel output does not name the relabel_pending count"
+    assert any(re.search(r"(?<![\w.-])3(?![\w.-])", ln) for ln in lines), lines
 
 
 # ---------------------------------------------------------------------------------------- migration

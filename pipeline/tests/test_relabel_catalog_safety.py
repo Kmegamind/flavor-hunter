@@ -16,16 +16,26 @@ for `T-6/ref` (which the full delivery has as v2.4), `dbt build` runs again and 
   `omit_on_request` or `variant_only` (hidden by default).
 - AC-11-50: when raw holds two rubric versions for one dish id, the catalog uses v2.4, whatever the load order.
 - The audit columns (v23_*, changed_fields_v24, selection_v24) reach no table.
+
+Round 3 (spec c3b5451):
+- AC-11-49 [safety]: a dish new after the load has `source = relabel_pending` (existing dishes keep `catalog`) and
+  the fixed hidden-risk note.
+- AC-11-45: a new dish has all 17 `<dim>_v1` empty; every row has all 17 filled or all 17 empty.
+- AC-11-42: `public.dishes` has the layer-3 columns (names, types, values as delivered, table checks refuse values
+  outside the enums and ranges); `numbing_level` is unchanged. A second throwaway database loads a delivery without
+  `T-10/ref`: a catalog dish the relabel does not deliver has every layer-3 column null.
 """
 
 import csv
+import json
 import os
 import uuid
 
 import psycopg
 import pytest
-from conftest import RELABEL_DISHES, RELABEL_FIXTURE, STAGING_FIXTURES, make_relabel_delivery
+from conftest import RELABEL_DISHES, RELABEL_FIXTURE, RELABEL_SOURCES, STAGING_FIXTURES, make_relabel_delivery
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from flavor_pipeline import publish as pub
 from flavor_pipeline.dbt import run_dbt
@@ -71,7 +81,9 @@ def _safety_columns(conn: psycopg.Connection, schema: str, table: str) -> list[s
         "order by ordinal_position", (schema, table)).fetchall()]
     if table in ("dish_dietary", "dish_ingredients", "dietary_llm_labels"):
         return [c for c in cols if not c.startswith("_")]
-    keep = [c for c in cols if c.endswith("_status") or "allergen" in c or c == "hidden_ingredient_risks"]
+    # numbing_level (from the catalog grammar, read by the personal limits) is unchanged too (AC-11-42, round 3)
+    keep = [c for c in cols if c.endswith("_status") or "allergen" in c
+            or c in ("hidden_ingredient_risks", "numbing_level")]
     if (schema, table) == ("raw", "catalog_dishes"):
         keep.append("flavour_grammar")
     return keep
@@ -334,3 +346,239 @@ def test_audit_columns_reach_no_table(before_after):
             n = c.execute(sql.SQL("select count(*) from {} t where t::text like '%%audit-marker%%'").format(
                 sql.Identifier(schema, table))).fetchone()[0]
             assert n == 0, f"{schema}.{table} carries audit text"
+
+
+# ------------------------------------------------------------------------------- round 3: AC-11-49 [safety]
+
+PENDING = "relabel_pending"
+PENDING_NOTE = "Composition not reviewed yet: ask about every allergen."
+
+
+def test_new_dishes_are_relabel_pending_and_existing_dishes_keep_catalog(before_after):
+    """AC-11-49 [safety]: every dish new after the load is published with source = relabel_pending, so the shared
+    eligibility function (which recommends only `catalog`) hides it from every user, with or without rules; every
+    dish that existed before keeps source = catalog. Checked in the mart and in the app table."""
+    url, ids, _, _, _ = before_after
+    with psycopg.connect(url) as c:
+        for schema, table in (("marts", "dim_dish"), ("public", "dishes")):
+            got = dict(c.execute(sql.SQL("select dish_id, source from {}").format(
+                sql.Identifier(schema, table))).fetchall())
+            assert {d: got.get(d) for d in sorted(NEW_IDS)} == dict.fromkeys(sorted(NEW_IDS), PENDING), \
+                f"{schema}.{table}: a dish new after the load is not relabel_pending"
+            assert {d: got.get(d) for d in ids} == dict.fromkeys(ids, "catalog"), \
+                f"{schema}.{table}: an existing dish lost source = catalog"
+            assert set(got.values()) == {"catalog", PENDING}
+
+
+def test_new_dishes_carry_the_fixed_hidden_risk_note(before_after):
+    """AC-11-49: a new dish's hidden_ingredient_risks is the fixed note, not derived from the relabel (existing
+    dishes' notes are covered by the byte-identity test)."""
+    url, _, _, _, _ = before_after
+    with psycopg.connect(url) as c:
+        for schema, table in (("marts", "dim_dish"), ("public", "dishes")):
+            got = dict(c.execute(sql.SQL("select dish_id, hidden_ingredient_risks from {} where dish_id = any(%s)")
+                                 .format(sql.Identifier(schema, table)), (sorted(NEW_IDS),)).fetchall())
+            assert got == dict.fromkeys(NEW_IDS, PENDING_NOTE), f"{schema}.{table}"
+
+
+# ------------------------------------------------------------------------------- round 3: AC-11-45
+
+
+def _v1_nulls(url: str) -> dict[str, int]:
+    """Per public.dishes row: how many of its 17 `<dim>_v1` columns are null."""
+    with psycopg.connect(url) as c:
+        return dict(c.execute(sql.SQL("select dish_id, num_nulls({}) from public.dishes").format(
+            sql.SQL(", ").join(sql.Identifier(f"{d}_v1") for d in DIMS))).fetchall())
+
+
+def test_new_dishes_have_all_17_dim_v1_columns_empty(before_after):
+    """AC-11-45: a dish new after the load has no pre-relabel value: all 17 `<dim>_v1` are null."""
+    url, _, _, _, _ = before_after
+    nulls = _v1_nulls(url)
+    assert {d: nulls.get(d) for d in sorted(NEW_IDS)} == dict.fromkeys(sorted(NEW_IDS), 17)
+
+
+def test_every_row_has_all_17_dim_v1_filled_or_all_17_empty(before_after):
+    """AC-11-45: no row has some `<dim>_v1` filled and some empty."""
+    url, ids, _, _, _ = before_after
+    nulls = _v1_nulls(url)
+    assert {d: n for d, n in nulls.items() if n not in (0, 17)} == {}
+    assert {nulls[d] for d in ids} == {0}, "an existing dish lost its pre-load values"
+
+
+# ------------------------------------------------------------------------------- round 3: AC-11-42
+
+LAYER3_ENUMS = ["pattern", "carrier", "crisp_element", "main_ingredient", "main_seasoned", "eat_format", "funk_type"]
+LAYER3_SCALES = ["sauce_amount", "sauce_thickness", "crisp_strength"]
+LAYER3 = [*LAYER3_ENUMS, *LAYER3_SCALES, "numbing", "eaten_with", "flavour_sources"]
+FAMILIES = ["citrusy", "fruity", "herbal", "roasted_smoky", "spicy_warm", "nutty", "mushroom", "caramel", "cheesy",
+            "dairy_cream", "coconut", "numbing", "marine", "fermented_bean", "pickled", "pungent_funk"]
+TEXT_TYPES = {"text", "character varying", "USER-DEFINED"}
+SCALE_TYPES = {"numeric", "real", "double precision"}
+
+
+def _delivered_sources() -> dict[str, dict[str, str]]:
+    with (RELABEL_FIXTURE / RELABEL_SOURCES).open(newline="", encoding="utf-8") as f:
+        return {r["dish_id"]: r for r in csv.DictReader(f)}
+
+
+def _dish_columns(url: str) -> dict[str, str]:
+    with psycopg.connect(url) as c:
+        return dict(c.execute(
+            "select column_name, data_type from information_schema.columns where table_schema = 'public' "
+            "and table_name = 'dishes'").fetchall())
+
+
+def _layer3(url: str, dish_ids: list[str]) -> dict[str, dict]:
+    """The layer-3 values of public.dishes rows, scales rounded to 4 places, eaten_with as a JSON list."""
+    cols = [sql.Identifier(c) for c in LAYER3_ENUMS]
+    cols += [sql.SQL("round({}::numeric, 4)::text").format(sql.Identifier(c)) for c in LAYER3_SCALES]
+    cols += [sql.SQL("{}::int").format(sql.Identifier("numbing")),
+             sql.SQL("to_jsonb({})").format(sql.Identifier("eaten_with")),
+             sql.SQL("{}::jsonb").format(sql.Identifier("flavour_sources"))]
+    with psycopg.connect(url) as c:
+        rows = c.execute(sql.SQL("select dish_id, {} from public.dishes where dish_id = any(%s)").format(
+            sql.SQL(", ").join(cols)), (dish_ids,)).fetchall()
+    return {r[0]: dict(zip(LAYER3, r[1:], strict=True)) for r in rows}
+
+
+def test_public_dishes_has_the_layer3_columns_with_their_types(before_after):
+    """AC-11-42: the layer-3 fields are `public.dishes` columns named as in the field table and in
+    stg_relabel__dishes: enums as text, scales as numbers, numbing as an integer, eaten_with as an array,
+    flavour_sources as one jsonb object."""
+    url, _, _, _, _ = before_after
+    cols = _dish_columns(url)
+    missing = [c for c in LAYER3 if c not in cols]
+    assert missing == [], f"public.dishes lacks the layer-3 columns {missing}"
+    assert {c: cols[c] for c in LAYER3_ENUMS if cols[c] not in TEXT_TYPES} == {}
+    assert {c: cols[c] for c in LAYER3_SCALES if cols[c] not in SCALE_TYPES} == {}
+    assert cols["numbing"] in {"smallint", "integer"}
+    assert cols["eaten_with"] in {"ARRAY", "jsonb"}
+    assert cols["flavour_sources"] == "jsonb"
+    assert "numbing_level" in cols, "numbing_level stays; the layer-3 numbing does not replace it"
+
+
+def test_layer3_values_match_the_delivered_rows(before_after):
+    """AC-11-42: every delivered dish's layer-3 values on public.dishes are the delivered (newest rubric) row's."""
+    url, _, _, _, _ = before_after
+    delivered, sources = _delivered(), _delivered_sources()
+    got = _layer3(url, sorted(delivered))
+    want = {}
+    for d, r in delivered.items():
+        want[d] = {c: r[c] for c in LAYER3_ENUMS}
+        want[d].update({c: _r4(r[c]) for c in LAYER3_SCALES})
+        want[d].update(numbing=int(r["numbing"]), eaten_with=json.loads(r["eaten_with"]),
+                       flavour_sources={f: float(sources[d][f]) for f in FAMILIES})
+    for d in got:
+        got[d]["flavour_sources"] = {k: float(v) for k, v in (got[d]["flavour_sources"] or {}).items()}
+    assert got == want
+
+
+def test_flavour_sources_holds_exactly_the_16_families_on_every_delivered_row(before_after):
+    """AC-11-42: flavour_sources is one object keyed by the 16 family names of stg_relabel__flavour_sources."""
+    url, _, _, _, _ = before_after
+    delivered = _delivered()
+    with psycopg.connect(url) as c:
+        rows = c.execute("select dish_id, jsonb_typeof(flavour_sources::jsonb), "
+                         "array(select jsonb_object_keys(flavour_sources::jsonb) order by 1) from public.dishes "
+                         "where dish_id = any(%s)", (sorted(delivered),)).fetchall()
+    assert {r[0] for r in rows} == set(delivered)
+    assert {(t, tuple(k)) for _, t, k in rows} == {("object", tuple(sorted(FAMILIES)))}
+
+
+def _bad_sources(edit) -> Jsonb:
+    obj = dict.fromkeys(FAMILIES, 0.0)
+    edit(obj)
+    return Jsonb(obj)
+
+
+BAD_LAYER3_VALUES = [
+    ("pattern", "not_a_pattern"), ("carrier", "not_a_carrier"), ("crisp_element", "not_an_element"),
+    ("main_ingredient", "not_an_ingredient"), ("main_seasoned", "spiced"), ("eat_format", "not_a_format"),
+    ("funk_type", "not_a_funk"), ("sauce_amount", 1.5), ("sauce_thickness", -0.1), ("crisp_strength", 1.05),
+    ("numbing", 3), ("numbing", -1),
+]
+BAD_FLAVOUR_SOURCES = {
+    "value above 1": lambda o: o.update(citrusy=1.5),
+    "value below 0": lambda o: o.update(marine=-0.1),
+    "missing family": lambda o: o.pop("pungent_funk"),
+    "unknown family": lambda o: o.update(not_a_family=0.0),
+}
+
+
+@pytest.mark.parametrize(("column", "value"), BAD_LAYER3_VALUES, ids=[f"{c}={v}" for c, v in BAD_LAYER3_VALUES])
+def test_layer3_table_checks_refuse_values_outside_the_enums_and_ranges(before_after, column, value):
+    """AC-11-42: `public.dishes` refuses a layer-3 value outside the raw relabel tables' enums and ranges."""
+    url, _, _, _, _ = before_after
+    assert column in _dish_columns(url), f"public.dishes has no {column} column"
+    with psycopg.connect(url) as c, pytest.raises((psycopg.errors.IntegrityError, psycopg.errors.DataError)):
+        c.execute(sql.SQL("update public.dishes set {} = %s where dish_id = 'T-1/ref'").format(
+            sql.Identifier(column)), (value,))
+
+
+@pytest.mark.parametrize("case", sorted(BAD_FLAVOUR_SOURCES))
+def test_flavour_sources_table_check_refuses_a_bad_object(before_after, case):
+    """AC-11-42: flavour_sources must be the 16 families, each 0-1; anything else is refused by the table."""
+    url, _, _, _, _ = before_after
+    assert "flavour_sources" in _dish_columns(url), "public.dishes has no flavour_sources column"
+    with psycopg.connect(url) as c, pytest.raises((psycopg.errors.IntegrityError, psycopg.errors.DataError)):
+        c.execute("update public.dishes set flavour_sources = %s where dish_id = 'T-1/ref'",
+                  (_bad_sources(BAD_FLAVOUR_SOURCES[case]),))
+
+
+def test_numbing_level_is_unchanged_by_the_load(before_after):
+    """AC-11-42: numbing_level (from the catalog grammar, read by the personal limits) is byte-identical for every
+    existing dish; the layer-3 numbing does not replace it."""
+    _, _, before, _, after = before_after
+    assert before["public.dishes"] and all('"numbing_level"' in r for r in before["public.dishes"]), \
+        "the before/after snapshot does not carry numbing_level"
+    assert after["public.dishes"] == before["public.dishes"]
+
+
+@pytest.fixture(scope="module")
+def without_t10(tmp_path_factory):
+    """A second throwaway database: the fixture catalog plus a delivery without T-10/ref (dishes and sources)."""
+    from flavor_pipeline.database import with_dbname
+
+    rl = _relabel()
+    admin = _admin_url()
+    if not admin:
+        if os.environ.get("FH_REQUIRE_DB_TESTS") == "1":
+            pytest.fail("FH_REQUIRE_DB_TESTS=1 but no FH_TEST_DATABASE_URL / DATABASE_URL is set")
+        pytest.skip("no database configured (set DATABASE_URL or FH_TEST_DATABASE_URL)")
+    admin = with_dbname(admin, "postgres")
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_rlnot10"
+    try:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    except psycopg.OperationalError as e:
+        if os.environ.get("FH_REQUIRE_DB_TESTS") == "1":
+            raise
+        pytest.skip(f"database server not reachable: {e}")
+
+    def drop_t10(header, rows):
+        return header, [r for r in rows if r["dish_id"] != "T-10/ref"]
+
+    try:
+        url = with_dbname(admin, name)
+        migrate(url)
+        load(url, STAGING_FIXTURES)
+        rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel_not10"),
+                                                    edit_dishes=drop_t10, edit_sources=drop_t10))
+        assert run_dbt(["build"], url) == 0, "dbt build failed after a relabel load without T-10/ref"
+        pub.publish(url, gates_exit_code=0)
+        yield url
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def test_a_catalog_dish_the_relabel_does_not_deliver_has_null_layer3_fields(without_t10):
+    """AC-11-42: T-10/ref is a catalog dish the relabel does not deliver: every layer-3 column is null and it keeps
+    source = catalog; delivered dishes have theirs (so the test is not vacuous)."""
+    url = without_t10
+    got = _layer3(url, ["T-10/ref", "T-1/ref"])
+    assert got["T-10/ref"] == dict.fromkeys(LAYER3)
+    assert all(v is not None for v in got["T-1/ref"].values()), got["T-1/ref"]
+    with psycopg.connect(url) as c:
+        assert c.execute("select source from public.dishes where dish_id = 'T-10/ref'").fetchone() == ("catalog",)
