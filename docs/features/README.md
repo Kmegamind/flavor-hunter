@@ -12,7 +12,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 |---|---|---|---:|---:|
 | 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home, top 3 dishes, no-gos, heat, reveal | Build | 6 | 23 |
 | 02 | [Today](02-today.md): hunger level, Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 32 |
-| 03 | [Swipe](03-swipe.md): Want to try / Not for me / Had it, 10-card batches, Picks Refreshed | Build | 6 | 24 |
+| 03 | [Swipe](03-swipe.md): Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | 6 | 24 |
 | 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
 | 05 | [My Taste](05-my-taste.md): identity card, level, tolerance bands, My rules, ledger with undo, settings | Build | 6 | 26 |
 | 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
@@ -67,11 +67,11 @@ Each question also appears, with its reasoning, in the named file. Defaults appl
 | # | Question | Proposed default | File |
 |---|---|---|---|
 | Q1 | Right-swipe label: "Like" (prototype) or "Want to try" (design.md, PRD)? | **Want to try** | 03 |
-| Q2 | Ledger lists: Loved / Liked / Curious / Not for me (prototype) or Loved / Want to try / Not for me (design.md)? | **design.md**: three lists; "Save for later" goes to Want to try. Updated 2026-12-21 (owner): Curious is removed; Swipe's Had it answers go to Loved or Not for me | 05 |
+| Q2 | Ledger lists: Loved / Liked / Curious / Not for me (prototype) or Loved / Want to try / Not for me (design.md)? | **design.md**: three lists; Curious is a hidden signal; "Save for later" goes to Want to try | 05 |
 | Q3 | Heat: 5 levels + Numbing (prototype) or 4 levels (design.md)? | **Prototype**: Not spicy, Mild, Medium, Hot, Extra hot + No numbing / A little / Bring the tingle | 01, 07 |
 | Q4 | Keep "Easy to find / Findable / Harder to find" on Eat out cards? | **Keep**; hidden until the dish-level field exists (it is empty in today's catalog) | 02, 11 |
 | Q5 | Tolerance bands (coded but not mounted in the prototype) | **In scope** (design.md §9.3) | 05 |
-| Q6 | Passport outline stamps: for Curious (prototype) or Want to try (design.md)? | **Want to try** (follows Q2; Curious was removed on 2026-12-21) | 06 |
+| Q6 | Passport outline stamps: for Curious (prototype) or Want to try (design.md)? | **Want to try** (follows Q2) | 06 |
 | Q7 | Identity tags: LLM-generated (design.md §9.2) or a fixed phrase per flavour (prototype)? | **Fixed phrase list**, reviewed once by the owner | 05, 08 |
 | Q8 | Level basis: countries and regions (design.md) or stamped countries 0/2/4/7/11/16 (prototype)? | **Prototype** thresholds on stamped places | 06 |
 | Q9 | Dishes marked `omit_on_request` (LLM-drafted, not verified) | Shown with an "Ask for it without …" note for **vegetarian, vegan, no pork** only; **hidden** for the 9 allergens and halal | 07 |

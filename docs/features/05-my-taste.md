@@ -11,7 +11,7 @@
 My Taste shows people why the app knows them and lets them correct it. It has an identity card (name, level,
 2–3 flavour identity tags, dishes and places eaten, home), read-only **tolerance bands** ("Your comfort zone"),
 a My rules summary, the ledger (Loved, Want to try, Not for me) with one-tap Undo, and the Passport (06).
-Users never edit the model directly: they steer with food (Too spicy, Not for me, Want to try, Had it, Eat this).
+Users never edit the model directly: they steer with food (Too spicy, Not for me, Curious, Eat this).
 
 ## User stories
 
@@ -51,7 +51,7 @@ Users never edit the model directly: they steer with food (Too spicy, Not for me
 
 **Ledger**
 
-- AC-05-17 (rewritten 2026-12-21, owner decision): Given My Taste, then a section shows three rows with counts: Loved, Want to try, Not for me; each pushes a list screen sorted newest first. There are no other lists: Swipe's Had it answers go to Loved or Not for me, or to no list for It was fine (03, AC-03-17). (Q2)
+- AC-05-17: Given My Taste, then a section shows three rows with counts: Loved, Want to try, Not for me; each pushes a list screen sorted newest first. There is no Curious list. (Q2)
 - AC-05-18: Given a list row, then it shows image tile, dish name, flag + place, and the date or source ("from Swipe", "from Today", "from feedback").
 - AC-05-19: Given a Loved row, then tapping it opens the dish detail; a "Cook" action opens the Recipe screen (08); Remove is available by swipe action and in Edit mode.
 - AC-05-20: Given a Want to try row, then Remove is available, and an **Eat this** button logs the meal and stamps the Passport exactly as in 02 (Q18).
@@ -93,7 +93,7 @@ Users never edit the model directly: they steer with food (Too spicy, Not for me
 
 ## Open questions
 
-1. **Ledger lists** (Q2): *Default: Loved / Want to try / Not for me; Save for later → Want to try.* Curious was removed from Swipe by the owner on 2026-12-21 (03); the three lists stay.
+1. **Ledger lists** (Q2): *Default: Loved / Want to try / Not for me; Curious stays a hidden signal; Save for later → Want to try.*
 2. **Tolerance bands** (Q5): coded but never mounted in the prototype. *Default: in scope as specified here (design.md §9.3).*
 3. **Identity tags** (Q7): LLM-generated (design.md) or fixed phrases (prototype)? *Default: fixed, owner-reviewed phrases; no AI call, no failure state, stable wording.*
 4. **Eat this on Want to try rows** (Q18, PRD open question 2). *Default: yes.*

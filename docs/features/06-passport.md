@@ -76,7 +76,7 @@ screen names a place the same way.
 
 ## Open questions
 
-1. **Outline stamps** (Q6): for Curious (prototype) or Want to try (design.md)? *Default: Want to try (follows Q2).* Curious was removed from Swipe on 2026-12-21 (03); Swipe's Had it never stamps (AC-03-29).
+1. **Outline stamps** (Q6): for Curious (prototype) or Want to try (design.md)? *Default: Want to try (follows Q2).*
 2. **Level basis** (Q8): design.md counts "countries and regions explored"; the prototype counts stamped countries with thresholds 0/2/4/7/11/16. *Default: prototype thresholds, counting places.*
 3. **Place-name list** (Q22). *Default: ISO English short names everywhere, plus the overrides file `data/seed/places/place_overrides.csv`; any change to it needs the owner.*
 4. Wording "places" vs "countries" in counts ("7 countries"). *Default: "places", because not every place is a country.*
