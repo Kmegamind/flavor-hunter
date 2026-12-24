@@ -606,22 +606,23 @@ function composeOnboarding(x: ComposeContext, total: number): Composer {
 
 /**
  * Later batch (AC-12-11): 1 twin of the latest Crave or Wouldn't order, 1 ceiling or crave check, 2 coverage,
- * 1 surprise. A twin slot with no twin to show (no Crave or Wouldn't order yet, or no dish one slot away) takes a
- * crave check or a ceiling card instead, so coverage stays at 2; a slot nothing fits is topped up from coverage
- * only when the pool is short of everything else.
+ * 1 surprise. An empty twin slot, and an empty ceiling or crave-check slot, are filled from coverage (step 2,
+ * greedy by gain), never with a second ceiling or crave-check card. The batch holds SWIPE_BATCH_SIZE cards while
+ * enough passing unseen dishes exist; fewer only when the pool runs out (AC-03-04). Every card, fill cards
+ * included, comes from the filtered and gated pool.
  */
 function composeBatch(x: ComposeContext): Composer {
   const k = new Composer(x);
   const latest = latestCraveOrNo(x.input, x.p);
-  if (!k.twinOf(latest ? [latest] : [], "twin")) k.pickCeilingOrCraveCheck();
-  k.pickCeilingOrCraveCheck();
+  const twinOk = k.twinOf(latest ? [latest] : [], "twin");
+  const ceilingOk = k.pickCeilingOrCraveCheck();
   k.coverage(false);
   k.coverage(false);
+  if (!twinOk) k.coverage(false);
+  if (!ceilingOk) k.coverage(false);
   k.surprise();
-  // A short pool (fewer passing dishes than one batch holds) shows every dish it has (AC-03-04). Otherwise a slot
-  // nothing fits stays empty, so the batch keeps exactly 2 coverage cards (AC-12-11).
-  const short = x.pool.main.length + x.pool.surprise.length < K.SWIPE_BATCH_SIZE;
-  while (short && k.picks.length < K.SWIPE_BATCH_SIZE) {
+  // Any slot still empty (no surprise, a short coverage pick) is topped up from coverage until the pool runs out.
+  while (k.picks.length < K.SWIPE_BATCH_SIZE) {
     if (!k.coverage(false)) break;
   }
   return k;

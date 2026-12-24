@@ -265,17 +265,24 @@ function isEatenAnswer(e: TasteEvent): boolean {
  *
  * A No impression answer followed by a list or pile move of the same dish is replaced by that move (AC-12-08): its
  * familiarity cut is gone. A No impression answer followed by a later direct Crave, Would order or Wouldn't order
- * answer (a re-ask, AC-03-32) is replaced the same way (coordinator default 2026-12-24, owner answer pending). When the dish ends in a list (Crave, Would order, Wouldn't order) through a move and no
- * answer of it ever carried an eaten signal, the move is the dish's eaten signal (AC-12-07), counted once.
+ * answer (a re-ask, AC-03-32) is replaced the same way (coordinator default 2026-12-24, owner answer pending).
+ * Answering any version counts as answering the dish (owner answer 6, AC-12-25): a later direct answer on another
+ * version of the same concept replaces the No impression the same way. When the dish ends in a list (Crave, Would
+ * order, Wouldn't order) through a move and no answer of it ever carried an eaten signal, the move is the dish's
+ * eaten signal (AC-12-07), counted once.
  */
-function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
+function liveEvents(events: readonly TasteEvent[], catalog: TasteCatalog): InternalEvent[] {
+  const conceptOf = (versionId: string): string => catalog.get(versionId)?.concept_id ?? versionId;
   const answeredEaten = new Set(events.filter(isEatenAnswer).map((e) => e.version_id));
   const laterKeys = new Map<string, Set<string>>();
   /** Per dish: the target of its latest answer-giving event when that event is a list move, else null. */
   const finalMove = new Map<string, MoveTarget | null>();
   const movedLater = new Set<string>();
   const eatenFromMove = new Set<string>();
-  /** Dishes with a later direct list answer (or favourite) that is an eaten signal: a re-ask answer (AC-03-32). */
+  /**
+   * Concepts with a later direct list answer (or favourite) that is an eaten signal on any of their versions: a
+   * re-ask answer (AC-03-32, owner answer 6).
+   */
   const laterEatenAnswer = new Set<string>();
   const out: InternalEvent[] = [];
   for (let i = events.length - 1; i >= 0; i--) {
@@ -285,7 +292,7 @@ function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
       if (
         e.kind === "answer" &&
         e.answer === "no_impression" &&
-        (movedLater.has(e.version_id) || laterEatenAnswer.has(e.version_id))
+        (movedLater.has(e.version_id) || laterEatenAnswer.has(conceptOf(e.version_id)))
       ) {
         const to = finalMove.get(e.version_id) ?? null;
         if (to !== null && to !== "no_impression" && !answeredEaten.has(e.version_id) && !eatenFromMove.has(e.version_id)) {
@@ -304,7 +311,7 @@ function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
     if (!replaced) out.push(e);
     else if (e.kind !== "list_move") out.push({ kind: "eaten_only", version_id: e.version_id });
     // A replaced list move, including a move to the No impression pile, keeps nothing (AC-12-08).
-    if (isEatenAnswer(e)) laterEatenAnswer.add(e.version_id);
+    if (isEatenAnswer(e)) laterEatenAnswer.add(conceptOf(e.version_id));
     later.add(key);
     laterKeys.set(e.version_id, later);
   }
@@ -343,7 +350,7 @@ export function replay(base: TasteProfile, events: readonly TasteEvent[], catalo
     const s = storedEvent(e, catalog);
     return s ? [s] : [];
   });
-  return liveEvents(usable).reduce((p, e) => applyInternal(p, e, catalog), base);
+  return liveEvents(usable, catalog).reduce((p, e) => applyInternal(p, e, catalog), base);
 }
 
 /**
@@ -355,7 +362,7 @@ export function liveTasteEvents(events: readonly TasteEvent[], catalog: TasteCat
     const s = storedEvent(e, catalog);
     return s ? [s] : [];
   });
-  return liveEvents(usable).filter((e): e is TasteEvent => e.kind !== "eaten_only");
+  return liveEvents(usable, catalog).filter((e): e is TasteEvent => e.kind !== "eaten_only");
 }
 
 /** Undo of event `index` (PRD rule 4): the replay of every other event. */
