@@ -24,6 +24,11 @@ Round 3 (spec c3b5451):
 - AC-11-42: `public.dishes` has the layer-3 columns (names, types, values as delivered, table checks refuse values
   outside the enums and ranges); `numbing_level` is unchanged. A second throwaway database loads a delivery without
   `T-10/ref`: a catalog dish the relabel does not deliver has every layer-3 column null.
+
+Round 4 (spec 24cea95):
+- AC-11-42 / AC-11-43 [safety]: the relabel grammar is in `public.dishes.flavour_grammar_relabel` only; the catalog
+  `flavour_grammar` is byte-identical for existing dishes (in the byte-identity snapshot) and has no body and no
+  relabel ingredient on new dishes; the relabel-only ingredient appears in no other column outside raw.
 """
 
 import csv
@@ -84,7 +89,8 @@ def _safety_columns(conn: psycopg.Connection, schema: str, table: str) -> list[s
     # numbing_level (from the catalog grammar, read by the personal limits) is unchanged too (AC-11-42, round 3)
     keep = [c for c in cols if c.endswith("_status") or "allergen" in c
             or c in ("hidden_ingredient_risks", "numbing_level")]
-    if (schema, table) == ("raw", "catalog_dishes"):
+    # The catalog grammar the limits and dietary rules read: unchanged in raw, the mart and the app (AC-11-43, round 4)
+    if (schema, table) in (("raw", "catalog_dishes"), ("marts", "dim_dish"), ("public", "dishes")):
         keep.append("flavour_grammar")
     return keep
 
@@ -582,3 +588,60 @@ def test_a_catalog_dish_the_relabel_does_not_deliver_has_null_layer3_fields(with
     assert all(v is not None for v in got["T-1/ref"].values()), got["T-1/ref"]
     with psycopg.connect(url) as c:
         assert c.execute("select source from public.dishes where dish_id = 'T-10/ref'").fetchone() == ("catalog",)
+
+
+# ------------------------------------------------------------------------------- round 4: flavour_grammar_relabel
+
+
+def test_flavour_grammar_relabel_holds_the_delivered_grammar(before_after):
+    """AC-11-42 / AC-11-43: public.dishes.flavour_grammar_relabel holds each delivered dish's relabel grammar (newest
+    rubric row), as JSON equal to the delivered text."""
+    url, _, _, _, _ = before_after
+    delivered = _delivered()
+    cols = _dish_columns(url)
+    assert "flavour_grammar_relabel" in cols, "public.dishes has no flavour_grammar_relabel column"
+    assert cols["flavour_grammar_relabel"] in {"jsonb", "json"}
+    with psycopg.connect(url) as c:
+        got = dict(c.execute("select dish_id, flavour_grammar_relabel::jsonb from public.dishes "
+                             "where dish_id = any(%s)", (sorted(delivered),)).fetchall())
+    assert got == {d: json.loads(r["flavour_grammar"]) for d, r in delivered.items()}
+
+
+def test_new_dishes_have_no_catalog_grammar_body(before_after):
+    """AC-11-49: a dish new after the load has no catalog grammar: `flavour_grammar` has no body and holds nothing
+    from the relabel grammar (that is in flavour_grammar_relabel only). Mart and app table."""
+    url, _, _, _, _ = before_after
+    with psycopg.connect(url) as c:
+        for schema, table in (("marts", "dim_dish"), ("public", "dishes")):
+            rows = c.execute(sql.SQL(
+                "select dish_id, flavour_grammar::text, "
+                "coalesce(jsonb_array_length(case when jsonb_typeof(flavour_grammar::jsonb -> 'body') = 'array' "
+                "then flavour_grammar::jsonb -> 'body' end), 0) from {} where dish_id = any(%s)").format(
+                    sql.Identifier(schema, table)), (sorted(NEW_IDS),)).fetchall()
+            assert {r[0] for r in rows} == NEW_IDS
+            assert {r[0]: r[2] for r in rows} == dict.fromkeys(NEW_IDS, 0), f"{schema}.{table}: a new dish has a body"
+            leaked = [r[0] for r in rows if r[1] and RELABEL_ONLY_INGREDIENT in r[1]]
+            assert leaked == [], f"{schema}.{table}.flavour_grammar carries the relabel grammar for {leaked}"
+
+
+def test_relabel_grammar_marker_is_only_in_flavour_grammar_relabel_and_raw(before_after):
+    """AC-11-43 [safety]: the fixture's relabel-only ingredient appears nowhere outside the raw tables and the relabel
+    staging models except in `flavour_grammar_relabel` columns (in staging and intermediate models, a column whose
+    name says `relabel`). In particular never in `flavour_grammar`, dish_ingredients or a dietary model."""
+    url, _, _, _, _ = before_after
+    with psycopg.connect(url) as c:
+        cols = c.execute(
+            "select c.table_schema, c.table_name, c.column_name from information_schema.columns c "
+            f"where c.{USER_SCHEMAS} and c.table_schema <> 'raw' "
+            "and c.table_name not like 'stg\\_relabel\\_\\_%%' and c.data_type in "
+            "('text', 'character varying', 'json', 'jsonb', 'ARRAY')").fetchall()
+        hits = []
+        for schema, table, column in cols:
+            n = c.execute(sql.SQL("select count(*) from {} where {}::text ilike %s").format(
+                sql.Identifier(schema, table), sql.Identifier(column)), (f"%{RELABEL_ONLY_INGREDIENT}%",)).fetchone()[0]
+            if n:
+                hits.append((schema, table, column))
+    assert ("public", "dishes", "flavour_grammar_relabel") in hits, "the relabel grammar is not on public.dishes"
+    bad = [h for h in hits if h[2] != "flavour_grammar_relabel"
+           and not (h[0] not in ("public", "marts") and "relabel" in h[2])]
+    assert bad == [], f"the relabel grammar reaches {bad}"

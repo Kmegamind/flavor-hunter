@@ -191,6 +191,27 @@ describe("shared eligibility: a user with NO dietary rules never gets a relabel_
   });
 });
 
+describe("flavour_grammar_relabel is display only (AC-11-43, #258 round 4)", () => {
+  const RELABEL_ONLY = "relabelonlyroot";
+  const relabelled = () =>
+    row(0, {
+      flavour_grammar_relabel: { base: [], body: [{ ingredient: RELABEL_ONLY, prominence: 0.9, drives: ["umami"] }], accent: [] },
+    } as Partial<DishRow>);
+
+  it("the snapshot's grammar (what the limits read) is the catalog flavour_grammar, never the relabel grammar", () => {
+    const snap = buildCatalogSnapshot({ ...catalogRowsWithPending(), dishes: [relabelled()] }, 1);
+    expect(JSON.stringify(snap.dishes[0].flavourGrammar)).not.toContain(RELABEL_ONLY);
+    expect(snap.dishes[0].flavourGrammar.base.map((i) => i.ingredient)).toEqual(["rice"]);
+  });
+
+  it("a skip term on a relabel-only ingredient does not exclude a catalog dish", async () => {
+    const snap = buildCatalogSnapshot({ ...catalogRowsWithPending(), dishes: [relabelled()] }, 1);
+    const rules = { ...makeRules(), skipTerms: [RELABEL_ONLY] };
+    const result = await getEligibleDishes(USER, "today", eligibilityDeps(() => snap, rules));
+    expect(result.dishes.map((d) => d.dish.dishId)).toEqual([relabelled().dish_id]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Swipe
 
