@@ -459,6 +459,50 @@ export const ALL_DISHES: readonly SyntheticDish[] = [
   BITTER_LED_2,
 ];
 
+// ---- Tag fixture (issue #245, AC-12-19, AC-12-20) ----
+// Kept out of ALL_DISHES so the #242 tests see the same catalog as before. Every tag dish has the same layer-1 values
+// (BASE_DIMS), aroma, crisp element and format; only pattern, carrier and main differ, so a tag rule over those
+// slots decides which dishes match. All values are invented enum-like strings (pattern, carrier and main take
+// values of the v2.4 enums named in docs/features/11-data-model.md, e.g. sour_savoury, game, insect).
+
+export interface TagSlots {
+  readonly pattern: string;
+  readonly carrier: string;
+  readonly main: string;
+}
+
+/** One tag-fixture dish `<concept>/common` with the given pattern, carrier and main. */
+export function tagDish(concept: string, s: TagSlots): SyntheticDish {
+  return dish({
+    id: `${concept}/common`,
+    country: "CN",
+    family: "tagfam",
+    pattern: s.pattern,
+    carrier: s.carrier,
+    main: s.main,
+    aroma: ["soy", "allium"],
+    format: "bowl_rice",
+  });
+}
+
+/** `n` tag-fixture dishes `<prefix>-0/common` ... `<prefix>-(n-1)/common`, all with the same slots. */
+export function tagSeries(prefix: string, n: number, s: TagSlots): SyntheticDish[] {
+  return Array.from({ length: n }, (_, i) => tagDish(`${prefix}-${i}`, s));
+}
+
+/**
+ * Six slot triples with no value in common (pattern, carrier and main all differ), for the ordering and limit
+ * tests: a rule over one triple matches only that triple's dishes.
+ */
+export const DISJOINT_TAG_SLOTS: readonly TagSlots[] = Object.freeze([
+  { main: "pork", pattern: "sweet_savoury", carrier: "braise_sauce" },
+  { main: "chicken", pattern: "sour_savoury", carrier: "broth" },
+  { main: "beef", pattern: "mala", carrier: "dry_stirfry" },
+  { main: "tofu", pattern: "clean_savoury", carrier: "rice_cooked_dry" },
+  { main: "game", pattern: "funky_savoury", carrier: "porridge" },
+  { main: "insect", pattern: "sour_spicy", carrier: "fried_dry" },
+]);
+
 export function catalogOf(dishes: readonly SyntheticDish[] = ALL_DISHES): SyntheticCatalog {
   return new Map(dishes.map((d) => [d.version_id, d]));
 }
