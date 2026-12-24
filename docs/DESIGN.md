@@ -303,33 +303,37 @@ particular region. The colour stays on the tile only: never a whole-card wash (G
 full card width, `--spacing-tile-lg` high, the slot where a dish image goes later (5.7). The flag is never drawn alone on
 a tile: the place mark and name stay together in the origin line beside or under the tile (5.15, AC-06-12).
 
-**Step 1: dish-form icons** (owner 2026-12-21, revised 2026-12-24; AC-02-38). Each dish's icon keys on its `eat_format`
-(14 values, from the one relabel run; frozen field list, AC-11-42), with a dbt `accepted_values` test (feature 11); the
-separate `dish_form` LLM draft is retired (AC-11-39). Each form maps to
-one **Microsoft Fluent Emoji** image (MIT licence, "Copyright (c) Microsoft Corporation";
-[repo](https://github.com/microsoft/fluentui-emoji)), so a dish looks the same on iPhone, Android and Windows. Default
-style: Fluent "Flat" SVG (small, calm); the files are vendored with the licence and a `SOURCE.md` row, no npm package.
-A form describes the dish's shape, never its place; no form is tied to a country. Proposed set (final list fixed in the
-issue after the draft on a sample; Unicode emoji name in brackets):
+**Step 1: dish-form icons** (owner 2026-12-21; mapping signed off by the owner 2026-12-24, issue 233; AC-02-38). Each
+dish's icon keys on its `eat_format` (14 values, from the one relabel run; frozen field list, AC-11-42), with a dbt
+`accepted_values` test on the same 14 values (feature 11); the separate `dish_form` LLM draft is retired (AC-11-39).
+Each value maps to one **Microsoft Fluent Emoji** image (MIT licence, "Copyright (c) Microsoft Corporation";
+[repo](https://github.com/microsoft/fluentui-emoji)), so a dish looks the same on iPhone, Android and Windows. Style:
+Fluent "Flat" SVG (small, calm), from the repo folder `assets/<Asset name>/Flat/`; the files are vendored with the
+licence and a `SOURCE.md` row, no npm package. A value describes how the dish is eaten, never its place; no icon is tied
+to a country (`skewer_handheld` uses Oden, the standard skewer emoji, for every skewer or handheld dish).
 
-| Icon form (from `eat_format`) | Fluent Emoji | Icon form (from `eat_format`) | Fluent Emoji |
+| `eat_format` | Meaning | Fluent asset | File |
 |---|---|---|---|
-| noodle_soup | steaming bowl | soup | bowl with spoon |
-| noodles | spaghetti | stew | pot of food |
-| curry | curry rice | pan_dish | shallow pan of food |
-| rice | cooked rice | rice_ball | rice ball |
-| rolled_rice | sushi | dumplings | dumpling |
-| wrap | burrito | folded_flatbread | taco |
-| stuffed_flatbread | stuffed flatbread | flatbread | flatbread |
-| topped_flatbread | pizza | sandwich | sandwich |
-| bread_pastry | croissant | savoury_pie | pie |
-| skewer | oden | grilled_meat | cut of meat |
-| poultry | poultry leg | fried | fried shrimp |
-| fritter | falafel | egg_dish | cooking |
-| salad | green salad | platter | bento box |
-| cake | shortcake | pudding | custard |
-| frozen_sweet | ice cream | small_sweet | cookie |
-| other | fork and knife with plate | | |
+| `rice_plate` | Rice served under or beside a topping in one portion (curry rice, katsudon, Hainanese chicken rice) | Curry rice | `curry_rice_flat.svg` |
+| `rice_cooked_in` | Rice cooked together with the other ingredients (paella, biryani, clay pot rice, fried rice) | Cooked rice | `cooked_rice_flat.svg` |
+| `noodle_soup` | Noodles in broth (ramen, pho) | Steaming bowl | `steaming_bowl_flat.svg` |
+| `noodles_tossed` | Noodles with sauce, no broth (dan dan, pad thai) | Spaghetti | `spaghetti_flat.svg` |
+| `soup_stew_bowl` | A soup, stew or curry eaten from a bowl, no noodles | Pot of food | `pot_of_food_flat.svg` |
+| `wrap_bread` | Filling in or on bread or a flatbread, eaten by hand (wraps, tacos, sandwiches, topped flatbreads) | Stuffed flatbread | `stuffed_flatbread_flat.svg` |
+| `dumpling_bun` | Filled dough parcels, steamed, boiled or fried (jiaozi, gyoza, bao, momo) | Dumpling | `dumpling_flat.svg` |
+| `shared_pot` | A pot the table cooks from or shares, diner-assembled (hot pot, mala xiang guo) | Fondue | `fondue_flat.svg` |
+| `pancake` | A batter or dough pancake, including street crepes (jianbing, okonomiyaki, dosa) | Pancakes | `pancakes_flat.svg` |
+| `rice_roll` | Rice shaped into a roll or ball (gimbap, maki, onigiri) | Sushi | `sushi_flat.svg` |
+| `skewer_handheld` | Food on a stick or eaten by hand as one piece (skewers, street snacks) | Oden | `oden_flat.svg` |
+| `salad` | A cold or room-temperature salad as the dish | Green salad | `green_salad_flat.svg` |
+| `plate` | A main on a plate; rice or bread, if any, is a side (kung pao chicken, steak frites) | Fork and knife with plate | `fork_and_knife_with_plate_flat.svg` |
+| `porridge` | Rice or grain cooked soft into a porridge (congee, jook) | Bowl with spoon | `bowl_with_spoon_flat.svg` |
+
+**Fallback order** (AC-02-38): an approved illustration (step 2), else the icon of the dish's `eat_format` above, else
+(until `eat_format` is published) today's food emoji, else the plate icon (Fork and knife with plate). `eat_format` has
+no dessert or bread value (Today recommends main dishes, product rule 1), so desserts (cakes, puddings, frozen sweets,
+small sweets) and plain breads and pastries take the plate icon. The earlier ~31-form list (2026-12-21) is retired;
+its icons with no `eat_format` value (for example shortcake, ice cream, croissant, cut of meat) are not vendored.
 
 **Step 2: approved-only AI illustrations** (owner 2026-12-21; AC-11-40). The owner generates dish pictures with an
 image model (about 5 a day) and approves each one. The app side is an asset pipeline, built before any image exists:
@@ -764,7 +768,7 @@ person: no "{Name}, you're a…" or "You're a…" (AC-01-21, AC-01-08; owner dec
 `--color-bg`: the starting dishes as grouped rows (tile-sm, name, "{flag} {place}"), the three favourites first, then any
 Crave answers of the onboarding batch, as in the My Taste fallback (6.8 row 2); then, only when a taste-profile tag
 already meets the evidence rule (AC-12-19), a form-style header "Taste profile" and those tags in the 6.8 tag-row layout
-without "Not right" (default; hiding a tag is done on My Taste). No identity tags or identity capsules. Bottom action bar
+without "Not right" (owner 2026-12-24; hiding a tag is done on My Taste). No identity tags or identity capsules. Bottom action bar
 "Show my picks" → Today with Hungry selected and picks loading (AC-01-23). No pop-in animation (A14 holds); the band is
 static. Focus starts on the title.
 Reference for layout only: [reveal](design/reference/light/onboarding-reveal.png) (its "you're a…" title and identity
