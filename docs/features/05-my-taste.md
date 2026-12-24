@@ -46,7 +46,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 
 **My rules**
 
-- AC-05-13: Given My Taste, then one summary row shows the rules in short form ("Medium heat · No peanuts · Skip cilantro", or "No rules set") and pushes the My rules screen.
+- AC-05-13 (rewritten 2026-12-24, owner decision): Given My Taste, then one summary row shows the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; the order of AC-05-29), and pushes the My rules screen.
 - AC-05-14: Given My rules, then it uses the same controls as onboarding steps 3 and 4 (13 rules, skips, heat, numbing), and each change is saved at once and confirmed with a short toast.
 - AC-05-15: Given a rule is added, then Today picks and the Swipe batch that break it are removed before the user can see them again (07). **[safety]**
 - AC-05-16: Given a rule is removed or heat is raised, then the change applies at the next Today refresh or new batch; a toast says "Your picks update on the next refresh."
