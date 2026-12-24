@@ -97,6 +97,8 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 | eaten_with | list (not scored) | — | — | all | LLM (side pickles, lime and similar go here, not into the dish's taste) |
 | version fields | `variant_label`, `version_note`, `is_common_version`; dish id `<concept>/<variant>` | — | — | all; 96 split concepts in the first batch | LLM plus the reviewed split list |
 | meal_eligible | bool | dip: false | jianbing: true | all | LLM plus the owner rule (30 snacks made meal-eligible) |
+| family (added 2026-12-24, owner decision) | text, derived | — | — | all | dbt: `eat_format` + "·" + `main_ingredient`, or `eat_format` alone when `main_ingredient` is `varies`; never labelled (12, AC-12-23) |
+| gated (added 2026-12-24, owner decision) | bool | — | — | all | catalog flag carried over unchanged from the current catalog (`is_gated`); not relabelled (03, AC-03-03) |
 | make_time_min | int minutes, multiple of 5, 2 servings incl. prep | fried rice 15 | braises 150 | all | LLM, median of 3 runs |
 | home_make_difficulty | 0–3 | grilled cheese 0 | xiaolongbao 3 | all | LLM |
 | needs_advance_prep, special_equipment | bool, enum list | — | — | all | LLM |
