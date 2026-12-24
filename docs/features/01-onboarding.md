@@ -62,7 +62,7 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 
 **Step 5 · Card stack (added 2026-12-23)**
 
-- AC-01-24: Given the user taps "Build my taste" after step 4, then the profile is created (homes, favourites as Crave anchors, heat, rules stored) and a stack of `ONBOARDING_CARDS` (10) cards shows with the Swipe card, gestures, buttons and first-batch edge labels of 03; cards come from the onboarding stack in 12 (AC-12-11): at most `HOME_CARD_MAX` (6) home-country cards and at least `NONHOME_COVERAGE_MIN` (2) coverage cards from outside the home cuisine when the pool allows. No impression answers do not count toward the 10; the stack draws a replacement.
+- AC-01-24: Given the user taps "Build my taste" after step 4, then the profile is created (homes, favourites as Crave anchors, heat, rules stored) and a stack of `ONBOARDING_CARDS` (10) cards shows with the Swipe card, gestures, buttons and first-batch edge labels of 03; cards come from the onboarding stack in 12 (AC-12-11): at most `HOME_CARD_MAX` (6) home-country cards and at least `NONHOME_COVERAGE_MIN` (2) coverage cards from outside the home cuisine when the pool allows. No impression answers do not count toward the 10; the stack draws a replacement, at most 3 replacements (at most 13 cards shown; sentence added 2026-12-24, owner decision, spec-gap sweep). Home cards are counted over all the user's home countries together, and "home cuisine" means any of them.
 - AC-01-25: Given the 10th answered card, then the batch recap (03, AC-03-33) shows; "Done" applies the answers and opens the reveal.
 
 **Finish**
