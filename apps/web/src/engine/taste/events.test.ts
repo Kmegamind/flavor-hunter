@@ -463,8 +463,16 @@ describe("eaten signals (AC-12-07)", () => {
     ["Wouldn't order", answer(A1, "wouldnt_order")],
     ["Eat this", { kind: "eat_this", version_id: A1.version_id }],
     ["cooked", { kind: "cooked", version_id: A1.version_id }],
-    ["saved", { kind: "saved", version_id: A1.version_id }],
   ];
+
+  // Owner decision 2026-12-24 (sweep follow-up, #243 round 2): Want to eat (saved) and No impression are not eaten
+  // signals; Wouldn't order is (the user knows the dish).
+  it("Want to eat (saved) is not an eaten signal: p_eaten_adj does not change", () => {
+    const p = applyAnswer(fresh(), { kind: "saved", version_id: A1.version_id }, catalog);
+    expect(p.p_eaten_adj).toEqual(fresh().p_eaten_adj);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBe(1);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBe(1);
+  });
 
   // Owner decision 2026-12-24: the (c, f) cell takes EATEN_FAMILY_MULT only (1.3, not 1.3 x 1.1 = 1.43); every other
   // family of c takes EATEN_COUNTRY_MULT (1.1); other countries stay at 1. Never both multipliers on one cell.
@@ -583,8 +591,9 @@ describe("replay and undo (PRD rule 4)", () => {
     ],
     ["Eat this", { kind: "eat_this", version_id: A1.version_id }],
     ["cooked", { kind: "cooked", version_id: A1.version_id }],
-    ["saved", { kind: "saved", version_id: A1.version_id }],
-    ["list move", { kind: "list_move", version_id: A3.version_id, to: "wouldnt_order" }],
+    // "saved" is not listed: since the owner decision of 2026-12-24 it changes no profile field (AC-12-07), so there is
+    // nothing to undo; the saved test in "eaten signals" covers it.
+    ["list move",{ kind: "list_move", version_id: A3.version_id, to: "wouldnt_order" }],
   ];
 
   it("replay folds applyAnswer over the events", () => {

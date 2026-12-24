@@ -49,6 +49,11 @@ export type HomeTier = "everyday" | "well_known" | "regional" | "rare";
 export type PopSource = "wikimedia" | "wikimedia_parent_x0.8" | "none";
 /** pop_global of a dish with no popularity data (11-data-model at 8519445, owner decision 2026-12-24). */
 export const NO_DATA_POP_GLOBAL = 0.05;
+/**
+ * Country codes of catalog rows in the China region (CN plus the Taiwanese rows, AC-12-09); the same codes are the
+ * China homes. Only these rows may carry pop_home_CN, and a row of this region may also have none (null).
+ */
+export const CHINA_REGION: readonly string[] = ["CN", "HK", "TW", "MO"];
 
 /** One version row of the synthetic catalog: the frozen field list plus the derived layer-3 slots. */
 export interface SyntheticDish {
@@ -180,7 +185,9 @@ export function dish(a: DishArgs): SyntheticDish {
     throw new Error(`fixture: ${a.id} has pop_source none, so pop_global must be ${NO_DATA_POP_GLOBAL}`);
   }
   const popHomeCN = a.pop_home_CN ?? null;
-  if (popHomeCN !== null && a.country !== "CN") throw new Error(`fixture: ${a.id} is not from China; pop_home_CN is null`);
+  if (popHomeCN !== null && !CHINA_REGION.includes(a.country)) {
+    throw new Error(`fixture: ${a.id} is not from the China region; pop_home_CN is null`);
+  }
   const seasoned = a.seasoned ?? "carried";
   const crisp = a.crisp ?? "none";
   const ingredients = a.ingredients ?? [{ name: a.main, optional: false }];
@@ -583,8 +590,12 @@ export const FAM_TH_GRILL = famDish("thgrill/common", "TH", "grill", { pop_globa
 export const FAM_VN_SOUP = famDish("vnsoup/common", "VN", "noodle_soup", { pop_global: 0.5 });
 /** No popularity data: pop_source none, pop_global 0.05. */
 export const FAM_TH_NODATA = famDish("thnodata/common", "TH", "salad", { pop_source: "none" });
-/** A Japanese everyday dish with pop_global 1.00 (a home dish for a user whose home is JP). */
-export const FAM_JP_EVERYDAY = famDish("jpeveryday/common", "JP", "rice_bowl", { home_tier: "everyday", pop_global: 1.0 });
+/** A Japanese dish with pop_global 0.80 (a home dish for a user whose home is JP: 0.9 x 0.80, not 0.7 x 0.80). */
+export const FAM_JP_EVERYDAY = famDish("jpeveryday/common", "JP", "rice_bowl", { pop_global: 0.8 });
+/** A Taiwanese row of the China region: pop_home_CN 0.70, pop_global 0.40. */
+export const FAM_TW_NOODLE = famDish("twbeefnoodle/common", "TW", "noodle_soup·beef", { pop_home_CN: 0.7, pop_global: 0.4 });
+/** A China-region version with no pop_home_CN (its region is outside China): pop_global 0.60. */
+export const FAM_CN_NO_HOME_SCORE = famDish("cnabroad/common", "CN", "fusion_abroad", { pop_global: 0.6 });
 /** A Chinese everyday dish: pop_home_CN 0.60, pop_global 0.90. */
 export const FAM_CN_EVERYDAY = famDish("cneveryday/common", "CN", "noodle", {
   home_tier: "everyday",
@@ -611,6 +622,8 @@ export const FAMILIARITY_DISHES: readonly SyntheticDish[] = [
   FAM_VN_SOUP,
   FAM_TH_NODATA,
   FAM_JP_EVERYDAY,
+  FAM_TW_NOODLE,
+  FAM_CN_NO_HOME_SCORE,
   FAM_CN_EVERYDAY,
   FAM_CN_RARE_AT_HOME,
   FAM_CN_BRAISE_ANSWER_1,

@@ -25,7 +25,6 @@ import { buildBatch } from "./card-stack";
 const NOW = "2026-12-24T12:00:00.000Z";
 const BEFORE = "2026-12-01T12:00:00.000Z";
 const asRow = (d: unknown): SyntheticDish => d as SyntheticDish;
-const NO_TIER_SCORE = (): number => 0;
 
 /** Oracle from 07: a rule passes on `compatible`, or `omit_on_request` for Vegetarian, Vegan, No pork; halal needs pork `compatible`. */
 const OMIT_OK: ReadonlySet<DietaryRule> = new Set<DietaryRule>(["vegetarian", "vegan", "pork_free"]);
@@ -59,7 +58,6 @@ function run(o: Opts) {
     events: (o.events ?? []).map((event) => ({ at: BEFORE, event })),
     catalog: catalogOf(o.dishes),
     isEligible: (d: unknown) => eligible(toEligibilityDish(asRow(d)), rules).ok,
-    homeTierScore: NO_TIER_SCORE,
     inBatch: o.inBatch ?? [],
   });
 }
