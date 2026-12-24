@@ -23,8 +23,10 @@ export type TasteCatalog = ReadonlyMap<string, TasteDish>;
 
 /** The answer scale shared by 01, 02, 03, 04 and 05. */
 export type Answer = "crave" | "would_order" | "wouldnt_order" | "no_impression";
-/** The answers a dish can be moved to in My dishes (05) or between recap piles (03). */
+/** The answers that put a dish in a list (an `answers` entry). */
 export type ListAnswer = "crave" | "would_order" | "wouldnt_order";
+/** Where a dish can be moved in My dishes (05) or between the four recap piles (03, AC-03-33). */
+export type MoveTarget = ListAnswer | "no_impression";
 
 /** Reason chips; only on a Wouldn't order answer (feature 12, "Answer scale"). */
 export type Chip =
@@ -37,7 +39,7 @@ export type Chip =
 export type TasteEvent =
   | { readonly kind: "answer"; readonly version_id: string; readonly answer: Answer; readonly chips?: readonly Chip[] }
   | { readonly kind: "favourite" | "eat_this" | "cooked" | "saved"; readonly version_id: string }
-  | { readonly kind: "list_move"; readonly version_id: string; readonly to: ListAnswer };
+  | { readonly kind: "list_move"; readonly version_id: string; readonly to: MoveTarget };
 
 /**
  * A learned ceiling on one dim: its value and the dish that set it (AC-12-01). `rule` and `prev` keep how it was

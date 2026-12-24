@@ -80,6 +80,20 @@ export const PROVISIONAL_CONSTANTS: readonly TasteConstantName[] = Object.freeze
   "TAG_POS_SHARE",
 ] as const);
 
+/**
+ * Floating-point precision, not a model constant (it is not in the feature 12 table and tunes nothing): computed
+ * ceilings and block points are rounded to this many decimals, so a grid sum such as 0.7 - 0.05
+ * (0.6499999999999999 in floating point) is stored as 0.65 and a dish exactly at it is kept (AC-12-12, AC-12-14).
+ * Catalog dims sit on a 0.05 grid, far coarser than this.
+ */
+export const DIM_FLOAT_DECIMALS = 9;
+
+/** `v` rounded to DIM_FLOAT_DECIMALS decimals (removes floating-point noise from sums of grid values). */
+export function roundDim(v: number): number {
+  const scale = 10 ** DIM_FLOAT_DECIMALS;
+  return Math.round(v * scale) / scale;
+}
+
 /** Layer-3 slot names, in the order of the SLOT_WEIGHTS row. */
 export type SlotName = keyof typeof SLOT_WEIGHT_TABLE;
 export const SLOT_NAMES = Object.freeze(Object.keys(SLOT_WEIGHT_TABLE) as SlotName[]);

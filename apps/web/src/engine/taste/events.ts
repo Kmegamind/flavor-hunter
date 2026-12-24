@@ -1,16 +1,26 @@
 // Event rules (AC-12-04 to AC-12-08), the ceiling lift (AC-12-22), replay and undo (PRD rule 4).
 //
-// The profile is derived by replaying the user's live answers in order: a later answer, list move or "Not the
-// version I know" on a dish that gives a different answer replaces its earlier answer, whose taste effects (anchor,
-// ceiling steps, chips) are gone; only its eaten signal stays. The same answer given again adds to it (a second
-// Wouldn't order with another chip keeps the first chip). So when a dish that lifted a ceiling is later moved to Wouldn't order, or the
-// answer is undone, the lift is gone (coordinator default (a), open for the owner). `replay` is the exact path;
-// `applyAnswer` on a profile alone does the same where the stored state allows it (see "Known issues" in impl.md).
-import { CEILING_DIMENSIONS, TASTE_CONSTANTS as K } from "../config/taste-constants";
+// The profile is derived by replaying the user's live answers in order (AC-12-08): a later answer, list move or
+// "Not the version I know" on a dish that gives a different answer replaces its earlier answer, whose taste effects
+// (anchor, ceiling steps, chips) are gone; only its eaten signal stays. The same answer given again adds to it (a
+// second Wouldn't order with another chip keeps the first chip). So when a dish that lifted a ceiling is later moved
+// to Wouldn't order or No impression, or the answer is undone, the lift is gone (AC-12-22). `replay` is the exact
+// path and never throws on stored data; `applyAnswer` on a profile alone does the same where the stored state
+// allows it (see "Known issues" in impl.md) and throws on invalid input.
+import { CEILING_DIMENSIONS, roundDim, TASTE_CONSTANTS as K } from "../config/taste-constants";
 import type { FlavourDimension } from "../types";
 import { adjustFamiliarity } from "./familiarity";
 import { versionRow } from "./profile";
-import type { Ceiling, Chip, ListAnswer, TasteCatalog, TasteDish, TasteEvent, TasteProfile } from "./types";
+import type {
+  Ceiling,
+  Chip,
+  ListAnswer,
+  MoveTarget,
+  TasteCatalog,
+  TasteDish,
+  TasteEvent,
+  TasteProfile,
+} from "./types";
 
 /** The dim each named dim chip sets a ceiling on (AC-12-05). Any other dim chip is `{ kind: "too_much", dim }`. */
 export const DIM_CHIPS = Object.freeze({
@@ -28,7 +38,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // ---- ceilings: a chain of steps, so one dish's step can be taken out again ----
 
-/** A dim chip: new ceiling = min(existing, d[k] - CEIL_MARGIN) (coordinator default (b): a chip never raises one). */
+/** A dim chip: new ceiling = min(existing, d[k] - CEIL_MARGIN); a chip never raises one (AC-12-05). */
 function chipStep(cur: Ceiling | null, value: number, setBy: string): Ceiling | null {
   if (cur && value >= cur.value) return cur;
   return { value, set_by: setBy, rule: "chip", prev: cur };
@@ -108,7 +118,11 @@ function addWouldntOrder(p: Mutable<TasteProfile>, d: TasteDish, chips: readonly
         const ad = catalog.get(a.version_id);
         return ad !== undefined && ad.dims[k] >= d.dims[k];
       });
-      if (!anchorAtOrAbove) setCeiling(ceilings, k, chipStep(ceilings[k] ?? null, d.dims[k] - K.CEIL_MARGIN, d.version_id));
+      if (!anchorAtOrAbove) {
+        // Rounded so a grid value such as 0.7 - 0.05 is stored as 0.65, not 0.6499999999999999 (roundDim).
+        const value = roundDim(d.dims[k] - K.CEIL_MARGIN);
+        setCeiling(ceilings, k, chipStep(ceilings[k] ?? null, value, d.version_id));
+      }
     } else if (chip.kind === "avoid_ingredient") {
       if (!p.avoid_ingredients.includes(chip.ingredient)) p.avoid_ingredients = [...p.avoid_ingredients, chip.ingredient];
     } else if (chip.kind === "dont_show_again") {
@@ -144,6 +158,11 @@ function eaten(p: Mutable<TasteProfile>, d: TasteDish): void {
   p.p_eaten_adj = adjustFamiliarity(p.p_eaten_adj, d.country, d.family, K.EATEN_FAMILY_MULT, K.EATEN_COUNTRY_MULT);
 }
 
+/** No impression: no taste change, familiarity only (AC-12-06); never touches a ceiling (AC-12-22). */
+function noImpression(p: Mutable<TasteProfile>, d: TasteDish): void {
+  p.p_eaten_adj = adjustFamiliarity(p.p_eaten_adj, d.country, d.family, K.NOIMP_FAMILY_MULT, K.NOIMP_COUNTRY_MULT);
+}
+
 function validateChips(d: TasteDish, answer: string, chips: readonly Chip[], catalog: TasteCatalog): void {
   if (chips.length > 0 && answer !== "wouldnt_order") {
     throw new Error(`taste: reason chips belong on a Wouldn't order answer only (${d.version_id})`);
@@ -176,8 +195,15 @@ function applyInternal(p: TasteProfile, e: InternalEvent, catalog: TasteCatalog)
       eaten(next, d);
       break;
     case "list_move":
-      // The dish's eaten signal was counted with its first answer; a move only replaces the taste effects.
-      answerTaste(next, d, e.to, [], catalog);
+      if (e.to === "no_impression") {
+        // A move to the No impression pile: the old answer and all it caused are removed (AC-12-08, AC-12-22);
+        // P(eaten) is not specified for this move, so it does what a direct No impression answer does.
+        clearAnswer(next, d);
+        noImpression(next, d);
+      } else {
+        // The dish's eaten signal was counted with its first answer; a move only replaces the taste effects.
+        answerTaste(next, d, e.to, [], catalog);
+      }
       break;
     case "answer": {
       const chips = e.chips ?? [];
@@ -188,14 +214,7 @@ function applyInternal(p: TasteProfile, e: InternalEvent, catalog: TasteCatalog)
         clearAnswer(next, d);
         next.version_choice = { ...next.version_choice, [d.concept_id]: other.other_version_id };
       } else if (e.answer === "no_impression") {
-        // No taste change; familiarity only (AC-12-06). Never touches a ceiling (AC-12-22).
-        next.p_eaten_adj = adjustFamiliarity(
-          next.p_eaten_adj,
-          d.country,
-          d.family,
-          K.NOIMP_FAMILY_MULT,
-          K.NOIMP_COUNTRY_MULT,
-        );
+        noImpression(next, d);
       } else {
         answerTaste(next, d, e.answer, chips, catalog);
         eaten(next, d);
@@ -214,10 +233,11 @@ export function applyAnswer(p: TasteProfile, e: TasteEvent, catalog: TasteCatalo
 const NOT_MY_VERSION = "not_my_version";
 
 /**
- * The answer an event gives a dish: "crave" / "would_order" / "wouldnt_order", NOT_MY_VERSION (it undoes the
- * answer), or null for events that leave the answer alone (No impression, Eat this, cooked, saved).
+ * The answer an event gives a dish: "crave" / "would_order" / "wouldnt_order", "no_impression" (a move to that
+ * pile), NOT_MY_VERSION (it undoes the answer), or null for events that leave the answer alone (a No impression
+ * answer, Eat this, cooked, saved).
  */
-function answerKey(e: TasteEvent): ListAnswer | typeof NOT_MY_VERSION | null {
+function answerKey(e: TasteEvent): MoveTarget | typeof NOT_MY_VERSION | null {
   if (e.kind === "favourite") return "crave";
   if (e.kind === "list_move") return e.to;
   if (e.kind !== "answer" || e.answer === "no_impression") return null;
@@ -226,7 +246,8 @@ function answerKey(e: TasteEvent): ListAnswer | typeof NOT_MY_VERSION | null {
 
 /**
  * The live answers in order: an answer that a later event on the same dish changes to something else keeps only its
- * eaten signal (a replaced list move keeps nothing, its eaten signal was counted with the first answer).
+ * eaten signal (a replaced list move keeps nothing, its eaten signal was counted with the first answer; a replaced
+ * move to No impression keeps its familiarity effect, like a No impression answer).
  */
 function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
   const laterKeys = new Map<string, Set<string>>();
@@ -242,15 +263,46 @@ function liveEvents(events: readonly TasteEvent[]): InternalEvent[] {
     const replaced = key !== NOT_MY_VERSION && [...later].some((k) => k !== key);
     if (!replaced) out.push(e);
     else if (e.kind !== "list_move") out.push({ kind: "eaten_only", version_id: e.version_id });
+    else if (e.to === "no_impression") out.push({ kind: "answer", version_id: e.version_id, answer: "no_impression" });
     later.add(key);
     laterKeys.set(e.version_id, later);
   }
   return out.reverse();
 }
 
-/** The profile after `events`, replayed in order from `base` over the live answers. */
+/**
+ * A stored event made safe to replay, or null to skip it. Stored data can be older than the catalog or the rules
+ * (a version dropped by a later publish, chips mapped from old rows), and one bad row must not stop the whole
+ * profile from building: an event on a version that is not in the catalog is skipped; chips on an answer other than
+ * Wouldn't order are ignored (the answer still counts); a chip the rules cannot apply (a dim with no ceiling, a
+ * "Not the version I know" pointing at no other version of the concept) is ignored.
+ */
+function storedEvent(e: TasteEvent, catalog: TasteCatalog): TasteEvent | null {
+  const d = catalog.get(e.version_id);
+  if (!d) return null;
+  if (e.kind !== "answer" || !e.chips) return e;
+  if (e.answer !== "wouldnt_order") {
+    return { kind: "answer", version_id: e.version_id, answer: e.answer };
+  }
+  const chips = e.chips.filter((c) => {
+    if (c.kind === "too_much") return CEILING_DIMS.has(c.dim);
+    if (c.kind !== "not_my_version") return true;
+    const other = catalog.get(c.other_version_id);
+    return other !== undefined && other.concept_id === d.concept_id && other.version_id !== d.version_id;
+  });
+  return { ...e, chips };
+}
+
+/**
+ * The profile after `events`, replayed in order from `base` over the live answers (AC-12-08). Never throws on
+ * stored data (see storedEvent).
+ */
 export function replay(base: TasteProfile, events: readonly TasteEvent[], catalog: TasteCatalog): TasteProfile {
-  return liveEvents(events).reduce((p, e) => applyInternal(p, e, catalog), base);
+  const usable = events.flatMap((e) => {
+    const s = storedEvent(e, catalog);
+    return s ? [s] : [];
+  });
+  return liveEvents(usable).reduce((p, e) => applyInternal(p, e, catalog), base);
 }
 
 /** Undo of event `index` (PRD rule 4): the replay of every other event. */

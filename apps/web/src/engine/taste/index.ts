@@ -18,6 +18,7 @@ export type {
   FilterReason,
   FilterResult,
   ListAnswer,
+  MoveTarget,
   TasteCatalog,
   TasteDish,
   TasteEvent,

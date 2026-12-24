@@ -2,7 +2,7 @@
 //
 // The dietary floor comes first and is not decided here: the caller passes the shared eligibility function (07),
 // which also hides unknown composition. Every other filter only ever removes more dishes.
-import { CEILING_DIMENSIONS, TASTE_CONSTANTS as K } from "../config/taste-constants";
+import { CEILING_DIMENSIONS, roundDim, TASTE_CONSTANTS as K } from "../config/taste-constants";
 import { dishesOf } from "./score";
 import { similarity } from "./similarity";
 import type { FilterContext, FilterResult, TasteDish, TasteProfile } from "./types";
@@ -22,7 +22,7 @@ function aboveCeiling(x: TasteDish, p: TasteProfile): boolean {
   return CEILING_DIMENSIONS.some((k) => {
     const c = p.ceilings[k];
     if (!c) return false;
-    const blockAbove = k === "salty" ? c.value + K.SALTY_CEIL_MARGIN : c.value;
+    const blockAbove = k === "salty" ? roundDim(c.value + K.SALTY_CEIL_MARGIN) : c.value;
     return x.dims[k] > blockAbove;
   });
 }
