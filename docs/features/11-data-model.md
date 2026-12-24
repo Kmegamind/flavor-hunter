@@ -53,7 +53,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 **Places and priors**
 
 - AC-11-18: Given `dim_place`, then each ISO alpha-2 code used anywhere has one display name (ISO short name with the overrides confirmed in 06) and flag; contested or ambiguous source labels stay unmapped and are listed in the report.
-- AC-11-19: Given `region_priors`, then for each cuisine region and dimension the mart holds the mean and SD over that region's **mains** (and separately over snacks/small plates), with the dish count; regions with fewer than 10 dishes borrow from their parent region.
+- AC-11-19 (revised 2026-12-23): Given `region_priors`, then for each cuisine region and dimension the mart holds the mean and SD over that region's **mains** (and separately over snacks/small plates), with the dish count; regions with fewer than 10 dishes borrow from their parent region. These priors are a **reference baseline only** (12, `region_baseline`): they are never averaged into a user's profile or score.
 - AC-11-35: Given `dim_dish` (app table `dishes`), then every dish carries `origin_kind` (null = not yet labelled; `traditional`, `fusion`, `diaspora`, `modern` or `shared`), `inspired_by` (text[] of place codes from the places table; `{}` when none), `origin_story` (1–3 factual sentences, or null) and `origin_blurb` (one-line card description, or null), and error-severity tests stop the build when: the kind is not one of the five; an inspired-by code is not a place; a `shared` dish lists fewer than 2 places or leaves out its own place; a `traditional` dish lists any place or has a blurb; another kind lists its own place; an unlabelled dish has places or text. The app table repeats the row checks.
 - AC-11-36: Given a reviewed seed row (`data/seed/catalog/dish_origins.csv`, source `curated`) for a dish, then its place of creation replaces the catalog place (`country_source = dish_origins`; the dish id never changes) and its kind and inspired-by places win over any draft; a draft's story and blurb are used only when the draft's kind equals the final kind. Places come only from data; no code names a place.
 - AC-11-37: Given the origin drafting tool (`python -m flavor_pipeline.origin_draft draft`, run once by the owner), then the prompt carries dish facts and place names only (no user data), demands a factual food-writer tone, `shared` instead of any contested origin, no political or national-identity statement and only place codes from the places table; every answer is checked (kind rules, known codes, 1–3 sentences, one-line blurb, banned and contested terms) and kept with `source = llm_draft`, the pinned model and a prompt version.
@@ -64,13 +64,53 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 - AC-11-20: Given the LLM self-consistency study (sample `planned_llm_consistency_sample_100.csv`, 3 independent runs with the production prompt and pinned model, plus 1 paraphrased-prompt run reported separately), then per dimension interval Krippendorff's α with a 95 % bootstrap CI (2,000 resamples of dishes) is reported, and the pre-registered rule applies: **pass** α ≥ 0.80 and CI lower bound ≥ 0.667; **coarse only** 0.667 ≤ α < 0.80 (use in 3–4 bins); **fail** α < 0.667 (no ranking weight unless rescued by human data).
 - AC-11-21: Given the human annotation study v2 (sample `analysis/annotation_v2/outputs/annotation_sample_20.csv`: 20 dishes, 3–5 raters per dish who have eaten it, band + order per dimension with definitions and frozen anchors, 0–10 scores derived from band and position, serving temperature as 5 categories; protocol `docs/research/2026-12-20-annotation-v2-protocol.md`), then per dimension the report gives human–human α (95 % CI), Spearman ρ between the LLM 3-run mean and the human mean (bootstrap CI), and the change in α when the LLM is added as a rater; as a method check it also reports, for the owner, Spearman ρ (bootstrap CI) between the band + order scores and the owner's earlier 0–10 scores on the same dishes.
 - AC-11-22: Given the human results, then the pre-registered consequences apply: human α < 0.667 → drop or coarsen; human α ≥ 0.667 but ρ CI lower bound < 0.5 → keep the concept, relabel; human ρ ≥ 0.8 within umami/funky/salty or chili/allium → merge; hardness numeric only if human α ≥ 0.8 and within-class SD ≥ 0.1; bitter restored only if human α ≥ 0.8 and ≥ 3 of 20 dishes rated ≥ 5/10.
-- AC-11-23: Given the engine configuration, then a single list of weighted dimensions exists; a dimension is on it only with a recorded pass (or coarse) result; serving temperature and bitter are off the vector until owner decision (audit §6); the list's version is stored with every pick (`engine_version`).
+- AC-11-23 (revised 2026-12-23): Given the engine configuration, then a single list records each dimension's layer-1 role (12): a dimension with a recorded pass (or coarse) result may set ceilings and count in layer-1 closeness; salty sets a wide-margin ceiling only (AC-12-14); bitter sets a ceiling only (AC-12-15); serving temperature has no role until an owner decision. The list's version is stored with every pick (`engine_version`).
+
+**Catalog fields for the taste model (frozen 2026-12-23)**
+
+The field list below is **frozen as of this commit** (rubric v2.3). Any later change to it needs a `docs/decisions.md`
+entry first. Coverage is the share of the 120-dish relabel pilot, times 2,237 for a catalog estimate. Every new split
+or field must be a scale with two extreme anchor dishes and a stated coverage (owner rule, 2026-12-23).
+
+| Field | Type / scale | Low anchor | High anchor | Coverage | Source rule |
+|---|---|---|---|---|---|
+| 17 taste dims (sweet … bitter) | 0–1, step 0.05, per-field confidence | per rubric (e.g. sweet: congee 0) | (e.g. sweet: gulab jamun 1.0) | all | LLM with anchors; a taste dim is 0 unless the flavour grammar drives it. **salty: confidence fixed at `l`** |
+| flavour_grammar | JSON base / body / accent items {ingredient, prominence, drives} | — | — | all | LLM; `drives` must be complete |
+| flavour_sources (16 families) | 0–1 each | absent 0 | numbing: mala xiang guo 0.8 | all | LLM from the grammar |
+| pattern | enum, 13 values (incl. `funky_savoury`) | clean_savoury: steamed fish | mala: water-boiled fish | all | LLM; consistency checks (funky_savoury needs funky_ferment ≥ 0.5) |
+| sauce_amount | 0–1 | dry-fried green beans 0.05 | tom yum 1.0 | all | LLM |
+| sauce_thickness | 0–1 | clear broth 0.05 | cheese fondue 1.0 | all | LLM |
+| carrier | enum, 10 values (incl. `rice_cooked_dry`, `porridge`) | dry_stirfry: beef chow fun | broth: tom yum | all | LLM; checked against the sauce scales (porridge needs sauce_thickness ≥ 0.5) |
+| crisp_element | enum, 7 values | none: stew | fried_coating: guo bao rou | ≈ 28 % have one | LLM |
+| crisp_strength | 0–1 | stew 0 | tempura / cochinillo 0.9 | same ≈ 28 % | LLM; tied to the element |
+| main_ingredient | enum, 15 values (incl. `cheese_dairy`, `varies`) | — | — | all | LLM; diner-assembled dishes (hot pot, mala xiang guo) = `varies` |
+| main_seasoned | `carried` / `plain` | white-cut chicken: plain | red-braised pork: carried | all (plain ≈ 5 %) | LLM |
+| eat_format | enum, 14 values (incl. `rice_roll`) | — | — | all | LLM |
+| numbing | 0 / 1 / 2 | none 0 | mala xiang guo 2 | ≈ 4 % non-zero | LLM; tied to the numbing source |
+| funk_type | enum, 6 values | none | pungent_stinky: luosifen | ≈ 21 % non-none | LLM |
+| eaten_with | list (not scored) | — | — | all | LLM (side pickles, lime and similar go here, not into the dish's taste) |
+| version fields | `variant_label`, `version_note`, `is_common_version`; dish id `<concept>/<variant>` | — | — | all; 96 split concepts in the first batch | LLM plus the reviewed split list |
+| meal_eligible | bool | dip: false | jianbing: true | all | LLM plus the owner rule (30 snacks made meal-eligible) |
+| make_time_min | int minutes, multiple of 5, 2 servings incl. prep | fried rice 15 | braises 150 | all | LLM, median of 3 runs |
+| home_make_difficulty | 0–3 | grilled cheese 0 | xiaolongbao 3 | all | LLM |
+| needs_advance_prep, special_equipment | bool, enum list | — | — | all | LLM |
+| eat_out_us | 1–5 | home-only 1 | pizza 5 | all | LLM; low priority |
+| home_tier | `everyday` / `well_known` / `regional` / `rare` | dongpo pork: regional | mapo tofu: everyday | China mains first | Owner-reviewed list; for China, tier only (no Wikipedia) |
+| pop_global | 0–1 composite | no data 0 | top ~150 | all | Multi-language pageviews, breadth and sitelinks (separate step); no data = obscure |
+| provenance | `rubric_version`, `instruction_sha256`, `model_id`, `run_id`, `labelled_at`, per-field `conf` (h / m / l), `human_edited` | — | — | all | merge step |
+
+- AC-11-42: Given the catalog after the relabel, then every dish row has every field in the table above with its type and range enforced by error-severity tests, and the field list matches this table; a change to the list without a decisions.md entry fails review.
+- AC-11-43: Given the relabel, then dietary statuses, allergens, composition and `hidden_ingredient_risks` are **unchanged and out of scope**: current values are never overwritten; any draft goes to a separate `*_draft` column for the safety flow (07, AC-11-15). **[safety]**
+- AC-11-44: Given dishes with more than one mainstream version, then each version is its own row `<concept>/<variant>`, fully labelled, with one `is_common_version`; every user event references a version id (12, AC-12-02). The first batch is the 96 reviewed concepts; the 99 approved missing dishes are added in the same run.
+- AC-11-45: Given the new 17-dim values load, then the current values stay importable next to them (for example a `<dim>_v1` snapshot per dim with its rubric version), so a later decision can choose old or new **per dimension**. This is a requirement; the migration comes later.
+- AC-11-46: Given the one full relabel run, then: the rubric never changes mid-run; batches are mixed-region, carry anchors, and stop on anchor drift > 0.05; the run is resumable by dish id plus rubric version; a 60-dish subset is labelled twice to measure agreement; output is staged CSVs keyed by dish id with a column diff against `data/seed/catalog/dishes.csv`, and rubric, anchors, instructions and rules files are kept with them; nothing is written to the repo or a database by the run; no `.env` file is read; the human-approved benchmark diffs and the alarm checks pass before anything is loaded.
+- AC-11-47: Given the run report, then it states these known limitations: the labeller (Claude subagents with rubric v2.x) is not the DeepSeek prompt that the self-consistency study (AC-11-20) tested; the salty gates failed and stay on record (pilot D1 57 %, D2 0.60; v2.2 replacements D1′ 53 %, D2′a 0.47, D2′b CV 0.15), so salty is stored with confidence `l` and used only as a wide-margin ceiling (12, AC-12-14); and one tester's (the owner's) blind spot check did not show the new 17-dim orderings beating the old ones (n = 7–10 per list, within noise), sweet being the weakest (Spearman +0.52 vs old +0.62).
 
 **Model comparison**
 
-- AC-11-24: Given three rankers with identical eligibility filters (07): **full** (region prior + favourites + heat + in-app signals, as shipped), **region-only** (region prior + heat, no favourites or signals), **popular** (leave-one-user-out share of "Loved" among raters who ate the dish, smoothed toward the global mean; ties broken by Wikidata language-edition count), then each scores every held-out rated dish for every evaluation user.
+- AC-11-24 (revised 2026-12-23): Given three rankers with identical eligibility filters (07): **full** (the taste model in 12, as shipped), **region-only** (home-country familiarity and popularity, no answers), **popular** (leave-one-user-out share of Crave among raters who know the dish, smoothed toward the global mean; ties broken by `pop_global`), then each scores every held-out rated dish for every evaluation user.
 - AC-11-25: Given held-out data, then the primary set is the rating tool: each user's onboarding answers are the only input, and all their dish ratings are held out; a secondary, temporal split of in-app feedback (signals before a cut-off date as input, later post-meal feedback as target) is reported only if at least 15 users have ≥ 5 later feedback answers.
-- AC-11-26: Given metrics, then the primary metric is NDCG@6 per user over dishes the user has eaten and rated (gains: Loved 2, Fine 1, Not for me 0 — a ranking convention, not a rating scale), for users with ≥ 6 such dishes; secondary metrics are hit rate@3 (≥ 1 Loved in the top 3) and, separately, ranking of "would try" answers for uneaten dishes (interest, never counted as dislike).
+- AC-11-26 (revised 2026-12-23): Given metrics, then the primary metric is NDCG@6 per user over dishes the user answered on the shared scale (gains: Crave 2, Would order 1, Wouldn't order 0; Crave is the top grade), for users with ≥ 6 such dishes; secondary metrics are hit rate@3 (≥ 1 Crave in the top 3) and, separately, ranking of Want to eat answers for No impression dishes (interest, never counted as dislike). No impression answers carry no gain.
 - AC-11-27: Given statistics, then per-user paired differences (full − region-only, full − popular) are summarised with 95 % bootstrap CIs over users (10,000 resamples, seeded), with a Wilcoxon signed-rank test as a secondary check and Holm correction across the two primary comparisons.
 - AC-11-28: Given the decision rule, then it is committed to `docs/research/model-evaluation-plan.md` before any evaluation-set result is computed, with a minimum useful improvement (MUI, Q23): **useful** — CI lower bound > 0 and point estimate ≥ MUI → ship the full model; **equivalent** — CI inside (−MUI, +MUI) → ship the simpler ranker; **harm** — CI upper bound < 0 → reject the full model; **inconclusive** → collect up to the planned maximum (30 raters), then ship the simpler ranker on cost grounds and report "inconclusive", never "no effect". Users are split into development (≈ ⅓, for any tuning or the heuristic vs Bayesian choice) and evaluation (≈ ⅔, scored once).
 
@@ -79,7 +119,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 - AC-11-29: Given a rater opens the study link, then a consent screen states what is collected, that results use a random study id only, and how to withdraw; nothing is stored before "I agree".
 - AC-11-30: Given consent, then the rater answers the onboarding questions (home, 3 favourites, rules, heat) with the same components as 01, so the models get exactly the input a real user gives.
 - AC-11-31: Given the rating step, then about 30 dishes are shown one at a time — 10 from the rater's home region, 10 widely known, 10 random — all eligible under the rater's rules, never their favourites, shuffled with a recorded seed.
-- AC-11-32: Given a dish, then the rater chooses "Loved it / It was fine / Not for me" if they have eaten it, or "Haven't had it" followed by "Would you try it? Yes / Maybe / No"; each answer saves on tap, progress shows "{n} of 30", and the session resumes where it stopped.
+- AC-11-32 (revised 2026-12-23): Given a dish, then the rater answers on the shared scale: Crave, Would order, Wouldn't order or No impression (Crave and Would order are collected separately), and for No impression "Want to eat? Yes / No"; each answer saves on tap, progress shows "{n} of 30", and the session resumes where it stopped. The provisional constants in 12 are recalibrated from this data (development users only, AC-11-28).
 - AC-11-33: Given a rater withdraws (link on every screen), then all their study rows are deleted and excluded from analysis.
 - AC-11-34: Given annotation mode (20-dish study v2), then the rater first marks once, for all 20 dishes, which ones they haven't eaten (those are left out of every later step); then, one dimension at a time, the tool shows the dimension's definition with its two frozen anchors as band examples, the rater puts each dish (name, variant, place, neutral one-line description) into one of 5 bands (none 0 / a little 1–3 / clear 4–6 / strong 7–9 / extreme 10) and then orders the dishes within each band from least to most (no order step for the none and extreme bands); serving temperature is 5 categories with no order step; the 0–10 score is derived from band and position (spread evenly over the band's range, a band with one dish gets the band middle, none = 0 and extreme = 10); a "how sure" 1–3 and a note field are kept, once per dimension; dish order in the band step is randomised per rater and LLM values are never shown.
 
@@ -92,8 +132,8 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 ## Data dependencies
 
 - Inputs: catalog CSV + per-dish country JSON (configured paths), WorldCuisines `food-kb` text columns, Wikidata SPARQL results, ingredient lexicon, place overrides.
-- App tables loaded from marts: `dishes`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `places`, `region_priors`, `engine_config` (weighted dims, constants, version).
-- Study tables: `study_participants` (study_id, consent_at, withdrawn_at), `study_ratings` (study_id, dish_id, eaten, rating, would_try, created_at), `study_annotations` (study_id, dish_id, dimension, value, sure 1–3, note).
+- App tables loaded from marts (taste-model fields in the frozen field list above; `<dim>_v1` snapshots kept): `dishes`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `places`, `region_priors`, `engine_config` (weighted dims, constants, version).
+- Study tables: `study_participants` (study_id, consent_at, withdrawn_at), `study_ratings` (study_id, dish_id, version_id, answer `crave`/`would_order`/`wouldnt_order`/`no_impression`, want_to_eat, created_at), `study_annotations` (study_id, dish_id, dimension, value, sure 1–3, note).
 - Analysis: `analysis/` (uv, Python 3.12) reads exports with study ids only; outputs to `docs/research/`.
 
 ## Analytics events
@@ -102,12 +142,12 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 |---|---|---|
 | `pipeline_run` (run report, not app_events) | rows per layer, tests passed/warned/failed, unknown share per rule, sha256s | data quality |
 | `study_started` / `study_completed` | `study_id`, `n_rated`, `duration_ms` | evaluation sample size |
-| `study_rating` | `study_id`, `dish_id`, `eaten`, `rating`, `would_try` | model comparison |
+| `study_rating` | `study_id`, `dish_id`, `answer`, `want_to_eat` | model comparison |
 | uses `eat_this`, `feedback_submitted`, `swipe_action`, `picks_shown` | — | M6, secondary temporal evaluation |
 
 ## Open questions
 
-1. **Popular baseline and MUI** (Q23). *Default: leave-one-user-out Loved rate; MUI = 0.05 NDCG@6; both fixed in the plan before unblinding.*
+1. **Popular baseline and MUI** (Q23). *Default: leave-one-user-out Crave rate; MUI = 0.05 NDCG@6; both fixed in the plan before unblinding.*
 2. Dagster vs Airflow (decisions open 3). *Default: Dagster.*
 3. Heuristic vs Bayesian ordinal model (decisions open 2). *Default: ship the prototype heuristic in TypeScript; compare the Bayesian model on the development users only, switch only if it passes the same decision rule.*
 4. With 20–30 raters the CI on NDCG differences will be wide (likely ± 0.05–0.10). *Default: report as a pilot; do not extend recruitment beyond 30 in v1.*

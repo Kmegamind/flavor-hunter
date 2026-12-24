@@ -9,7 +9,8 @@
 ## Summary
 
 Today turns "I'm hungry and can't decide" into one confident choice. The user picks a hunger level and gets six dishes:
-three to cook at home and three to eat out, behind one toggle, each with a plain-language reason. At least one pick is a
+1 home, 1 familiar, 2 best match and 2 explore (12), shown as three to cook at home and three to eat out behind one
+toggle: one ranking split by complexity, not two recommenders. Each card has a plain-language reason about the dish. At least one pick is a
 Taste of home dish when a home is set. Swaps fix a near miss in one tap, and **Eat this** is the only way to log a meal.
 Eat out recommends **dishes**, not restaurants: distance, open status, price, "Find a spot" and location states are deferred.
 
@@ -33,7 +34,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 - AC-02-03: Given the user taps "Show my picks", then placeholder cards show immediately, and within 2 s on a normal mobile connection the picks appear; if only part is ready at 2 s, the ready cards show and the rest keep their placeholders. The button becomes a secondary "Refresh picks".
 - AC-02-04: Given picks are built, then there are exactly 3 Cook at home and 3 Eat out picks, no dish (or concept variant) appears twice across the six, and no dish already shown in the last refresh of the same day is repeated unless fewer than 6 eligible dishes remain.
 - AC-02-05: Given hunger is Hungry or Starving, then every pick has meal role `main`. Given Peckish, then every pick has role `main`, `snack` or `small plate`, and snacks/small plates are preferred. Sides, desserts and seasonal dishes are never Today picks. **[safety-adjacent: rule PRD §6.1]**
-- AC-02-06: Given Peckish, lighter dishes rank higher; given Starving, heartier dishes rank higher (richness bias within the user's comfort band); for Cook at home, dishes beyond the level's effort limit rank lower (time limits 15 / 45 / 25 min once practicality data exists, 11).
+- AC-02-06 (revised 2026-12-23): Given Peckish, lighter dishes rank higher; given Starving, heartier dishes rank higher (richness bias among eligible dishes; there is no comfort band); for Cook at home, dishes beyond the level's effort limit rank lower (time limits 15 / 45 / 25 min once practicality data exists, 11).
 - AC-02-07: Given any pick, then it passes every rule in 07 for this user (strict rules, heat ceiling, numbing, skips, Not for me list). **[safety]**
 - AC-02-08: Given the user changes the hunger level after picks are shown, then picks do not change until "Refresh picks" is tapped.
 
@@ -59,7 +60,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Why this**
 
-- AC-02-18: Given picks appear, then every card shows a template reason at once ("{texture/technique} from {place}. Picked because you like {flavour}."); an AI reason (08) replaces it with a cross-fade when ready, without moving the card's buttons. No centred loader covers the cards.
+- AC-02-18 (revised 2026-12-23): Given picks appear, then every card shows a template reason at once, built from the slot the dish shares with the user's nearest loved dish and talking about the dish only ("Sweet-savoury sauce over rice, like your {loved dish}."; for a new user with no loved dish yet, "{texture/technique} from {place}."); an AI reason (08) replaces it with a cross-fade when ready, without moving the card's buttons. No centred loader covers the cards.
 - AC-02-19: Given any reason, then it contains no score, percentage, "algorithm", "AI", model term, or "exotic"/"strange"/"weird"/"surprisingly"; a new user's reason may say "We're still learning your taste".
 
 **Swaps**
@@ -70,14 +71,14 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Eat this**
 
-- AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to try if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
+- AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to eat if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
 - AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, its Recently eaten row and button state are all reverted.
 - AC-02-25: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
 
 **Overflow menu**
 
-- AC-02-26: Given the user opens ⋯, then the menu offers: Not for me (destructive style), Too spicy, Too mild, Too heavy, Save for later, Share, Report this reason. Each signal action shows a toast with Undo (04, 05).
-- AC-02-27: Given "Not for me", then the card is replaced by the next best eligible dish in the same segment (guarantee kept), and the dish goes to the Not for me list.
+- AC-02-26 (revised 2026-12-23): Given the user opens ⋯, then the menu offers: Not for me (destructive style), the shared reason chips Too spicy, Too sweet, Has something I don't eat, Not the version I know, then Save to Want to eat, Share, Report this reason. A reason chip records Wouldn't order with that chip (12, AC-12-05); each signal action shows a toast with Undo (04, 05).
+- AC-02-27 (revised 2026-12-23): Given "Not for me", then it is recorded as Wouldn't order with Don't show again (12, AC-12-05): the dish and its twins are excluded, the dish goes to the Not for me list (05), and the card is replaced by the next best eligible dish in the same segment (guarantee kept).
 - AC-02-28: Given "Share", then the system share sheet opens with the dish name, place and one-line description (no user data).
 
 **Recipe**
@@ -88,6 +89,10 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 - AC-02-30: Given no dish passes the user's rules, then an empty state shows "Nothing fits all your rules right now" with a "Review my rules" button that opens My rules (05).
 - AC-02-31: Given picks fail to load, then an error state shows "Couldn't load picks. Check your connection and try again." with Try again; the hunger control stays usable.
+**Slots (added 2026-12-23)**
+
+- AC-02-40: Given picks are built, then the six dishes fill the slots in 12 (AC-12-16): 1 home, 1 familiar, 2 best match, 2 explore, no two from the same family; then the same ranked set is split into 3 Cook at home and 3 Eat out by complexity (make time and difficulty within the hunger level; until practicality data exists, the documented proxy in AC-02-15) (AC-12-17).
+- AC-02-41: Given Today, then the only input asked before picks is the hunger level: there is no "Cook or eat out?" or "How much time do you have?" question.
 - AC-02-32: Given every gesture-free path, then all actions are reachable by button and keyboard, and every icon-only button has an accessible name.
 
 ## Out of scope (v1)
@@ -109,12 +114,12 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 | event_name | props | Feeds |
 |---|---|---|
 | `today_opened` | `has_picks` | M1, M2 |
-| `picks_shown` | `hunger`, `is_refresh`, `latency_ms`, `partial`, `home_segment`, `dish_ids` (by slot), `tags`, `after_first_batch`; for replay (#215): `seed`, `snapshot_id`, `slots` (`slot`, `segment`, `dish_id`, `slot_kind` `home`/`top`, `rank` within segment); engine version in the envelope | M1, M2, M6, model evaluation |
+| `picks_shown` | `hunger`, `is_refresh`, `latency_ms`, `partial`, `home_segment`, `dish_ids` (by slot), `tags`, `after_first_batch`; for replay (#215): `seed`, `snapshot_id`, `slots` (`slot`, `segment`, `dish_id`, `slot_kind` `home`/`familiar`/`best_match`/`explore`, `rank` within segment); engine version in the envelope | M1, M2, M6, model evaluation |
 | `mode_switched` | `to` | — |
 | `reason_shown` | `dish_id`, `source` (`template` / `ai`) | 08 quality |
 | `swap_applied` | `dish_id`, `kind`, `to_dish_id`, `home_moved` | M4 |
 | `swap_reverted` | `dish_id` | M4 |
-| `card_signal` | `dish_id`, `signal` (`not_for_me` / `too_spicy` / `too_mild` / `too_heavy` / `save`), `segment` | M7 |
+| `card_signal` | `dish_id`, `signal` (`not_for_me` / `too_spicy` / `too_sweet` / `has_avoided` / `other_version` / `save`), `segment` | M7 |
 | `card_signal_undone` | `dish_id`, `signal` | M8 |
 | `recipe_opened` | `dish_id` | — |
 | `eat_this` | `dish_id`, `segment`, `slot`, `is_home_pick`, `tag`, `swapped`, `seconds_since_today_open`, `after_first_batch` | M1, M2, M3, M6 |
@@ -127,4 +132,4 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 2. **Seasonal dishes** (Q21): eligible on Today? *Default: no.*
 3. Between 16:00 and 19:00 on weekdays, design.md left the default open; the prototype uses Cook at home. *Default: Cook at home.*
 4. Should a Taste of home dish be allowed to be the same concept as one of the user's three favourites? *Default: allowed, but ranked lower (as in the prototype), so the first session mostly shows dishes the user did not name.*
-5. Should "Save for later" be renamed "Save to Want to try" to match the list name (Q2)? *Default: "Save to Want to try".*
+5. ~~Rename "Save for later"~~: "Save to Want to eat", the list's name (2026-12-23).
