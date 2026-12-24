@@ -61,7 +61,7 @@ Every control carries its label only: no captions, tips, sentence counters or to
 **Picks Refreshed**
 
 - AC-03-17 (revised 2026-12-23): Given the last card's action, then the recap (AC-03-33) shows; when the user taps "Done", the final answers are applied in one update by the event rules in 12 (AC-12-05), a new profile snapshot is stored, and the Picks Refreshed moment shows within 1.5 s.
-- AC-03-18 (revised 2026-12-23): Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines that name dishes or taste-profile tags (e.g. "New in your taste profile: Sweet-savoury sauce."), or "Your taste is steady. Your picks are still a good fit." when no tag or anchor changed, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). No line names a layer-1 dimension.
+- AC-03-18 (revised 2026-12-23): Given the moment, then it shows the title "Picks refreshed", 1–2 plain change lines that name dishes or taste-profile tags (e.g. "New in your taste profile: Sweet-savory sauce."), or "Your taste is steady. Your picks are still a good fit." when no tag or anchor changed, and two buttons: "See new picks" (opens Today and refreshes picks) and "Keep swiping" (starts the next batch). No line names a layer-1 dimension.
 - AC-03-19 (revised 2026-12-23): Given a refresh happened, then the My Taste tab shows a dot badge until My Taste is opened.
 
 **States**
