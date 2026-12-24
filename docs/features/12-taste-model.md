@@ -97,7 +97,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 - AC-12-16 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given Today is built, then 6 dishes are chosen: 1 **home** (AC-12-27); 1 **familiar**: first the user's own Liked dish (Crave or Would order) not eaten or answered in the last `FAMILIAR_REST_DAYS` days, by highest score; when there is none (new users), a dish from another country with P(eaten) ≥ `P_FAMILIAR_MIN`, ranked by score + P(eaten); 2 **best match** (highest score, not yet answered, P(eaten) ≥ `P_FLOOR`); 2 **explore** (pattern or main aroma not yet among the user's answered dishes, P(eaten) ≥ `P_FLOOR`, ranked by score with P(eaten) only as a tie-break). No two share a family (AC-12-23); P(eaten) is used only for the familiar fallback, the home slot pool (AC-12-27) and the floors.
 - AC-12-27 (added 2026-12-24, owner decision, spec-gap sweep): Given a user with at least one home, then the home slot candidates are, across all the user's homes: for a China home (CN, HK, TW or MO; AC-12-09), the eligible dishes of China in the highest `china_tier` that still has a dish (everyday, then well_known, then regional, then rare); for any other home, that home's eligible dishes with P(eaten) ≥ `P_FAMILIAR_MIN`; when the catalog has fewer than `HOME_REGION_FALLBACK_MIN` dishes from a home country, that home's cuisine region stands in for the country (02, AC-02-11). The slot takes the candidate with the highest score (AC-12-13). Given a user who skipped home, then the home slot becomes a third best match pick, and no Taste of home tag shows (02, AC-02-13).
 - AC-12-17 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given the 6 dishes, then in v1 they are split by the hunger level's time limits only (02, AC-02-06; difficulty is not used): a dish whose `make_time_min` is within the limit can be cooked, and the highest-ranked such dishes, up to 3, go to Cook at home; when fewer than 3 dishes can be cooked, the remaining places are filled with Eat out dishes. The home pick goes to Cook at home when it can be cooked, otherwise to Eat out. One ranking, not two recommenders.
-- AC-12-18: Given a pick's reason, then it is built from the slot it shares with the nearest loved dish, in dish terms ("sweet-savoury sauce over rice, like your red-braised pork"); it never names the user, a score or a dimension number.
+- AC-12-18: Given a pick's reason, then it is built from the slot it shares with the nearest loved dish, in dish terms ("sweet-savory sauce over rice, like your red-braised pork"); it never names the user, a score or a dimension number.
 
 **Tags (05)**
 
@@ -212,42 +212,45 @@ the note's wording; mapping them to the v2.4 enum values is open question 6.
 
 **Naming rules**
 
-1. **Name the dish, not the person.** A tag is a noun phrase about food ("Sweet-savoury sauce") and must read
-   naturally in front of its examples ("Sweet-savoury sauce: Red-braised pork belly · Char siu · Lu rou fan").
+1. **Name the dish, not the person.** A tag is a noun phrase about food ("Sweet-savory sauce") and must read
+   naturally in front of its examples ("Sweet-savory sauce: Red-braised pork belly · Char siu · Lu rou fan").
 2. **Banned forms** (they label the eater): Lover, Fan, Addict, Sweet tooth, Adventurous eater, Foodie, and any
    "You are…" wording; no intensity or rank words (Extreme, Hardcore, Super, Pro).
-3. **Reuse established food words**: plain food-writing terms such as mala, hot & sour, sweet-savoury, wok hei,
+3. **Reuse established food words**: plain food-writing terms such as mala, hot & sour, sweet-savory, wok hei,
    crispy-bottom rice. English uses "Hot & sour" (the established phrase); the internal pattern keeps `sour_spicy`.
-   "Clean & savoury" replaces the internal word "plain star"; "bland" is never used.
+   "Clean & savory" replaces the internal word "plain star"; "bland" is never used.
 4. **Build names from slots in a fixed order: [main] + [pattern] + [carrier]**, using only the slots the evidence
-   shares ("Hot & sour broth"; with a shared seafood main, "Hot & sour seafood broth").
-5. **Length**: 1–3 words, 4 with a main. UK spelling ("savoury", "flavour").
+   shares, main first ("Hot & sour broth"; with a shared seafood main, "Seafood hot & sour broth"; "Fish curry").
+   (Main-first rewritten 2026-12-24, owner decision.)
+5. **Length**: 1–3 words, 4 with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
+   UI copy uses US spelling (rewritten 2026-12-24, owner decision); catalog field names such as `flavour_grammar`
+   keep their spelling.
 6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in the note:
    Chicken, Duck, Pork, Pork belly, Beef, Lamb, Fish, Shrimp & crab, Seafood (fish and shellfish mixed), Tofu, Egg,
    Eggplant, Rice, Noodles, Rice noodles, Dough & buns.
 7. **"Yu xiang (fish-fragrant)"** only when every example dish is Chinese (AC-12-19); otherwise tag 3 is
    "Sweet-sour-spicy sauce".
 
-Notation: P = pattern, C = carrier, X = crispy element, E = eaten-with / eat format, S = flavour-source strength
+Notation: P = pattern, C = carrier, X = crispy element, E = eaten-with / eat format, S = flavor-source strength
 (≥ `TAG_SOURCE_MIN` unless stated), M = main ingredient.
 
 **A. Pattern × carrier** (most specific)
 
 | # | Tag | Trigger | Examples |
 |---|---|---|---|
-| 1 | Sweet-savoury sauce | P = sweet-savoury and C = thick sauce | Red-braised pork belly · Char siu · Lu rou fan |
+| 1 | Sweet-savory sauce | P = sweet-savory and C = thick sauce | Red-braised pork belly · Char siu · Lu rou fan |
 | 2 | Sweet & sour sauce | P = sweet-sour and C = thick sauce | Sweet and sour pork · Squirrel-shaped mandarin fish · Tamarind shrimp |
 | 3 | Sweet-sour-spicy sauce ("Yu xiang (fish-fragrant) sauce" when every example is Chinese) | P = sweet-sour-spicy and C = thick or light sauce | Fish-fragrant shredded pork · Fish-fragrant eggplant · Kung pao chicken |
 | 4 | Dry mala | P = mala and C = dry / crisp | Mala xiang guo · Chongqing chili chicken · Spicy crayfish |
 | 5 | Mala broth | P = mala and C = broth | Water-boiled fish · Maoxuewang · Chongqing hot pot |
 | 6 | Hot & sour broth | P = sour-spicy and C = broth | Tom yum goong · Sour soup fish · Hot and sour sweet potato noodles |
 | 7 | Hot & sour salad | P = sour-spicy and C = cold dressing | Som tam · Smashed cucumber salad · Liangpi |
-| 8 | Chilli-oil cold dish | P = spicy-savoury and C = cold dressing | Saliva chicken · Bang bang chicken · Zhong dumplings |
-| 9 | Spicy-savoury sauce | P = spicy-savoury and C = thick sauce | Tteokbokki · Dak galbi · Chili crab |
-| 10 | Dry & spicy | P = spicy-savoury and C = dry / crisp | Cumin lamb · Jerk chicken · Typhoon shelter crab |
-| 11 | Clear savoury broth | P = clean-savoury and C = broth | Wonton noodle soup · Phở bò · Galbitang |
-| 12 | Clean & savoury | P = clean-savoury and C = light sauce / plain | Cantonese steamed fish · Hainanese chicken rice · Longjing shrimp |
-| 13 | Sweet-savoury grill | P = sweet-savoury and C = dry and S roasted | Char siu · Galbi · Satay |
+| 8 | Chili-oil cold dish | P = spicy-savory and C = cold dressing | Saliva chicken · Bang bang chicken · Zhong dumplings |
+| 9 | Spicy-savory sauce | P = spicy-savory and C = thick sauce | Tteokbokki · Dak galbi · Chili crab |
+| 10 | Dry & spicy | P = spicy-savory and C = dry / crisp | Cumin lamb · Jerk chicken · Typhoon shelter crab |
+| 11 | Clear savory broth | P = clean-savory and C = broth | Wonton noodle soup · Phở bò · Galbitang |
+| 12 | Clean & savory | P = clean-savory and C = light sauce / plain | Cantonese steamed fish · Hainanese chicken rice · Longjing shrimp |
+| 13 | Sweet-savory grill | P = sweet-savory and C = dry and S roasted | Char siu · Galbi · Satay |
 | 14 | Coconut broth | C = broth and S coconut | Tom kha gai · Laksa · Khao soi |
 | 15 | Curry sauce | C = thick sauce and S spicy-warm | Japanese curry rice · Butter chicken · Rendang |
 
@@ -281,12 +284,12 @@ Notation: P = pattern, C = carrier, X = crispy element, E = eaten-with / eat for
 |---|---|---|---|
 | 30 | Mala | P = mala | Mala xiang guo · Water-boiled fish · Mapo tofu |
 | 31 | Hot & sour | P = sour-spicy | Tom yum goong · Fish with pickled mustard greens · Som tam |
-| 32 | Sweet-savoury | P = sweet-savoury | Red-braised pork belly · Teriyaki chicken · Thịt kho trứng |
+| 32 | Sweet-savory | P = sweet-savory | Red-braised pork belly · Teriyaki chicken · Thịt kho trứng |
 | 33 | Sweet & sour | P = sweet-sour | Sweet and sour pork · Tamarind shrimp · Lemon chicken |
-| 34 | Spicy-savoury | P = spicy-savoury | Tteokbokki · Chongqing chili chicken · Saliva chicken |
-| 35 | Clean savoury | P = clean-savoury | Cantonese steamed fish · Hainanese chicken rice · Wonton noodle soup |
+| 34 | Spicy-savory | P = spicy-savory | Tteokbokki · Chongqing chili chicken · Saliva chicken |
+| 35 | Clean savory | P = clean-savory | Cantonese steamed fish · Hainanese chicken rice · Wonton noodle soup |
 
-**E. Flavour sources** (layer 2; parents; the S and span rule is in AC-12-19)
+**E. Flavor sources** (layer 2; parents; the S and span rule is in AC-12-19)
 
 | # | Tag | Source | Examples |
 |---|---|---|---|
@@ -295,7 +298,7 @@ Notation: P = pattern, C = carrier, X = crispy element, E = eaten-with / eat for
 | 38 | Sichuan pepper | numbing | Mala xiang guo · Water-boiled fish · Saliva chicken |
 | 39 | Soy & bean paste | fermented bean | Red-braised pork belly · Zhajiangmian · Jjajangmyeon |
 | 40 | Sea umami | marine (fish sauce, shrimp paste, dashi) | Pad thai · Laksa · Bún riêu cua |
-| 41 | Caramelised | caramel / glaze | Char siu · Thịt kho trứng · Teriyaki chicken |
+| 41 | Caramelized | caramel / glaze | Char siu · Thịt kho trứng · Teriyaki chicken |
 | 42 | Smoky & charred | roasted / smoky | Yakitori · Texas brisket · Tea-smoked duck |
 | 43 | Coconut | coconut | Green curry · Nasi lemak · Tom kha gai |
 | 44 | Creamy | dairy | Butter chicken · Spaghetti alla carbonara · New England clam chowder |

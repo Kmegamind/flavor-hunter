@@ -62,7 +62,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Why this**
 
-- AC-02-18 (revised 2026-12-23): Given picks appear, then every card shows a template reason at once, built from the slot the dish shares with the user's nearest loved dish and talking about the dish only ("Sweet-savoury sauce over rice, like your {loved dish}."; for a new user with no loved dish yet, "{texture/technique} from {place}."); an AI reason (08) replaces it with a cross-fade when ready, without moving the card's buttons. No centred loader covers the cards.
+- AC-02-18 (revised 2026-12-23): Given picks appear, then every card shows a template reason at once, built from the slot the dish shares with the user's nearest loved dish and talking about the dish only ("Sweet-savory sauce over rice, like your {loved dish}."; for a new user with no loved dish yet, "{texture/technique} from {place}."); an AI reason (08) replaces it with a cross-fade when ready, without moving the card's buttons. No centred loader covers the cards.
 - AC-02-19: Given any reason, then it contains no score, percentage, "algorithm", "AI", model term, or "exotic"/"strange"/"weird"/"surprisingly"; a new user's reason may say "We're still learning your taste".
 
 **Swaps**
