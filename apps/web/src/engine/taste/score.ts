@@ -8,6 +8,8 @@ export type SlotStats = Record<SlotName, Record<string, number>>;
 /**
  * C[s, v] = sum of the answer values of answered dishes with slot s = v, divided by (count + SHRINK_K).
  * A value no answered dish has is absent (read it as 0). Dishes missing from the catalog are skipped.
+ * Each slot value that defines a hidden tag then drops by V_NO once, however many hidden tags share it (AC-12-20);
+ * a hidden value no answered dish has gets C = V_NO.
  */
 export function slotStats(p: TasteProfile, catalog: TasteCatalog): SlotStats {
   const sums = {} as Record<SlotName, Record<string, { total: number; count: number }>>;
@@ -25,6 +27,15 @@ export function slotStats(p: TasteProfile, catalog: TasteCatalog): SlotStats {
   for (const s of SLOT_NAMES) {
     stats[s] = {};
     for (const [v, { total, count }] of Object.entries(sums[s])) stats[s][v] = total / (count + K.SHRINK_K);
+  }
+  const dropped = new Set<string>();
+  for (const h of p.hidden_tags) {
+    for (const { slot, value } of h.values) {
+      const key = JSON.stringify([slot, value]);
+      if (dropped.has(key)) continue;
+      dropped.add(key);
+      stats[slot][value] = (stats[slot][value] ?? 0) + K.V_NO;
+    }
   }
   return stats;
 }

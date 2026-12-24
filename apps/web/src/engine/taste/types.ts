@@ -16,6 +16,23 @@ export interface TasteDish {
   readonly slots: Readonly<Record<SlotName, string>>;
   /** Ingredients with their `optional` flag, for the avoid-ingredient filter. */
   readonly flavour_grammar: FlavourGrammar;
+  /** Layer-2 flavour-source strengths (0-1) by source name; a missing source is 0. Read by the tags (AC-12-19). */
+  readonly flavour_sources?: Readonly<Record<string, number>>;
+}
+
+/** One slot value that defines a hidden tag (AC-12-20). */
+export interface HiddenSlotValue {
+  readonly slot: SlotName;
+  readonly value: string;
+}
+
+/**
+ * A tag the user hid ("Not right", AC-12-20), with the slot values that define it, so slotStats can apply V_NO
+ * without the tag rules.
+ */
+export interface HiddenTag {
+  readonly tag_id: string;
+  readonly values: readonly HiddenSlotValue[];
 }
 
 /** Version rows by `version_id`. */
@@ -84,6 +101,8 @@ export interface TasteProfile {
   readonly p_eaten_adj: Readonly<Record<string, CountryEatenAdjustment>>;
   /** concept_id -> the version the user knows. */
   readonly version_choice: Readonly<Record<string, string>>;
+  /** Tags the user hid (AC-12-20); each defining slot value's C drops by V_NO once in slotStats. */
+  readonly hidden_tags: readonly HiddenTag[];
 }
 
 export type FilterReason = "dietary" | "avoid_ingredient" | "ceiling" | "excluded" | "answered" | "bitter_gate";
