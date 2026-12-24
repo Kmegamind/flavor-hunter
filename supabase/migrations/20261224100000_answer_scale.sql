@@ -38,6 +38,7 @@ alter table public.swipe_actions
     add column version_id text check (version_id is null or char_length(btrim(version_id)) between 1 and 100),
     -- reason chips, only with Wouldn't order (AC-03-34)
     add column reasons text[] not null default '{}'
+        constraint swipe_actions_reasons_check
         check (reasons <@ array['too_spicy', 'too_sweet', 'has_avoided', 'other_version', 'dont_show']
                and array_position(reasons, null) is null
                and (action = 'wouldnt_order' or cardinality(reasons) = 0));
@@ -94,8 +95,9 @@ comment on column public.feedback.answer is
 -- user_signals (04 engine)
 alter table public.user_signals
     add column version_id text check (version_id is null or version_id ~ '^[A-Za-z0-9][A-Za-z0-9/_.-]{0,63}$'),
-    -- a reason chip, only on a Wouldn't order signal (04 data dependencies)
-    add column chip text check (
+    -- a reason chip, only on a Wouldn't order signal (04 data dependencies). Named explicitly: user_signals_check is
+    -- already the undone_at check, so Postgres would call this one user_signals_check1.
+    add column chip text constraint user_signals_chip_check check (
         chip is null
         or (chip in ('too_spicy', 'too_sweet', 'has_avoided', 'other_version', 'dont_show') and kind = 'wouldnt_order')
     );
