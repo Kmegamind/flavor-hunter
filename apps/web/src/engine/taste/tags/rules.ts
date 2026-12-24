@@ -32,7 +32,7 @@ export interface TagRule {
   readonly name_if_all_chinese?: string;
 }
 
-// ---- name forms (owner still open: main prefix word order, UK vs US spelling; both change here only) ----
+// ---- name forms (owner 2026-12-24: US spelling, main ingredient first; both change here only) ----
 
 /** Countries whose dishes count as Chinese for naming rule 7 (the China region of AC-12-09). */
 export const CHINESE_COUNTRIES: readonly string[] = Object.freeze(["CN", "HK", "TW", "MO"]);
@@ -128,7 +128,7 @@ function sourceTag(tag_id: string, name: string, family: string): TagRule {
 /** Appendix A, groups A-E (49 tags). */
 export const TAG_RULES: readonly TagRule[] = Object.freeze([
   // A. Pattern x carrier
-  pc("sweet_savoury_sauce", "Sweet-savoury sauce", P_SWEET_SAVOURY, C_THICK),
+  pc("sweet_savoury_sauce", "Sweet-savory sauce", P_SWEET_SAVOURY, C_THICK),
   pc("sweet_and_sour_sauce", "Sweet & sour sauce", P_SWEET_SOUR, C_THICK),
   pc("sweet_sour_spicy_sauce", "Sweet-sour-spicy sauce", P_SWEET_SOUR_SPICY, C_THICK_OR_LIGHT, {
     name_if_all_chinese: "Yu xiang (fish-fragrant) sauce",
@@ -137,12 +137,12 @@ export const TAG_RULES: readonly TagRule[] = Object.freeze([
   pc("mala_broth", "Mala broth", P_MALA, C_BROTH),
   pc("hot_and_sour_broth", "Hot & sour broth", P_SOUR_SPICY, C_BROTH),
   pc("hot_and_sour_salad", "Hot & sour salad", P_SOUR_SPICY, C_COLD),
-  pc("chilli_oil_cold_dish", "Chilli-oil cold dish", P_SPICY_SAVOURY, C_COLD),
-  pc("spicy_savoury_sauce", "Spicy-savoury sauce", P_SPICY_SAVOURY, C_THICK),
+  pc("chilli_oil_cold_dish", "Chili-oil cold dish", P_SPICY_SAVOURY, C_COLD),
+  pc("spicy_savoury_sauce", "Spicy-savory sauce", P_SPICY_SAVOURY, C_THICK),
   pc("dry_and_spicy", "Dry & spicy", P_SPICY_SAVOURY, C_DRY_CRISP),
-  pc("clear_savoury_broth", "Clear savoury broth", P_CLEAN_SAVOURY, C_BROTH),
-  pc("clean_and_savoury", "Clean & savoury", P_CLEAN_SAVOURY, C_LIGHT_OR_PLAIN),
-  pc("sweet_savoury_grill", "Sweet-savoury grill", P_SWEET_SAVOURY, C_DRY_CRISP, { source: src("roasted_smoky") }),
+  pc("clear_savoury_broth", "Clear savory broth", P_CLEAN_SAVOURY, C_BROTH),
+  pc("clean_and_savoury", "Clean & savory", P_CLEAN_SAVOURY, C_LIGHT_OR_PLAIN),
+  pc("sweet_savoury_grill", "Sweet-savory grill", P_SWEET_SAVOURY, C_DRY_CRISP, { source: src("roasted_smoky") }),
   { tag_id: "coconut_broth", name: "Coconut broth", group: "A", match: { carrier: "broth" }, source: src("coconut") },
   { tag_id: "curry_sauce", name: "Curry sauce", group: "A", match: { carrier: "thick_sauce" }, source: src("spicy_warm") },
   // B. Crispy element
@@ -182,17 +182,17 @@ export const TAG_RULES: readonly TagRule[] = Object.freeze([
   // D. Pattern only (parents)
   { tag_id: "mala", name: "Mala", group: "D", match: { pattern: "mala" } },
   { tag_id: "hot_and_sour", name: "Hot & sour", group: "D", match: { pattern: "sour_spicy" } },
-  { tag_id: "sweet_savoury", name: "Sweet-savoury", group: "D", match: { pattern: "sweet_salty" } },
+  { tag_id: "sweet_savoury", name: "Sweet-savory", group: "D", match: { pattern: "sweet_salty" } },
   { tag_id: "sweet_and_sour", name: "Sweet & sour", group: "D", match: {}, match_any: { pattern: P_SWEET_SOUR } },
-  { tag_id: "spicy_savoury", name: "Spicy-savoury", group: "D", match: { pattern: "spicy_savoury" } },
-  { tag_id: "clean_savoury", name: "Clean savoury", group: "D", match: { pattern: "clean_savoury" } },
-  // E. Flavour sources (parents)
+  { tag_id: "spicy_savoury", name: "Spicy-savory", group: "D", match: { pattern: "spicy_savoury" } },
+  { tag_id: "clean_savoury", name: "Clean savory", group: "D", match: { pattern: "clean_savoury" } },
+  // E. Flavor sources (parents)
   sourceTag("citrusy", "Citrusy", "citrusy"),
   sourceTag("fresh_herbs", "Fresh herbs", "herbal"),
   sourceTag("sichuan_pepper", "Sichuan pepper", "numbing"),
   sourceTag("soy_and_bean_paste", "Soy & bean paste", "fermented_bean"),
   sourceTag("sea_umami", "Sea umami", "marine"),
-  sourceTag("caramelised", "Caramelised", "caramel"),
+  sourceTag("caramelised", "Caramelized", "caramel"),
   sourceTag("smoky_and_charred", "Smoky & charred", "roasted_smoky"),
   sourceTag("coconut", "Coconut", "coconut"),
   sourceTag("creamy", "Creamy", "dairy_cream"),
