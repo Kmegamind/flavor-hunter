@@ -3,33 +3,27 @@
 // The 49 tags of Appendix A groups A-E. Appendix A writes its triggers in the research note's words ("thick sauce",
 // "dry / crisp"); mapping them to the v2.4 enum values is open question 6, so the mapping used here is written once,
 // in the TRIGGER_* lists below, and can change in one place. Tag names (and their spelling) live only in this file.
-import { TASTE_CONSTANTS as K, type SlotName } from "../../config/taste-constants";
+import { TASTE_CONSTANTS as K } from "../../config/taste-constants";
+import type { SourceCondition, TagCondition } from "../types";
+
+export type { SourceCondition, TagCondition };
 
 /** Appendix A groups; "F" is the main-ingredient modifier, used only by the automatic standalone main tag. */
 export type TagGroup = "A" | "B" | "C" | "D" | "E" | "F";
 
-/** A flavour-source condition: the dish's source strength S >= min. */
-export interface SourceCondition {
-  readonly family: string;
-  readonly min: number;
-}
-
 /**
- * One tag rule. A dish matches when every `match` slot equals, every `match_any` slot is one of the listed values,
- * no `match_not` slot is one of the listed values, and its `source` strength reaches the minimum. The defining slots
- * (AC-12-19: the slots a tag's C is the mean over, and that hiding it drops, AC-12-20) are the `match` and
- * `match_any` slots, plus the aroma slot for an aroma-family `source`.
+ * One tag rule: its dish condition (TagCondition: `match`, `match_any`, `match_not`, `source`) plus its id, name and
+ * group. The defining slots (AC-12-19: the slots a tag's C is the mean over, and that hiding it drops, AC-12-20) are
+ * the `match` and `match_any` slots, plus the aroma slot for an aroma-family `source`.
  */
-export interface TagRule {
+export interface TagRule extends TagCondition {
   readonly tag_id: string;
   readonly name: string;
   readonly group: TagGroup;
-  readonly match: Readonly<Partial<Record<SlotName, string>>>;
-  readonly match_any?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
-  readonly match_not?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
-  readonly source?: SourceCondition;
   /** The name used when every example dish is Chinese (Appendix A naming rule 7; tag 3 only). */
   readonly name_if_all_chinese?: string;
+  /** The tag never takes a main prefix (Appendix A naming rule 4 and 7; tag 3 only). */
+  readonly no_main_prefix?: boolean;
 }
 
 // ---- name forms (owner 2026-12-24: US spelling, main ingredient first; both change here only) ----
@@ -44,23 +38,23 @@ export const CHINESE_COUNTRIES: readonly string[] = Object.freeze(["CN", "HK", "
 export const MAIN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   pork: "Pork",
   beef: "Beef",
-  lamb_goat: "Lamb",
-  poultry: "Poultry",
+  lamb_goat: "Lamb & goat",
+  poultry: "Chicken & duck",
   fish: "Fish",
-  shellfish: "Shrimp & crab",
+  shellfish: "Shellfish",
   mixed_seafood: "Seafood",
   game: "Game",
   insect: "Insect",
-  tofu_soy: "Tofu",
+  tofu_soy: "Tofu & soy",
   egg: "Egg",
   vegetable: "Vegetable",
   legume: "Bean",
-  grain_noodle: "Noodle",
-  cheese_dairy: "Cheese",
+  grain_noodle: "Noodle & rice",
+  cheese_dairy: "Cheese & dairy",
 });
 
 /** Words that keep their capital letter after a main prefix. */
-const PROPER_WORDS: readonly string[] = ["Sichuan", "Yu"];
+const PROPER_WORDS: readonly string[] = ["Sichuan"];
 
 /** A tag name with its main prefix: "[Main] [tag name]" (AC-12-19: the name starts with its main). */
 export function withMainPrefix(mainLabel: string, name: string): string {
@@ -132,6 +126,7 @@ export const TAG_RULES: readonly TagRule[] = Object.freeze([
   pc("sweet_and_sour_sauce", "Sweet & sour sauce", P_SWEET_SOUR, C_THICK),
   pc("sweet_sour_spicy_sauce", "Sweet-sour-spicy sauce", P_SWEET_SOUR_SPICY, C_THICK_OR_LIGHT, {
     name_if_all_chinese: "Yu xiang (fish-fragrant) sauce",
+    no_main_prefix: true,
   }),
   pc("dry_mala", "Dry mala", P_MALA, C_DRY_CRISP),
   pc("mala_broth", "Mala broth", P_MALA, C_BROTH),

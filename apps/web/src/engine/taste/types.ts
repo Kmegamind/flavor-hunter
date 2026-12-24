@@ -26,13 +26,34 @@ export interface HiddenSlotValue {
   readonly value: string;
 }
 
+/** A flavour-source condition: the dish's source strength S >= min. */
+export interface SourceCondition {
+  readonly family: string;
+  readonly min: number;
+}
+
+/**
+ * The dish condition of a tag rule (AC-12-19, Appendix A). A dish matches when every `match` slot equals, every
+ * `match_any` slot is one of the listed values, no `match_not` slot is one of the listed values, and its `source`
+ * strength reaches the minimum.
+ */
+export interface TagCondition {
+  readonly match: Readonly<Partial<Record<SlotName, string>>>;
+  readonly match_any?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
+  readonly match_not?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
+  readonly source?: SourceCondition;
+}
+
 /**
  * A tag the user hid ("Not right", AC-12-20), with the slot values that define it, so slotStats can apply V_NO
- * without the tag rules.
+ * without the tag rules. `values` always drop. A tag with several allowed values on a slot also keeps its condition
+ * in `by_evidence`: on those slots only the values its own evidence dishes (Crave or Would order, matching) have
+ * drop, worked out from the answers each time the profile is read.
  */
 export interface HiddenTag {
   readonly tag_id: string;
   readonly values: readonly HiddenSlotValue[];
+  readonly by_evidence?: { readonly slots: readonly SlotName[]; readonly condition: TagCondition };
 }
 
 /** Version rows by `version_id`. */

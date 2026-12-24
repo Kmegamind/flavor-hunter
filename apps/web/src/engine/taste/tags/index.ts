@@ -3,8 +3,9 @@
 // `isEligible`, as in filterCandidate. Every number comes from ../../config/taste-constants.
 import { SLOT_NAMES, TASTE_CONSTANTS as K, type SlotName } from "../../config/taste-constants";
 import { isAromaFamily } from "../aroma";
+import { conceptAnswers, matchesCondition } from "../match";
 import { slotStats, type SlotStats } from "../score";
-import type { HiddenSlotValue, TasteCatalog, TasteDish, TasteProfile } from "../types";
+import type { HiddenSlotValue, HiddenTag, TasteCatalog, TasteDish, TasteProfile } from "../types";
 import {
   CHINESE_COUNTRIES,
   MAIN_LABELS,
@@ -32,7 +33,7 @@ export interface Tag {
   readonly tag_id: string;
   readonly name: string;
   readonly examples: readonly string[];
-  /** Number of positive (Crave or Would order) dishes that match the tag. */
+  /** Number of positive (Crave or Would order) dishes that match the tag, counted per concept (AC-12-25). */
   readonly n_evidence: number;
 }
 
@@ -73,33 +74,24 @@ function kindOf(value: number): Kind | null {
   return null;
 }
 
+/** The answered dishes, one per concept (AC-12-19 counts dishes; AC-12-25), the newest answer of each counting. */
 function answeredDishes(p: TasteProfile, catalog: TasteCatalog): Answered[] {
-  const out: Answered[] = [];
-  Object.entries(p.answers).forEach(([id, value], order) => {
-    const dish = catalog.get(id);
+  return conceptAnswers(p, catalog).flatMap(({ dish, value, order }) => {
     const kind = kindOf(value);
-    if (dish && kind) out.push({ dish, kind, order });
+    return kind ? [{ dish, kind, order }] : [];
   });
-  return out;
+}
+
+/** The profile with only the counted version of each concept answered, so the tags' C also counts per concept. */
+function perConcept(p: TasteProfile, answered: readonly Answered[]): TasteProfile {
+  const answers: Record<string, number> = {};
+  for (const a of answered) answers[a.dish.version_id] = p.answers[a.dish.version_id];
+  return { ...p, answers };
 }
 
 // ---- rule matching ----
 
-function sourceStrength(d: TasteDish, family: string): number {
-  return d.flavour_sources?.[family] ?? 0;
-}
-
-function matches(rule: TagRule, d: TasteDish): boolean {
-  for (const [s, v] of Object.entries(rule.match) as [SlotName, string][]) if (d.slots[s] !== v) return false;
-  for (const [s, vs] of Object.entries(rule.match_any ?? {}) as [SlotName, readonly string[]][]) {
-    if (!vs.includes(d.slots[s])) return false;
-  }
-  for (const [s, vs] of Object.entries(rule.match_not ?? {}) as [SlotName, readonly string[]][]) {
-    if (vs.includes(d.slots[s])) return false;
-  }
-  if (rule.source && sourceStrength(d, rule.source.family) < rule.source.min) return false;
-  return true;
-}
+const matches = (rule: TagRule, d: TasteDish): boolean => matchesCondition(rule, d);
 
 /** The slots that define a rule (AC-12-19): its `match` and `match_any` slots, and aroma for an aroma source. */
 function definingSlots(rule: TagRule): SlotName[] {
@@ -111,26 +103,34 @@ function definingSlots(rule: TagRule): SlotName[] {
   return SLOT_NAMES.filter((s) => slots.has(s));
 }
 
-/** The slot values that define a rule, the ones hiding it drops (AC-12-20). */
-function definingValues(rule: TagRule): HiddenSlotValue[] {
-  const out: HiddenSlotValue[] = [];
-  const seen = new Set<string>();
-  const add = (slot: SlotName, value: string) => {
-    const key = JSON.stringify([slot, value]);
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push({ slot, value });
-    }
+/**
+ * What hiding a rule stores (AC-12-20): its single-valued defining slot values, which always drop, and, for a slot
+ * with several allowed values (`match_any`), the rule's condition, so slotStats drops only the values its own
+ * evidence dishes have, worked out from the answers whenever the profile is read (coordinator default 2026-12-24).
+ */
+function hiddenEntry(rule: TagRule): HiddenTag {
+  const values: HiddenSlotValue[] = (Object.entries(rule.match) as [SlotName, string][]).map(([slot, value]) => ({ slot, value }));
+  if (rule.source && isAromaFamily(rule.source.family) && !values.some((v) => v.slot === "aroma")) {
+    values.push({ slot: "aroma", value: rule.source.family });
+  }
+  const slots = SLOT_NAMES.filter((s) => (rule.match_any ?? {})[s] !== undefined);
+  if (slots.length === 0) return { tag_id: rule.tag_id, values };
+  const condition = {
+    match: rule.match,
+    ...(rule.match_any ? { match_any: rule.match_any } : {}),
+    ...(rule.match_not ? { match_not: rule.match_not } : {}),
+    ...(rule.source ? { source: rule.source } : {}),
   };
-  for (const [s, v] of Object.entries(rule.match) as [SlotName, string][]) add(s, v);
-  for (const [s, vs] of Object.entries(rule.match_any ?? {}) as [SlotName, readonly string[]][]) for (const v of vs) add(s, v);
-  if (rule.source && isAromaFamily(rule.source.family)) add("aroma", rule.source.family);
-  return out;
+  return { tag_id: rule.tag_id, values, by_evidence: { slots, condition } };
 }
 
-/** Default: "most specific" = more defining conditions (`match` + `match_any` slots, plus a source condition). */
+/**
+ * "Most specific" (Appendix A naming rule 8) = more conditions: each `match` and `match_any` slot is one, the
+ * combined pattern x carrier slot is two, a source condition is one.
+ */
 function specificity(rule: TagRule): number {
-  return Object.keys(rule.match).length + Object.keys(rule.match_any ?? {}).length + (rule.source ? 1 : 0);
+  const slots = [...Object.keys(rule.match), ...Object.keys(rule.match_any ?? {})];
+  return slots.reduce((n, s) => n + (s === "pattern_carrier" ? 2 : 1), 0) + (rule.source ? 1 : 0);
 }
 
 // ---- parent and child ----
@@ -186,8 +186,8 @@ function setC(dishes: readonly Answered[], p: TasteProfile): number {
 }
 
 /**
- * A tag's C (AC-12-19): the mean of C[s, v] over its defining slots. A slot with several allowed values reads each
- * evidence dish's own value and averages them (one value gives C[s, v] itself). A rule with no defining slot (a
+ * A tag's C (AC-12-19): the mean of C[s, v] over its defining slots. A slot with several allowed values is the mean
+ * over the distinct values its evidence dishes have (one value gives C[s, v] itself). A rule with no defining slot (a
  * source that is not an aroma family) falls back to the C over its matching answered dishes.
  */
 function tagC(rule: TagRule, evidence: readonly Answered[], matching: readonly Answered[], stats: SlotStats, p: TasteProfile): number {
@@ -195,9 +195,8 @@ function tagC(rule: TagRule, evidence: readonly Answered[], matching: readonly A
   if (slots.length === 0) return setC(matching, p);
   let sum = 0;
   for (const s of slots) {
-    let cell = 0;
-    for (const a of evidence) cell += stats[s][a.dish.slots[s]] ?? 0;
-    sum += cell / evidence.length;
+    const values = [...new Set(evidence.map((a) => a.dish.slots[s]))];
+    sum += values.reduce((t, v) => t + (stats[s][v] ?? 0), 0) / values.length;
   }
   return sum / slots.length;
 }
@@ -276,10 +275,16 @@ function mainRules(answered: readonly Answered[]): TagRule[] {
   });
 }
 
-/** Default: the main shared by the most evidence dishes (ties alphabetical), if it reaches TAG_MAIN_PREFIX_MIN. */
-function prefixMain(evidence: readonly Answered[]): string | undefined {
+/**
+ * Default: the main shared by the most evidence dishes the user can eat (ties alphabetical), if it reaches
+ * TAG_MAIN_PREFIX_MIN. A dish the dietary rules refuse still counts as evidence but never names a tag (AC-12-19,
+ * owner answer 11): a refused main must not appear in a name.
+ */
+function prefixMain(evidence: readonly Answered[], isEligible: TagsOptions["isEligible"]): string | undefined {
   const counts = new Map<string, number>();
-  for (const a of evidence) counts.set(a.dish.slots.main, (counts.get(a.dish.slots.main) ?? 0) + 1);
+  for (const a of evidence) {
+    if (isEligible(a.dish)) counts.set(a.dish.slots.main, (counts.get(a.dish.slots.main) ?? 0) + 1);
+  }
   let best: string | undefined;
   for (const [m, n] of [...counts].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
     if (!MAIN_LABELS[m] || n < K.TAG_MAIN_PREFIX_MIN) continue;
@@ -288,12 +293,13 @@ function prefixMain(evidence: readonly Answered[]): string | undefined {
   return best;
 }
 
-function nameOf(c: Candidate, examples: readonly Answered[]): string {
+/** The shown name: built only from the examples and the eligible evidence, never from a refused dish. */
+function nameOf(c: Candidate, examples: readonly Answered[], isEligible: TagsOptions["isEligible"]): string {
   const { rule } = c;
   const allChinese = examples.every((a) => CHINESE_COUNTRIES.includes(a.dish.country));
   const base = rule.name_if_all_chinese && allChinese ? rule.name_if_all_chinese : rule.name;
-  if (rule.group === "F") return base;
-  const main = prefixMain(c.evidence);
+  if (rule.group === "F" || rule.no_main_prefix) return base;
+  const main = prefixMain(c.evidence, isEligible);
   return main ? withMainPrefix(MAIN_LABELS[main], base) : base;
 }
 
@@ -304,7 +310,8 @@ function nameOf(c: Candidate, examples: readonly Answered[]): string {
 export function tagsFor(p: TasteProfile, catalog: TasteCatalog, opts: TagsOptions): Tag[] {
   const answered = answeredDishes(p, catalog);
   if (answered.length === 0) return [];
-  const stats = slotStats(p, catalog);
+  // Coordinator default 2026-12-24: the tags' C counts per concept too, like the evidence.
+  const stats = slotStats(perConcept(p, answered), catalog);
   const hidden = new Set(p.hidden_tags.map((h) => h.tag_id));
   const rules = [...(opts.rules ?? TAG_RULES), ...mainRules(answered)].filter((r) => !hidden.has(r.tag_id));
 
@@ -344,7 +351,7 @@ export function tagsFor(p: TasteProfile, catalog: TasteCatalog, opts: TagsOption
     for (const a of examples) uses.set(a.dish.version_id, (uses.get(a.dish.version_id) ?? 0) + 1);
     shown.push({
       tag_id: c.rule.tag_id,
-      name: nameOf(c, examples),
+      name: nameOf(c, examples, opts.isEligible),
       examples: examples.map((a) => a.dish.version_id),
       n_evidence: c.evidence.length,
     });
@@ -354,11 +361,15 @@ export function tagsFor(p: TasteProfile, catalog: TasteCatalog, opts: TagsOption
 
 /**
  * Hides a tag ("Not right", AC-12-20): stores it with its defining slot values, whose C then drops by V_NO once in
- * slotStats. Hiding a tag that is already hidden changes nothing. Pure: returns a new profile.
+ * slotStats. On a slot where the tag allows several values only its evidence dishes' values drop; slotStats works
+ * them out from the answers when the profile is read, so `catalog` is accepted for callers but not needed here.
+ * A source tag with no slot behind it stores no value: it is only hidden. Hiding a tag that is already hidden
+ * changes nothing. Pure: returns a new profile.
  */
-export function hideTag(p: TasteProfile, rule: TagRule): TasteProfile {
+export function hideTag(p: TasteProfile, rule: TagRule, catalog?: TasteCatalog): TasteProfile {
+  void catalog;
   if (p.hidden_tags.some((h) => h.tag_id === rule.tag_id)) return p;
-  return { ...p, hidden_tags: [...p.hidden_tags, { tag_id: rule.tag_id, values: definingValues(rule) }] };
+  return { ...p, hidden_tags: [...p.hidden_tags, hiddenEntry(rule)] };
 }
 
 /** The Undo of hideTag (PRD rule 4): the tag and its V_NO drop are gone. Pure: returns a new profile. */
