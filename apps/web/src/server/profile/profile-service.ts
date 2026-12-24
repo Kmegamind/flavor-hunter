@@ -47,6 +47,12 @@ export interface ProfileCatalog {
 export interface ProfileUserData {
   /** Cuisine regions of the user's homes (`places.cuisine_region`), in home order, without repeats. */
   readonly homeRegions: readonly string[];
+  /**
+   * The user's home countries (`user_homes.place_code`), in `position` order (AC-12-01): built on every read,
+   * `user_homes` is the only stored copy. Optional so in-memory stores written before issue 247 still type-check; the
+   * Supabase store always sets it.
+   */
+  readonly homeCountries?: readonly string[];
   /** The onboarding favourites, in position order. */
   readonly favourites: readonly Favourite[];
   /** Flavour of each custom dish used as a favourite, by custom dish id. */
@@ -161,6 +167,7 @@ export function supabaseProfileStore(client: SupabaseClient, userId: string): Pr
       ]);
       return {
         homeRegions,
+        homeCountries: homes,
         favourites,
         customFlavours: new Map(customDishes.map((d) => [d.id, d.flavour])),
         heat,
