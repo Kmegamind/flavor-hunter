@@ -9,7 +9,6 @@ import type { HiddenSlotValue, HiddenTag, TasteCatalog, TasteDish, TasteProfile 
 import {
   CHINESE_COUNTRIES,
   MAIN_LABELS,
-  TAG_NAME_MAX_WORDS_WITH_MAIN,
   TAG_RULES,
   mainTagRule,
   prefixedNameWords,
@@ -304,7 +303,7 @@ function nameOf(c: Candidate, examples: readonly Answered[], isEligible: TagsOpt
   const main = prefixMain(c.evidence, isEligible);
   if (!main) return base;
   // Naming rule 5: still over the cap with the prefix, so drop it and show the base name (same examples).
-  if (prefixedNameWords(MAIN_LABELS[main], base) > TAG_NAME_MAX_WORDS_WITH_MAIN) return base;
+  if (prefixedNameWords(MAIN_LABELS[main], base) > K.TAG_NAME_MAX_WORDS_WITH_MAIN) return base;
   return withMainPrefix(MAIN_LABELS[main], base);
 }
 

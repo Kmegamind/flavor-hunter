@@ -63,12 +63,6 @@ export function withMainPrefix(mainLabel: string, name: string): string {
 }
 
 /**
- * Appendix A naming rule 5: a name with a main prefix has at most this many words. Not a TASTE_CONSTANTS row: it is
- * a naming rule of Appendix A, not a scoring constant.
- */
-export const TAG_NAME_MAX_WORDS_WITH_MAIN = 4;
-
-/**
  * Words of a prefixed name as naming rule 5 counts them: "&" is not a word, and the "& <word>" part of a main label
  * is not counted ("Lamb & goat hot & sour broth" = Lamb, hot, sour, broth = 4).
  */

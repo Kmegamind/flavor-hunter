@@ -79,6 +79,7 @@ export const TASTE_CONSTANTS = Object.freeze({
   TAG_WOK_HEI_ROASTED_MIN: 0.4,
   TAG_SOURCE_MIN: 0.5,
   TAG_SOURCE_SPAN_MIN: 2,
+  TAG_NAME_MAX_WORDS_WITH_MAIN: 4,
 });
 
 export type TasteConstantName = keyof typeof TASTE_CONSTANTS;
