@@ -166,6 +166,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | TAG_EVIDENCE_CRAVE / TAG_EVIDENCE_LIKE | 3 / 1 | Evidence a Crave and a Would order dish add to a tag's rank (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_EXAMPLE_MAX_TAGS | 2 | Most shown tags one dish is the example on (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_MAIN_PREFIX_MIN | 3 | Fewest tag dishes sharing a main for the main prefix (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
+| TAG_NAME_MAX_WORDS_WITH_MAIN | 4 | Most words in a tag name with a main prefix, counted without "&" and the "& <word>" part of a main label (Appendix A naming rule 5) | Owner 2026-12-24 |
 | TAG_MAIN_CRAVE_MIN / TAG_MAIN_PATTERNS_MIN | 3 / 2 | Standalone main tag: fewest Crave dishes with that main, and fewest patterns they span (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_EXAMPLES_MIN / TAG_EXAMPLES_MAX | 2 / 3 | Fewest and most example dishes a shown tag lists (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_WOK_HEI_ROASTED_MIN | 0.4 | Least roasted / smoky source strength for the "Wok hei" tag (Appendix A, tag 29) | Owner approved 2026-12-24 (spec-gap sweep) |
@@ -222,11 +223,11 @@ the note's wording; mapping them to the v2.4 enum values is open question 6.
 4. **Build names from slots in a fixed order: [main] + [pattern] + [carrier]**, using only the slots the evidence
    shares, main first ("Hot & sour broth"; with a shared seafood main, "Seafood hot & sour broth"; "Fish curry").
    (Main-first rewritten 2026-12-24, owner decision.) Tag 3 (Sweet-sour-spicy / Yu xiang) never takes a main prefix.
-5. **Length**: 1–3 words, 4 with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
+5. **Length**: 1–3 words, `TAG_NAME_MAX_WORDS_WITH_MAIN` (4) with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
    UI copy uses US spelling (rewritten 2026-12-24, owner decision); catalog field names such as `flavour_grammar`
    keep their spelling. Words are counted without "&" and without the "& <word>" part of a main label, so
    "Cheese & dairy clear savory broth" counts as 4 words and keeps its prefix. If a name with a main prefix is still
-   over 4 words, the prefix is dropped and the base tag name is shown with the same examples; no name in today's
+   over `TAG_NAME_MAX_WORDS_WITH_MAIN` words, the prefix is dropped and the base tag name is shown with the same examples; no name in today's
    list reaches that, the rule is there for future tags (added 2026-12-24, owner decision).
 6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in tag names
    (rewritten 2026-12-24, owner decision; they replace the note's list): `poultry` "Chicken & duck", `grain_noodle`
