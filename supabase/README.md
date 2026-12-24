@@ -47,9 +47,16 @@ schema and roles; on Supabase it does nothing.
 | `20261220060000_metric_views.sql` | product metric views `metric_m1_…` to `metric_m9_…` and `metric_today_sessions` over `app_events` (`fh:server_only`, `service_role` only) (#112) |
 | `20261220070000_recipe_state.sql` | `public.recipe_state`: servings, ticks and adjustments per user, dish and day (#101, #102) |
 | `20261220090000_account_reset.sql` | `account_user_tables()`, `start_over()`, `delete_account()`, `retry_account_deletions()`; server-only `deletion_jobs` and `account_deletions` (#105, #106; renumbered from 050000) |
+| `20261220120000_study_band_rank.sql` | band-and-order annotation tables `study_band_rank_dishes`, `study_band_rank_answers`, `study_band_rank_dimensions` (`fh:study`, service role only) (#211, AC-11-34) |
+| `20261220130000_dish_origins.sql` | `raw.dish_origins` (curated seed and spot-checked LLM drafts) and `dishes.origin_kind`, `inspired_by`, `origin_story`, `origin_blurb` (#210, PR #217) |
+| `20261224100000_answer_scale.sql` | shared answer scale and `version_id` on `swipe_actions`, `feedback` and `user_signals` (old values kept, AC-11-48); tables `user_dish_lists`, `user_hidden_tags`, `my_versions` (#247, PR #263) |
 
-**Live status (2026-12-20):** all 27 migrations are applied to the live Supabase project, each through an
-owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). Since Sprint 5, a PR whose code
+**Live status (2026-12-24):** the repo has 30 migrations (counted as the `.sql` files in `supabase/migrations/`,
+`ls supabase/migrations/*.sql | wc -l`). The first 27 were applied to the live Supabase project by 2026-12-20, each
+through an owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). `study_band_rank` (PR #211)
+and `dish_origins` (PR #217) were live-database PRs the owner merged on 2026-12-21 after applying them (exact dates
+not recorded). `answer_scale` (PR #263) was applied on live by the owner on 2026-12-24 before the merge: that run
+reported 1 migration applied (`20261224100000`) and 29 already applied, so all 30 are live. Since Sprint 5, a PR whose code
 needs a migration merges only after the migration is applied on live, and a migration that would sort before one
 already applied is renumbered first (`flavor-pipeline migrate` refuses it). The weekly pipeline run never applies
 migrations (`all --no-migrate`) and stops while any is pending.
