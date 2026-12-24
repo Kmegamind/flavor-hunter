@@ -71,13 +71,13 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Eat this**
 
-- AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to try if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
+- AC-02-23: Given the user taps Eat this, then within 1 s the button turns to a disabled "Eating this" state for the rest of the local day, a meal log and a Passport stamp are written (06), the dish leaves Want to eat if listed, and a toast confirms ("Stamped! {Dish} added to your Passport.") with Undo for 5 s.
 - AC-02-24: Given the user taps Undo on that toast, then the meal log, stamp, its Recently eaten row and button state are all reverted.
 - AC-02-25: Given the network fails on Eat this, then the button returns to "Eat this" and a toast says "Couldn't save. Try again."; no stamp is shown as earned.
 
 **Overflow menu**
 
-- AC-02-26: Given the user opens ⋯, then the menu offers: Not for me (destructive style), Too spicy, Too mild, Too heavy, Save for later, Share, Report this reason. Each signal action shows a toast with Undo (04, 05).
+- AC-02-26 (revised 2026-12-23): Given the user opens ⋯, then the menu offers: Not for me (destructive style), the shared reason chips Too spicy, Too sweet, Has something I don't eat, Not the version I know, then Save to Want to eat, Share, Report this reason. A reason chip records Wouldn't order with that chip (12, AC-12-05); each signal action shows a toast with Undo (04, 05).
 - AC-02-27 (revised 2026-12-23): Given "Not for me", then it is recorded as Wouldn't order with Don't show again (12, AC-12-05): the dish and its twins are excluded, the dish goes to the Not for me list (05), and the card is replaced by the next best eligible dish in the same segment (guarantee kept).
 - AC-02-28: Given "Share", then the system share sheet opens with the dish name, place and one-line description (no user data).
 
@@ -119,7 +119,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 | `reason_shown` | `dish_id`, `source` (`template` / `ai`) | 08 quality |
 | `swap_applied` | `dish_id`, `kind`, `to_dish_id`, `home_moved` | M4 |
 | `swap_reverted` | `dish_id` | M4 |
-| `card_signal` | `dish_id`, `signal` (`not_for_me` / `too_spicy` / `too_mild` / `too_heavy` / `save`), `segment` | M7 |
+| `card_signal` | `dish_id`, `signal` (`not_for_me` / `too_spicy` / `too_sweet` / `has_avoided` / `other_version` / `save`), `segment` | M7 |
 | `card_signal_undone` | `dish_id`, `signal` | M8 |
 | `recipe_opened` | `dish_id` | — |
 | `eat_this` | `dish_id`, `segment`, `slot`, `is_home_pick`, `tag`, `swapped`, `seconds_since_today_open`, `after_first_batch` | M1, M2, M3, M6 |
@@ -132,4 +132,4 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 2. **Seasonal dishes** (Q21): eligible on Today? *Default: no.*
 3. Between 16:00 and 19:00 on weekdays, design.md left the default open; the prototype uses Cook at home. *Default: Cook at home.*
 4. Should a Taste of home dish be allowed to be the same concept as one of the user's three favourites? *Default: allowed, but ranked lower (as in the prototype), so the first session mostly shows dishes the user did not name.*
-5. Should "Save for later" be renamed "Save to Want to try" to match the list name (Q2)? *Default: "Save to Want to try".*
+5. ~~Rename "Save for later"~~: "Save to Want to eat", the list's name (2026-12-23).

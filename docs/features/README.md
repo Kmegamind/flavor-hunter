@@ -13,7 +13,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 | 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home (country), top 3 dishes, no-gos, heat, 10-card stack, reveal | Build | 6 | 25 |
 | 02 | [Today](02-today.md): hunger level, 6 slots split Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 36 |
 | 03 | [Swipe](03-swipe.md): Crave / Would order / Wouldn't order / No impression, card stack, recap, Picks Refreshed | Build | 7 | 30 (+ 2 retired) |
-| 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
+| 04 | [Feedback](04-feedback.md): "How was it?" on the shared scale (Crave / Would order / Wouldn't order), reason chips, card feedback | Build | 4 | 13 (+ 3 retired) |
 | 05 | [My Taste](05-my-taste.md): identity card, level, taste profile tags, food rules, My dishes lists with undo, settings | Build | 6 | 20 (+ 9 retired) |
 | 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
 | 07 | [Dietary rules and safety](07-dietary-safety.md): 13 rules, unknown hidden, heat, numbing, skips | Build (must) | 5 | 24 |

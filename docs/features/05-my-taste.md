@@ -58,7 +58,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 - AC-05-19 (revised 2026-12-23): Given a Liked row (tapping ★ toggles Crave and Would order), then tapping it opens the dish detail; a "Cook" action opens the Recipe screen (08); Remove is available by swipe action and in Edit mode.
 - AC-05-20 (revised 2026-12-23): Given a Want to eat row (optional filter chips Cook · Eat out), then Remove is available, and an **Eat this** button logs the meal and stamps the Passport exactly as in 02 (Q18).
 - AC-05-21: Given a Not for me row, then an always-visible "Undo" text button removes the negative signal and the row; a toast says "Moved back. We'll show dishes like this again. Your picks update on the next refresh." with its own Undo for 5 s.
-- AC-05-22 (revised 2026-12-23): Given a list is empty, then it shows one line: Liked "Dishes you crave or would order show up here."; Want to eat "Save a pick or tap + Want to try after a batch to keep it here."; Not for me "Nothing here. Dishes you ask us not to show again appear here, and you can bring them back."
+- AC-05-22 (revised 2026-12-23): Given a list is empty, then it shows one line: Liked "Dishes you crave or would order show up here."; Want to eat "Save a pick or tap + Want to eat after a batch to keep it here."; Not for me "Nothing here. Dishes you ask us not to show again appear here, and you can bring them back."
 
 **Settings and states**
 

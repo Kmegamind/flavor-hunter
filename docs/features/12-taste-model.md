@@ -47,7 +47,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 
 **Profile state**
 
-- AC-12-01: Given a user, then exactly one profile state exists with: `home_country`; `region_baseline` (the home country's 17-dim offsets vs all countries, used only as a reference for display and analytics, never averaged into scores); `anchors` (version_id, weight); `answers` (version_id → answer value); `ceilings` (per dim: value or none, plus the dish that set it); `avoid_ingredients`; `downranked`; `excluded`; `p_eaten_adj` (per country and family); `version_choice` (concept → chosen version).
+- AC-12-01: Given a user, then exactly one profile state exists with: `home_countries` (a list; the user may pick several homes, 01); `region_baseline` (each home country's 17-dim offsets vs all countries, used only as a reference for display and analytics, never averaged into scores); `anchors` (version_id, weight); `answers` (version_id → answer value); `ceilings` (per dim: value or none, plus the dish that set it); `avoid_ingredients`; `downranked`; `excluded`; `p_eaten_adj` (per country and family); `version_choice` (concept → chosen version).
 - AC-12-02: Given any user event (answer, chip, Eat this, cooked, saved, list move), then it references a `version_id`, not only a concept.
 - AC-12-03: Given the profile, then no field stores an averaged layer-1 value or a sweet spot, and no screen shows a layer-1 number (05).
 
@@ -61,7 +61,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 
 **Familiarity**
 
-- AC-12-09: Given a dish, then P(eaten) = `P_HOME_WEIGHT` × home tier score for dishes of the user's home country, and `P_GLOBAL_WEIGHT` × global popularity (`pop_global`, 11) for all other dishes, then times the personal adjustment. Home stays at country level in v1. Dishes with no popularity data count as obscure.
+- AC-12-09: Given a dish, then P(eaten) = `P_HOME_WEIGHT` × home tier score for dishes of any of the user's home countries (with several homes, the highest home-tier score across them), and `P_GLOBAL_WEIGHT` × global popularity (`pop_global`, 11) for all other dishes, then times the personal adjustment. Home stays at country level in v1. Dishes with no popularity data count as obscure.
 
 **Swipe card stack**
 
@@ -77,7 +77,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 
 **Today slots (02)**
 
-- AC-12-16: Given Today is built, then 6 dishes are chosen: 1 **home** (home country, most commonly eaten tier, highest score); 1 **familiar** (another country, P(eaten) ≥ `P_FAMILIAR_MIN`, ranked by score + P(eaten)); 2 **best match** (highest score, not yet answered, P(eaten) ≥ `P_FLOOR`); 2 **explore** (pattern or main aroma not yet among the user's answered dishes, P(eaten) ≥ `P_FLOOR`, ranked by score with P(eaten) only as a tie-break). No two share a family; P(eaten) is used only for the familiar slot and the floors.
+- AC-12-16: Given Today is built, then 6 dishes are chosen: 1 **home** (from any of the user's home countries, most commonly eaten tier, highest score); 1 **familiar**: first the user's own Liked dish (Crave or Would order) not eaten or answered in the last `FAMILIAR_REST_DAYS` days, by highest score; when there is none (new users), a dish from another country with P(eaten) ≥ `P_FAMILIAR_MIN`, ranked by score + P(eaten); 2 **best match** (highest score, not yet answered, P(eaten) ≥ `P_FLOOR`); 2 **explore** (pattern or main aroma not yet among the user's answered dishes, P(eaten) ≥ `P_FLOOR`, ranked by score with P(eaten) only as a tie-break). No two share a family; P(eaten) is used only for the familiar fallback and the floors.
 - AC-12-17: Given the 6 dishes, then they are split into 3 Cook at home and 3 Eat out by complexity (make time and difficulty within the hunger level, 02): one ranking, not two recommenders.
 - AC-12-18: Given a pick's reason, then it is built from the slot it shares with the nearest loved dish, in dish terms ("sweet-savoury sauce over rice, like your red-braised pork"); it never names the user, a score or a dimension number.
 
@@ -105,11 +105,12 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | TWIN_SIM | 0.8 | Similarity at which a dish counts as a twin | Rules spec |
 | NO_PENALTY | 0.3 | Down-rank strength for twins of Wouldn't order dishes | Rules spec |
 | CEIL_MARGIN | 0.05 | Ceiling sits this far below the triggering dish | Rules spec |
-| SALTY_CEIL_MARGIN | 0.15 | Wide margin for the salty ceiling | Default; set in Stream 3, must exceed CEIL_MARGIN |
+| SALTY_CEIL_MARGIN | 0.15 | Wide margin for the salty ceiling | **Provisional** (owner approval 2026-12-23); must exceed CEIL_MARGIN |
 | P_HOME_WEIGHT | 0.9 | P(eaten) = 0.9 × home tier score (home country) | Owner approval 2026-12-23 |
 | P_GLOBAL_WEIGHT | 0.7 | P(eaten) = 0.7 × global popularity (other dishes) | Owner approval 2026-12-23 |
 | P_GATE_ONBOARDING / P_GATE_BATCH | 0.6 / 0.4 | Familiarity gate for swipe cards | Owner approval 2026-12-23 |
-| P_FAMILIAR_MIN | 0.4 | Today familiar slot floor | Rules spec |
+| P_FAMILIAR_MIN | 0.4 | Floor for the familiar-slot fallback | Rules spec |
+| FAMILIAR_REST_DAYS | 14 | A Liked dish returns as the familiar pick after this many days without being eaten or answered | **Provisional** (owner decision 2026-12-23) |
 | P_FLOOR | 0.15 | "Heard of it" floor for best-match and explore slots | **Provisional: fitted to one tester; recalibrate with rating-study data** |
 | P_CAP | 0.95 | Cap after personal adjustment | Owner approval 2026-12-23 |
 | NOIMP_FAMILY_MULT / NOIMP_COUNTRY_MULT | 0.5 / 0.8 | No impression adjustment | Owner approval 2026-12-23 |
@@ -119,7 +120,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | ONBOARDING_CARDS / SWIPE_BATCH_SIZE | 10 / 5 | Stack lengths | Consolidated spec §1.3 |
 | HOME_CARD_MAX | 6 | Most home-country cards in onboarding | **Provisional: fitted to one tester; recalibrate with rating-study data** |
 | NONHOME_COVERAGE_MIN | 2 | Fewest non-home coverage cards in onboarding | **Provisional: fitted to one tester; recalibrate with rating-study data** |
-| GATED_UNLOCK | 3 | Crave or Would order answers before gated dishes appear | Default (replaces the Curious count) |
+| GATED_UNLOCK | 3 | Crave or Would order answers before gated dishes appear (replaces the Curious count) | **Provisional** (owner approval 2026-12-23) |
 | TAG_MIN_EVIDENCE / TAG_MAX_SHOWN | 3 / 5 | Tag evidence and display limit | Rules spec |
 | TAG_POS_SHARE | 0.75 | Least positive share of a tag's evidence | **Provisional: fitted to one tester; recalibrate with rating-study data** |
 
@@ -145,4 +146,4 @@ Uses `swipe_action`, `swipe_recap_changed`, `swipe_reason_chip` (03), `picks_sho
 ## Open questions
 
 1. Home tier score per tier (everyday / well-known / regional / rare) as numbers. *Default: set in Stream 3 from the owner-reviewed China list; other countries use popularity rank within the country.*
-2. `SALTY_CEIL_MARGIN` value. *Default: 0.15.*
+2. ~~`SALTY_CEIL_MARGIN` value~~: 0.15, provisional (owner, 2026-12-23).
