@@ -170,6 +170,40 @@ def test_relabel_tests_exist_for_every_check_in_the_issue():
         "assert_relabel_rubric_version_accepted"}
 
 
+def test_consistency_thresholds_match_the_frozen_field_table():
+    """AC-11-42: the numbers in the dbt checks are the ones the field table records (rubric v2.4 C1-C4, C6, owner
+    decision 2026-12-24), including the four dry carriers. A change to one side without the other fails here."""
+    from flavor_pipeline.database import REPO_ROOT
+
+    doc = (REPO_ROOT / "docs" / "features" / "11-data-model.md").read_text(encoding="utf-8")
+    carrier_row = next(line for line in doc.splitlines() if line.startswith("| carrier |"))
+    crisp_row = next(line for line in doc.splitlines() if line.startswith("| crisp_strength |"))
+    numbing_row = next(line for line in doc.splitlines() if line.startswith("| numbing |"))
+    for phrase in ("broth needs sauce_amount ≥ 0.85", "thick_sauce needs sauce_thickness ≥ 0.5",
+                   "(dry_stirfry, rice_cooked_dry, dry_grill_roast, fried_dry) needs sauce_amount ≤ 0.35",
+                   "porridge needs sauce_thickness ≥ 0.5"):
+        assert phrase in carrier_row, phrase
+    assert "crisp_element `none` exactly when crisp_strength is 0" in crisp_row
+    assert "numbing > 0 needs the `numbing` flavour source > 0" in numbing_row
+    assert "source ≥ 0.3 needs numbing > 0" in numbing_row
+
+    def body(name):
+        return " ".join((RELABEL_TESTS_DIR / f"{name}.sql").read_text(encoding="utf-8").split())
+
+    carrier = body("assert_relabel_carrier_matches_sauce_scales")
+    assert "carrier::text = 'broth' and sauce_amount::numeric < 0.85" in carrier
+    assert "carrier::text = 'thick_sauce' and sauce_thickness::numeric < 0.5" in carrier
+    assert ("carrier::text in ('dry_stirfry', 'rice_cooked_dry', 'dry_grill_roast', 'fried_dry') "
+            "and sauce_amount::numeric > 0.35") in carrier
+    assert "carrier::text = 'porridge' and sauce_thickness::numeric < 0.5" in body(
+        "assert_relabel_porridge_needs_thick_sauce")
+    assert "(crisp_element::text = 'none') <> (crisp_strength::numeric = 0)" in body(
+        "assert_relabel_crisp_strength_matches_element")
+    numbing = body("assert_relabel_numbing_matches_source")
+    assert "d.numbing::numeric > 0 and coalesce(s.numbing::numeric, 0) = 0" in numbing
+    assert "d.numbing::numeric = 0 and s.numbing::numeric >= 0.3" in numbing
+
+
 def test_clean_relabel_fixture_builds_and_passes_every_relabel_test(built):
     """AC-11-42: the whole project builds on the fixture catalog plus the relabel fixture, and every relabel test
     ran and passed (the fixture sits exactly on the consistency limits, so no test is stricter than its rule)."""

@@ -2,7 +2,8 @@
 
 AC-11-42 (frozen field list, types, enums, ranges, provenance), AC-11-44 (version rows `<concept>/<variant>`, new
 dishes), AC-11-46 load side (resumable by dish id + rubric version; staged CSVs from outside the repo; the
-delivery's sha256 manifest is checked before anything is loaded).
+delivery's sha256 manifest is checked before anything is loaded), AC-11-50 (one row per dish id in the delivered
+file). Catalog placement, `<dim>_v1`, hidden-by-default and newest-wins: test_relabel_catalog_safety.py.
 
 Contract these tests assume (proposed by the test writer, see .agent-handoff/258/tests.md):
 
@@ -197,6 +198,32 @@ def test_refuses_a_delivery_without_a_frozen_column(tmp_path, column):
     files = make_relabel_delivery(tmp_path / "d", edit_dishes=drop)
     with pytest.raises(rl.RelabelError, match=column):
         rl.check_files(*files)
+
+
+@pytest.mark.parametrize("second_version", ["v2.4", "v2.3"])
+def test_refuses_a_delivered_file_with_two_rows_for_one_dish_id(tmp_path, second_version):
+    """AC-11-50: the delivered file has exactly one row per dish id; a second row for T-6/ref (same or another
+    rubric version) makes the loader refuse the file."""
+    rl = _rl()
+
+    def duplicate(header, rows):
+        extra = dict(next(r for r in rows if r["dish_id"] == "T-6/ref"), rubric_version=second_version)
+        return header, [*rows, extra]
+
+    files = make_relabel_delivery(tmp_path / "d", edit_dishes=duplicate)
+    with pytest.raises(rl.RelabelError, match=r"T-6/ref"):
+        rl.check_files(*files)
+
+
+def test_refuses_two_rows_for_one_dish_id_before_touching_the_database(tmp_path):
+    rl = _rl()
+
+    def duplicate(header, rows):
+        return header, [*rows, dict(rows[0])]
+
+    files = make_relabel_delivery(tmp_path / "d", edit_dishes=duplicate)
+    with pytest.raises(rl.RelabelError, match=r"T-1/ref"):
+        rl.load_relabel(NO_DATABASE, *files)
 
 
 def test_accepts_crlf_line_endings_like_the_delivery(tmp_path):
