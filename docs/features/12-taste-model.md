@@ -106,7 +106,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
   - at most `TAG_MAX_SHOWN` show, ranked by evidence (Crave = `TAG_EVIDENCE_CRAVE`, Would order = `TAG_EVIDENCE_LIKE`, summed over the tag's matching dishes), then the newest ★, then the most specific tag;
   - a parent tag (Appendix A groups C, D and E) is hidden when a shown child tag covers all its evidence;
   - each tag shows `TAG_EXAMPLES_MIN` to `TAG_EXAMPLES_MAX` example dishes the user answered (Crave first); a dish is the example on at most `TAG_EXAMPLE_MAX_TAGS` shown tags; a dish that breaks one of the user's dietary rules (07) still counts as tag evidence but is never shown as an example, and a tag with no showable example is hidden (added 2026-12-24, owner decision, sweep follow-up);
-  - main prefix: a tag's name starts with its main when at least `TAG_MAIN_PREFIX_MIN` of its dishes share that `main_ingredient`; `varies` never gives a prefix; a standalone main tag needs at least `TAG_MAIN_CRAVE_MIN` Crave dishes with that main across at least `TAG_MAIN_PATTERNS_MIN` patterns;
+  - main prefix: a tag's name starts with its main when at least `TAG_MAIN_PREFIX_MIN` of its dishes share that `main_ingredient`; `varies` and `mixed` never give a prefix or a standalone main tag (labels in Appendix A, naming rule 6); a standalone main tag needs at least `TAG_MAIN_CRAVE_MIN` Crave dishes with that main across at least `TAG_MAIN_PATTERNS_MIN` patterns;
   - a flavour-source tag (Appendix A group E) needs source strength S ≥ `TAG_SOURCE_MIN` on its dishes and must span at least `TAG_SOURCE_SPAN_MIN` patterns or `TAG_SOURCE_SPAN_MIN` carriers;
   - "Yu xiang (fish-fragrant)" is used in a tag name only when every example dish is Chinese; otherwise the tag is "Sweet-sour-spicy sauce".
 - AC-12-20 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given the user hides a tag ("Not right"), then it is stored as hidden and `V_NO` is applied to the C of each slot that defines it (AC-12-19), for future scoring. When two hidden tags share a slot value, that value's C drops by `V_NO` only once; hiding a tag that is already hidden changes nothing (added 2026-12-24, owner decision, sweep follow-up).
@@ -225,9 +225,12 @@ the note's wording; mapping them to the v2.4 enum values is open question 6.
 5. **Length**: 1–3 words, 4 with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
    UI copy uses US spelling (rewritten 2026-12-24, owner decision); catalog field names such as `flavour_grammar`
    keep their spelling.
-6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in the note:
-   Chicken, Duck, Pork, Pork belly, Beef, Lamb, Fish, Shrimp & crab, Seafood (fish and shellfish mixed), Tofu, Egg,
-   Eggplant, Rice, Noodles, Rice noodles, Dough & buns.
+6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in tag names
+   (rewritten 2026-12-24, owner decision; they replace the note's list): `poultry` "Chicken & duck", `grain_noodle`
+   "Noodle & rice", `legume` "Bean"; every other main ingredient uses its plain English name: `pork` "Pork", `beef`
+   "Beef", `lamb_goat` "Lamb & goat", `fish` "Fish", `shellfish` "Shellfish", `mixed_seafood` "Mixed seafood",
+   `game` "Game", `insect` "Insect", `tofu_soy` "Tofu & soy", `egg` "Egg", `vegetable` "Vegetable", `cheese_dairy`
+   "Cheese & dairy". `mixed` and `varies` get no label: no main prefix and no standalone main tag.
 7. **"Yu xiang (fish-fragrant)"** only when every example dish is Chinese (AC-12-19); otherwise tag 3 is
    "Sweet-sour-spicy sauce".
 
