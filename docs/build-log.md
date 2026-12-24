@@ -1650,3 +1650,40 @@ reliably either.
 
 **Evidence:** `docs/research/2026-12-21-annotation-band-rank-results.md`, `analysis/annotation_v2/analyse_band_rank.py`,
 `analysis/annotation_v2/outputs/`.
+
+## 50 · 2026-12-21 · How should Swipe and the app's look change after the design reviews?
+Area: product and design
+
+> **Update 2026-12-24:** the Swipe part of this entry (Want to try / Not for me / Had it) was superseded on 2026-12-23 by the shared answer scale (Crave / Would order / Wouldn't order / No impression, `docs/features/12-taste-model.md`) and reverted in PR #238 before merging. The look decisions stand, adjusted as in decisions.md 2026-12-24.
+
+**Q: What was the situation?**
+Two design reviews (PR #218) found the built app quieter than the prototype: no illustrations, few payoff moments,
+and feedback that lived only in toasts. Separately, the owner found Swipe's three actions (Nope / Curious / Want to
+try) unable to serve Swipe's two jobs: rating dishes already eaten and discovering dishes to try.
+
+**Q: What problems did it raise?**
+Curious had no visible effect; Nope mixed "ate it, disliked it" with "don't fancy it"; and there was no way to give
+the strongest taste signal, "I've had it and loved it". On the visual side, the prototype's liveliness came with a
+sticker look and long decorative motion that the audit had rightly removed.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Swipe: four flat buttons (too crowded) and separate rate / discover modes (the app does not know what the user has
+eaten) were rejected. Chosen: right Want to try, left Not for me, up Had it, which turns the card to Loved it / It was
+fine / Not for me, mirroring the rating study's structure (AC-11-32). Had it never logs a meal or stamps. Look:
+direction B "Passport ink" with C's liveliness in content (dish-form icons, heat chillies, softened region tiles), a
+Mango hero band only on the two payoff screens, Ube only on controls, and motion only at key moments.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Swipe actions | 3 (one with no visible effect) | 3 + a 3-answer Had it side |
+| Named motions | 7 | 13, each with a Reduce Motion fallback |
+| Acceptance criteria rewritten / added | — | 13 rewritten, 14 added (AC-03-26..29, AC-02-35..39, AC-05-27, AC-06-18, AC-11-39..41) |
+| decisions.md rows | — | 16 new, each citing its research section |
+| Implementation issues | — | 14 (2 Swipe, 12 design), docs first, code after owner review |
+
+**Q: How would I describe it in one line?**
+Turned two UX/visual research reviews and an owner product call into a spec change with explicit signal weights,
+a motion budget with accessibility fallbacks, and an approval-gated asset pipeline before any code.
+
+**Evidence:** `docs/features/03-swipe.md`, `docs/DESIGN.md` (sections 4.2.1, 4.6, 7), `docs/decisions.md` rows dated 2026-12-21.
