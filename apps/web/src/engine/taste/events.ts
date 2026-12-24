@@ -154,6 +154,10 @@ function answerTaste(
   else addWouldntOrder(p, d, chips, catalog);
 }
 
+/**
+ * An eaten signal (AC-12-07): Crave or favourite, Would order, Wouldn't order (the user knows the dish), Eat this or
+ * cooked. Want to eat (saved) and No impression are not eaten signals.
+ */
 function eaten(p: Mutable<TasteProfile>, d: TasteDish): void {
   p.p_eaten_adj = adjustFamiliarity(p.p_eaten_adj, d.country, d.family, K.EATEN_FAMILY_MULT, K.EATEN_COUNTRY_MULT);
 }
@@ -190,9 +194,11 @@ function applyInternal(p: TasteProfile, e: InternalEvent, catalog: TasteCatalog)
       break;
     case "eat_this":
     case "cooked":
-    case "saved":
     case "eaten_only":
       eaten(next, d);
+      break;
+    case "saved":
+      // Want to eat is not an eaten signal (AC-12-07): it changes no profile field.
       break;
     case "list_move":
       if (e.to === "no_impression") {

@@ -4,6 +4,7 @@
 export { createProfile, type CreateProfileInput } from "./profile";
 export { DIM_CHIPS, applyAnswer, replay, undo } from "./events";
 export { adjustedPEaten, pEatenAdjustment } from "./familiarity";
+export { CHINA_REGION, isHomeCountry, pEaten, type PopularityRow } from "./p-eaten";
 export { filterCandidate, isBitterLed } from "./filter";
 export { closeness, overlap, similarity } from "./similarity";
 export { scoreDish, slotStats, type SlotStats } from "./score";
