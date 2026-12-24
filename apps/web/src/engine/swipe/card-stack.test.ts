@@ -25,7 +25,7 @@ import { describe, expect, it } from "vitest";
 import { TASTE_CONSTANTS as K } from "../config/taste-constants";
 import { eligible } from "../eligibility/eligibility";
 import { makeRules } from "../eligibility/test-fixtures";
-import { createProfile, pEaten, replay, type Answer, type TasteEvent, type TasteProfile } from "../taste";
+import { createProfile, filterCandidate, pEaten, replay, type Answer, type TasteEvent, type TasteProfile } from "../taste";
 import {
   STACK_BITTER,
   STACK_DISHES,
@@ -628,11 +628,16 @@ describe("step 2 coverage: a value is covered after 2 answered dishes (AC-12-10)
   const COVERED = dish({ ...cov, id: "cov_dish/common", country: "BO", family: "cov_f3", format: "handheld", crisp: "fried_coating" });
   const dishes = [AN1, AN2, COVERED, ...STACK_NONHOME.slice(6, 12)];
 
+  // Changed for the owner decision of 2026-12-24 (AC-12-11, #243 review round 2 finding 1). Was: exactly 2 coverage
+  // cards. Now: 7 eligible unseen dishes >= SWIPE_BATCH_SIZE, so the batch has 5 cards. Two Would order answers give
+  // no Crave and no Wouldn't order (no twin, no crave check), and every row sits at the base ladder dims (no
+  // ceiling card), so the twin and ceiling slots are filled with coverage: 2 + 2 = 4 coverage cards + 1 surprise.
   it("a dish whose values are all covered is never a coverage card while uncovered dishes remain", () => {
     for (const seed of SEEDS) {
       const r = run({ kind: "batch", seed, dishes, events: [ans(AN1, "would_order", -20), ans(AN2, "would_order", -10)] });
+      expect(r.cards, `seed ${seed}`).toHaveLength(K.SWIPE_BATCH_SIZE);
       const coverage = r.cards.filter((c) => c.slot === "coverage").map((c) => c.version_id);
-      expect(coverage, `seed ${seed}`).toHaveLength(2);
+      expect(coverage, `seed ${seed}`).toHaveLength(K.SWIPE_BATCH_SIZE - 1);
       expect(coverage).not.toContain(COVERED.version_id);
     }
   });
@@ -939,6 +944,105 @@ describe("staple mode: no two staples of one family back to back (review 2 findi
       // Staple mode starts: the next card is a staple; a, b, a is a legal start (same country CN is allowed).
       expect(out.slice(0, 3).every((id) => stapleIds.has(id)), `seed ${seed}: ${out.slice(0, 3).join(", ")}`).toBe(true);
       expectNoAdjacentFamily(streak[streak.length - 1].version_id, out, catalog, `seed ${seed}`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Correctness review round 2 finding 1 and the owner decision of 2026-12-24 (docs/decisions.md; AC-12-11): a later
+// batch always has SWIPE_BATCH_SIZE cards while enough eligible unseen dishes exist (only AC-03-04 makes it
+// shorter); an empty twin, ceiling or crave-check slot is filled with a coverage card that passes the same filters
+// as every card; an empty twin slot is never filled with a ceiling card (at most one ceiling or crave check).
+
+describe("later batches are full: empty slots are filled with coverage (review 2 finding 1; AC-12-11, AC-03-30, AC-03-04)", () => {
+  // Rule set: Peanut-free. Four extra rows with values no other row has (the best coverage gain in the pool), which
+  // break the rule (not_compatible) or have unknown composition for it. They must never fill a slot (CLAUDE.md).
+  const RULES = makeRules(["peanut_free"]);
+  const isEligible = (d: unknown): boolean => eligible(toEligibilityDish(asRow(d)), RULES).ok;
+  const badRow = (id: string, country: string, status: "not_compatible" | "unknown") =>
+    plain(id, country, { carrier: `${id}_car`, main: `${id}_main`, dietary: { peanut_free: status } });
+  const BAD = [badRow("pn_bad1", "SN", "not_compatible"), badRow("pn_bad2", "GH", "unknown"), badRow("pn_bad3", "CM", "not_compatible"), badRow("pn_bad4", "KE", "unknown")];
+  const dishes = [...STACK_DISHES, ...BAD];
+  const catalog = catalogOf(dishes);
+
+  function runRules(seed: string, events: readonly Dated[], pool: readonly SyntheticDish[] = dishes) {
+    return buildBatch({ kind: "batch", seed, now: NOW, homes: HOMES, events, catalog: catalogOf(pool), isEligible, inBatch: [] });
+  }
+
+  /** Every card passes the shared filters (real eligible(), AC-12-12) and the gate (AC-12-10 step 1, AC-12-11). */
+  function expectEveryCardPasses(r: Result, events: readonly Dated[], label: string): void {
+    const p = profileOf(events, catalog);
+    const ctx = { catalog, isEligible, surface: "swipe" as const };
+    expect(new Set(ids(r)).size, label).toBe(r.cards.length);
+    for (const c of r.cards) {
+      const d = catalog.get(c.version_id) as SyntheticDish;
+      expect(eligible(toEligibilityDish(d), RULES).ok, `${label}: ${c.version_id} breaks Peanut-free or is unknown`).toBe(true);
+      expect(filterCandidate(d, p, ctx), `${label}: ${c.version_id} (${c.slot})`).toEqual({ keep: true });
+      expect(pEaten(d, p), `${label}: ${c.version_id} (${c.slot}) gate`).toBeGreaterThanOrEqual(c.slot === "surprise" ? K.SURPRISE_P_MIN : K.P_GATE_BATCH);
+    }
+    for (const b of BAD) expect(ids(r), label).not.toContain(b.version_id);
+  }
+
+  // The reviewer's scenario: Would order on nh1, Wouldn't order + Too spicy on nh3 (both heat 0.20). The Would order
+  // anchor nh1 has heat 0.20 >= 0.20, so the chip sets no ceiling (AC-12-05) but heat counts as checked; no row is
+  // above the answered values on numbing, funk, sour or sweet, so there is no ceiling card. No Crave: no crave check.
+  // nh3 has no twin in the pool. So the twin and the ceiling-or-crave-check slots are both empty and become
+  // coverage: 2 + 1 + 1 = 4 coverage cards + 1 surprise = 5. On 1358eda every seed gives 3 cards.
+  const reviewer = [ans(STACK_NONHOME[1], "would_order", -20), at(-10, { kind: "answer", version_id: STACK_NONHOME[3].version_id, answer: "wouldnt_order", chips: [{ kind: "too_much", dim: "chili_heat" }] })];
+
+  it("reviewer's scenario: every seed gives SWIPE_BATCH_SIZE cards; the 2 empty slots are coverage cards (4 coverage, 1 surprise)", () => {
+    for (const seed of SEEDS) {
+      const r = runRules(seed, reviewer);
+      expect(r.outOfCards, `seed ${seed}`).toBe(false);
+      expect(r.cards, `seed ${seed}: ${ids(r).join(", ")}`).toHaveLength(K.SWIPE_BATCH_SIZE);
+      expect([countSlots(r, "coverage"), countSlots(r, "surprise")], `seed ${seed}`).toEqual([K.SWIPE_BATCH_SIZE - 1, 1]);
+      expect(countSlots(r, "twin") + countSlots(r, "ceiling") + countSlots(r, "crave_check"), `seed ${seed}`).toBe(0);
+    }
+  });
+
+  it("reviewer's scenario: every card, the fill cards included, passes the real eligibility function, the filters and the gate", () => {
+    for (const seed of SEEDS) expectEveryCardPasses(runRules(seed, reviewer), reviewer, `seed ${seed}`);
+  });
+
+  it("reviewer's scenario: the order rule holds over the full batch (no family or country twice in a row)", () => {
+    for (const seed of SEEDS) expectNoAdjacentFamilyOrCountry(ids(runRules(seed, reviewer)), catalog);
+  });
+
+  // Two Would order answers, no Crave, no Wouldn't order: no twin and no crave check. The ladder rows (heat 0.50 >
+  // 0.20) give one ceiling card. The empty twin slot is coverage, never a second ceiling card: 3 coverage,
+  // 1 ceiling, 1 surprise. On 1358eda every seed gives 2 ceiling cards.
+  const twoWouldOrder = [ans(STACK_NONHOME[1], "would_order", -20), ans(STACK_NONHOME[3], "would_order", -10)];
+
+  it("a user with no Crave: at most one ceiling or crave-check card; the empty twin slot is coverage (3 / 1 / 1)", () => {
+    for (const seed of SEEDS) {
+      const r = runRules(seed, twoWouldOrder);
+      expect(countSlots(r, "ceiling") + countSlots(r, "crave_check"), `seed ${seed}: ${JSON.stringify(r.cards)}`).toBeLessThanOrEqual(1);
+      expect(r.cards, `seed ${seed}`).toHaveLength(K.SWIPE_BATCH_SIZE);
+      expect([countSlots(r, "coverage"), countSlots(r, "twin"), countSlots(r, "ceiling"), countSlots(r, "surprise")], `seed ${seed}`).toEqual([3, 0, 1, 1]);
+      expectEveryCardPasses(r, twoWouldOrder, `seed ${seed}`);
+    }
+  });
+
+  // Exactly SWIPE_BATCH_SIZE eligible unseen dishes (5 plain rows, P 0.7 x 0.90 = 0.63, distinct countries and
+  // families) next to the 2 answered rows and the 4 rule-breaking rows: the batch is all 5 of them.
+  const five = ["fv1", "fv2", "fv3", "fv4", "fv5"].map((id, i) => plain(id, ["UY", "PY", "BO", "EC", "VE"][i]));
+  const answered = [STACK_NONHOME[1], STACK_NONHOME[3]];
+
+  it("exactly SWIPE_BATCH_SIZE eligible unseen dishes: the batch is all of them, none of the rule-breaking rows", () => {
+    for (const seed of SEEDS) {
+      const r = runRules(seed, twoWouldOrder, [...answered, ...five, ...BAD]);
+      expect(ids(r).sort(), `seed ${seed}`).toEqual(five.map((d) => d.version_id).sort());
+    }
+  });
+
+  // Guard (AC-03-04): fewer eligible unseen dishes than the batch length still gives a shorter batch; filling never
+  // reaches for a rule-breaking or unknown row, nor an answered one, to make up the length.
+  it("guard: 3 eligible unseen dishes give a 3-card batch, never padded with a rule-breaking, unknown or answered row", () => {
+    const three = five.slice(0, 3);
+    for (const seed of SEEDS) {
+      const r = runRules(seed, twoWouldOrder, [...answered, ...three, ...BAD]);
+      expect(r.outOfCards, `seed ${seed}`).toBe(false);
+      expect(ids(r).sort(), `seed ${seed}`).toEqual(three.map((d) => d.version_id).sort());
     }
   });
 });

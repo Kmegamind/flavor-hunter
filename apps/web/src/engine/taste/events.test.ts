@@ -656,6 +656,36 @@ describe("list moves replace the answer (AC-12-08)", () => {
     },
   );
 
+  // AC-12-08 (re-ask sentence added 2026-12-24 in 1358eda, coordinator default seen by the owner): a re-ask Crave,
+  // Would order or Wouldn't order replaces the No impression answer, the same as a pile move. Wouldn't order is an
+  // eaten signal (AC-12-07): (CN, braise) 1 x 1.3 = 1.3, other CN 1 x 1.1 = 1.1; not 0.5 x 1.3 = 0.65, not
+  // 0.8 x 1.1 = 0.88. With a Too spicy chip the result still equals the direct answer with that chip.
+  it.each([
+    ["no chip", undefined],
+    ["Too spicy chip", [{ kind: "too_much", dim: "chili_heat" }] as const],
+  ] as const)("a re-ask Wouldn't order (%s) replaces the earlier No impression: (CN, braise) 1.3, other CN 1.1", (_n, chips) => {
+    const reask = answer(A1, "wouldnt_order", chips ? [...chips] : undefined);
+    const p = replay(fresh(), [answer(A1, "no_impression"), reask], catalog);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(p).toEqual(replay(fresh(), [reask], catalog));
+  });
+
+  // AC-12-08: a "Not the version I know" answer on a re-ask does not replace the No impression. AC-12-05: that answer
+  // is undone and only version_choice changes. So (CN, tofu) keeps the No impression cut 1 x 0.5 = 0.5, other CN
+  // families 1 x 0.8 = 0.8, no anchor, no answers entry, and version_choice[mapo] = mapo/home.
+  it("a re-ask answered Not the version I know does not replace the No impression: (CN, tofu) 0.5, other CN 0.8, version_choice set", () => {
+    const ni = answer(MAPO_SICHUAN, "no_impression");
+    const notMine = answer(MAPO_SICHUAN, "wouldnt_order", [{ kind: "not_my_version", other_version_id: MAPO_HOME.version_id }]);
+    const p = replay(fresh(), [ni, notMine], catalog);
+    expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p.anchors).toEqual([]);
+    expect(p.answers).toEqual({});
+    const onlyNi = replay(fresh(), [ni], catalog);
+    expect(p).toEqual({ ...onlyNi, version_choice: { ...onlyNi.version_choice, [MAPO_SICHUAN.concept_id]: MAPO_HOME.version_id } });
+  });
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),
