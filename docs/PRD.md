@@ -74,7 +74,7 @@ and a **curated dish library** with flavour, texture and dietary data for dishes
 |---|---|---|---|
 | 01 | Onboarding: home, three favourite dishes, no-gos, heat | Build | [`features/01-onboarding.md`](features/01-onboarding.md) |
 | 02 | Today: hunger level, Cook at home / Eat out (3 + 3), Taste of home guarantee, "Why this", swaps, Eat this | Build (restaurant layer deferred) | [`features/02-today.md`](features/02-today.md) |
-| 03 | Swipe: Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
+| 03 | Swipe: Crave / Would order / Wouldn't order / No impression, card stack, batch recap, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
 | 04 | Feedback and learning: "How was it?", Loved / Fine / Not for me, reason chips | Build | [`features/04-feedback.md`](features/04-feedback.md) |
 | 05 | My Taste: identity card and level, tolerance bands, ledger with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
 | 06 | Passport: stamps from Eat this, counted by place (country or territory) | Build | [`features/06-passport.md`](features/06-passport.md) |
@@ -90,7 +90,7 @@ Main flow for v1: **sign up → onboarding → Today → Eat this → Swipe 10 c
 
 1. **Today recommends main dishes.** Sides and desserts are never Today picks. Exception: at the Peckish hunger level, snacks and small plates are eligible. Swipe may show any course, because it is for learning taste.
 2. **Dietary rules are never broken.** Strict exclusions are hard filters. A dish whose composition is unknown for a user's rule is hidden by default. AI-generated recipes are re-checked against the user's rules before they are shown.
-3. **Users steer with food, not with controls.** No sliders or editable numbers; feedback actions (Not for me, Too spicy, Curious, Eat this) are the only way to change the taste profile. Dietary rules, heat ceiling, numbing and skipped ingredients in My rules are filtering settings, not profile edits.
+3. **Users steer with food, not with controls.** No sliders or editable numbers; feedback actions (the answer scale Crave / Would order / Wouldn't order / No impression with its reason chips, Eat this) are the only way to change the taste profile. Dietary rules, heat ceiling, numbing and skipped ingredients in My rules are filtering settings, not profile edits.
 4. **Every signal can be undone** in one tap (swipe undo within a batch, Not for me undo in the ledger, toast undo for mis-taps).
 5. **"Eat this" is the only way to log a meal** and the only source of Passport stamps.
 6. **Home is always on the table:** when a home region is set and an eligible home dish exists, at least one of the picks is a Taste of home pick, and the user can always see where it is.

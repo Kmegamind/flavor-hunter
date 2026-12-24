@@ -12,7 +12,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 |---|---|---|---:|---:|
 | 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home, top 3 dishes, no-gos, heat, reveal | Build | 6 | 23 |
 | 02 | [Today](02-today.md): hunger level, Cook at home / Eat out (3 + 3), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 32 |
-| 03 | [Swipe](03-swipe.md): Nope / Curious / Want to try, 10-card batches, Picks Refreshed | Build | 6 | 24 |
+| 03 | [Swipe](03-swipe.md): Crave / Would order / Wouldn't order / No impression, card stack, recap, Picks Refreshed | Build | 7 | 31 (+ 2 retired) |
 | 04 | [Feedback](04-feedback.md): "How was it?", Loved / Fine / Not for me, reason chips, card feedback | Build | 4 | 15 |
 | 05 | [My Taste](05-my-taste.md): identity card, level, tolerance bands, My rules, ledger with undo, settings | Build | 6 | 26 |
 | 06 | [Passport](06-passport.md): stamps from Eat this, counted by place | Build | 4 | 16 |
