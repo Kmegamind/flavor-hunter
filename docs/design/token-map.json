@@ -520,6 +520,43 @@
         "--color-surface"
       ],
       "min": 3
+    },
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-fill",
+        "--color-bg"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-fill",
+        "--color-surface"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-pea-text",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-matcha-text",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-chili-text",
+      "on": [
+        "--color-bg"
+      ],
+      "min": 3
     }
   ]
 }
