@@ -723,7 +723,7 @@ then a plain footnote link "Privacy". Messages (AC-09-04, AC-09-14) show as foot
 ### 6.2 Onboarding (feature 01)
 
 Shell for steps 1–4 (O2, AC-01-01, AC-01-02): no tab bar. Navigation bar: Back (from step 2), and under it a progress bar
-(width = margin to margin, value 25/50/75/100 %, `aria-label="Step {n} of 4"`). Large title per step, subtitle
+(width = margin to margin, value 20/40/60/80/100 %, `aria-label="Step {n} of 5"`; AC-01-01 revised 2026-12-23, AC-01-24). Large title per step, subtitle
 subheadline secondary under it. Bottom action bar with the primary button (and the step's plain button). Content scrolls;
 the bar stays. Answers persist per step (AC-01-03).
 

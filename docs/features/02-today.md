@@ -23,7 +23,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 5. As someone whose first pick is close but not right, I want to swap it for something spicier, milder, lighter, heartier, quicker, veggie or newer, so that I can correct it without starting over.
 6. As someone who has decided, I want to say "I'm eating this" in one tap, and undo a mis-tap, so that the app learns what I actually eat and stamps my Passport.
 7. As someone cooking the pick, I want a recipe that already respects my rules and can be adjusted, so that I can go straight to cooking.
-8. As someone who does not like a pick, I want to say why from the card (Not for me, Too spicy, Too mild, Too heavy) and undo it, so that future picks improve.
+8. As someone who does not like a pick, I want to say why from the card (Not for me, Too spicy, Too sweet, Has something I don't eat, Not the version I know) and undo it, so that future picks improve.
 
 ## Acceptance criteria
 
