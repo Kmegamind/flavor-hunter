@@ -74,7 +74,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 
 **Catalog fields for the taste model (frozen 2026-12-23)**
 
-The field list below is **frozen as of this commit** (rubric v2.3). Any later change to it needs a `docs/decisions.md`
+The field list below is **frozen as of this commit** (rubric v2.3 + v2.4 (2026-12-24)). Any later change to it needs a `docs/decisions.md`
 entry first. Coverage is the share of the 120-dish relabel pilot, times 2,237 for a catalog estimate. Every new split
 or field must be a scale with two extreme anchor dishes and a stated coverage (owner rule, 2026-12-23).
 
@@ -83,13 +83,13 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 | 17 taste dims (sweet … bitter) | 0–1, step 0.05, per-field confidence | per rubric (e.g. sweet: congee 0) | (e.g. sweet: gulab jamun 1.0) | all | LLM with anchors; a taste dim is 0 unless the flavour grammar drives it. **salty: confidence fixed at `l`** |
 | flavour_grammar | JSON base / body / accent items {ingredient, prominence, drives} | — | — | all | LLM; `drives` must be complete |
 | flavour_sources (16 families) | 0–1 each | absent 0 | numbing: mala xiang guo 0.8 | all | LLM from the grammar |
-| pattern | enum, 13 values (incl. `funky_savoury`) | clean_savoury: steamed fish | mala: water-boiled fish | all | LLM; consistency checks (funky_savoury needs funky_ferment ≥ 0.5) |
+| pattern | enum, 14 values (incl. `funky_savoury`, `sour_savoury`) | clean_savoury: steamed fish | mala: water-boiled fish | all | LLM; consistency checks (funky_savoury needs funky_ferment ≥ 0.5; sweet_salty needs sweet ≥ 0.25; the sour_spicy heat test counts pepper-driven heat, white or black pepper as the stated heat source, and pepper heat counts in no other pattern test) |
 | sauce_amount | 0–1 | dry-fried green beans 0.05 | tom yum 1.0 | all | LLM |
 | sauce_thickness | 0–1 | clear broth 0.05 | cheese fondue 1.0 | all | LLM |
 | carrier | enum, 10 values (incl. `rice_cooked_dry`, `porridge`) | dry_stirfry: beef chow fun | broth: tom yum | all | LLM; checked against the sauce scales (porridge needs sauce_thickness ≥ 0.5) |
 | crisp_element | enum, 7 values | none: stew | fried_coating: guo bao rou | ≈ 28 % have one | LLM |
 | crisp_strength | 0–1 | stew 0 | tempura / cochinillo 0.9 | same ≈ 28 % | LLM; tied to the element |
-| main_ingredient | enum, 15 values (incl. `cheese_dairy`, `varies`) | — | — | all | LLM; diner-assembled dishes (hot pot, mala xiang guo) = `varies` |
+| main_ingredient | enum, 17 values (incl. `cheese_dairy`, `game`, `insect`, `varies`) | — | — | all | LLM; diner-assembled dishes (hot pot, mala xiang guo) = `varies` |
 | main_seasoned | `carried` / `plain` | white-cut chicken: plain | red-braised pork: carried | all (plain ≈ 5 %) | LLM |
 | eat_format | enum, 14 values (incl. `rice_roll`) | — | — | all | LLM |
 | numbing | 0 / 1 / 2 | none 0 | mala xiang guo 2 | ≈ 4 % non-zero | LLM; tied to the numbing source |
@@ -104,6 +104,8 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 | home_tier | `everyday` / `well_known` / `regional` / `rare` | dongpo pork: regional | mapo tofu: everyday | China mains first | Owner-reviewed list; for China, tier only (no Wikipedia) |
 | pop_global | 0–1 composite | no data 0 | top ~150 | all | Multi-language pageviews, breadth and sitelinks (separate step); no data = obscure |
 | provenance | `rubric_version`, `instruction_sha256`, `model_id`, `run_id`, `labelled_at`, per-field `conf` (h / m / l), `human_edited` | — | — | all | merge step |
+
+Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sarma). Bitter-led dishes have no pattern of their own; they are found by bitter ≥ `BITTER_LED_MIN` (12, constants table).
 
 - AC-11-42: Given the catalog after the relabel, then every dish row has every field in the table above with its type and range enforced by error-severity tests, and the field list matches this table; a change to the list without a decisions.md entry fails review.
 - AC-11-43: Given the relabel, then dietary statuses, allergens, composition and `hidden_ingredient_risks` are **unchanged and out of scope**: current values are never overwritten; any draft goes to a separate `*_draft` column for the safety flow (07, AC-11-15). **[safety]**

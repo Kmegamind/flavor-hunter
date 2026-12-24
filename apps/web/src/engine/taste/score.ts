@@ -1,0 +1,62 @@
+// The score of a remaining candidate (AC-12-13): nearest loved dish, learned slot combination, twin penalty.
+import { SLOT_NAMES, TASTE_CONSTANTS as K, type SlotName } from "../config/taste-constants";
+import { similarity, TOTAL_SLOT_WEIGHT } from "./similarity";
+import type { DishScore, TasteCatalog, TasteDish, TasteProfile } from "./types";
+
+export type SlotStats = Record<SlotName, Record<string, number>>;
+
+/**
+ * C[s, v] = sum of the answer values of answered dishes with slot s = v, divided by (count + SHRINK_K).
+ * A value no answered dish has is absent (read it as 0). Dishes missing from the catalog are skipped.
+ */
+export function slotStats(p: TasteProfile, catalog: TasteCatalog): SlotStats {
+  const sums = {} as Record<SlotName, Record<string, { total: number; count: number }>>;
+  for (const s of SLOT_NAMES) sums[s] = {};
+  for (const [id, value] of Object.entries(p.answers)) {
+    const d = catalog.get(id);
+    if (!d) continue;
+    for (const s of SLOT_NAMES) {
+      const cell = (sums[s][d.slots[s]] ??= { total: 0, count: 0 });
+      cell.total += value;
+      cell.count += 1;
+    }
+  }
+  const stats = {} as SlotStats;
+  for (const s of SLOT_NAMES) {
+    stats[s] = {};
+    for (const [v, { total, count }] of Object.entries(sums[s])) stats[s][v] = total / (count + K.SHRINK_K);
+  }
+  return stats;
+}
+
+function dishesOf(ids: readonly string[], catalog: TasteCatalog): TasteDish[] {
+  return ids.flatMap((id) => {
+    const d = catalog.get(id);
+    return d ? [d] : [];
+  });
+}
+
+/** score = SCORE_KNN_SHARE x nearest_loved + (1 - SCORE_KNN_SHARE) x combination - penalty (AC-12-13). */
+export function scoreDish(x: TasteDish, p: TasteProfile, catalog: TasteCatalog): DishScore {
+  let nearestLoved = 0;
+  for (const a of p.anchors) {
+    const d = catalog.get(a.version_id);
+    if (d) nearestLoved = Math.max(nearestLoved, a.weight * similarity(x, d));
+  }
+
+  const stats = slotStats(p, catalog);
+  let weighted = 0;
+  for (const s of SLOT_NAMES) weighted += K.SLOT_WEIGHTS[s] * (stats[s][x.slots[s]] ?? 0);
+  const combination = weighted / TOTAL_SLOT_WEIGHT;
+
+  let penalty = 0;
+  for (const n of dishesOf(p.downranked, catalog)) {
+    const sim = similarity(x, n);
+    if (sim >= K.TWIN_SIM) penalty = Math.max(penalty, K.NO_PENALTY * sim);
+  }
+
+  const score = K.SCORE_KNN_SHARE * nearestLoved + (1 - K.SCORE_KNN_SHARE) * combination - penalty;
+  return { score, nearest_loved: nearestLoved, combination, penalty };
+}
+
+export { dishesOf };
