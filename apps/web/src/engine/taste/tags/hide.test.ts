@@ -349,4 +349,30 @@ describe("a tag with several values on one slot: hide and C use only its evidenc
     expect(shown.map((t) => t.tag_id)).toContain(CS.tag_id);
     expect(shown.find((t) => t.tag_id === CS.tag_id)?.n_evidence).toBe(4);
   });
+
+  it("round 6 guard: an allowed value no evidence dish has (rice_crust) is not in the mean, however low its C", () => {
+    // Evidence: 3 fried_coating Craves on thick_sauce. Not evidence: 30 rice_crust Wouldn't orders on plain, 40
+    // thick_sauce Wouldn't orders with no crisp element.
+    //   C[texture, fried_coating] = 3 / (3 + 2)              =  0.6
+    //   C[texture, rice_crust]    = -9 / (30 + 2)            = -0.28125
+    //   C[carrier, thick_sauce]   = (3 - 12) / (43 + 2)      = -0.2
+    //   evidence values only: tag C = (-0.2 + 0.6) / 2      =  0.2 > 0: shows.
+    //   (Over every allowed value with a C: texture (0.6 - 0.28125) / 2 = 0.159375, tag C = -0.0203125: hidden.)
+    const ev = ["pork", "beef", "lamb_goat"].map((main, i) =>
+      tagDish(`csr-${i}`, { main, pattern: FREE[i], carrier: "thick_sauce", crisp: "fried_coating" }),
+    );
+    const rc = tagSeries("csr-rc", 30, { main: "vegetable", pattern: "sour_savoury", carrier: "plain", crisp: "rice_crust" });
+    const tn = tagSeries("csr-tn", 40, { main: "insect", pattern: "sour_savoury", carrier: "thick_sauce" });
+    const cat = catalogOf([...ev, ...rc, ...tn]);
+    const q = replay(
+      base(),
+      [...ev.map((d) => ans(d, "crave")), ...rc.map((d) => ans(d, "wouldnt_order")), ...tn.map((d) => ans(d, "wouldnt_order"))],
+      cat,
+    );
+    const c = slotStats(q, cat);
+    expect(c.texture.fried_coating).toBeCloseTo(0.6, DIGITS);
+    expect(c.texture.rice_crust).toBeCloseTo(-9 / 32, DIGITS);
+    expect(c.carrier.thick_sauce).toBeCloseTo(-0.2, DIGITS);
+    expect(namesOf(q, cat, [CS])).toEqual(["Crispy & sauced"]);
+  });
 });

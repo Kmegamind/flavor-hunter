@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { catalogOf, tagDish, type SyntheticDish, type TagSlots } from "../../../../tests/taste/fixtures";
 import { TASTE_CONSTANTS as K } from "../../config/taste-constants";
 import { createProfile, replay, type Answer, type TasteEvent } from "../index";
-import { tagsFor } from "./index";
+import { tagsFor, type Tag, type TagRule } from "./index";
 
 const MAINS = ["pork", "beef", "lamb_goat", "egg"];
 const FREE_PATTERNS = ["funky_savoury", "sour_savoury", "rich_savoury"];
@@ -285,5 +285,79 @@ describe("most specific: pattern x carrier counts as 2 conditions (naming rule 8
     // Same 3 dishes (evidence 9, same newest Crave) for both tags; Mala (D) hides behind Mala broth. With the
     // combined slot counted once, the two would tie and tag_id would decide.
     expect(namesFor(many(3, { pattern: "mala", carrier: "broth", crisp: "crisp_skin" }))).toEqual(["Mala broth", "Crispy skin"]);
+  });
+});
+
+// ---- round 6 (owner answers 2026-12-24; spec commits 599957e, a7102e4) ----
+
+/** Dishes from slot lists (ids `<prefix>-i`), answers default to Crave; the shown tags under `rules` (default TAG_RULES). */
+function tagsWith(prefix: string, slots: readonly TagSlots[], rules?: readonly TagRule[], answers?: readonly Answer[]): { tags: Tag[]; ids: string[] } {
+  const dishes: SyntheticDish[] = slots.map((s, i) => tagDish(`${prefix}-${i}`, s));
+  const catalog = catalogOf(dishes);
+  const events: TasteEvent[] = dishes.map((d, i) => ({ kind: "answer", version_id: d.version_id, answer: answers?.[i] ?? "crave" }));
+  const p = replay(createProfile({ home_countries: ["CN"] }), events, catalog);
+  return { tags: tagsFor(p, catalog, { isEligible: () => true, ...(rules ? { rules } : {}) }), ids: dishes.map((d) => d.version_id) };
+}
+
+describe("name length: 1-3 words, 4 with a main; words counted without & and the '& <word>' of a main label (Appendix A naming rule 5, AC-12-19)", () => {
+  // Three Craves, one main, one pattern x carrier: the main prefix applies (TAG_MAIN_PREFIX_MIN 3) and no standalone
+  // main tag shows (one pattern < TAG_MAIN_PATTERNS_MIN).
+  const three = (main: string, pattern: string, carrier: string): TagSlots[] => many(K.TAG_MAIN_PREFIX_MIN, { main, pattern, carrier });
+
+  it("guard: Cheese & dairy clear savory broth counts as 4 words and keeps its prefix (default TAG_RULES)", () => {
+    const names = tagsWith("len-cd", three("cheese_dairy", "clean_savoury", "broth")).tags.map((t) => t.name);
+    expect(names).toContain("Cheese & dairy clear savory broth");
+    expect(names).not.toContain("Clear savory broth");
+  });
+
+  it("guard: Lamb & goat hot & sour broth counts as 4 words (Lamb, hot, sour, broth) and keeps its prefix", () => {
+    const names = tagsWith("len-lg", three("lamb_goat", "sour_spicy", "broth")).tags.map((t) => t.name);
+    expect(names).toContain("Lamb & goat hot & sour broth");
+  });
+
+  // Synthetic rules, added only here, not to TAG_RULES: no name in today's list reaches 5 words (naming rule 5).
+  const SYN = (name: string): TagRule => ({ tag_id: "syn_len", name, group: "A", match: { pattern_carrier: "rich_savoury|broth" } });
+
+  it.each([
+    ["poultry", "Red savory broth", "Chicken & duck red savory broth"],
+    ["lamb_goat", "Red & sour broth", "Lamb & goat red & sour broth"],
+    ["pork", "Red savory broth", "Pork red savory broth"],
+  ])("guard: main %s + synthetic 3-word base %s keeps the prefix: %s", (main, base, expected) => {
+    const { tags } = tagsWith(`len-k-${main}`, three(main, "rich_savoury", "broth"), [SYN(base)]);
+    expect(tags.map((t) => t.name)).toEqual([expected]);
+  });
+
+  it.each([
+    ["pork", "Slow red savory broth"],
+    ["poultry", "Slow red savory broth"],
+    ["fish", "Slow hot & sour broth"],
+  ])("main %s + synthetic 4-word base %s: over 4 words, so the prefix is dropped and the base name shows with the same examples", (main, base) => {
+    const { tags, ids } = tagsWith(`len-d-${main}`, three(main, "rich_savoury", "broth"), [SYN(base)]);
+    expect(tags.map((t) => t.name)).toEqual([base]);
+    // The same examples the tag has with a prefix: all three Craves (TAG_EXAMPLES_MAX 3).
+    expect([...tags[0].examples].sort()).toEqual([...ids].sort());
+  });
+});
+
+describe("a flavor-source tag with no slot behind it: C = sum of its answered dishes' values / (count + SHRINK_K) (AC-12-19, 2026-12-24)", () => {
+  // Per family (numbing, marine, fermented_bean; not aroma families, so no slot holds them): 3 Would orders and
+  // 1 Wouldn't order with the source at 0.6 over 4 patterns and 4 mains, plus 2 No impression dishes with the source
+  // (left out). Share 3 / 4 = 0.75 = TAG_POS_SHARE. C = (3 x 0.3 - 0.3) / (4 + 2) = 0.6 / 6 = 0.1 > 0: shows.
+  // A C taken as a mean over zero slots (0 or NaN) would hide it. Under today's constants share >= 0.75 already
+  // implies this C > 0, so only the sign is observable (tests.md, round 6).
+  const PATTERNS = ["funky_savoury", "sour_savoury", "rich_savoury", "clean_savoury", "funky_savoury", "sour_savoury"];
+  const ANSWERS: Answer[] = ["would_order", "would_order", "would_order", "wouldnt_order", "no_impression", "no_impression"];
+
+  it.each([
+    ["numbing", "Sichuan pepper"],
+    ["marine", "Sea umami"],
+    ["fermented_bean", "Soy & bean paste"],
+  ])("source %s: %s shows at the share boundary with C = 0.1", (family, name) => {
+    const slots = PATTERNS.map((pattern, i) => ({ main: MAINS[i % MAINS.length], pattern, carrier: "plain", sources: { [family]: 0.6 } }));
+    expect(K.V_LIKE * 3 + K.V_NO).toBeCloseTo(0.6, 9);
+    expect((K.V_LIKE * 3 + K.V_NO) / (4 + K.SHRINK_K)).toBeCloseTo(0.1, 9);
+    const { tags } = tagsWith(`slotless-${family}`, slots, undefined, ANSWERS);
+    expect(tags.map((t) => t.name)).toContain(name);
+    expect(tags.find((t) => t.name === name)?.n_evidence).toBe(3);
   });
 });
