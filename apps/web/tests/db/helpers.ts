@@ -280,8 +280,14 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
         row: { id: PARENT_IDS[userId].mealLog, user_id: userId, dish_id: FIXTURE_DISH, source: "today" },
       },
     ],
-    row: (userId) => ({ user_id: userId, meal_log_id: PARENT_IDS[userId].mealLog, rating: "fine" }),
-    patch: { rating: "loved" },
+    // Issue #247: answers on the shared scale with a version id (AC-04-16, AC-12-02).
+    row: (userId) => ({
+      user_id: userId,
+      meal_log_id: PARENT_IDS[userId].mealLog,
+      version_id: FIXTURE_DISH,
+      answer: "would_order",
+    }),
+    patch: { answer: "wouldnt_order", reasons: ["too_spicy"] },
   },
   "public.meal_logs": {
     row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, source: "today" }),
@@ -297,8 +303,9 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     patch: { name: "Changed by another user" },
   },
   "public.profiles": {
-    row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1 }),
-    patch: { display_name: "Changed by another user", onboarding_step: 2 },
+    row: (userId) => ({ user_id: userId, display_name: "Isolation test", onboarding_step: 1, home_countries: ["JP"] }),
+    // Issue #247: home_countries (AC-12-01) is covered by the profile's row level security.
+    patch: { display_name: "Changed by another user", onboarding_step: 2, home_countries: ["FR"] },
   },
   "public.swaps": {
     parents: (userId) => [
@@ -329,7 +336,10 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
       batch_id: PARENT_IDS[userId].swipeBatch,
       position: 1,
       dish_id: FIXTURE_DISH,
-      action: "want",
+      // Issue #247: the shared answer scale with a version id and reason chips (AC-03-31, AC-03-34, AC-12-02).
+      version_id: FIXTURE_DISH,
+      action: "wouldnt_order",
+      reasons: ["too_sweet"],
       input: "button",
     }),
     patch: { undone_at: "2026-12-18T12:00:00+00:00" },
@@ -370,7 +380,15 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
   },
   // Signals are append-only for the app: authenticated may update undone_at alone, so the patch is an undo.
   "public.user_signals": {
-    row: (userId) => ({ user_id: userId, kind: "negative", dish_id: "EA-JP-044/ref", source: "card" }),
+    // Issue #247: answer kinds with a version id and a reason chip (04 data dependencies, AC-12-02).
+    row: (userId) => ({
+      user_id: userId,
+      kind: "wouldnt_order",
+      dish_id: "EA-JP-044/ref",
+      version_id: "EA-JP-044/ref",
+      chip: "too_spicy",
+      source: "card",
+    }),
     patch: { undone_at: "2099-01-01T00:00:00Z" },
   },
   "public.user_skip_terms": {
@@ -398,6 +416,33 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
   "public.recipe_state": {
     row: (userId) => ({ user_id: userId, dish_id: FIXTURE_DISH, day: "2026-12-20", servings: 2, ticks: ["i:0", "s:1"] }),
     patch: { servings: 4 },
+  },
+  // Issue #247: the My dishes lists (AC-05-17, AC-05-30): Liked (crave = ★), Want to eat, Not for me.
+  "public.user_dish_lists": {
+    row: (userId) => ({
+      user_id: userId,
+      list: "want_to_eat",
+      dish_id: FIXTURE_DISH,
+      version_id: FIXTURE_DISH,
+      crave: false,
+      source: "swipe",
+    }),
+    patch: { list: "liked", crave: true },
+  },
+  // Issue #247: taste-profile tags hidden with "Not right" (AC-05-28, AC-12-20).
+  "public.user_hidden_tags": {
+    row: (userId) => ({ user_id: userId, tag_id: "slot:broth_noodle" }),
+    patch: { undone_at: "2099-01-01T00:00:00Z" },
+  },
+  // Issue #247: a saved recipe tweak, "My version" (AC-08-26).
+  "public.my_versions": {
+    row: (userId) => ({
+      user_id: userId,
+      version_id: FIXTURE_DISH,
+      adjustments: { less_chili: true },
+      recipe: { steps: ["Boil the noodles."] },
+    }),
+    patch: { recipe: { steps: ["Changed by another user."] } },
   },
 };
 
