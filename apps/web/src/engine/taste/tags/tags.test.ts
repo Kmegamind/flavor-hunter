@@ -27,6 +27,9 @@ import {
   type TagSlots,
 } from "../../../../tests/taste/fixtures";
 import { TASTE_CONSTANTS as K } from "../../config/taste-constants";
+import { eligible } from "../../eligibility/eligibility";
+import { makeDish, makeRules } from "../../eligibility/test-fixtures";
+import type { Dish } from "../../types";
 import { createProfile, replay, undo, type Answer, type TasteEvent, type TasteProfile } from "../index";
 import { hideTag, tagsFor, type Tag, type TagRule } from "./index";
 
@@ -389,6 +392,105 @@ describe("dietary floor on the examples (AC-12-19; CLAUDE.md: every surface that
       expect(t.examples).not.toContain(BREAKS_RULE);
       expect(t.examples).not.toContain(UNKNOWN);
     }
+  });
+
+  // ---- tag names (safety review #245, finding 1 and 2) ----
+  // The real shared eligibility function `eligible()` (07) decides, with a shellfish_free rule. Each fixture dish gets
+  // a catalog Dish (makeDish) with its dietary statuses: shellfish dishes are not_compatible for shellfish_free, one
+  // is unknown (unknown composition); every other dish is compatible. Refused dishes still count as evidence and
+  // share (owner answer 11); only names and examples are filtered.
+  const SHELLFISH_RULE = makeRules(["shellfish_free"]);
+  const NO_RULE = makeRules([]);
+  /** Names that put forward shellfish (MAIN_LABELS shellfish = "Shrimp & crab"). */
+  const SHELLFISH_WORDS = /shrimp|crab|shellfish/i;
+
+  function dietaryCatalog(refused: readonly SyntheticDish[], unknown: readonly SyntheticDish[], ok: readonly SyntheticDish[]) {
+    const byId = new Map<string, Dish>();
+    for (const d of refused) byId.set(d.version_id, makeDish({ dishId: d.version_id, conceptId: d.concept_id, dietary: { shellfish_free: "not_compatible", fish_free: "not_compatible" } }));
+    for (const d of unknown) byId.set(d.version_id, makeDish({ dishId: d.version_id, conceptId: d.concept_id, dietary: { shellfish_free: "unknown", fish_free: "unknown" } }));
+    for (const d of ok) byId.set(d.version_id, makeDish({ dishId: d.version_id, conceptId: d.concept_id }));
+    return (rules: typeof SHELLFISH_RULE) => (d: { version_id: string }) => {
+      const dish = byId.get(d.version_id);
+      if (!dish) throw new Error(`test: no dietary row for ${d.version_id}`);
+      return eligible(dish, rules).ok;
+    };
+  }
+
+  it("regression: 3 refused shellfish + 2 eligible mala broths never give the name Shrimp & crab mala broth", () => {
+    // Before the shellfish rule the user Craved 3 shellfish mala broths (2 not_compatible, 1 unknown), plus a tofu and
+    // a vegetable mala broth. Evidence 5 (refused dishes count), but only 2 dishes are showable, and their mains
+    // differ, so no main reaches TAG_MAIN_PREFIX_MIN among them: the name may not carry any main prefix.
+    const shellfish = tagSeries("sf", 3, { main: "shellfish", pattern: "mala", carrier: "broth" });
+    const okDishes = [
+      tagDish("ok-0", { main: "tofu_soy", pattern: "mala", carrier: "broth" }),
+      tagDish("ok-1", { main: "vegetable", pattern: "mala", carrier: "broth" }),
+    ];
+    const dishes = [...shellfish, ...okDishes];
+    const cat = catalogOf(dishes);
+    const isEligibleFor = dietaryCatalog(shellfish.slice(0, 2), shellfish.slice(2), okDishes);
+    const p = replay(base(), dishes.map((d) => ans(d, "crave")), cat);
+
+    const tags = tagsFor(p, cat, { isEligible: isEligibleFor(SHELLFISH_RULE) });
+    for (const t of tags) {
+      expect(t.name, t.tag_id).not.toMatch(SHELLFISH_WORDS);
+      for (const id of t.examples) expect(vids(okDishes), `${t.tag_id} example`).toContain(id);
+    }
+    const mala = tags.find((t) => /mala broth/i.test(t.name));
+    if (mala) {
+      expect(mala.name).toBe("Mala broth");
+      expect(mala.n_evidence).toBe(5); // refused dishes still count as evidence
+    }
+
+    // Control: without the rule the same answers do give the shellfish prefix, so the test above is not vacuous.
+    const control = tagsFor(p, cat, { isEligible: isEligibleFor(NO_RULE) });
+    expect(control.map((t) => t.name)).toContain("Shrimp & crab mala broth");
+  });
+
+  it("default TAG_RULES with refused dishes mixed in: every shown name and example comes from eligible dishes only", () => {
+    // Refused (shellfish_free not_compatible or unknown): 3 shellfish mala broths with coconut 0.6 (Mala broth,
+    // Coconut broth, Mala), 1 shellfish sour_spicy fried_dry with crisp fried coating (a second pattern, so a
+    // standalone Shrimp & crab main tag is possible). Eligible: 2 tofu and vegetable mala broths, 3 pork dishes with
+    // crisp fried coating on fried_dry over 3 patterns (Crispy fried, Pork prefix, a standalone Pork tag), and a
+    // poultry mala dry_stirfry (Mala spans two carriers).
+    const refused = [
+      ...tagSeries("rs", 3, { main: "shellfish", pattern: "mala", carrier: "broth", sources: { coconut: 0.6 } }),
+      tagDish("rs-x", { main: "shellfish", pattern: "sour_spicy", carrier: "fried_dry", crisp: "fried_coating" }),
+    ];
+    const unknown = [tagDish("ru-0", { main: "shellfish", pattern: "mala", carrier: "broth", sources: { coconut: 0.6 } })];
+    const okDishes = [
+      tagDish("ok-a", { main: "tofu_soy", pattern: "mala", carrier: "broth" }),
+      tagDish("ok-b", { main: "vegetable", pattern: "mala", carrier: "broth" }),
+      tagDish("ok-c", { main: "pork", pattern: "sour_savoury", carrier: "fried_dry", crisp: "fried_coating" }),
+      tagDish("ok-d", { main: "pork", pattern: "funky_savoury", carrier: "fried_dry", crisp: "fried_coating" }),
+      tagDish("ok-e", { main: "pork", pattern: "rich_savoury", carrier: "fried_dry", crisp: "fried_coating" }),
+      tagDish("ok-f", { main: "poultry", pattern: "mala", carrier: "dry_stirfry" }),
+    ];
+    const dishes = [...refused, ...unknown, ...okDishes];
+    const cat = catalogOf(dishes);
+    const isEligibleFor = dietaryCatalog(refused, unknown, okDishes);
+    const p = replay(base(), dishes.map((d) => ans(d, "crave")), cat);
+    const refusedIds = new Set(vids([...refused, ...unknown]));
+
+    const tags = tagsFor(p, cat, { isEligible: isEligibleFor(SHELLFISH_RULE) });
+    expect(tags.length).toBeGreaterThan(0);
+    const uses = new Map<string, number>();
+    for (const t of tags) {
+      for (const id of t.examples) {
+        expect(refusedIds.has(id), `${t.tag_id} example ${id}`).toBe(false);
+        uses.set(id, (uses.get(id) ?? 0) + 1);
+      }
+      expect(t.examples.length, t.tag_id).toBeGreaterThanOrEqual(K.TAG_EXAMPLES_MIN);
+      // Shellfish and coconut appear only on refused dishes: no name may put them forward.
+      expect(t.name, t.tag_id).not.toMatch(SHELLFISH_WORDS);
+      expect(t.name, t.tag_id).not.toMatch(/coconut/i);
+    }
+    for (const [id, n] of uses) expect(n, id).toBeLessThanOrEqual(K.TAG_EXAMPLE_MAX_TAGS);
+
+    // Control: without the rule, the refused dishes do surface (shellfish names, coconut names, shellfish examples).
+    const control = tagsFor(p, cat, { isEligible: isEligibleFor(NO_RULE) });
+    const names = control.map((t) => t.name);
+    expect(names.some((n) => SHELLFISH_WORDS.test(n))).toBe(true);
+    expect(control.some((t) => t.examples.some((id) => refusedIds.has(id)))).toBe(true);
   });
 });
 
