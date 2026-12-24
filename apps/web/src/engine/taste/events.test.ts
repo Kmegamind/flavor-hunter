@@ -177,6 +177,24 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     expect(ceiling(p, "bitter")?.set_by).toBe(HOT.version_id);
   });
 
+  it("a chip only lowers a ceiling (AC-12-05 example): 0.55, Too spicy on 0.80 leaves 0.55 and its dish; on 0.50 lowers to 0.45", () => {
+    const at060 = variant(A1, "chip/chili060", { chili_heat: 0.6 });
+    const at080 = variant(A1, "chip/chili080", { chili_heat: 0.8 });
+    const at050 = variant(A1, "chip/chili050", { chili_heat: 0.5 });
+    const cat = catalogOf([...catalog.values(), at060, at080, at050]);
+    const spicy = (d: { version_id: string }) => answer(d, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }]);
+    const p055 = applyAnswer(fresh(), spicy(at060), cat);
+    expect(ceiling(p055, "chili_heat")?.value).toBeCloseTo(0.55, 12);
+    const higher = applyAnswer(p055, spicy(at080), cat);
+    expect(ceiling(higher, "chili_heat")?.value).toBeCloseTo(0.55, 12);
+    expect(ceiling(higher, "chili_heat")?.set_by).toBe(at060.version_id);
+    const lower = applyAnswer(p055, spicy(at050), cat);
+    expect(ceiling(lower, "chili_heat")?.value).toBeCloseTo(0.45, 12);
+    expect(ceiling(lower, "chili_heat")?.set_by).toBe(at050.version_id);
+    // the same through replay
+    expect(ceiling(replay(fresh(), [spicy(at060), spicy(at080)], cat), "chili_heat")?.set_by).toBe(at060.version_id);
+  });
+
   it("a later Crave does not silently drop a ceiling set earlier by another dish", () => {
     const p = replay(
       fresh(),
@@ -352,6 +370,40 @@ describe("a loved dish above a ceiling lifts it, never removes it (AC-12-22, own
     },
   );
 
+  it("moving the lifting dish to Wouldn't order takes the lift back, as if the Crave was never given (AC-12-08, AC-12-22)", () => {
+    const moved = replay(
+      fresh(),
+      [tooSpicy, answer(CHILI_080, "crave"), { kind: "list_move", version_id: CHILI_080.version_id, to: "wouldnt_order" }],
+      cat,
+    );
+    expect(ceiling(moved, "chili_heat")?.value).toBeCloseTo(0.65, 12);
+    expect(ceiling(moved, "chili_heat")?.set_by).toBe(HOT.version_id);
+    expect(tasteOnly(moved)).toEqual(tasteOnly(replay(fresh(), [tooSpicy, answer(CHILI_080, "wouldnt_order")], cat)));
+  });
+
+  it("moving the lifting dish to the No impression pile takes the lift back and leaves no answer (AC-03-33, AC-12-22)", () => {
+    // A recap move to No impression (03 has four piles). The event type must allow `to: "no_impression"`.
+    const moved = replay(
+      fresh(),
+      [tooSpicy, answer(CHILI_080, "crave"), { kind: "list_move", version_id: CHILI_080.version_id, to: "no_impression" }],
+      cat,
+    );
+    expect(ceiling(moved, "chili_heat")?.value).toBeCloseTo(0.65, 12);
+    expect(ceiling(moved, "chili_heat")?.set_by).toBe(HOT.version_id);
+    expect(moved.answers[CHILI_080.version_id]).toBeUndefined();
+    expect(tasteOnly(moved)).toEqual(tasteOnly(start()));
+  });
+
+  it("the move through replay equals stepping applyAnswer for a lift taken back", () => {
+    const events: TasteEvent[] = [
+      tooSpicy,
+      answer(CHILI_080, "crave"),
+      { kind: "list_move", version_id: CHILI_080.version_id, to: "wouldnt_order" },
+    ];
+    const stepwise = events.reduce((p, e) => applyAnswer(p, e, cat), fresh());
+    expect(tasteOnly(stepwise)).toEqual(tasteOnly(replay(fresh(), events, cat)));
+  });
+
   it.each(["crave", "would_order"] as const)(
     "salty too: chip on HOT (0.80) sets 0.75; a %s on a dish at 0.85 raises ceilings.salty to 0.85",
     (a) => {
@@ -489,6 +541,15 @@ describe("list moves replace the answer (AC-12-08)", () => {
     expect(tasteOnly(moved)).toEqual(tasteOnly(direct));
   });
 
+  it("a move takes back the old answer's Has something I don't eat chip: the profile is rebuilt by replay (AC-12-08)", () => {
+    // AC-12-08 (rewritten 2026-12-24) requires the replayed profile; the applyAnswer-only path is not specified
+    // (review round 1 finding 2), so only replay is asserted here.
+    const avoid = answer(CORIANDER_REQUIRED, "wouldnt_order", [{ kind: "avoid_ingredient", ingredient: "coriander" }]);
+    const moved = replay(fresh(), [avoid, { kind: "list_move", version_id: CORIANDER_REQUIRED.version_id, to: "crave" }], catalog);
+    expect(moved.avoid_ingredients).toEqual([]);
+    expect(tasteOnly(moved)).toEqual(tasteOnly(replay(fresh(), [answer(CORIANDER_REQUIRED, "crave")], catalog)));
+  });
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),
@@ -541,6 +602,35 @@ describe("replay and undo (PRD rule 4)", () => {
   it("undoing an earlier event equals replaying without it", () => {
     const events = [...prior, answer(A1, "crave"), answer(HOT, "wouldnt_order", [{ kind: "too_much", dim: "chili_heat" }])];
     expect(undo(fresh(), events, 1, catalog)).toEqual(replay(fresh(), events.filter((_, i) => i !== 1), catalog));
+  });
+
+  // Review round 1 finding 3, coordinator default pending the owner: replay reads stored data and never throws on it.
+  // Direct applyAnswer calls with an unknown version or a misplaced chip may still throw (profile.test.ts, AC-12-02).
+  it("replay skips an event whose version is no longer in the catalog; the rest of the profile still builds", () => {
+    const gone = "gone/old-version";
+    const events: TasteEvent[] = [
+      answer(A1, "crave"),
+      { kind: "answer", version_id: gone, answer: "crave" },
+      { kind: "eat_this", version_id: gone },
+      answer(N1, "wouldnt_order"),
+    ];
+    let p: TasteProfile | null = null;
+    expect(() => {
+      p = replay(fresh(), events, catalog);
+    }).not.toThrow();
+    expect(p).toEqual(replay(fresh(), [answer(A1, "crave"), answer(N1, "wouldnt_order")], catalog));
+  });
+
+  it("replay ignores a stored chip on an answer other than Wouldn't order; the answer itself still counts", () => {
+    const events: TasteEvent[] = [
+      answer(A2, "crave", [{ kind: "too_much", dim: "chili_heat" }]),
+      answer(A3, "would_order", [{ kind: "dont_show_again" }]),
+    ];
+    let p: TasteProfile | null = null;
+    expect(() => {
+      p = replay(fresh(), events, catalog);
+    }).not.toThrow();
+    expect(p).toEqual(replay(fresh(), [answer(A2, "crave"), answer(A3, "would_order")], catalog));
   });
 
   it("undoing the Crave that blocked a ceiling lets the ceiling apply on replay", () => {

@@ -187,6 +187,60 @@ describe("salty block point: AC-12-14 worked example (chip on 0.80 -> ceiling 0.
   });
 });
 
+describe("floating-point boundaries on the 0.05 catalog grid (AC-12-05, AC-12-12, AC-12-14; review round 1 finding 1)", () => {
+  // Catalog dims sit on a 0.05 grid (11-data-model.md). Expected values are grid steps written as n x 5 / 100 (one
+  // correctly rounded decimal), never by repeating d - CEIL_MARGIN in floating point: 0.7 - 0.05 is 0.6499999999999999,
+  // and a dish at 0.65 must still be kept (0.65 > 0.65 is false).
+  const grid = (n: number) => (n * 5) / 100;
+  const at = (id: string, dim: "chili_heat" | "salty", v: number) => variant(X2, `grid/${id}`, { [dim]: v });
+  const chipOn = (dim: "chili_heat" | "salty", v: number) => {
+    const chipDish = at(`chip-${dim}-${v}`, dim, v);
+    const cands = new Map<number, SyntheticDish>();
+    for (let n = 0; n <= 20; n++) cands.set(grid(n), at(`cand-${dim}-${n}`, dim, grid(n)));
+    const cat = catalogOf([...catalog.values(), chipDish, ...cands.values()]);
+    const p = applyAnswer(fresh(), answer(chipDish, "wouldnt_order", [{ kind: "too_much", dim }]), cat);
+    const verdict = (value: number) =>
+      filterCandidate(cands.get(value) as SyntheticDish, p, { catalog: cat, isEligible: () => true });
+    return verdict;
+  };
+
+  it("Too spicy on a dish at 0.70 keeps a dish at 0.65 and drops one at 0.70", () => {
+    const verdict = chipOn("chili_heat", 0.7);
+    expect(verdict(0.65)).toEqual({ keep: true });
+    expect(verdict(0.7)).toEqual({ keep: false, reason: "ceiling" });
+  });
+
+  it("a salty chip on a dish at 0.70 keeps salty 0.80 (0.65 + 0.15) and drops 0.85", () => {
+    const verdict = chipOn("salty", 0.7);
+    expect(verdict(0.8)).toEqual({ keep: true });
+    expect(verdict(0.85)).toEqual({ keep: false, reason: "ceiling" });
+  });
+
+  // Chip values 0.10 to 1.00 (grid steps 2 to 20). The margins as whole grid steps, from the config:
+  // CEIL_MARGIN 0.05 = 1 step, SALTY_CEIL_MARGIN 0.15 = 3 steps, so the salty block point is n - 1 + 3 = n + 2.
+  const STEPS = Array.from({ length: 19 }, (_, i) => i + 2);
+  const C = Math.round(K.CEIL_MARGIN * 20);
+  const S = Math.round(K.SALTY_CEIL_MARGIN * 20);
+
+  it.each(STEPS.map((n) => [grid(n), grid(n - C), grid(n - C + 1)]))(
+    "normal dim: Too spicy on %s keeps the dish at %s (the ceiling) and drops the next step %s",
+    (v, keep, drop) => {
+      const verdict = chipOn("chili_heat", v);
+      expect(verdict(keep), `kept at ${keep}`).toEqual({ keep: true });
+      expect(verdict(drop), `dropped at ${drop}`).toEqual({ keep: false, reason: "ceiling" });
+    },
+  );
+
+  it.each(STEPS.map((n) => [grid(n), n - C + S <= 20 ? grid(n - C + S) : 1, n - C + S + 1 <= 20 ? grid(n - C + S + 1) : null]))(
+    "salty: a chip on %s keeps the dish at %s (ceiling + SALTY_CEIL_MARGIN, or 1.00) and drops the next step %s (null: it would be above 1.00)",
+    (v, keep, drop) => {
+      const verdict = chipOn("salty", v);
+      expect(verdict(keep), `kept at ${keep}`).toEqual({ keep: true });
+      if (drop !== null) expect(verdict(drop), `dropped at ${drop}`).toEqual({ keep: false, reason: "ceiling" });
+    },
+  );
+});
+
 describe("bitter: learned ceiling and the Today gate (AC-12-15)", () => {
   it("a bitter ceiling drops a more bitter dish and keeps a less bitter one", () => {
     // Too bitter on HOT (bitter 0.40): ceiling 0.40 - 0.05 = 0.35.
