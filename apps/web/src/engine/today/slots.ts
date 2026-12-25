@@ -157,7 +157,7 @@ interface Candidate {
 const byId = (a: TodayRow, b: TodayRow): number => (a.version_id < b.version_id ? -1 : a.version_id > b.version_id ? 1 : 0);
 
 /** The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the common one. */
-function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TasteProfile): TodayRow[] {
+export function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TasteProfile): TodayRow[] {
   const byConcept = new Map<string, TodayRow>();
   for (const row of [...catalog.values()].sort(byId)) {
     const choice = p.version_choice[row.concept_id];

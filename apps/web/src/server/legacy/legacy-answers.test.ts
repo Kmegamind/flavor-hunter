@@ -9,8 +9,9 @@
  * Interface these tests define (src/server/legacy/legacy-answers.ts):
  *
  *   resolveVersionId(row: { dish_id; version_id: string | null }, catalog: CatalogVersionRow[]): string
- *     a null version_id resolves to the common version (`is_common_version`, AC-11-44) of the row's dish concept;
- *     an unsplit dish resolves to itself; a non-null version_id is kept.
+ *     a null version_id resolves to the row's own dish id: the `/ref` row the user actually rated, even when its
+ *     concept has a different common version (issue #265; owner decision 2026-12-24, spec-gap sweep item 15,
+ *     replacing the earlier "common version" reading of AC-11-48); a non-null version_id is kept.
  *
  *   readLegacyAnswers({ swipeActions, feedback, signals, current, catalog }): LegacyReading[]
  *     one reading per resolved version that reads as something; versions that read as nothing are left out.
@@ -44,6 +45,7 @@ const T0 = "2026-12-20T10:00:00.000Z";
 const UNDONE = "2026-12-20T11:00:00.000Z";
 
 // Synthetic catalog: one split concept (three versions, the common one is not the old `/ref` row) and unsplit dishes.
+// Old rows rated SPLIT_REF; since #265 they read as SPLIT_REF, never as SPLIT_COMMON.
 const SPLIT_REF = "FHT-CN-001/ref";
 const SPLIT_COMMON = "FHT-CN-001/sichuan";
 const SPLIT_OTHER = "FHT-CN-001/cantonese";
@@ -138,10 +140,14 @@ const reading = (versionId: string, r: Partial<{ answer: string | null; chips: s
   ...r,
 });
 
-describe("resolveVersionId (AC-11-48, AC-11-44)", () => {
-  it("a null version_id on a split concept resolves to the common version", () => {
-    expect(resolveVersionId({ dish_id: SPLIT_REF, version_id: null }, CATALOG)).toBe(SPLIT_COMMON);
-    expect(resolveVersionId({ dish_id: SPLIT_OTHER, version_id: null }, CATALOG)).toBe(SPLIT_COMMON);
+describe("resolveVersionId (AC-11-48 as revised by #265, AC-11-44)", () => {
+  it("#265: a null version_id resolves to the /ref row the user rated, not to the concept's common version", () => {
+    expect(resolveVersionId({ dish_id: SPLIT_REF, version_id: null }, CATALOG)).toBe(SPLIT_REF);
+  });
+
+  it("#265: a null version_id on any version row resolves to that row, never to another version of the concept", () => {
+    expect(resolveVersionId({ dish_id: SPLIT_OTHER, version_id: null }, CATALOG)).toBe(SPLIT_OTHER);
+    expect(resolveVersionId({ dish_id: SPLIT_COMMON, version_id: null }, CATALOG)).toBe(SPLIT_COMMON);
   });
 
   it("a null version_id on an unsplit dish resolves to that dish", () => {
@@ -152,8 +158,25 @@ describe("resolveVersionId (AC-11-48, AC-11-44)", () => {
     expect(resolveVersionId({ dish_id: SPLIT_REF, version_id: SPLIT_OTHER }, CATALOG)).toBe(SPLIT_OTHER);
   });
 
-  it("readings are keyed by the resolved version", () => {
-    expect(readAs({ swipeActions: [swipe(SPLIT_REF, "want")] })).toEqual([reading(SPLIT_COMMON, { list: "want_to_eat" })]);
+  it("#265: readings are keyed by the rated /ref row, not the common version", () => {
+    expect(readAs({ swipeActions: [swipe(SPLIT_REF, "want")] })).toEqual([reading(SPLIT_REF, { list: "want_to_eat" })]);
+  });
+
+  it("#265: old answers on two versions of one concept stay two readings (no merge into the common version)", () => {
+    const rows = {
+      swipeActions: [swipe(SPLIT_REF, "nope")],
+      feedback: [feedback(SPLIT_OTHER, "loved")],
+    };
+    expect(readAs(rows)).toEqual([
+      reading(SPLIT_OTHER, { answer: "crave", list: "liked" }),
+      reading(SPLIT_REF, { answer: "wouldnt_order" }),
+    ]);
+  });
+
+  it("#265: an old signal with a null version_id pairs with the old row of the same rated /ref row", () => {
+    const s = signal(SPLIT_REF, "negative", "swipe", { undone_at: UNDONE });
+    // the swipe's own signal is undone, so the answer is gone (rule b); it would stand if the signal resolved elsewhere
+    expect(readAs({ swipeActions: [swipe(SPLIT_REF, "nope")], signals: [s] })).toEqual([]);
   });
 });
 
@@ -309,15 +332,20 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
     const rows = {
       swipeActions: [swipe(D1, "want"), swipe(SPLIT_REF, "nope")],
       feedback: [feedback(D2, "loved")],
-      // a new answer on D1, and one on the version the split dish's null version_id resolves to
-      current: [{ version_id: D1 }, { version_id: SPLIT_COMMON }],
+      // a new answer on D1, and one on the version the split dish's null version_id resolves to (#265: the rated row)
+      current: [{ version_id: D1 }, { version_id: SPLIT_REF }],
     };
     expect(readAs(rows)).toEqual([reading(D2, { answer: "crave", list: "liked" })]);
   });
 
   it("(d) a record on another version of the same concept does not replace the old reading", () => {
     const rows = { swipeActions: [swipe(SPLIT_REF, "nope")], current: [{ version_id: SPLIT_OTHER }] };
-    expect(readAs(rows)).toEqual([reading(SPLIT_COMMON, { answer: "wouldnt_order" })]);
+    expect(readAs(rows)).toEqual([reading(SPLIT_REF, { answer: "wouldnt_order" })]);
+  });
+
+  it("(d) #265: a record on the concept's common version does not replace the old reading of the rated /ref row", () => {
+    const rows = { swipeActions: [swipe(SPLIT_REF, "nope")], current: [{ version_id: SPLIT_COMMON }] };
+    expect(readAs(rows)).toEqual([reading(SPLIT_REF, { answer: "wouldnt_order" })]);
   });
 
   // Round 3: rule (e) asks for undone_at on the entry's live user_signals; it neither requires nor forbids undone_at on
@@ -462,7 +490,10 @@ describe("round 3: undone signals, removal, open batches, missing dish ids (AC-1
     ]);
   });
 
-  // #258 follow-up (spec round 3): once version rows exist, a missing `<concept>/ref` resolves through the concept
-  // prefix to the concept's common version.
-  it.todo("R6 after #258: a null version_id on a missing <concept>/ref resolves to the concept's common version");
+  // #265 (owner decision 2026-12-24) replaces the #258 follow-up: a `<concept>/ref` missing from the catalog still
+  // resolves to the row the user rated, never through the concept prefix to the concept's common version.
+  it("R6 after #265: a null version_id on a missing <concept>/ref resolves to that /ref id, not the common version", () => {
+    const missingRef = "FHT-CN-001/old";
+    expect(resolveVersionId({ dish_id: missingRef, version_id: null }, CATALOG)).toBe(missingRef);
+  });
 });

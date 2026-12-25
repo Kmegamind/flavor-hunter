@@ -49,7 +49,7 @@ def _build(url: str) -> None:
 
 
 def _statuses() -> dict[str, str]:
-    results = json.loads((Path(dbt_mod.DBT_DIR) / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((dbt_mod.target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]}
 
 

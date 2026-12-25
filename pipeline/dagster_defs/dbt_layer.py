@@ -21,9 +21,10 @@ from dagster_dbt import DagsterDbtTranslator, DbtCliResource, dbt_assets
 
 from dagster_defs.resources import PipelineSettings
 from flavor_pipeline.database import dbt_env
-from flavor_pipeline.dbt import DBT_DIR, dbt_command
+from flavor_pipeline.dbt import DBT_DIR, dbt_command, target_dir
 
-DBT_MANIFEST = DBT_DIR / "target" / "manifest.json"
+# target_dir(): DBT_TARGET_PATH when set (each parallel pytest worker has its own), otherwise pipeline/dbt/target.
+DBT_MANIFEST = target_dir() / "manifest.json"
 _PROJECT_FILES = ("dbt_project.yml", "profiles.yml", "models", "macros", "tests")
 # parse needs a value for each profile variable without a default; it never connects
 _PARSE_PLACEHOLDERS = {"PGUSER": "parse", "PGDATABASE": "parse"}

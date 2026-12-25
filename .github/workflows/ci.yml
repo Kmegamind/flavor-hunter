@@ -16,12 +16,17 @@ jobs:
   # Docs-only pull requests (every changed file is Markdown, except docs/DESIGN.md, which the token check reads)
   # skip the web and pipeline jobs. A skipped job reports success, so the required checks still pass; secrets and
   # docs always run. Pushes to main always run everything. Owner decision 2026-12-19.
+  # App-only pull requests (every changed code file is under apps/web/, outside the engine and the catalog test's
+  # inputs) also skip the pipeline job: nothing it builds or tests changed. Any change to apps/web/src/engine/ (the
+  # eligibility and safety tests the pipeline job runs on the published catalog import it), to the catalog test
+  # script, or to the web package or Vitest config still runs it. Owner decision 2026-12-25.
   changes:
     name: changes (docs-only detection)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.detect.outputs.code }}
+      pipeline: ${{ steps.detect.outputs.pipeline }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,19 +37,26 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" != "pull_request" ]; then
+            printf 'code=true\npipeline=true\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
           changed=$(git diff --name-only "$BASE...$HEAD")
           printf '%s\n' "$changed"
           code=false
+          pipeline=false
           while IFS= read -r f; do
             case "$f" in
               "") ;;
               docs/DESIGN.md) code=true ;;
               *.md) ;;
-              *) code=true ;;
+              apps/web/src/engine/*|apps/web/scripts/test-catalog.mts|apps/web/package.json|apps/web/package-lock.json|apps/web/vitest*)
+                code=true; pipeline=true ;;
+              apps/web/*) code=true ;;
+              *) code=true; pipeline=true ;;
             esac
           done <<< "$changed"
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          echo "pipeline=$pipeline" | tee -a "$GITHUB_OUTPUT"
 
   web:
     name: web (lint, unit, build, e2e)
@@ -141,7 +153,7 @@ jobs:
     # The job name is a required status check on main (branch protection): keep it exactly as it is.
     name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45 # #258 added ~10 min of relabel database tests (pytest alone took 24 min on PR #276); 25 cancelled that run
     services:
@@ -182,7 +194,9 @@ jobs:
         run: uv run --project pipeline ruff check pipeline
 
       - name: Tests (pytest, incl. database tests)
-        run: uv run --project pipeline pytest pipeline/tests
+        # 4 workers (pytest-xdist): each database test already uses its own fh_test_* database, and conftest gives each
+        # worker its own dbt target folder. Serial, this step took ~20 min (PR #277).
+        run: uv run --project pipeline pytest pipeline/tests -n 4
 
       - name: Postgres server version
         run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"

@@ -145,13 +145,21 @@ def test_all_four_required_check_names_are_kept():
 
 
 def test_docs_only_prs_skip_only_the_web_and_pipeline_jobs():
-    """Owner decision 2026-12-19: a docs-only PR runs secrets + docs (about a minute); a skipped job reports success."""
+    """Owner decision 2026-12-19: a docs-only PR runs secrets + docs (about a minute); a skipped job reports success.
+    Owner decision 2026-12-25: the pipeline job has its own flag, so app-only PRs skip it too."""
     jobs = _load("ci.yml")["jobs"]
-    for key in ("web", "pipeline"):
-        assert jobs[key]["needs"] == "changes"
-        assert jobs[key]["if"] == "needs.changes.outputs.code == 'true'"
+    assert jobs["web"]["needs"] == "changes"
+    assert jobs["web"]["if"] == "needs.changes.outputs.code == 'true'"
+    assert jobs["pipeline"]["needs"] == "changes"
+    assert jobs["pipeline"]["if"] == "needs.changes.outputs.pipeline == 'true'"
     for key in ("secrets", "docs"):
         assert "if" not in jobs[key] and "needs" not in jobs[key]
+
+
+def test_pipeline_pytest_runs_in_parallel_workers():
+    """Owner decision 2026-12-25: pytest runs with 4 xdist workers (about 20 min serial on PR #277)."""
+    step = _step(_load("ci.yml")["jobs"]["pipeline"], "Tests (pytest")
+    assert step["run"].split()[-2:] == ["-n", "4"]
 
 
 def _detect(tmp_path, event: str, changed: list[str]) -> str:
@@ -175,12 +183,21 @@ def _detect(tmp_path, event: str, changed: list[str]) -> str:
 @pytest.mark.parametrize(
     ("event", "changed", "expected"),
     [
-        ("pull_request", ["docs/decisions.md", "README.md", "docs/features/02-today.md"], "code=false"),
-        ("pull_request", ["docs/DESIGN.md"], "code=true"),  # the token check reads DESIGN.md
-        ("pull_request", ["docs/known-issues.md", "apps/web/src/lib/routes.ts"], "code=true"),
-        ("pull_request", ["docs/sprints/backlog.yaml"], "code=true"),
-        ("push", ["docs/decisions.md"], "code=true"),  # main always runs everything
+        ("pull_request", ["docs/decisions.md", "README.md", "docs/features/02-today.md"], "code=false\npipeline=false"),
+        ("pull_request", ["docs/DESIGN.md"], "code=true\npipeline=false"),  # the token check reads DESIGN.md
+        ("pull_request", ["docs/known-issues.md", "apps/web/src/lib/routes.ts"], "code=true\npipeline=false"),
+        ("pull_request", ["apps/web/src/features/feedback/Feedback.tsx"], "code=true\npipeline=false"),
+        # the catalog-wide eligibility and safety tests the pipeline job runs import the engine
+        ("pull_request", ["apps/web/src/engine/eligibility/eligibility.ts"], "code=true\npipeline=true"),
+        ("pull_request", ["apps/web/src/engine/today/slots.ts"], "code=true\npipeline=true"),
+        ("pull_request", ["apps/web/scripts/test-catalog.mts"], "code=true\npipeline=true"),
+        ("pull_request", ["apps/web/package-lock.json"], "code=true\npipeline=true"),
+        ("pull_request", ["apps/web/vitest.config.mts"], "code=true\npipeline=true"),
+        ("pull_request", ["supabase/migrations/20990101000000_x.sql"], "code=true\npipeline=true"),
+        ("pull_request", ["pipeline/src/flavor_pipeline/cli.py"], "code=true\npipeline=true"),
+        ("pull_request", ["docs/sprints/backlog.yaml"], "code=true\npipeline=true"),
+        ("push", ["docs/decisions.md"], "code=true\npipeline=true"),  # main always runs everything
     ],
 )
-def test_docs_only_detection(tmp_path, event, changed, expected):
+def test_change_detection(tmp_path, event, changed, expected):
     assert _detect(tmp_path, event, changed) == expected
