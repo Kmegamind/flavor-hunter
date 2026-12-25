@@ -122,6 +122,7 @@ Found in the owner's live taste-model test and the label audit. Fix routes: **re
 | A19 | Sushi serving temperature wrong. | relabel run |
 | A20 | Sweet and sour tenderloin is missing; answers for it sit on a different Cantonese dish. | missing-dish add |
 | A21 | 41 dishes with Wikidata data score below the 0.05 given to no-data dishes, so they rank behind 743 no-data dishes in the rare band. Impact is negligible (all are rare); revisit if P(eaten) ranking in the rare band ever matters. (Found 2026-12-24 in pop-v1; owner: load as is, #259.) | popularity pull |
+| A22 | The relabel loader never deletes rows from earlier deliveries: if a later delivery drops or renames a version, the old row stays in the catalog until it is removed by hand through a migration. (Coordinator default 2026-12-24, #258.) | migration by hand, when a later delivery drops or renames a version |
 | G1 | 40 diner-assembled mains (hot pot, mala xiang guo) are not servable. | relabel run (servable, main ingredient `varies`) |
 
 ## Resolved
