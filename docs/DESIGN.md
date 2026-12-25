@@ -876,8 +876,12 @@ Content reference (not look): [sheet](design/reference/light/picks-refreshed-she
 Medium-detent sheet (K10, AC-04-01–AC-04-09), opened only from a Recently eaten row (never on app open). Title "How was the {dish}?" (title-2), subtitle "It helps us pick better
 next time." (subheadline secondary, gap 4), then three full-width Bordered buttons, gap 12, height `--spacing-button`:
 "Crave" (star), "Would order" (heart), "Wouldn't order" (hand.thumbsdown, destructive text colour). No prominent
-button: the answers carry equal weight. Wouldn't order → the same sheet shows "What didn't work?" (headline), toggle chips
-Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again (wrap, gap 8), and "Done" (Prominent, always enabled). Dismissing
+button: the answers carry equal weight. Wouldn't order → the same sheet shows "What didn't work?" (headline), chips
+Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again (wrap, gap 8), and "Done" (Prominent, always enabled).
+Too spicy, Too sweet and Don't show again are toggle chips; "Has something I don't eat" opens the ingredient picker and
+"Not the version I know" opens the version picker (AC-12-05); the chip shows selected only after a pick is confirmed, and
+cancelling a picker records nothing (AC-02-36). Until the shared picker ships (#282; owner decision 2026-12-25), the sheet
+shows only Too spicy, Too sweet and Don't show again; #282 adds the two picker chips back (AC-04-07). Dismissing
 stores nothing (AC-04-03). Toasts per AC-04-16 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
 [reasons](design/reference/light/feedback-not-for-me-reasons.png).
 
