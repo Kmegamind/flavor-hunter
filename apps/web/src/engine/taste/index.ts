@@ -3,8 +3,9 @@
 // Not wired into Today, Swipe or eligibility yet; the dietary floor (07) is passed in as `isEligible`.
 export { AROMA_FAMILIES, aromaOf } from "./aroma";
 export { createProfile, type CreateProfileInput } from "./profile";
-export { DIM_CHIPS, applyAnswer, replay, undo } from "./events";
+export { DIM_CHIPS, applyAnswer, liveTasteEvents, replay, undo } from "./events";
 export { adjustedPEaten, pEatenAdjustment } from "./familiarity";
+export { CHINA_REGION, isHomeDish, pEaten, type PopularityRow } from "./p-eaten";
 export { filterCandidate, isBitterLed } from "./filter";
 export { closeness, overlap, similarity } from "./similarity";
 export { scoreDish, slotStats, type SlotStats } from "./score";
