@@ -459,6 +459,92 @@ export const ALL_DISHES: readonly SyntheticDish[] = [
   BITTER_LED_2,
 ];
 
+// ---- Tag fixture (issue #245, AC-12-19, AC-12-20) ----
+// Kept out of ALL_DISHES so the #242 tests see the same catalog as before. Every tag dish has the same layer-1 values
+// (BASE_DIMS). Enum values are the v2.4 values of the #258 branch's dbt enum tests (commit ce61867,
+// pipeline/dbt/tests/relabel/assert_relabel_*_in_enum.sql; main's 11-data-model.md lists only counts): pattern
+// (sweet_salty, sweet_sour_spicy, mala, sour_spicy, sour_savoury, spicy_savoury, clean_savoury, funky_savoury, ...),
+// carrier (broth, thick_sauce, light_sauce, dry_stirfry, rice_cooked_dry, dry_grill_roast, fried_dry, cold_dressed,
+// porridge, plain), crisp_element (none, rice_crust, crisp_skin, fried_coating, pan_fried_base, crisp_flatbread,
+// crunchy_topping), main_ingredient (pork, beef, poultry, fish, game, insect, tofu_soy, varies, ...), eat_format
+// (plate, noodle_soup, shared_pot, dumpling_bun, ...) and the 16 flavour sources (11 aroma families plus numbing,
+// marine, fermented_bean, pickled, pungent_funk). Every dish row is invented.
+//
+// Defaults: format `plate`, crisp `none`, no flavour source (every source 0), country CN. Slots follow AC-12-13:
+// texture = crisp_element, format = eat_format, aroma = the top 2 aroma sources >= 0.3 (joined by "+", "none" when
+// there is none; the derivation itself is tested in aroma.test.ts, not read from here).
+
+export interface TagSlots {
+  readonly pattern: string;
+  readonly carrier: string;
+  readonly main: string;
+  readonly crisp?: string;
+  readonly format?: string;
+  /** Flavour-source strengths (0-1); a source not listed is 0. */
+  readonly sources?: Readonly<Record<string, number>>;
+  readonly country?: string;
+  /** Variant label; default `common`. */
+  readonly variant?: string;
+}
+
+const FIXTURE_AROMA_FAMILIES = [
+  "caramel",
+  "cheesy",
+  "citrusy",
+  "coconut",
+  "dairy_cream",
+  "fruity",
+  "herbal",
+  "mushroom",
+  "nutty",
+  "roasted_smoky",
+  "spicy_warm",
+];
+
+/** One tag-fixture dish `<concept>/<variant>`. */
+export function tagDish(concept: string, s: TagSlots): SyntheticDish {
+  const crisp = s.crisp ?? "none";
+  const format = s.format ?? "plate";
+  const sources = { ...(s.sources ?? {}) };
+  const aroma =
+    Object.entries(sources)
+      .filter(([k, v]) => FIXTURE_AROMA_FAMILIES.includes(k) && v >= 0.3)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 2)
+      .map(([k]) => k)
+      .join("+") || "none";
+  const d = dish({
+    id: `${concept}/${s.variant ?? "common"}`,
+    country: s.country ?? "CN",
+    family: `${format}\u00b7${s.main}`,
+    pattern: s.pattern,
+    carrier: s.carrier,
+    main: s.main,
+    aroma: ["none", "none"],
+    crisp,
+    format,
+  });
+  return { ...d, flavour_sources: sources, slots: { ...d.slots, aroma } };
+}
+
+/** `n` tag-fixture dishes `<prefix>-0/common` ... `<prefix>-(n-1)/common`, all with the same slots. */
+export function tagSeries(prefix: string, n: number, s: TagSlots): SyntheticDish[] {
+  return Array.from({ length: n }, (_, i) => tagDish(`${prefix}-${i}`, s));
+}
+
+/**
+ * Six slot triples with no value in common (pattern, carrier and main all differ), for the ordering and limit
+ * tests: a rule over one triple matches only that triple's dishes.
+ */
+export const DISJOINT_TAG_SLOTS: readonly TagSlots[] = Object.freeze([
+  { main: "pork", pattern: "sweet_salty", carrier: "thick_sauce" },
+  { main: "poultry", pattern: "sour_savoury", carrier: "broth" },
+  { main: "beef", pattern: "mala", carrier: "dry_stirfry" },
+  { main: "tofu_soy", pattern: "clean_savoury", carrier: "rice_cooked_dry" },
+  { main: "game", pattern: "funky_savoury", carrier: "porridge" },
+  { main: "insect", pattern: "sour_spicy", carrier: "fried_dry" },
+]);
+
 export function catalogOf(dishes: readonly SyntheticDish[] = ALL_DISHES): SyntheticCatalog {
   return new Map(dishes.map((d) => [d.version_id, d]));
 }

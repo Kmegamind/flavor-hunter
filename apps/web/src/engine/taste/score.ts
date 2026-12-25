@@ -1,13 +1,16 @@
 // The score of a remaining candidate (AC-12-13): nearest loved dish, learned slot combination, twin penalty.
 import { SLOT_NAMES, TASTE_CONSTANTS as K, type SlotName } from "../config/taste-constants";
 import { similarity, TOTAL_SLOT_WEIGHT } from "./similarity";
-import type { DishScore, TasteCatalog, TasteDish, TasteProfile } from "./types";
+import { conceptAnswers, matchesCondition } from "./match";
+import type { DishScore, HiddenSlotValue, HiddenTag, TasteCatalog, TasteDish, TasteProfile } from "./types";
 
 export type SlotStats = Record<SlotName, Record<string, number>>;
 
 /**
  * C[s, v] = sum of the answer values of answered dishes with slot s = v, divided by (count + SHRINK_K).
  * A value no answered dish has is absent (read it as 0). Dishes missing from the catalog are skipped.
+ * Each slot value that defines a hidden tag then drops by V_NO once, however many hidden tags share it (AC-12-20);
+ * a hidden value no answered dish has gets C = V_NO.
  */
 export function slotStats(p: TasteProfile, catalog: TasteCatalog): SlotStats {
   const sums = {} as Record<SlotName, Record<string, { total: number; count: number }>>;
@@ -26,7 +29,33 @@ export function slotStats(p: TasteProfile, catalog: TasteCatalog): SlotStats {
     stats[s] = {};
     for (const [v, { total, count }] of Object.entries(sums[s])) stats[s][v] = total / (count + K.SHRINK_K);
   }
+  const dropped = new Set<string>();
+  for (const h of p.hidden_tags) {
+    for (const { slot, value } of hiddenValues(h, p, catalog)) {
+      const key = JSON.stringify([slot, value]);
+      if (dropped.has(key)) continue;
+      dropped.add(key);
+      stats[slot][value] = (stats[slot][value] ?? 0) + K.V_NO;
+    }
+  }
   return stats;
+}
+
+/**
+ * The slot values a hidden tag drops (AC-12-20): its fixed values, plus, on a slot where the tag allows several
+ * values, only the values its own evidence dishes (Crave or Would order, one per concept) have now.
+ */
+function hiddenValues(h: HiddenTag, p: TasteProfile, catalog: TasteCatalog): HiddenSlotValue[] {
+  const out = [...h.values];
+  const by = h.by_evidence;
+  if (!by) return out;
+  const evidence = conceptAnswers(p, catalog).filter(
+    (a) => (a.value === K.V_CRAVE || a.value === K.V_LIKE) && matchesCondition(by.condition, a.dish),
+  );
+  for (const slot of by.slots) {
+    for (const value of new Set(evidence.map((a) => a.dish.slots[slot]))) out.push({ slot, value });
+  }
+  return out;
 }
 
 function dishesOf(ids: readonly string[], catalog: TasteCatalog): TasteDish[] {
