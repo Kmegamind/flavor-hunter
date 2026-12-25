@@ -4,7 +4,7 @@
 |---|---|
 | Status | Build in v1 |
 | Source | design.md §8.1–8.6, §10, §12; prototype screens [start](../design/reference/light/swipe-start.png), [dragging](../design/reference/light/swipe-dragging.png), [mid batch](../design/reference/light/swipe-mid-batch.png), [detail sheet](../design/reference/light/swipe-detail-sheet.png), [enriching](../design/reference/light/swipe-enriching-busy.png), [out of cards](../design/reference/light/swipe-out-of-cards.png), [picks refreshed: calculating](../design/reference/light/picks-refreshed-calculating.png), [picks refreshed: sheet](../design/reference/light/picks-refreshed-sheet.png), [tab dot](../design/reference/light/swipe-after-refresh-tab-dot.png); audit rows S1–S13, §10, D1, D2, D3 |
-| Depends on | 07 (eligibility), 11 (engine, catalog), 08 (enrichment), 05 (ledger, bands), 06 (Eat this from the detail sheet) |
+| Depends on | 07 (eligibility), 11 (engine, catalog), 08 (enrichment), 05 (My dishes lists, taste-profile tags), 06 (Eat this from the detail sheet) |
 
 ## Summary
 
@@ -50,13 +50,13 @@ Every control carries its label only: no captions, tips, sentence counters or to
 
 - AC-03-12 (revised 2026-12-23): Given a batch, then a segmented progress bar with one segment per card is shown under the title, with no caption or sentence; its accessible value reads "{n} of {N}".
 - AC-03-13: Given at least one swipe in the current batch, when the user taps Undo (navigation bar), then the last action is removed, its card returns to the top, and progress steps back. Given no swipe yet in the batch, Undo is disabled.
-- AC-03-14: Given the batch has been applied (after card 10), then Undo cannot reach into it; corrections go through the ledger (05).
+- AC-03-14 (revised 2026-12-25 to the current batch lengths): Given the batch has been applied (Done on its recap, AC-03-17; after 10 answered cards in onboarding, `SWIPE_BATCH_SIZE` (5) cards later, AC-03-30), then Undo cannot reach into it; corrections go through My dishes (05).
 
 **Detail sheet**
 
 - AC-03-15: Given the user taps the card, then a sheet opens with a larger card, the full description, "What goes in" (ingredients grouped as base / main / finish), the four answer buttons and an "I'm eating this now" text button.
 - AC-03-25: Given a dish with a catalog `origin_kind`, then the detail sheet shows an "Origin" block under the description: the place (flag and display name from the places table), the kind in words ("Traditional", "Fusion", "Diaspora", "Modern", or "Eaten across" for `shared`) followed by "Inspired by {place}, {place}" when `inspired_by` is not empty, and the `origin_story` (1–3 sentences) when there is one. Given no kind, then no Origin block is shown. The same card and place-line rules as Today apply (AC-02-33, AC-02-34).
-- AC-03-16: Given "I'm eating this now", then it counts as the card's action (strong positive), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, a Recently eaten row for feedback).
+- AC-03-16 (revised 2026-12-25 to the taste model): Given "I'm eating this now", then it counts as the card's action (`eat`), fills the progress segment, and follows the Eat this flow in 02 (meal log, stamp, toast with Undo, a Recently eaten row for feedback). It is an eaten signal only (12, AC-12-07): it makes no anchor and no taste update; the user's taste answer comes later from the "How was it?" sheet (04).
 
 **Picks Refreshed**
 
@@ -93,7 +93,7 @@ Every control carries its label only: no captions, tips, sentence counters or to
 - Reads: eligible catalog dishes (07) with version rows, P(eaten) inputs and layer-3 slots (11), user profile state (12), answered and cooldown sets, stamps.
 - Writes: `swipe_batches` (batch_id, kind `onboarding`/`batch`, dish order, started_at, completed_at), `swipe_actions` (batch_id, position, dish_id, version_id, action `crave`/`would_order`/`wouldnt_order`/`no_impression`/`eat`, reason chips, input, created_at, undone_at), on completion `user_signals` + list rows + `taste_profile_snapshots` (before/after, for change lines).
 - Engine: `buildBatch(user, kind, seed)` (card stack, 12), `applyBatch(user, answers) → {profile, changedTags}`, change-line templates keyed by tag or anchor.
-- AI: enrichment for the 10 dishes (08), cached per dish.
+- AI: enrichment for the batch's dishes (08, AC-08-23), cached per dish.
 
 ## Analytics events
 
@@ -117,3 +117,5 @@ Every control carries its label only: no captions, tips, sentence counters or to
 2. ~~Unlock rule for `gated` dishes~~: `GATED_UNLOCK` = 3 Crave or Would order answers, provisional (owner, 2026-12-23).
 3. ~~Batch mix 6 / 2 / 2~~: replaced by the card stack (AC-03-30).
 4. "New dishes arrive tomorrow" promises something the catalog may not do. *Default: keep the copy only if the catalog grows; otherwise "You've seen every dish that fits your rules. Check back after the next update."*
+5. **Eat this card in the recap** (added 2026-12-25, AC-03-16, AC-03-33): a card answered with "I'm eating this now" (`eat`) has no pile among the four. *Default: it is not listed in the recap (it is already logged and stamped, and its taste answer comes from the "How was it?" sheet, 04).*
+6. **Recap picker chips and Done** (added 2026-12-25, AC-03-34, AC-12-08): nothing in a batch is applied before Done (AC-03-17). *Default: an ingredient picked in the recap joins the skip terms at Done, and only if the chip is still on then; a chip cleared by a pile move adds nothing.*
