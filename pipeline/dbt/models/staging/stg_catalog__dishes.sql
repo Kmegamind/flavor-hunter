@@ -27,6 +27,11 @@
                 'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] %}
 {%- set layer3 = ['pattern', 'carrier', 'sauce_amount', 'sauce_thickness', 'crisp_element', 'crisp_strength',
                   'main_ingredient', 'main_seasoned', 'eat_format', 'numbing', 'funk_type', 'eaten_with'] %}
+{#- #281 (AC-11-42, AC-02-05, AC-12-17): meal_eligible and the practicality fields of the relabel row, carried like
+    the layer-3 fields (null for a catalog dish the relabel does not cover, never a guess). dim_dish publishes
+    meal_eligible; int_dish_derived_attributes adds the practicality provenance (source `relabel`, the row's
+    rubric_version). Ranking and split inputs only: no dietary model reads them. #}
+{%- set practical = ['meal_eligible', 'make_time_min', 'home_make_difficulty', 'eat_out_us'] %}
 {%- set families = ['citrusy', 'fruity', 'herbal', 'roasted_smoky', 'spicy_warm', 'nutty', 'mushroom', 'caramel',
                     'cheesy', 'dairy_cream', 'coconut', 'numbing', 'marine', 'fermented_bean', 'pickled',
                     'pungent_funk'] %}
@@ -95,7 +100,7 @@ select
     {%- for d in dims %}
     c.{{ d }}::float8 as {{ d }}_v1,
     {%- endfor %}
-    {%- for f in layer3 %}
+    {%- for f in layer3 + practical %}
     r.{{ f }},
     {%- endfor %}
     r.flavour_sources,
@@ -137,7 +142,7 @@ select
     {%- for d in dims %}
     null::float8 as {{ d }}_v1,
     {%- endfor %}
-    {%- for f in layer3 %}
+    {%- for f in layer3 + practical %}
     n.{{ f }},
     {%- endfor %}
     n.flavour_sources,

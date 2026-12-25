@@ -20,6 +20,10 @@
 -- #259: popularity and the China home tier (pop_global, pop_source, pop_home_cn, pop_home_cn_source, china_tier,
 -- and the provenance pop_version, pop_computed_at) come from stg_popularity__dishes (AC-11-42, AC-12-09). Ranking
 -- input only: no dietary model reads them.
+--
+-- #281: meal_eligible comes from stg_catalog__dishes (the relabel row's value; null for a dish it does not deliver)
+-- and the practicality fields (make_time_min, home_make_difficulty, eat_out_us, each with source `relabel` and the
+-- row's rubric_version) from int_dish_derived_attributes (AC-11-42, AC-12-17). Ranking and split inputs only.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -148,7 +152,9 @@ select
     case when c.region = 'China' then p.pop_home_cn_source end::text as pop_home_cn_source,
     case when c.region = 'China' then p.china_tier end::text as china_tier,
     p.version::text            as pop_version,
-    p.computed_at::date        as pop_computed_at
+    p.computed_at::date        as pop_computed_at,
+    -- #281 (AC-11-42, AC-02-05): the relabel row's meal_eligible (newest rubric version); null without a row
+    c.meal_eligible::boolean   as meal_eligible
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

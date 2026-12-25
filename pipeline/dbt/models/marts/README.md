@@ -52,10 +52,10 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `numbing_is_optional` | boolean | no | Every numbing ingredient is optional ("Skip the {ingredient}.") |
 | `numbing_ingredients` | text[] | no | Grammar ingredients that matched a numbing term; empty if none |
 | `numbing_level_source`, `numbing_level_version` | text | no | `ingredient_lexicon`, and rule + lexicon version |
-| `make_time_min` | smallint | yes | Minutes to make at home; null until labelled |
-| `home_make_difficulty` | smallint | yes | 0 easy … 3 a project; null until labelled |
-| `eat_out_us` | smallint | yes | 1 hard to find in the US … 5 everywhere; null until labelled |
-| `*_source`, `*_version` | text | source no, version yes | Provenance of each practicality field (`unlabelled` and null today) |
+| `make_time_min` | smallint | yes | Minutes to make at home, from the relabel row (#281, AC-11-42, AC-12-17; newest rubric version); null without one |
+| `home_make_difficulty` | smallint | yes | 0 easy … 3 a project, from the relabel row (#281); null without one |
+| `eat_out_us` | smallint | yes | 1 hard to find in the US … 5 everywhere, from the relabel row (#281); null without one |
+| `*_source`, `*_version` | text | source no, version yes | Provenance of each practicality field: `relabel` and the row's `rubric_version` (`v2.3` or `v2.4`) when the relabel delivers the dish; `unlabelled` and null otherwise (never a guess, AC-11-16) |
 | `native_name_candidates` | jsonb | no | Array of `{"lang", "name", "qid"}` from the dish's best counted Wikidata match (CC0), sorted by `lang`, `name`; `[]` when none. Candidates only: feature 08 picks what to show |
 | `origin_kind` | text | yes | #210: `traditional`, `fusion`, `diaspora`, `modern` or `shared`; null = not yet labelled. From `int_dish_origins`: the reviewed seed (`data/seed/catalog/dish_origins.csv`) wins over the spot-checked LLM draft |
 | `inspired_by` | text[] | no | Place codes (`places.iso2`) the dish draws on; for `shared`, the places it is eaten across (≥ 2, including its own place when it has one). `{}` for `traditional` and when unlabelled. Never the dish's own place for the other kinds. Gives no Passport stamp (AC-06-17) |
@@ -77,6 +77,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `pop_home_cn_source` | text | yes | #259: where `pop_home_cn` comes from; null exactly when `pop_home_cn` is null |
 | `china_tier` | text | yes | #259 (AC-11-42, AC-12-09): the China home_tier, `everyday`, `well_known`, `regional` or `rare`; same region rule as `pop_home_cn` |
 | `pop_version`, `pop_computed_at` | text, date | yes | #259: provenance of the popularity row the values come from (`version`, `computed_at`); null without a row |
+| `meal_eligible` | boolean | yes | #281 (AC-11-42, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for Today, not a dietary field |
 
 ## `dish_dietary`
 
