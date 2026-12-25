@@ -31,8 +31,9 @@
 --                      the layer-3 numbing does not replace it.
 --   flavour_grammar_relabel  the relabel's grammar, display only (AC-11-43): flavour_grammar keeps the catalog
 --                      grammar, which composition, dietary rules and personal limits read.
---   version_note       the relabel's note on a version (AC-11-44); null when not delivered or empty. variant_label
---                      (existing column) takes a non-empty relabelled label; an empty one keeps the catalog label.
+--   version_note       the relabel's note on a version (AC-11-44); null when not delivered, empty or whitespace
+--                      only (the check refuses a blank note). variant_label (existing column) takes a non-empty
+--                      relabelled label; an empty or whitespace-only one keeps the catalog label.
 -- The 17 app-facing dimension columns hold the relabelled values from this load on.
 --
 -- public.dishes.source also accepts `relabel_pending` (AC-11-49 [safety]): a dish new after the load (a version row
@@ -292,8 +293,10 @@ alter table public.dishes
     -- the relabel's grammar, display only (AC-11-43); never read by composition, dietary rules or limits
     add column flavour_grammar_relabel jsonb constraint dishes_flavour_grammar_relabel_check
         check (jsonb_typeof(flavour_grammar_relabel) = 'object'),
-    -- the delivered note on a version (AC-11-44); null when none ('' is not a note)
-    add column version_note text constraint dishes_version_note_check check (version_note <> '');
+    -- the delivered note on a version (AC-11-44); null when none ('' or whitespace only is not a note; the same
+    -- characters as the dbt macro blank_to_null: space, tab, line feed, carriage return, form feed, vertical tab)
+    add column version_note text constraint dishes_version_note_check
+        check (btrim(version_note, E' \t\n\r\f\v') <> '');
 
 -- AC-11-49 [safety]: a dish new after the relabel load is published as `relabel_pending` until #264 reviews it.
 alter table public.dishes drop constraint dishes_source_check;
