@@ -119,7 +119,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 - AC-12-25 (added 2026-12-24, owner decision): Given any rule in 01, 02, 03, 05 or 12 that says "answered", then it means a live Crave, Would order or Wouldn't order answer; a No impression answer does not count. An answer on any version of a concept counts as answering the dish (the concept); to change version the user uses the "Not the version I know" picker (AC-12-05) (sentence added 2026-12-24, owner decision, sweep follow-up).
 - AC-12-28 (added 2026-12-24, owner decision): Given the user's heat setting (07, AC-07-10), then it is a hard user rule applied by the shared eligibility function; the learned heat ceiling (AC-12-05, AC-12-22) applies inside it, and a Crave or Would order answer only ever lifts the learned ceiling, never the user's own setting.
 - AC-12-29 (added 2026-12-24, owner decision): Given a favourite found by AI lookup (08, a custom dish), then it is not an anchor and changes no profile field until it is matched to a catalog dish; once matched, it counts as a favourite on that catalog version (AC-12-04).
-- AC-12-30 (added 2026-12-25, coordinator default under the hard rule "dietary rules are never violated"; owner to confirm in the PR): Given the "Not the version I know" picker on any surface (02, 03, 04), then it lists only the concept's other versions that pass the shared eligibility function for this user (07, AC-07-17), so the version Today then shows and the re-asked Swipe card always pass the user's rules; given no other version passes, then the picker says "No other version fits your rules." and closing it records nothing (AC-12-05). **[safety]**
+- AC-12-30 (added 2026-12-25, owner approved 2026-12-25): Given the "Not the version I know" picker on any surface (02, 03, 04), then it lists only the concept's other versions that pass the shared eligibility function for this user (07, AC-07-17), so the version Today then shows and the re-asked Swipe card always pass the user's rules; given no other version passes, then the picker says "No other version fits your rules." and closing it records nothing (AC-12-05). **[safety]**
 
 **Regression checks**
 
@@ -203,7 +203,7 @@ Uses `swipe_action`, `swipe_recap_changed`, `swipe_reason_chip` (03), `picks_sho
 3. ~~Aroma families~~: closed 2026-12-24 (owner, sweep follow-up): `pickled` and `pungent_funk` are not aroma families; the 11 aroma families are listed in AC-12-13.
 4. ~~Ceiling ladder dims~~: closed 2026-12-24 (owner, sweep follow-up): numbing uses the layer-3 `numbing` column for card picking only, sour is the higher of the two sour dims, the ladder starts one `LADDER_STEP` above the highest value answered and never goes above a ceiling the user has set (AC-12-10 step 4).
 5. ~~Aroma C~~: closed 2026-12-25 (coordinator default under the owner's 2026-12-25 speed-up rule): C[aroma, v] is kept per source; a candidate's aroma C is the mean over its sources (an unseen source counts 0, an empty aroma gives 0); an empty aroma matches nothing; an aroma-source tag's C is the C of its own source (AC-12-13, AC-12-19).
-6. ~~Tag triggers~~: closed 2026-12-25, proposed by the coordinator from the #245 implementation (`apps/web/src/engine/taste/tags/rules.ts`); owner to confirm in the PR. The trigger words map to v2.4 enum values as in "Trigger mapping" in Appendix A.
+6. ~~Tag triggers~~: closed 2026-12-25, proposed by the coordinator from the #245 implementation (`apps/web/src/engine/taste/tags/rules.ts`) and confirmed by the owner 2026-12-25 (`rice_cooked_dry` is not part of "dry / crisp"). The trigger words map to v2.4 enum values as in "Trigger mapping" in Appendix A.
 7. ~~Skip term from a chip~~: closed 2026-12-25 (owner): undoing or moving the answer keeps the skip term; it stays in Food rules and the user removes it there; removing it in My rules does not change the answer (AC-12-08).
 8. **Cook at home with unknown make time** (AC-12-17): a dish with no `make_time_min` (until the relabel loads it) counts as cookable or not. *No default.*
 
@@ -326,8 +326,8 @@ for the eater.
 
 **F. Main-ingredient modifier**: not a standalone tag by default; see naming rule 6 and AC-12-19.
 
-**Trigger mapping** (added 2026-12-25, proposed by the coordinator from the #245 implementation; owner to confirm in
-the PR). The trigger words in the tables above map to the rubric v2.4 enum values (11) as follows; the engine keeps
+**Trigger mapping** (added 2026-12-25, proposed by the coordinator from the #245 implementation; owner confirmed
+2026-12-25, including that `rice_cooked_dry` is not part of "dry / crisp"). The trigger words in the tables above map to the rubric v2.4 enum values (11) as follows; the engine keeps
 this mapping in one place.
 
 | Trigger word | Slot | v2.4 values |

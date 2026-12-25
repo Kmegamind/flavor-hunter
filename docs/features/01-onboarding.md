@@ -38,7 +38,7 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 - AC-01-06: Given the place list, when places are shown, then each name is the display name from the places table (06, AC-06-12).
 - AC-01-07: Given the user selects two or more places, then all are kept as homes, listed in a "Selected" section, each removable.
 - AC-01-08: Given step 1, an optional first-name field is shown; when it is left empty, then the app never shows a name (greeting and reveal use neutral wording).
-- AC-01-09: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home. You can add one in My Taste."; Continue is disabled until a place is selected.
+- AC-01-09: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home." (sentence about adding a home in My Taste removed 2026-12-25, owner decision); Continue is disabled until a place is selected.
 
 **Step 2 · Your top 3 dishes**
 
@@ -103,4 +103,4 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 3. **Skip field** (Q14): keep free-text ingredient skips? *Default: keep, as flexible no-gos (07).*
 4. **Sign-in before onboarding** (Q20)? *Default: yes; the cover's button leads to sign-in, then step 1.*
 5. Should numbing default to "A little" or to "Bring the tingle" (the prototype default)? *Default: "A little", the safer starting point; the user can change it.*
-6. **Adding a home later** (added 2026-12-25, AC-01-09): the skip note says "You can add one in My Taste.", but no criterion gives My Taste a home editor (05: AC-05-01 shows homes, AC-05-14 covers rules, skips, heat and numbing, AC-05-23 Settings covers name, account, Start over and delete). Add a home editor to My Taste (or Settings), or change the copy? *No default: owner decision; until then the copy promises a control that does not exist.*
+6. ~~Adding a home later~~: closed 2026-12-25 (owner): the "You can add one in My Taste." sentence is removed from AC-01-09; editing homes after onboarding is a separate P2 issue, not v1 scope here.
