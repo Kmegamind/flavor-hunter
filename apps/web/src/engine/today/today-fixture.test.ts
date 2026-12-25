@@ -24,6 +24,8 @@ import {
   HOME_1,
   HOME_2,
   HOT_TWIN,
+  JP_LOW_FAR,
+  JP_LOW_MID,
   JP_LOW_P,
   JP_MID,
   JP_OK,
@@ -51,6 +53,8 @@ const ALL: readonly TodaySynthetic[] = [
   ...BASE,
   LIKE2,
   JP_LOW_P,
+  JP_LOW_MID,
+  JP_LOW_FAR,
   JP_MID,
   JP_OK,
   JP_TOP,
@@ -96,6 +100,8 @@ describe("Today fixture: scores for the loved user (one Crave on LOVE)", () => {
       [JP_MID, 0.6333],
       [JP_LOW_P, 0.6893],
       [JP_OK, 0.484],
+      [JP_LOW_MID, 0.6333],
+      [JP_LOW_FAR, 0.484],
       [TW_HOME, 0.6613],
       [MY_SEA, 0.6333],
       [EXP_SAME_HI, 0.7173],
@@ -152,6 +158,9 @@ describe("Today fixture: P(eaten)", () => {
     expect(pEaten(JP_MID, jp)).toBeGreaterThanOrEqual(K.P_FAMILIAR_MIN);
     expect(pEaten(JP_OK, jp)).toBeGreaterThanOrEqual(K.P_FAMILIAR_MIN);
     expect(pEaten(JP_TOP, jp)).toBeGreaterThanOrEqual(K.P_FAMILIAR_MIN);
+    expect(pEaten(JP_LOW_MID, jp)).toBeCloseTo(0.27, 6);
+    expect(pEaten(JP_LOW_FAR, jp)).toBeCloseTo(0.18, 6);
+    expect(pEaten(JP_LOW_FAR, jp)).toBeGreaterThanOrEqual(K.P_FLOOR);
     expect(pEaten(MY_SEA, profile(["SG"], []))).toBeGreaterThanOrEqual(K.P_FAMILIAR_MIN);
     expect(pEaten(EXP_SAME_HI, cn)).toBeGreaterThan(pEaten(EXP_SAME_MID, cn));
     expect(pEaten(EXP_SAME_MID, cn)).toBeGreaterThan(pEaten(EXP_SAME_LO, cn));

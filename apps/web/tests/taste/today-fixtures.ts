@@ -268,6 +268,21 @@ export const JP_OK = farRow("jp_ok", "JP", { pop_global: 0.5 });
 /** Score 0.6893 (differs from LOVE in carrier and format); P 0.9 x 0.6 = 0.54: beats HOME_1 (0.6333) for CN + JP. */
 export const JP_TOP = tdish({ ...LOVE_ARGS, id: "jp_top/common", country: "JP", family: "jp_top", carrier: "broth", format: "noodle_soup", pop_global: 0.6 });
 
+/** HOME_1 shape (ov 0.50, score 0.6333) with its own pattern and family; P 0.9 x 0.30 = 0.27 < P_FAMILIAR_MIN. */
+export const JP_LOW_MID = tdish({
+  id: "jp_low_mid/common",
+  country: "JP",
+  family: "jp_low_mid",
+  pattern: "jp_low_mid_pat",
+  carrier: "broth",
+  main: "pork",
+  aroma: AROMA,
+  format: "noodle_soup",
+  pop_global: 0.3,
+});
+/** Far row (score 0.4840); P 0.9 x 0.2 = 0.18 < P_FAMILIAR_MIN (still above P_FLOOR). */
+export const JP_LOW_FAR = farRow("jp_low_far", "JP", { pop_global: 0.2 });
+
 /** A Taiwanese row of the China region, everyday, ov 0.56 (score 0.6613 > HOME_1 0.6333). */
 export const TW_HOME = tdish({
   ...LOVE_ARGS,

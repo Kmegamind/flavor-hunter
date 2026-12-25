@@ -58,6 +58,8 @@ import {
   HOME_2,
   HOT_SRC,
   HOT_TWIN,
+  JP_LOW_FAR,
+  JP_LOW_MID,
   JP_LOW_P,
   JP_MID,
   JP_OK,
@@ -267,6 +269,56 @@ describe("home slot (AC-12-27, AC-02-11 to AC-02-13)", () => {
     // JP_LOW_P scores higher (0.6893) but has P 0.36 < P_FAMILIAR_MIN; JP_MID 0.6333 at P 0.405 beats JP_OK.
     expect(ofKind(r, "home")).toEqual(vids(JP_MID));
     expect(K.P_FAMILIAR_MIN).toBe(0.4);
+  });
+
+  // Owner decision 2026-12-25 (option A): a non-China home whose eligible dishes all sit below P_FAMILIAR_MIN still
+  // gets a home pick: the highest-scoring eligible home dish, tagged Taste of home (AC-12-27, AC-02-11).
+  it("another home with every eligible dish below P_FAMILIAR_MIN: the highest-scoring one is the home pick, tagged", () => {
+    // Three JP rows (no region fallback): JP_LOW_P 0.6893 at P 0.36, JP_LOW_MID 0.6333 at P 0.27, JP_LOW_FAR 0.484 at P 0.18.
+    const r = run({ homes: [JP], dishes: [...BASE, JP_LOW_P, JP_LOW_MID, JP_LOW_FAR] });
+    expect(ofKind(r, "home")).toEqual(vids(JP_LOW_P));
+    expect(picks(r).find((p) => p.version_id === JP_LOW_P.version_id)?.is_home_pick).toBe(true);
+    expect(r.home).toEqual({ status: "guaranteed", note: null });
+    expect(picks(r)).toHaveLength(6);
+    // Control: once one eligible JP dish reaches P_FAMILIAR_MIN, it is preferred over a higher-scoring lower-P dish.
+    const c = run({ homes: [JP], dishes: [...BASE, JP_LOW_P, JP_MID, JP_LOW_FAR] });
+    expect(ofKind(c, "home")).toEqual(vids(JP_MID));
+    expect(picks(c).find((p) => p.version_id === JP_LOW_P.version_id)?.slot_kind).not.toBe("home");
+  });
+
+  it("the P_FAMILIAR_MIN check counts eligible dishes only: an ineligible high-P home dish does not block the fallback", () => {
+    const rules = { dietary: ["egg_free"] as const };
+    const r = run({
+      homes: [JP],
+      rules,
+      dishes: [...BASE, withStatus(JP_MID, "egg_free", "unknown"), JP_LOW_P, JP_LOW_FAR],
+    });
+    expect(ids(r)).not.toContain(JP_MID.version_id);
+    expect(ofKind(r, "home")).toEqual(vids(JP_LOW_P));
+    expect(r.home.status).toBe("guaranteed");
+  });
+
+  it("the below-P_FAMILIAR_MIN fallback never takes an ineligible home dish (real eligible())", () => {
+    const rules = { dietary: ["egg_free"] as const };
+    const bad = (d: TodaySynthetic) => withStatus(d, "egg_free", "unknown");
+    // The top-scoring low-P dish has unknown egg status: the fallback skips it for the next eligible one.
+    const r = run({ homes: [JP], rules, dishes: [...BASE, bad(JP_LOW_P), JP_LOW_MID, JP_LOW_FAR] });
+    expect(ids(r)).not.toContain(JP_LOW_P.version_id);
+    expect(ofKind(r, "home")).toEqual(vids(JP_LOW_MID));
+    expect(r.home.status).toBe("guaranteed");
+    // Every JP row ineligible: no home pick, no tag, the note, still six picks, and none of them shows.
+    const none = run({ homes: [JP], rules, dishes: [...BASE, bad(JP_LOW_P), bad(JP_LOW_MID), bad(JP_LOW_FAR)] });
+    expect(picks(none)).toHaveLength(6);
+    for (const d of [JP_LOW_P, JP_LOW_MID, JP_LOW_FAR]) expect(ids(none)).not.toContain(d.version_id);
+    expect(picks(none).some((p) => p.is_home_pick || p.slot_kind === "home")).toBe(false);
+    expect(none.home).toEqual({ status: "no_eligible_home_dish", note: "No dishes from home fit your rules right now." });
+  });
+
+  it("the fallback is per home: a JP home with only low-P dishes competes with a CN home's everyday tier", () => {
+    // CN everyday: HOME_1 0.6333; JP fallback: JP_LOW_P 0.6893 (P 0.36). The highest score wins across homes.
+    const dishes = [...BASE, JP_LOW_P, JP_LOW_MID, JP_LOW_FAR];
+    expect(ofKind(run({ homes: [...CN, JP], dishes }), "home")).toEqual(vids(JP_LOW_P));
+    expect(ofKind(run({ homes: CN, dishes }), "home")).toEqual(vids(HOME_1));
   });
 
   it("several homes: the candidates of every home compete; the highest score wins", () => {
