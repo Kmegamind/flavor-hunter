@@ -18,12 +18,20 @@ catalog is published again (the "after" state). Then:
   and Starving, role main / snack / small plate at Peckish) and whose make_time_min is within the level's limit.
   The limits are read from the one place they are defined, apps/web/src/engine/config/taste-constants.ts.
 
+Round 2 (coordinator ruling from the spec audit, 2026-12-25; AC-11-42 field table row "needs_advance_prep,
+special_equipment | bool, enum list"): both fields are delivered but were dropped at stg_catalog__dishes. They are
+`marts.dim_dish` and `public.dishes` columns (needs_advance_prep boolean, special_equipment an array or a jsonb list)
+equal to the delivered values (newest rubric row: the older T-6/ref row has other values), null for a dish without a
+relabel row, and in no dietary table. The field table gives them no source / version columns, so the provenance dbt
+test does not cover them.
+
 Why the Cook at home check is a pipeline test: the relabel fixture can only reach the app tables through the
 pipeline (load -> dbt -> publish) on a throwaway database. A web DB test on the local Supabase stack would have to
 seed its own make_time_min values, so it would prove nothing about the load.
 """
 
 import csv
+import json
 import os
 import re
 import uuid
@@ -46,7 +54,9 @@ PRACTICALITY = ["make_time_min", "home_make_difficulty", "eat_out_us"]
 NOT_DELIVERED = "T-10/ref"  # a catalog dish left out of this delivery
 NEW_IDS = {"T-7/egg", "T-N1/ref", "T-N2/ref"}  # relabel_pending: never recommended (AC-11-49)
 # T-6/ref in a later, older v2.3 delivery: every value differs from its v2.4 row, which must still win (AC-11-50)
-OLD_T6 = {"meal_eligible": "False", "make_time_min": "5", "home_make_difficulty": "3", "eat_out_us": "5"}
+OLD_T6 = {"meal_eligible": "False", "make_time_min": "5", "home_make_difficulty": "3", "eat_out_us": "5",
+          "needs_advance_prep": "True", "special_equipment": '["oven"]'}
+PREP = ["needs_advance_prep", "special_equipment"]  # round 2
 PECKISH_ROLES = {"main", "snack", "small plate"}  # AC-02-05
 LAYERS = (("marts", "dim_dish"), ("public", "dishes"))
 
@@ -263,8 +273,64 @@ def test_practicality_and_meal_eligible_reach_no_dietary_table(loaded):
             "where table_schema not in ('pg_catalog', 'information_schema') "
             "and (table_name like '%%dietary%%' or table_name like '%%ingredient%%') "
             "and (column_name = 'meal_eligible' or column_name like 'make\\_time%%' "
-            "or column_name like 'home\\_make%%' or column_name like 'eat\\_out%%')").fetchall()
+            "or column_name like 'home\\_make%%' or column_name like 'eat\\_out%%' "
+            "or column_name in ('needs_advance_prep', 'special_equipment'))").fetchall()
     assert hits == []
+
+
+# ------------------------------------------------------------------------------- round 2: AC-11-42
+
+
+def _prep_rows(url: str, schema: str, table: str, dish_ids: list[str]) -> dict[str, dict]:
+    """needs_advance_prep and special_equipment (as a JSON list, whether the column is an array or jsonb)."""
+    with psycopg.connect(url) as c:
+        rows = c.execute(sql.SQL(
+            "select dish_id, needs_advance_prep, to_jsonb(special_equipment) from {} where dish_id = any(%s)").format(
+                sql.Identifier(schema, table)), (dish_ids,)).fetchall()
+    return {r[0]: {"needs_advance_prep": r[1], "special_equipment": r[2]} for r in rows}
+
+
+def _assert_prep_columns(url: str, schema: str, table: str) -> None:
+    cols = _columns(url, schema, table)
+    missing = [c for c in PREP if c not in cols]
+    assert missing == [], f"{schema}.{table} lacks the columns {missing}"
+
+
+@pytest.mark.parametrize(("schema", "table"), LAYERS)
+def test_needs_advance_prep_and_special_equipment_columns_exist(loaded, schema, table):
+    """AC-11-42 (field table: bool, enum list): the mart and the app table carry both fields, needs_advance_prep as a
+    boolean and special_equipment as a list (an array or a jsonb array)."""
+    url, _, _, _ = loaded
+    _assert_prep_columns(url, schema, table)
+    cols = _columns(url, schema, table)
+    assert cols["needs_advance_prep"] == "boolean"
+    assert cols["special_equipment"] in {"ARRAY", "jsonb"}
+
+
+@pytest.mark.parametrize(("schema", "table"), LAYERS)
+def test_needs_advance_prep_and_special_equipment_equal_the_delivered_values(loaded, schema, table):
+    """AC-11-42, AC-11-50: every delivered dish's needs_advance_prep and special_equipment are the delivered (newest
+    rubric) row's values, lists as delivered (["none"] included); T-6/ref keeps its v2.4 values although an older
+    v2.3 row with other values was loaded later."""
+    url, _, _, _ = loaded
+    _assert_prep_columns(url, schema, table)
+    delivered = _delivered()
+    got = _prep_rows(url, schema, table, sorted(delivered))
+    want = {d: {"needs_advance_prep": r["needs_advance_prep"] == "True",
+                "special_equipment": json.loads(r["special_equipment"])} for d, r in delivered.items()}
+    assert got == want
+    assert got["T-6/ref"]["special_equipment"] != json.loads(OLD_T6["special_equipment"])
+
+
+@pytest.mark.parametrize(("schema", "table"), LAYERS)
+def test_a_dish_without_a_relabel_row_has_null_advance_prep_and_equipment(loaded, schema, table):
+    """AC-11-16 (never guess): T-10/ref, which this delivery leaves out, has both fields null (not false, not an
+    empty list); T-1/ref (delivered, needs_advance_prep true) is filled, so the test is not vacuous."""
+    url, _, _, _ = loaded
+    _assert_prep_columns(url, schema, table)
+    got = _prep_rows(url, schema, table, [NOT_DELIVERED, "T-1/ref"])
+    assert got[NOT_DELIVERED] == {"needs_advance_prep": None, "special_equipment": None}
+    assert got["T-1/ref"] == {"needs_advance_prep": True, "special_equipment": ["steamer"]}
 
 
 # ------------------------------------------------------------------------------- AC-12-17: Cook at home non-empty
