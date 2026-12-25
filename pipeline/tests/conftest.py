@@ -1,9 +1,21 @@
 import os
 import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
 import pytest
+
+
+def pytest_configure(config):
+    """Under pytest-xdist (`-n 4` in CI) every worker gets its own dbt target and log folders, so two workers' dbt
+    runs never overwrite each other's manifest.json or run_results.json (read through `dbt.target_dir()`)."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker:
+        base = Path(tempfile.gettempdir()) / f"fh-dbt-{os.getpid()}-{worker}"
+        os.environ["DBT_TARGET_PATH"] = str(base / "target")
+        os.environ["DBT_LOG_PATH"] = str(base / "logs")
+
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # Staging CSVs built from the raw fixtures above (see test_fixture_staging.py); CI loads these into Postgres.

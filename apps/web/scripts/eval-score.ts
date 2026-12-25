@@ -14,12 +14,10 @@
 //
 // Node runs this file directly (built-in type stripping). The engine modules use extensionless imports and one JSON
 // import, so two small module hooks map `./x` to `./x.ts` and load `.json` as JSON before the engine is imported.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -41,9 +39,8 @@ registerHooks({
 const { parseEvalExport } = await import("../src/engine/eval/export");
 const { scoreStudy } = await import("../src/engine/eval/score");
 const { participantsCsv, ratingsCsv, scoresCsv } = await import("../src/engine/eval/csv");
+const { REPO, git, notIgnoredMessage } = await import("./repo-guard");
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, "../../..");
 const DEFAULT_OUT = path.join(REPO, "data/staging/model_eval/scores.csv");
 const USAGE = "usage: npm run eval:score -- --in <export.json> [--out <scores.csv>] [--popular-m 1|3|10]";
 
@@ -79,18 +76,10 @@ function parseArgs(argv: readonly string[]): { input: string; out: string; popul
   return { input, out, popularM };
 }
 
-function git(args: readonly string[]): { status: number | null; stdout: string } {
-  const r = spawnSync("git", ["-C", REPO, ...args], { encoding: "utf8" });
-  return { status: r.status, stdout: (r.stdout ?? "").trim() };
-}
-
-/** Refuse a path inside the repo that git would track: outputs hold study answers. */
+/** Refuse a path inside the repo that git would track: outputs hold study answers (shared guard, ./repo-guard). */
 function assertIgnored(file: string): void {
-  const rel = path.relative(REPO, file);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) return; // outside the repo
-  if (git(["check-ignore", "-q", "--no-index", rel]).status !== 0) {
-    die(`${rel} is inside the repo and not git-ignored; write under data/staging/ or outside the repo`);
-  }
+  const refusal = notIgnoredMessage(file);
+  if (refusal !== null) die(refusal);
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");

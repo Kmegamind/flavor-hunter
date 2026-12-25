@@ -32,6 +32,10 @@ tests describe the spec and not the implementation. You may only edit test files
 If the implementer files a test change request, change a test only when the request shows the test contradicts the
 spec; otherwise answer in `tests.md` why it stays.
 
+Spec rules (`CLAUDE.md`, Workflow): for every field the tested code reads, add a test that it is non-null after the
+load (or within its stated allowed null rate). If a criterion depends on an open question marked "No default", do
+not test a guess: say so in `tests.md` and stop that part.
+
 ## Rules for every role
 - Read `CLAUDE.md` and `docs/process/agents.md` first. Work only in the worktree path the coordinator gives you.
 - Your inputs and your one output file live in `.agent-handoff/<issue>/` in that worktree (git-ignored). Use the

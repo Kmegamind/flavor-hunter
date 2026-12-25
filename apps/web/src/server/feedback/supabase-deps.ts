@@ -5,9 +5,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
-import { recordSignals, undoSignal } from "../signals/signals";
 import { createServerSupabaseClient } from "../supabase/server";
-import type { FeedbackAnswerDeps, FeedbackAnswerStore, FeedbackRating } from "./answer";
+import {
+  FEEDBACK_ANSWERS,
+  listMoveFor,
+  type DishList,
+  type FeedbackAnswerDeps,
+  type FeedbackAnswerKind,
+  type FeedbackAnswerStore,
+} from "./answer";
 import type { RecentlyEatenDeps, RecentlyEatenStore } from "./recent";
 
 /**
@@ -20,6 +26,16 @@ import type { RecentlyEatenDeps, RecentlyEatenStore } from "./recent";
 const iso = (value: string) => new Date(value).toISOString();
 /** Every state but `answered`: `shown`, `dismissed` and `expired` are left by the earlier automatic prompt. */
 const UNANSWERED = ["pending", "shown", "dismissed", "expired"];
+
+/**
+ * The answer a feedback row reads as on the shared scale. Old rows keep their `rating` and are read as mapped
+ * (AC-11-48, 04 data dependencies): loved → Crave, not_for_me → Wouldn't order, fine → no answer (null).
+ */
+const ANSWER_OF_OLD_RATING: Readonly<Record<string, FeedbackAnswerKind>> = { loved: "crave", not_for_me: "wouldnt_order" };
+function answerOf(answer: string | null, rating: string | null): FeedbackAnswerKind | null {
+  if (answer !== null && (FEEDBACK_ANSWERS as readonly string[]).includes(answer)) return answer as FeedbackAnswerKind;
+  return (rating !== null && ANSWER_OF_OLD_RATING[rating]) || null;
+}
 
 async function signedInUserId(client: SupabaseClient): Promise<string | null> {
   try {
@@ -77,26 +93,175 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
         .insert({
           user_id: userId,
           meal_log_id: row.mealLogId,
-          rating: row.rating,
+          version_id: row.versionId,
+          answer: row.answer,
           reasons: [...row.reasons],
           signal_ids: [...row.signalIds],
         })
-        .select("id")
+        .select("id, answered_at")
         .single();
       if (error || !data) throw new Error(`writing the feedback failed: ${error?.message ?? "no row"}`);
-      return { id: data.id as string };
+      return { id: data.id as string, answeredAt: data.answered_at as string };
     },
-    async undo(userId, feedbackId) {
-      const { data, error } = await client
+    async live(userId, feedbackId) {
+      const { data: row, error } = await client
+        .from("feedback")
+        .select("meal_log_id, version_id, signal_ids")
+        .eq("user_id", userId)
+        .eq("id", feedbackId)
+        .is("undone_at", null)
+        .maybeSingle();
+      if (error) throw new Error(`reading the feedback failed: ${error.message}`);
+      if (!row) return null;
+      const { data: meal, error: mealError } = await client
+        .from("meal_logs")
+        .select("dish_id")
+        .eq("user_id", userId)
+        .eq("id", row.meal_log_id as string)
+        .maybeSingle();
+      if (mealError) throw new Error(`reading the meal log failed: ${mealError.message}`);
+      const versionId = (row.version_id as string | null) ?? null;
+      return {
+        mealLogId: row.meal_log_id as string,
+        dishId: (meal?.dish_id as string | undefined) ?? versionId ?? "",
+        versionId,
+        signalIds: (row.signal_ids as string[]) ?? [],
+      };
+    },
+    async markUndone(userId, feedbackId) {
+      const { error } = await client
         .from("feedback")
         .update({ undone_at: new Date().toISOString() })
         .eq("user_id", userId)
         .eq("id", feedbackId)
-        .is("undone_at", null)
-        .select("meal_log_id, signal_ids");
+        .is("undone_at", null);
       if (error) throw new Error(`undoing the feedback failed: ${error.message}`);
-      const row = data?.[0];
-      return row ? { mealLogId: row.meal_log_id as string, signalIds: (row.signal_ids as string[]) ?? [] } : null;
+    },
+    async recordSignals(userId, signals) {
+      if (signals.length === 0) return [];
+      const { data, error } = await client
+        .from("user_signals")
+        .insert(
+          signals.map((s) => ({
+            user_id: userId,
+            kind: s.kind,
+            dish_id: s.dishId,
+            version_id: s.versionId,
+            chip: s.chip,
+            source: "feedback",
+          })),
+        )
+        .select("id");
+      if (error) throw new Error(`recording ${signals.length} feedback signal(s) failed: ${error.message}`);
+      return (data ?? []).map((r) => r.id as string);
+    },
+    async undoSignal(userId, signalId) {
+      // The database's clock sets the time (trigger user_signals_stamp_undo); see src/server/signals/signals.ts.
+      const { error } = await client
+        .from("user_signals")
+        .update({ undone_at: new Date().toISOString() })
+        .eq("user_id", userId)
+        .eq("id", signalId)
+        .is("undone_at", null);
+      if (error) throw new Error(`undoing signal ${signalId} failed: ${error.message}`);
+    },
+    async moveToList(userId, move) {
+      const { error: removeError } = await client
+        .from("user_dish_lists")
+        .update({ removed_at: move.at })
+        .eq("user_id", userId)
+        .eq("version_id", move.versionId)
+        .is("removed_at", null);
+      if (removeError) throw new Error(`moving the dish off its list failed: ${removeError.message}`);
+      const { error } = await client.from("user_dish_lists").insert({
+        user_id: userId,
+        list: move.list,
+        dish_id: move.dishId,
+        version_id: move.versionId,
+        crave: move.crave,
+        source: "feedback",
+        created_at: move.at,
+      });
+      if (error) throw new Error(`putting the dish on ${move.list} failed: ${error.message}`);
+    },
+    async syncList(userId, version) {
+      const [{ data: answers, error: answersError }, { data: rows, error: rowsError }] = await Promise.all([
+        client
+          .from("feedback")
+          .select("id, answer, reasons, answered_at, undone_at")
+          .eq("user_id", userId)
+          .eq("version_id", version.versionId),
+        client
+          .from("user_dish_lists")
+          .select("id, list, crave, source, created_at, removed_at")
+          .eq("user_id", userId)
+          .eq("version_id", version.versionId),
+      ]);
+      if (answersError) throw new Error(`reading the answers failed: ${answersError.message}`);
+      if (rowsError) throw new Error(`reading the list rows failed: ${rowsError.message}`);
+      const all = (answers ?? []) as {
+        id: string;
+        answer: FeedbackAnswerKind | null;
+        reasons: string[];
+        answered_at: string;
+        undone_at: string | null;
+      }[];
+      const lists = (rows ?? []) as {
+        id: string;
+        list: DishList;
+        crave: boolean;
+        source: string;
+        created_at: string;
+        removed_at: string | null;
+      }[];
+
+      // The latest live answer that moves a list decides.
+      const desired = all
+        .filter((f) => f.undone_at === null && f.id !== version.excludeFeedbackId && f.answer !== null)
+        .sort((x, y) => Date.parse(y.answered_at) - Date.parse(x.answered_at))
+        .map((f) => listMoveFor(f.answer!, f.reasons))
+        .find((m) => m !== null);
+      const live = lists.find((r) => r.removed_at === null);
+      // A list entry made elsewhere after the answers stands.
+      if (live && live.source !== "feedback") return;
+      if (desired && live && live.list === desired.list && live.crave === desired.crave) return;
+
+      if (live) {
+        // Never before the row's own created_at (the database's clock may be ahead of this server's).
+        const removedAt = Date.now() > Date.parse(live.created_at) + 1 ? new Date().toISOString() : live.created_at;
+        const { error } = await client
+          .from("user_dish_lists")
+          .update({ removed_at: removedAt })
+          .eq("user_id", userId)
+          .eq("id", live.id)
+          .is("removed_at", null);
+        if (error) throw new Error(`taking the dish off its list failed: ${error.message}`);
+      }
+      if (desired) {
+        const { error } = await client.from("user_dish_lists").insert({
+          user_id: userId,
+          list: desired.list,
+          dish_id: version.dishId,
+          version_id: version.versionId,
+          crave: desired.crave,
+          source: "feedback",
+        });
+        if (error) throw new Error(`putting the dish on ${desired.list} failed: ${error.message}`);
+        return;
+      }
+      // No answer stands: put back the entry the first answer moved away (removed at an answer's time).
+      // Both timestamps come from the database in the same text form, so they compare exactly.
+      const answerTimes = new Set(all.map((f) => f.answered_at));
+      const before = lists
+        .filter((r) => r.source !== "feedback" && r.removed_at !== null && answerTimes.has(r.removed_at))
+        .sort((x, y) => Date.parse(y.removed_at!) - Date.parse(x.removed_at!))[0];
+      if (!before) return;
+      const { error } = await client
+        .from("user_dish_lists")
+        .update({ removed_at: null })
+        .eq("user_id", userId)
+        .eq("id", before.id);
+      if (error) throw new Error(`putting the dish back on its list failed: ${error.message}`);
     },
   };
 }
@@ -124,7 +289,7 @@ export function supabaseRecentlyEatenStore(client: SupabaseClient): RecentlyEate
       if (mealLogIds.length === 0) return new Map();
       const { data, error } = await client
         .from("feedback")
-        .select("id, meal_log_id, rating")
+        .select("id, meal_log_id, rating, answer")
         .eq("user_id", userId)
         .in("meal_log_id", [...mealLogIds])
         .is("undone_at", null);
@@ -132,7 +297,7 @@ export function supabaseRecentlyEatenStore(client: SupabaseClient): RecentlyEate
       return new Map(
         (data ?? []).map((r) => [
           r.meal_log_id as string,
-          { rating: r.rating as FeedbackRating, feedbackId: r.id as string },
+          { answer: answerOf(r.answer as string | null, r.rating as string | null), feedbackId: r.id as string },
         ]),
       );
     },
@@ -168,10 +333,6 @@ export function supabaseFeedbackAnswerDeps(client: SupabaseClient): FeedbackAnsw
   return {
     userId: () => signedInUserId(client),
     feedback: supabaseFeedbackAnswerStore(client),
-    signals: {
-      record: (userId, inputs) => recordSignals(client, userId, inputs),
-      undo: (userId, signalId) => undoSignal(client, userId, signalId),
-    },
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });
     },

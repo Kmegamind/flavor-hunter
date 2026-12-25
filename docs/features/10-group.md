@@ -80,6 +80,6 @@ small, testable version.
 ## Open questions
 
 1. **Accountless guests** (Q24). *Default: not in the first build; every member signs in and finishes onboarding (rules must be known to be safe).*
-2. Aggregation rule: average with a least-misery guard (proposed) vs pure least misery vs pure average. *Default: average + guard; compare offline on the rating-tool data (11) before building.*
+2. Aggregation rule: average with a least-misery guard (proposed) vs pure least misery vs pure average. *Default: average + guard; compare offline on the rating-tool data (11) before building.* Note (2026-12-25): the guard's "bottom band" in AC-10-07 is not a taste-model term (tolerance bands were retired 2026-12-23 and 12 has no enjoyment bands); it is defined in terms of 12 (score, down-rank, `excluded`) when this rule is decided, before the group build.
 3. Should members be able to see "fits everyone's rules" broken down (e.g. "no peanuts")? *Default: no; only the combined statement, to protect privacy.*
 4. Where does the entry point live: Today ("Eat with others") or a fourth tab? *Default: a button on Today; no new tab.*

@@ -29,6 +29,14 @@ testable product docs. You write no code and no tests.
 4. Write `.agent-handoff/<issue>/spec.md`: the criteria to build (ids and one line each), files likely touched,
    out of scope, owner gates (live database, dietary safety core, money), open questions.
 
+Spec rules (`CLAUDE.md`, Workflow):
+- One rule lives in one place; elsewhere cite its AC id, never restate it.
+- After each edit, search `docs/` and `docs/DESIGN.md` for every changed term; fix contradicting text in the same
+  commit and list the search terms and hits in `spec.md`.
+- Any field the engine or UI reads needs a data-source AC (table, loader or model) and a non-null-after-load
+  criterion, or a stated allowed null rate.
+- An open question with "No default" blocks the criteria that depend on it: list it under owner questions.
+
 ## Rules for every role
 - Read `CLAUDE.md` and `docs/process/agents.md` first. Work only in the worktree path the coordinator gives you.
 - Your inputs and your one output file live in `.agent-handoff/<issue>/` in that worktree (git-ignored). Use the

@@ -4,7 +4,7 @@
 |---|---|
 | Status | Build in v1 |
 | Source | design.md §13, §7.3, §9.2; prototype screens [cover](../design/reference/light/cover.png), [home empty](../design/reference/light/onboarding-1-home-empty.png), [home selected](../design/reference/light/onboarding-1-home-selected.png), [favs search](../design/reference/light/onboarding-2-favs-search.png), [favs lookup](../design/reference/light/onboarding-2-favs-lookup.png), [favs done](../design/reference/light/onboarding-2-favs-done.png), [no-gos](../design/reference/light/onboarding-3-nogos.png), [heat](../design/reference/light/onboarding-4-heat.png), [building](../design/reference/light/onboarding-building-taste.png), [reveal](../design/reference/light/onboarding-reveal.png); audit rows O1–O10, D4, D5, D6, D10 |
-| Depends on | 09 (account must exist), 07 (rule definitions), 08 (dish lookup), 11 (catalog, region priors, place names), 05 (identity tags) |
+| Depends on | 09 (account must exist), 07 (rule definitions), 08 (dish lookup), 11 (catalog, region priors, place names), 05 (taste-profile tags) |
 
 ## Summary
 
@@ -38,7 +38,7 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 - AC-01-06: Given the place list, when places are shown, then each name is the display name from the places table (06, AC-06-12).
 - AC-01-07: Given the user selects two or more places, then all are kept as homes, listed in a "Selected" section, each removable.
 - AC-01-08: Given step 1, an optional first-name field is shown; when it is left empty, then the app never shows a name (greeting and reveal use neutral wording).
-- AC-01-09: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home. You can add one in My Taste."; Continue is disabled until a place is selected.
+- AC-01-09: Given no place is selected, when the user taps "Skip for now", then they go to step 2 and a one-line note says "No home set, so we won't promise a taste of home." (sentence about adding a home in My Taste removed 2026-12-25, owner decision); Continue is disabled until a place is selected.
 
 **Step 2 · Your top 3 dishes**
 
@@ -103,3 +103,4 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 3. **Skip field** (Q14): keep free-text ingredient skips? *Default: keep, as flexible no-gos (07).*
 4. **Sign-in before onboarding** (Q20)? *Default: yes; the cover's button leads to sign-in, then step 1.*
 5. Should numbing default to "A little" or to "Bring the tingle" (the prototype default)? *Default: "A little", the safer starting point; the user can change it.*
+6. ~~Adding a home later~~: closed 2026-12-25 (owner): the "You can add one in My Taste." sentence is removed from AC-01-09; editing homes after onboarding is a separate P2 issue, not v1 scope here.

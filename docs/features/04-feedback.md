@@ -4,7 +4,7 @@
 |---|---|
 | Status | Build in v1 |
 | Source | design.md §7.7, §8.3, §9.3 (steering), §10, §17; prototype screens [feedback sheet](../design/reference/light/feedback-sheet.png), [Not for me reasons](../design/reference/light/feedback-not-for-me-reasons.png), [card menu](../design/reference/light/today-card-menu.png), [eating toast](../design/reference/light/today-eating-toast.png); audit rows K10, C18, C22 |
-| Depends on | 02 (Eat this, card menu), 03 (swipe signals), 05 (ledger, bands), 11 (engine update rules) |
+| Depends on | 02 (Eat this, card menu), 03 (swipe signals), 05 (My dishes lists, taste-profile tags), 11 (engine update rules) |
 
 ## Summary
 
@@ -18,7 +18,7 @@ undoable, and the effect shows up later in picks and taste-profile tags, never a
 ## User stories
 
 1. As someone who just ate a recommended dish, I want to say in one tap how it was, so that the next picks fit me better. (P6, P7 choose recipes by other cooks' feedback; "I roughly know how, but I don't know how it will taste." P7)
-2. As someone who did not like a dish, I want to say why in plain words (too spicy, too heavy…), so that the app does not overreact and drop a whole cuisine.
+2. As someone who did not like a dish, I want to say why in plain words (too spicy, too sweet…), so that the app does not overreact and drop a whole cuisine.
 3. As someone who does not want to be nagged, I want feedback to wait where my eaten dishes are kept instead of popping up when I open the app, so that feedback never feels like a survey. (P3)
 4. As someone who tapped the wrong answer, I want to undo it, so that a mistake does not change my picks. (PRD §6.4)
 
@@ -32,22 +32,22 @@ undoable, and the effect shows up later in picks and taste-profile tags, never a
 - AC-04-04 (rewritten 2026-12-19, replaces the 7-day prompt expiry): Given a meal eaten more than 7 days ago, then it is no longer listed in Recently eaten; its stamp and any answer stay, and nothing is recorded.
 - ~~AC-04-05~~ Retired 2026-12-23: Loved it is replaced by Crave and Would order (AC-04-16).
 - ~~AC-04-06~~ Retired 2026-12-23: It was fine has no place on the shared scale; a dish the user would eat again is Would order (AC-04-16).
-- AC-04-07 (revised 2026-12-23): Given the user taps Wouldn't order, then the sheet shows the optional question "What didn't work?" with the shared reason chips Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again, and a Done button. Done is enabled with zero chips selected.
-- AC-04-08 (revised 2026-12-23): Given Done, then the answer is applied by the rules in 12 (AC-12-04, AC-12-05): the dish and its twins are down-ranked; only Don't show again puts the dish on the Not for me list; the dish keeps its Passport stamp (the Passport records what was eaten, not what was liked); a toast says "Got it. We'll show fewer dishes like this." with Undo for 5 s.
-- AC-04-09: Given Undo on any feedback toast, then the answer, its reasons and any list move are fully reverted, and the row in Recently eaten shows its "How was it?" button again.
+- AC-04-07 (revised 2026-12-23; rewritten 2026-12-25, owner decision): Given the user taps Wouldn't order, then the sheet shows the optional question "What didn't work?" with the shared reason chips Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again, and a Done button. Done is enabled with zero chips selected. Too spicy, Too sweet and Don't show again are toggle chips. Given "Has something I don't eat", then it opens the ingredient picker built from the dish's `dish_ingredients`, and the confirmed ingredient joins `avoid_ingredients` (the user's skip terms, 07); given "Not the version I know", then it opens the version picker and the pick is stored in `version_choice` (12, AC-12-05). Given the user cancels either picker, then nothing is recorded for that chip and it stays unselected (12, AC-12-05; 02, AC-02-36). Note (2026-12-25, owner decision): until the shared picker ships (#282), the sheet shows only Too spicy, Too sweet and Don't show again; #282 adds the two picker chips back.
+- AC-04-08 (revised 2026-12-23; exception added 2026-12-25, owner decision): Given Done, then the answer is applied by the rules in 12 (AC-12-04, AC-12-05): the dish and its twins are down-ranked, except when "Not the version I know" was picked, which undoes the answer and re-asks with the picked version (no down-rank, AC-12-05); only Don't show again puts the dish on the Not for me list; the dish keeps its Passport stamp (the Passport records what was eaten, not what was liked); a toast says "Got it. We'll show fewer dishes like this." with Undo for 5 s.
+- AC-04-09 (skip-term exception added 2026-12-25, owner decision): Given Undo on any feedback toast, then the answer, its reasons and any list move are fully reverted, and the row in Recently eaten shows its "How was it?" button again; a skip term added through "Has something I don't eat" stays (12, AC-12-08).
 
 **Card feedback (Today ⋯ menu)**
 
-- AC-04-10 (revised 2026-12-23): Given a reason chip on a Today card (Too spicy, Too sweet, Has something I don't eat, Not the version I know; 02, AC-02-26), then it is stored as Wouldn't order with that chip (12, AC-12-05) and a toast confirms in plain words ("Noted: too spicy.") with Undo; the card stays.
+- AC-04-10 (revised 2026-12-23; rewritten 2026-12-25, owner decision): Given a reason chip on a Today card (Too spicy, Too sweet, Has something I don't eat, Not the version I know; 02, AC-02-26), then what is stored, the toast with Undo, and whether the card stays, is replaced or switches version follow 02 AC-02-36 and 12 AC-12-05 (Too spicy and Too sweet: Wouldn't order with that chip, the card stays; "Has something I don't eat": the card is replaced when the picked ingredient makes it ineligible; "Not the version I know": no answer, a version switch).
 - AC-04-11 (revised 2026-12-23): Given "Not for me" on a card, then it is stored as Wouldn't order with Don't show again, the dish goes to the Not for me list, and a toast "Got it. We'll show fewer dishes like this." offers Undo (the card replacement is specified in 02).
 
 **When learning takes effect**
 
-- AC-04-12: Given any feedback or card signal, then it changes the profile used for picks at the next Today refresh or the next Picks Refreshed, whichever comes first; already-shown picks are not reshuffled (except Not for me, which removes the dish at once).
+- AC-04-12 (exception added 2026-12-25, owner decision): Given any feedback or card signal, then it changes the profile used for picks at the next Today refresh or the next Picks Refreshed, whichever comes first; already-shown picks are not reshuffled, except Not for me, which removes the dish at once, and a skip term from "Has something I don't eat", which replaces at once every shown pick it makes ineligible (02, AC-02-36; 07, AC-07-18).
 - ~~AC-04-13~~ Retired 2026-12-23: the Too mild chip no longer exists; heat stays a My rules setting (07).
 - AC-04-14 (revised 2026-12-23): Given any answer, then no wording on screen ever shows a score, rating number or percentage.
 - AC-04-16 (added 2026-12-23): Given the user taps Crave or Would order, then the dish becomes an anchor by the rules in 12 (AC-12-04) and goes to the Liked list (★ for Crave); if it was on Want to eat, it moves to Liked. The sheet closes and a toast says "Added to Liked." with Undo for 5 s.
-- AC-04-15: Given a signal is undone (toast or ledger), then the engine recomputes as if it never happened (signals are replayed from the event log, so every signal is reversible).
+- AC-04-15 (revised 2026-12-25, owner decision): Given a signal is undone (toast or My dishes, 05), then the engine recomputes as if it never happened (signals are replayed from the event log, so every signal is reversible), except that a skip term the signal added stays in My rules (12, AC-12-08).
 
 ## Out of scope (v1)
 

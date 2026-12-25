@@ -134,3 +134,10 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 - **Update `docs/build-log.md` after every major action**: a data source added, a pipeline layer finished,
   a model evaluated, a sprint closed, or a notable decision. Use its Q&A template with real before/after numbers.
 - Known problems that are out of scope go to `docs/known-issues.md`, not into the current change.
+- **Spec rules** (owner decision 2026-12-25), for every spec, test and code change:
+  1. One rule lives in one place. Other docs cite its AC id instead of restating it.
+  2. After any spec edit, search `docs/` (including `DESIGN.md`) for the changed terms, fix contradicting text in the
+     same commit, and list the search terms and hits in the handoff.
+  3. No implementation while an open question it depends on says "No default": bring it to the owner first.
+  4. Every field the engine or UI reads has a data-source AC (table, loader or model) and a test that it is non-null
+     after the load, or a stated allowed null rate.

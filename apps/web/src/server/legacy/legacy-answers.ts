@@ -117,18 +117,17 @@ export interface LegacyInput {
 }
 
 /**
- * A null version_id is the common version of the row's dish concept (AC-11-44); an unsplit dish is itself. A dish id
- * missing from the catalog resolves to itself until issue 258 provides version rows (then: through its concept prefix).
+ * A null version_id is the row the user actually rated: the row's own dish id (the old `/ref` row), even when its
+ * concept has a different common version, and also when that id is no longer a catalog row (AC-11-48 as revised by
+ * issue 265, owner decision 2026-12-24). A non-null version_id is kept. The catalog is not consulted; the parameter
+ * stays so callers keep one signature (new rows get the common version from the insert triggers, AC-12-02).
  */
 export function resolveVersionId(
   row: { readonly dish_id: string; readonly version_id: string | null },
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   catalog: readonly CatalogVersionRow[],
 ): string {
-  if (row.version_id !== null) return row.version_id;
-  const dish = catalog.find((c) => c.dish_id === row.dish_id);
-  if (!dish) return row.dish_id;
-  const common = catalog.find((c) => c.concept_id === dish.concept_id && c.is_common_version);
-  return common?.dish_id ?? row.dish_id;
+  return row.version_id ?? row.dish_id;
 }
 
 /** Old feedback reasons and chips that read as a shared chip; every other old reason reads as no chip. */
