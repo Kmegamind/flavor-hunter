@@ -16,6 +16,7 @@
 // 6. The other slots are filled alternately Cook, Eat, Cook, … with no concept twice across the six.
 //
 // Scores are engine numbers only; they are never shown to the user (PRD §6.3, §6.7).
+import { TASTE_CONSTANTS } from "../config/taste-constants";
 import { eligible, type EligibilityNote } from "../eligibility/eligibility";
 import type { EngineConfig } from "../profile/config";
 import { tasteFit } from "../profile/fit";
@@ -107,7 +108,7 @@ export const TODAY_CONSTANTS = {
   /** Fit used when there is no profile or no weighted dimension. */
   neutralFit: 0.5,
   /** Fewer catalog dishes than this from a home country turns on the home's cuisine-region fallback (AC-02-11). */
-  minHomeCountryDishes: 3,
+  minHomeCountryDishes: TASTE_CONSTANTS.HOME_REGION_FALLBACK_MIN,
 } as const;
 
 export const ALLOWED_ROLES: Readonly<Record<Hunger, ReadonlySet<MealRole>>> = {

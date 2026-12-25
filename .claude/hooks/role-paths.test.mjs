@@ -86,6 +86,22 @@ test('a file outside any git checkout is denied; an unknown or missing role does
   assert.equal(edit('coordinator', 'apps/web/src/x.ts'), null);
 });
 
+test('a reviewer may write a scratch file in the temp folder, outside every git checkout (owner 2026-12-24)', () => {
+  const opts = { rootOf: fakeRoot, tempRoots: ['/tmp'] };
+  const write = (role, file) => decide({ tool_name: 'Write', tool_input: { file_path: file } }, role, opts);
+  assert.equal(decision(write('reviewer', '/tmp/claude-1/scratchpad/fuzz/fuzz.test.ts')), 'allow');
+  // Only reviewers, only the temp folder, and never a git checkout that sits inside it.
+  assert.equal(decision(write('scribe', '/tmp/claude-1/scratchpad/notes.md')), 'deny');
+  assert.equal(decision(write('reviewer', '/elsewhere/x.md')), 'deny');
+  assert.equal(decision(write('reviewer', '/tmpfoo/x.md')), 'deny');
+  const inWorktree = decide(
+    { tool_name: 'Write', tool_input: { file_path: '/tmp/wt/apps/web/src/x.ts' } },
+    'reviewer',
+    { rootOf: (f) => (f.startsWith('/tmp/wt/') ? '/tmp/wt' : null), tempRoots: ['/tmp'] },
+  );
+  assert.equal(decision(inWorktree), 'deny');
+});
+
 test('violations lists the changed paths a role may not edit', () => {
   const files = ['apps/web/src/x.ts', 'apps/web/src/x.test.ts', 'docs/build-log.md'];
   assert.deepEqual(violations('implementer', files), ['apps/web/src/x.test.ts']);

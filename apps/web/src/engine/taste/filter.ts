@@ -41,7 +41,8 @@ export function filterCandidate(x: TasteDish, p: TasteProfile, ctx: FilterContex
     return { keep: false, reason: "excluded" };
   }
 
-  if (Object.hasOwn(p.answers, x.version_id)) return { keep: false, reason: "answered" };
+  // The answered clause is for new Swipe cards only (AC-12-12): Today's familiar slot may use Liked dishes.
+  if (ctx.surface !== "today" && Object.hasOwn(p.answers, x.version_id)) return { keep: false, reason: "answered" };
 
   if (ctx.surface === "today" && isBitterLed(x)) {
     const answeredOne = dishesOf(Object.keys(p.answers), ctx.catalog).some(isBitterLed);

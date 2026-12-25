@@ -171,13 +171,13 @@ inventory rows Reveal and Picks refreshed). The owner chose to bring brand colou
    Elsewhere Mango stays a fill for small marks (roles in 4.2).
 3. **Ube only on primary buttons and controls.** `--color-tint` at full strength is for interactive things: buttons,
    links, the selected tab, checkmarks, toggles, the focus ring. Non-interactive marks that use it today move off it in
-   issue "mango hero band + colour rules": the flavour dots (5.7) and the comfort-band marker (5.13) become
-   `--color-label`; the Swipe progress no longer uses it (5.8). The `--color-tint-soft` wash on tags stays (not full
+   issue "mango hero band + colour rules": the flavour dots (5.7) become `--color-label` (approved by owner 2026-12-24;
+   the comfort-band marker of 5.13 is moot, the tolerance band is retired); the Swipe progress no longer uses it (5.8). The `--color-tint-soft` wash on tags stays (not full
    saturation). The identity card (6.8) keeps its Ube fill because the whole card is the Share button.
 4. **Mango and Ube never side by side at full saturation.** Where they meet today, the Mango part or the Ube part changes:
-   identity card level capsule and progress fill (Mango on Ube) become `--color-on-tint` mixes like its tags; the
-   comfort-band marker (Ube on Mango) becomes `--color-label` with its `--color-surface` ring; the stamp count badge
-   (Ube next to the Mango ring) becomes `--color-label` fill with `--color-surface` text. On the payoff screens the
+   identity card level capsule and progress fill (Mango on Ube) become `--color-on-tint` mixes like its tags; the stamp
+   count badge (Ube next to the Mango ring) becomes `--color-label` fill with `--color-surface` text (approved by owner
+   2026-12-24; the comfort-band marker part is moot, the tolerance band is retired, 5.13). On the payoff screens the
    Prominent button sits in the bottom bar, never on the band.
 5. **Region colour on the dish tile only**, softened (4.6). Never a whole-card wash (G10 holds).
 6. **Every new pairing passes the contrast check** (`token-map.json` `contrast`, both themes: text 4.5:1, shapes 3:1) and
@@ -303,39 +303,44 @@ particular region. The colour stays on the tile only: never a whole-card wash (G
 full card width, `--spacing-tile-lg` high, the slot where a dish image goes later (5.7). The flag is never drawn alone on
 a tile: the place mark and name stay together in the origin line beside or under the tile (5.15, AC-06-12).
 
-**Step 1: dish-form icons** (owner 2026-12-21, revised 2026-12-24; AC-02-38). Each dish's icon keys on its `eat_format`
-(14 values, from the one relabel run; frozen field list, AC-11-42), with a dbt `accepted_values` test (feature 11); the
-separate `dish_form` LLM draft is retired (AC-11-39). Each form maps to
-one **Microsoft Fluent Emoji** image (MIT licence, "Copyright (c) Microsoft Corporation";
-[repo](https://github.com/microsoft/fluentui-emoji)), so a dish looks the same on iPhone, Android and Windows. Default
-style: Fluent "Flat" SVG (small, calm); the files are vendored with the licence and a `SOURCE.md` row, no npm package.
-A form describes the dish's shape, never its place; no form is tied to a country. Proposed set (final list fixed in the
-issue after the draft on a sample; Unicode emoji name in brackets):
+**Step 1: dish-form icons** (owner 2026-12-21; mapping signed off by the owner 2026-12-24, issue 233; AC-02-38). Each
+dish's icon keys on its `eat_format` (14 values, from the one relabel run; frozen field list, AC-11-42), with a dbt
+`accepted_values` test on the same 14 values (feature 11); the separate `dish_form` LLM draft is retired (AC-11-39).
+Each value maps to one **Microsoft Fluent Emoji** image (MIT licence, "Copyright (c) Microsoft Corporation";
+[repo](https://github.com/microsoft/fluentui-emoji)), so a dish looks the same on iPhone, Android and Windows. Style:
+Fluent "Flat" SVG (small, calm), from the repo folder `assets/<Asset name>/Flat/`; the files are vendored with the
+licence and a `SOURCE.md` row, no npm package. A value describes how the dish is eaten, never its place; no icon is tied
+to a country (`skewer_handheld` uses Oden, the standard skewer emoji, for every skewer or handheld dish).
 
-| Icon form (from `eat_format`) | Fluent Emoji | Icon form (from `eat_format`) | Fluent Emoji |
+| `eat_format` | Meaning | Fluent asset | File |
 |---|---|---|---|
-| noodle_soup | steaming bowl | soup | bowl with spoon |
-| noodles | spaghetti | stew | pot of food |
-| curry | curry rice | pan_dish | shallow pan of food |
-| rice | cooked rice | rice_ball | rice ball |
-| rolled_rice | sushi | dumplings | dumpling |
-| wrap | burrito | folded_flatbread | taco |
-| stuffed_flatbread | stuffed flatbread | flatbread | flatbread |
-| topped_flatbread | pizza | sandwich | sandwich |
-| bread_pastry | croissant | savoury_pie | pie |
-| skewer | oden | grilled_meat | cut of meat |
-| poultry | poultry leg | fried | fried shrimp |
-| fritter | falafel | egg_dish | cooking |
-| salad | green salad | platter | bento box |
-| cake | shortcake | pudding | custard |
-| frozen_sweet | ice cream | small_sweet | cookie |
-| other | fork and knife with plate | | |
+| `rice_plate` | Rice served under or beside a topping in one portion (curry rice, katsudon, Hainanese chicken rice) | Curry rice | `curry_rice_flat.svg` |
+| `rice_cooked_in` | Rice cooked together with the other ingredients (paella, biryani, clay pot rice, fried rice) | Cooked rice | `cooked_rice_flat.svg` |
+| `noodle_soup` | Noodles in broth (ramen, pho) | Steaming bowl | `steaming_bowl_flat.svg` |
+| `noodles_tossed` | Noodles with sauce, no broth (dan dan, pad thai) | Spaghetti | `spaghetti_flat.svg` |
+| `soup_stew_bowl` | A soup, stew or curry eaten from a bowl, no noodles | Pot of food | `pot_of_food_flat.svg` |
+| `wrap_bread` | Filling in or on bread or a flatbread, eaten by hand (wraps, tacos, sandwiches, topped flatbreads) | Stuffed flatbread | `stuffed_flatbread_flat.svg` |
+| `dumpling_bun` | Filled dough parcels, steamed, boiled or fried (jiaozi, gyoza, bao, momo) | Dumpling | `dumpling_flat.svg` |
+| `shared_pot` | A pot the table cooks from or shares, diner-assembled (hot pot, mala xiang guo) | Fondue | `fondue_flat.svg` |
+| `pancake` | A batter or dough pancake, including street crepes (jianbing, okonomiyaki, dosa) | Pancakes | `pancakes_flat.svg` |
+| `rice_roll` | Rice shaped into a roll or ball (gimbap, maki, onigiri) | Sushi | `sushi_flat.svg` |
+| `skewer_handheld` | Food on a stick or eaten by hand as one piece (skewers, street snacks) | Oden | `oden_flat.svg` |
+| `salad` | A cold or room-temperature salad as the dish | Green salad | `green_salad_flat.svg` |
+| `plate` | A main on a plate; rice or bread, if any, is a side (kung pao chicken, steak frites) | Fork and knife with plate | `fork_and_knife_with_plate_flat.svg` |
+| `porridge` | Rice or grain cooked soft into a porridge (congee, jook) | Bowl with spoon | `bowl_with_spoon_flat.svg` |
+
+**Fallback order** (AC-02-38): an approved illustration (step 2), else the icon of the dish's `eat_format` above, else
+(until `eat_format` is published) today's food emoji, else the plate icon (Fork and knife with plate). `eat_format` has
+no dessert or bread value (Today recommends main dishes, product rule 1), so desserts (cakes, puddings, frozen sweets,
+small sweets) and plain breads and pastries take the plate icon. The earlier ~31-form list (2026-12-21) is retired;
+its icons with no `eat_format` value (for example shortcake, ice cream, croissant, cut of meat) are not vendored.
 
 **Step 2: approved-only AI illustrations** (owner 2026-12-21; AC-11-40). The owner generates dish pictures with an
 image model (about 5 a day) and approves each one. The app side is an asset pipeline, built before any image exists:
 - **Asset table** `dish_images`: `dish_id`, image path, `model`, `prompt_version`, `status` (`draft` / `approved` /
   `rejected`), `approved_by` (a role name such as `owner`, never an email), `approved_at`, plus `created_at` and a review
-  note. At most one approved image per dish. Catalog-table rules apply (read-only to the app).
+  note. At most one approved image per dish. Catalog-table rules apply (read-only to the app). The image files are
+  stored in Supabase Storage; the image path points there (owner decision 2026-12-24).
 - **Only `approved` images display.** Any other dish falls back to its dish-form icon. A rejected or withdrawn image
   disappears on the next publish.
 - **Review checklist** (all must pass before `approved`): the main ingredients shown match the dish's
@@ -353,8 +358,11 @@ image model (about 5 a day) and approves each one. The app side is an asset pipe
 - Empty-state illustrations (5.12) use the same pipeline later, after dish images (default).
 
 **Heat mark** (owner 2026-12-21; AC-02-37). Dish cards (Today card, Swipe card, detail sheet) show the dish's heat as
-0–3 small chili icons (the line icon of onboarding step 4, `--color-chili`, `1em` of the meta line), from the catalog's
-`chili_heat` (among the most self-consistent LLM labels: Krippendorff's alpha 0.928, 95 % CI 0.896–0.953, [LLM self-consistency study](research/2026-12-18-llm-self-consistency.md)). The cut points between 0, 1, 2 and 3 are
+0–3 small chili icons (the line icon of onboarding step 4, `--color-chili`, `1em` of the line it sits on): at the start
+of the meta line on the Today card and detail sheet (5.7), next to the flavour words on the Swipe card (5.8; owner
+decision 2026-12-24). It reads the catalog's `chili_heat`, the same per-dish value the heat-setting filter compares with
+the level's ceiling (the dish's "chili heat" in 07, AC-07-10), never a second or derived heat value, so the mark never
+disagrees with what is filtered (owner decision 2026-12-24). `chili_heat` is among the most self-consistent LLM labels (Krippendorff's alpha 0.928, 95 % CI 0.896–0.953, [LLM self-consistency study](research/2026-12-18-llm-self-consistency.md)). The cut points between 0, 1, 2 and 3 are
 configuration, not code: key `display.heatGlyphCuts` in `data/seed/engine_config.json` (published to `engine_config`;
 provisional `[0.2, 0.45, 0.7]`, set from the catalog's distribution and checked against the heat-ceiling levels of
 feature 07 in the issue). Level 0 shows nothing. The icons are `aria-hidden`; the mark reads as text: "Mild heat",
@@ -492,8 +500,12 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
 10. **Change captions** (AC-02-36, owner 2026-12-21; UX review R5): the same pattern as the Swapped line says on the card
    what changed, so the user does not depend on the 5 s toast. After Not for me, the replacement card shows
-   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After Too spicy / Too mild /
-   Too heavy, the card shows "Noted: too spicy" (or "too mild", "too heavy") · Undo. Footnote secondary with a plain
+   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After a shared reason chip
+   (Too spicy, Too sweet, Has something I don't eat, Not the version I know; AC-02-26, AC-04-10), the card stays and
+   shows "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"; AC-02-36 revised 2026-12-24). "Has something I don't
+   eat" first opens the ingredient picker (AC-12-05): "Noted: has something I don't eat · Undo" appears only after the
+   user confirms an ingredient there; cancelling the picker records nothing and shows nothing (no caption, no toast;
+   owner decision 2026-12-24). Footnote secondary with a plain
    Undo button (subheadline 600 tint, 44 target), in the swap line's place; it stays until picks refresh or the screen is
    left. The toasts stay as specified (AC-02-26). Text, so a screen reader reads it in order; it appears with motion 5.
 
@@ -512,7 +524,9 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
 - **Card** (S3–S6, AC-03-06): `--color-surface`, `--radius-card`, `--shadow-float`, padding 16; fills the width inside the
   margin and the height between the progress bar and the action row (gap 16 each). Same order and wording as the
   Today card, without Why this, actions or swaps: tile `tile-lg` centred, origin line, name title-1, native name,
-  description 3 lines, ingredients line (footnote secondary), up to 3 flavour word tags, diet tags. Below 700 px viewport
+  description 3 lines, ingredients line (footnote secondary), up to 3 flavour word tags led on the same line by the
+  heat mark (4.6, AC-02-37: 0–3 chili icons from `chili_heat`, the value the heat filter of AC-07-10 reads; gap 8; nothing
+  at level 0; owner decision 2026-12-24), diet tags. Below 700 px viewport
   height: tile 80, description 2 lines. The whole card is a button ("Details for {dish}") that opens the detail sheet.
 - **Crave star** (AC-03-08): a capsule on the card's top-right corner, 8 from the top and trailing edges, height
   `--spacing-control`, padding 0 12, `--color-pea-soft` fill, star icon (outline, 1em) + "Crave" in subheadline 600
@@ -535,7 +549,8 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
   right "Would order" (`--color-matcha-text`, top-leading), left "Wouldn't order" (`--color-chili-text`, top-trailing),
   up "Crave" (`--color-pea-text`, bottom-centre), down "No impression" (`--color-label-secondary`, top-centre).
   All four sit 16 inside the card edge. While a drag label shows, the Crave star and any edge label take
-  opacity 1 − (drag label opacity), so only one word is ever strong on the card.
+  opacity 1 − (drag label opacity), so only one word is ever strong on the card; on an up-drag the star is exempt and
+  shows the commit cue instead (below; owner decision 2026-12-24).
 - **Edge labels, first batch only** (AC-03-35): during the user's first batch ever (the onboarding stack, 01), the four
   answer labels sit faintly on the card's four edges, in the card's 16 px padding band (outside the content), centred
   on each edge: top "Crave"
@@ -557,7 +572,13 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
 - **Progress** (S2, AC-03-12): one segment per card (10 in onboarding, 5 after), in a row under the navigation bar, each
   flexible width, height 4, gap 4, capsule; done `--color-tint`, to-do `--color-fill`. Fill transition `--duration-fast`.
   No caption, no counter text. `role="progressbar"` with `aria-valuenow`, `aria-valuemax` = N and "{n} of {N}" as
-  `aria-valuetext`.
+  `aria-valuetext`. In the onboarding stack this bar is also the onboarding progress bar, labelled "Step 5 of 5" (6.2;
+  owner decision 2026-12-24).
+- **Commit cue** (motion 2; owner decision 2026-12-24): like the three bottom buttons, the Crave star capsule grows to
+  1.1 once an up-drag (Crave) passes the commit threshold and goes back to 1 below it (`--duration-fast`,
+  `--ease-standard`). During an up-drag the star is the matching control, so it keeps full opacity instead of fading
+  with the drag label (the fade rule above applies to it on the other three drag directions); the "Crave" drag label
+  and the star say the same word in the same colour.
 - ~~**Tip**~~ (S13, AC-03-21): retired 2026-12-23, replaced by the edge labels above (AC-03-35).
 - **Keyboard** (S9, AC-03-09): ← Wouldn't order, → Would order, ↑ Crave, ↓ No impression, Enter opens details, Backspace or Cmd/Ctrl+Z undoes.
 
@@ -621,7 +642,9 @@ tint), destructive in `--color-destructive`. `role="alertdialog"`, focus starts 
 UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu`, `--color-surface`, `--radius-card`,
 `--shadow-float`, anchored below (or above when near the bottom) the button, over no scrim. Rows 44 high, body text,
 trailing icon 17; hairline separators; groups separated by an 8 px `--color-fill` gap. Groups: [Not for me
-(destructive, hand.thumbsdown)] · [Too spicy, Too mild, Too heavy] · [Save for later, Share] · [Report this reason].
+(destructive, hand.thumbsdown)] · [Too spicy, Too sweet, Has something I don't eat, Not the version I know] · [Save to
+Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23). Not for me records Wouldn't order with Don't
+show again and replaces the card (AC-02-27); a reason chip records Wouldn't order with that chip and the card stays (AC-04-10).
 Opens with a `--duration-base` scale-from-0.9 + fade (fade only under Reduce Motion). Arrow keys move, Escape closes;
 `role="menu"`. Share hands off to `navigator.share`, or copies text and shows a "Copied" toast where it is missing (AC-02-28).
 
@@ -648,12 +671,8 @@ slot (same style). Share opens the system share sheet with the identity-card tex
   minus margins: icon 48 secondary, title title-3 (gap 12), message subheadline secondary centred (gap 4), action (gap 16) as
   a Bordered button or Prominent when it is the only way forward. Later the icon slot may hold an approved illustration
   from the 4.6 step 2 pipeline (default; after dish images); the words never change.
-- **First-use tip** (default, owner 2026-12-21; AC-02-39, AC-05-27): one line of footnote text with a leading
-  lightbulb icon and a trailing xmark button ("Dismiss tip", 44 target), on `--color-surface-inset`, radius control,
-  padding 8 12, in the flow of the screen (not floating, no shadow, no scrim). Shown once per device (stored like the
-  Swipe tip), hidden after Dismiss or after the action it explains. Today: above the first card on the first picks ever,
-  "Tap Eat this when you decide. It stamps your Passport." My Taste: above the comfort zone on the first visit after the
-  first Picks Refreshed, "Your comfort zone moves as you swipe and give feedback." One tip per screen at a time.
+- **First-use tip**: retired 2026-12-24 (owner; AC-02-39 and AC-05-27 retired): no first-use tips on Today or My Taste;
+  the first-batch edge labels (AC-03-35) are the only first-run cue.
 
 ### 5.13 Tolerance band row (retired 2026-12-23)
 
@@ -724,9 +743,16 @@ then a plain footnote link "Privacy". Messages (AC-09-04, AC-09-14) show as foot
 ### 6.2 Onboarding (feature 01)
 
 Shell for steps 1–4 (O2, AC-01-01, AC-01-02): no tab bar. Navigation bar: Back (from step 2), and under it a progress bar
-(width = margin to margin, value 25/50/75/100 %, `aria-label="Step {n} of 4"`). Large title per step, subtitle
+(width = margin to margin, value 20/40/60/80 %, `aria-label="Step {n} of 5"`; AC-01-01 revised 2026-12-23, AC-01-24). Large title per step, subtitle
 subheadline secondary under it. Bottom action bar with the primary button (and the step's plain button). Content scrolls;
 the bar stays. Answers persist per step (AC-01-03).
+
+**Step 5 progress** (the 10-card stack, AC-01-24; owner decision 2026-12-24): step 5 shows the onboarding progress bar
+in the same place, labelled as the last onboarding step (`aria-label="Step 5 of 5"`), and it is not frozen at 100 %: it
+fills with the 10 cards, from 0 of 10 at the first card to full when the last card is answered, before the recap and
+the reveal (AC-01-25). It is drawn as the Swipe progress of 5.8 (one segment per counted card, `ONBOARDING_CARDS` = 10;
+a No impression answer fills no segment, as it does not count toward the 10) with `aria-valuetext` "{n} of 10"
+(AC-03-12), so the screen has one progress bar. The rest of the step-5 shell is not decided here.
 
 | Step | Elements (top to bottom) | States | Reference |
 |---|---|---|---|
@@ -736,12 +762,17 @@ the bar stays. Answers persist per step (AC-01-03).
 | 4 "How do you handle heat?" | Group "Heat": 5 single-select rows Not spicy, Mild, Medium (default), Hot, Extra hot, with 0–4 chili icons (`--color-chili`, `aria-hidden`) before the checkmark (D4). Group "Numbing": segmented control No numbing · A little (default) · Bring the tingle (AC-01-20). Bar: "Build my taste". | saving: button disabled with spinner + "Building your taste…" (≤ 2 s, AC-01-21, no overlay per option A); error: footnote "We couldn't save your answers. Try again." + Try again (AC-01-22) | [heat](design/reference/light/onboarding-4-heat.png) |
 
 **Reveal** (O10 in part, AC-01-21, AC-01-23): pushed with a fade, no back. **Mango hero band** (4.2.1 rule 2, owner
-2026-12-21) over the top ~35 % of the viewport holding the large title "{Name}, you're a…" (or "You're a…") in
-`--color-on-mango`, `--font-rounded` (default); below the band on `--color-bg`: identity
-tags as capsules (height 32, headline, `--color-tint-soft` / `--color-tint`), wrap, gap 8; section "Your favourites": three
-rows (tile-sm, name, place); bottom action bar "Show my picks" → Today with Hungry selected and picks loading. No pop-in
-animation (A14 holds); the band is static. Focus starts on the title.
-Reference for content: [reveal](design/reference/light/onboarding-reveal.png).
+2026-12-21) over the top ~35 % of the viewport holding the large title "Your starting dishes" in
+`--color-on-mango`, `--font-rounded` (default). The title is the same with or without a first name and never labels the
+person: no "{Name}, you're a…" or "You're a…" (AC-01-21, AC-01-08; owner decision 2026-12-24). Below the band on
+`--color-bg`: the starting dishes as grouped rows (tile-sm, name, "{flag} {place}"), the three favourites first, then any
+Crave answers of the onboarding batch, as in the My Taste fallback (6.8 row 2); then, only when a taste-profile tag
+already meets the evidence rule (AC-12-19), a form-style header "Taste profile" and those tags in the 6.8 tag-row layout
+without "Not right" (owner 2026-12-24; hiding a tag is done on My Taste). No identity tags or identity capsules. Bottom action bar
+"Show my picks" → Today with Hungry selected and picks loading (AC-01-23). No pop-in animation (A14 holds); the band is
+static. Focus starts on the title.
+Reference for layout only: [reveal](design/reference/light/onboarding-reveal.png) (its "you're a…" title and identity
+tags are retired).
 
 ### 6.3 Today (feature 02)
 
@@ -771,8 +802,8 @@ States:
 | Eating | Eat this done state (check draws on) + Stamped line on the card (5.7 item 8) + "Stamped!" toast with Undo; level-up toast with Share after it | AC-02-23, AC-06-04, AC-06-15 · [eating toast](design/reference/light/today-eating-toast.png) |
 | Menu open | Card menu (5.10) | AC-02-26 · [menu](design/reference/light/today-card-menu.png) |
 | Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo | AC-02-27, AC-04-11, AC-02-36 |
-| Card signal | Too spicy / Too mild / Too heavy: "Noted: too spicy · Undo" on the card + toast | AC-04-10, AC-02-36 |
-| First picks ever | First-use tip above the first card (5.12) | AC-02-39 |
+| Card signal | Shared reason chip (Too spicy, Too sweet, Has something I don't eat, Not the version I know): the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast; Has something I don't eat does this only after an ingredient is confirmed in its picker, and a cancelled picker records and shows nothing (owner decision 2026-12-24) | AC-02-26, AC-04-10, AC-02-36, AC-12-05 |
+| First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
 | Empty | Content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules), replacing items 7–9 | AC-02-30, AC-07-16, T9 (copy fixed, B7) · [no picks](design/reference/light/today-no-picks.png) |
 | Error | Content unavailable: "Couldn't load picks. Check your connection and try again." + "Try again"; hunger control stays usable | AC-02-31, T10 |
 | AI reason pending | Template reasons visible; small inline spinner after "Why this" at most | AC-02-18, T11 (replaces [reasons busy](design/reference/light/today-reasons-busy.png)) |
@@ -911,7 +942,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | # | Motion | Trigger | Duration / easing | Reduce Motion | Audit / AC |
 |---|---|---|---|---|---|
 | 1 | `swipe`: drag follow + rotation (±12°), fly-off, spring back | every Swipe card | follow live; `--duration-swipe`; `--duration-spring` `--ease-sheet` | No rotation; fade out / fade in | A9, AC-03-10 |
-| 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21) | during a drag | label proportional to distance; button `--duration-fast` `--ease-standard` | Label opacity only; button does not scale, its label turns semibold at once | A10, UX review R7, AC-03-07, AC-03-35 |
+| 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step; on an up-drag the star does not fade), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); for an up-drag (Crave) the matching control is the Crave star capsule, which grows to 1.1 the same way (owner decision 2026-12-24, 5.8) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale, a button's label turns semibold at once; the star's outline star turns filled at once (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08, AC-03-35 |
 | 3 | `next-card`: next card moves up | every Swipe card | `--duration-swipe` | Fade in | A11 |
 | 4 | `recap-move`: recap row lift, follow and drop; menu or star move between piles (replaces the retired `band-move`, 2026-12-23) | batch recap (5.8a) | lift `--duration-fast`; follow live; drop and move `--duration-base`, `--ease-standard`; release outside a pile returns in `--duration-spring`, `--ease-sheet` | No transitions: the shadow appears at once, the row follows the pointer (direct manipulation), and drop, return and moves are instant | AC-03-33 |
 | 5 | `cross-fade`: content swap (AI reason, swap, enrichment, Not for me replacement, picks appear, last card → recap, hidden tag row, Stamped line, change captions, "Just now" line) | on change | `--duration-base` | Instant swap | A2, A3, A5, AC-02-35, AC-02-36 |

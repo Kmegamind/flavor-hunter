@@ -21,6 +21,7 @@ export function createProfile(input: CreateProfileInput): TasteProfile {
     excluded: [],
     p_eaten_adj: {},
     version_choice: {},
+    hidden_tags: [],
   };
 }
 
