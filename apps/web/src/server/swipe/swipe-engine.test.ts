@@ -1,0 +1,489 @@
+/**
+ * Issue #266: the Swipe service (src/server/swipe/swipe.ts) builds its batches with the taste-model card stack
+ * (src/engine/swipe/card-stack.ts, #243) instead of the old src/engine/swipe/batch.ts.
+ *
+ * Specs: docs/features/03-swipe.md AC-03-02, AC-03-04, AC-03-30, AC-03-31, AC-03-32, AC-03-36;
+ * docs/features/12-taste-model.md AC-12-05, AC-12-08, AC-12-10, AC-12-11, AC-12-12, AC-12-25;
+ * docs/features/11-data-model.md AC-11-48, AC-11-49; docs/features/07-dietary-safety.md; PRD rule 4.
+ *
+ * Real code paths: dish rows go through the real catalog snapshot and the real shared eligibility entry point; only
+ * the stores are in-memory. The user's rows (old and shared-scale swipe rows, feedback, signals, lists) reach the
+ * service through `tasteRows` in their table shapes (apps/web/tests/taste/route-fixtures.ts), and the clock through
+ * `now`. Every constant comes from src/engine/config/taste-constants.ts. Synthetic data only.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import {
+  NO_ROWS,
+  addDays,
+  dishRow,
+  feedbackRow,
+  mains,
+  signalRow,
+  snapshotFromRows,
+  swipeRow,
+  type SwipeActionRow,
+  type TasteRows,
+} from "../../../tests/taste/route-fixtures";
+import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
+import { makeRules } from "../../engine/eligibility/test-fixtures";
+import type { UserRules } from "../../engine/types";
+import type { DishRow } from "../catalog/snapshot";
+import type { AppEventRow } from "../events/log-event";
+import type { ProfileStore } from "../profile/profile-service";
+import { getSwipeState, recordSwipe, undoLastSwipe, type RecordSwipeInput, type SwipeDeps, type SwipeState, type SwipeStore } from "./swipe";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+/** The day the seeded history was answered; the tests move `now` from here. */
+const T0 = "2026-09-01T12:00:00.000Z";
+const BEFORE_T0 = addDays(T0, -1);
+
+type Answer = "crave" | "would_order" | "wouldnt_order" | "no_impression";
+
+interface MemAction {
+  id: string;
+  batchId: string;
+  position: number;
+  dishId: string;
+  versionId: string | null;
+  action: string;
+  reasons: string[];
+  input: string;
+  createdAt: string;
+  undoneAt: string | null;
+}
+interface MemBatch {
+  id: string;
+  dishIds: string[];
+  startedAt: string;
+  completedAt: string | null;
+}
+
+/**
+ * One user's swipe_batches and swipe_actions in memory, with the table rules (one open batch, one live action per
+ * position, an applied batch is never changed). Seeded history rows become applied batches of one card each.
+ */
+function memoryStore(seed: readonly SwipeActionRow[]) {
+  const batches: MemBatch[] = [];
+  const actions: MemAction[] = [];
+  let clock = Date.parse("2026-12-24T09:00:00.000Z");
+  const tick = () => new Date((clock += 1000)).toISOString();
+  let n = 0;
+  const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+  for (const r of seed) {
+    batches.push({ id: r.batch_id, dishIds: [r.dish_id], startedAt: r.created_at, completedAt: r.batch_completed_at });
+    actions.push({
+      id: r.id,
+      batchId: r.batch_id,
+      position: 1,
+      dishId: r.dish_id,
+      versionId: r.version_id,
+      action: r.action,
+      reasons: [...r.reasons],
+      input: r.input,
+      createdAt: r.created_at,
+      undoneAt: r.undone_at,
+    });
+  }
+  const live = (batchId: string) =>
+    actions.filter((a) => a.batchId === batchId && a.undoneAt === null).sort((a, b) => a.position - b.position);
+  const view = (b: MemBatch) => ({ id: b.id, dishIds: [...b.dishIds], startedAt: b.startedAt, completedAt: b.completedAt });
+
+  const store: SwipeStore = {
+    async openBatch() {
+      const b = batches.find((x) => x.completedAt === null);
+      return b ? view(b) : null;
+    },
+    async history() {
+      return {
+        batchCount: batches.length,
+        seenDishIds: batches.flatMap((b) => b.dishIds),
+        curiousCount: 0,
+      };
+    },
+    ledgerDishIds: async () => [],
+    stampedDishIds: async () => [],
+    async createBatch(dishIds) {
+      if (batches.some((b) => b.completedAt === null)) return null;
+      const b: MemBatch = { id: id(), dishIds: [...dishIds], startedAt: tick(), completedAt: null };
+      batches.push(b);
+      return view(b);
+    },
+    liveActions: async (batchId) =>
+      live(batchId).map((a) => ({
+        id: a.id,
+        batchId: a.batchId,
+        position: a.position,
+        dishId: a.dishId,
+        action: a.action as never,
+        input: a.input as never,
+        createdAt: a.createdAt,
+      })),
+    async insertAction(batchId, a) {
+      const b = batches.find((x) => x.id === batchId);
+      if (!b || b.completedAt !== null) return null;
+      if (live(batchId).some((x) => x.position === a.position)) return null;
+      const extra = a as { versionId?: string | null; version_id?: string | null; reasons?: string[] };
+      const row: MemAction = {
+        id: id(),
+        batchId,
+        position: a.position,
+        dishId: a.dishId,
+        versionId: extra.versionId ?? extra.version_id ?? a.dishId,
+        action: a.action,
+        reasons: extra.reasons ?? [],
+        input: a.input,
+        createdAt: tick(),
+        undoneAt: null,
+      };
+      actions.push(row);
+      return { id: row.id, batchId, position: a.position, dishId: a.dishId, action: a.action, input: a.input, createdAt: row.createdAt };
+    },
+    async undoAction(actionId) {
+      const a = actions.find((x) => x.id === actionId && x.undoneAt === null);
+      const b = a && batches.find((x) => x.id === a.batchId);
+      if (!a || !b || b.completedAt !== null) return false;
+      a.undoneAt = tick();
+      return true;
+    },
+    async setBatchCards(batchId, dishIds) {
+      const b = batches.find((x) => x.id === batchId && x.completedAt === null);
+      if (!b) return null;
+      b.dishIds = [...dishIds];
+      return view(b);
+    },
+    async discardBatch(batchId) {
+      const i = batches.findIndex((x) => x.id === batchId && x.completedAt === null);
+      if (i >= 0) batches.splice(i, 1);
+    },
+    // Signals and snapshot are the implementation's business here; the store only applies the batch.
+    async apply(batchId) {
+      const b = batches.find((x) => x.id === batchId);
+      if (!b || b.completedAt !== null) return null;
+      if (live(batchId).length !== b.dishIds.length) throw new Error("not every card is swiped");
+      b.completedAt = tick();
+      return `snap-${batchId}`;
+    },
+  };
+
+  /** Every swipe_actions row (undone ones too) with its batch's completed_at, as the table holds it. */
+  const rows = (): SwipeActionRow[] =>
+    actions.map((a) => ({
+      id: a.id,
+      batch_id: a.batchId,
+      position: a.position,
+      dish_id: a.dishId,
+      version_id: a.versionId,
+      action: a.action,
+      reasons: a.reasons,
+      input: a.input,
+      undone_at: a.undoneAt,
+      created_at: a.createdAt,
+      batch_completed_at: batches.find((b) => b.id === a.batchId)?.completedAt ?? null,
+    }));
+  return { store, rows };
+}
+
+const emptyProfileStore: ProfileStore = {
+  loadUserData: async () => ({ homeRegions: [], favourites: [], customFlavours: new Map(), heat: null, signals: [] }),
+  latestSnapshots: async () => [],
+  saveSnapshot: async () => {
+    throw new Error("the swipe service stores its snapshot through apply(), in the same transaction");
+  },
+};
+
+interface Setup {
+  readonly dishes: readonly DishRow[];
+  readonly rules?: UserRules;
+  /** History: swipe rows (old or shared scale), as stored. */
+  readonly swipes?: readonly SwipeActionRow[];
+  /** Everything else the user has (feedback, signals, lists, homes ...). */
+  readonly taste?: Partial<TasteRows>;
+  readonly now?: string;
+}
+
+function setup(s: Setup) {
+  const catalog = snapshotFromRows(s.dishes);
+  const mem = memoryStore(s.swipes ?? []);
+  const events: AppEventRow[] = [];
+  const clock = { now: s.now ?? addDays(T0, 1) };
+  const tasteRows = async (userId: string): Promise<TasteRows> => {
+    if (userId !== USER) throw new Error("tasteRows read for another user");
+    return { ...NO_ROWS, ...s.taste, swipeActions: mem.rows() };
+  };
+  const base: SwipeDeps = {
+    eligibility: {
+      sessionUserId: async () => USER,
+      userRules: async () => s.rules ?? makeRules(),
+      catalog: async () => catalog,
+      events: { lastEvent: async () => null, insert: async (r) => void events.push(r) },
+      warn: () => {},
+    },
+    catalog: async () => catalog,
+    store: () => mem.store,
+    profileStore: () => emptyProfileStore,
+    newSeed: () => "seed-266",
+    warn: () => {},
+  };
+  // The #266 dependencies (see tests/taste/route-fixtures.ts): the user's rows and the clock.
+  const deps: SwipeDeps = Object.assign(base, { tasteRows, now: () => new Date(clock.now) });
+  return { deps, mem, clock, events };
+}
+
+const answer = (deps: SwipeDeps, batchId: string, position: number, kind: Answer | string) =>
+  recordSwipe(deps, { batchId, position, action: kind as RecordSwipeInput["action"], input: "button" });
+
+function cardsOf(state: SwipeState): string[] {
+  if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+  return state.cards.map((c) => c.dishId);
+}
+
+/**
+ * Swipes batch after batch, answering every card with `kinds` (cycled), until out of cards. Returns each batch's
+ * cards and how the run ended.
+ */
+async function swipeUntilOut(deps: SwipeDeps, kinds: readonly Answer[] = ["would_order"], maxBatches = 12) {
+  const batches: string[][] = [];
+  for (let i = 0; i < maxBatches; i += 1) {
+    const state = await getSwipeState(deps);
+    if (state.kind === "applied") continue;
+    if (state.kind !== "batch") return { batches, end: state.kind };
+    batches.push(state.cards.map((c) => c.dishId));
+    for (let p = state.swiped + 1; p <= state.total; p += 1) await answer(deps, state.batchId, p, kinds[(p - 1) % kinds.length]!);
+  }
+  return { batches, end: "still_going" as const };
+}
+
+/** Three answered dishes from earlier batches, so every test batch is a later batch (AC-12-11), not onboarding. */
+function priorAnswers(start: number) {
+  const dishes = mains("P", 3, start);
+  const swipes = dishes.map((d) => swipeRow(d.dish_id, "would_order", addDays(BEFORE_T0, -2)));
+  return { dishes, swipes };
+}
+
+describe("Swipe batches come from the card stack (AC-03-30, AC-12-11; issue #266 item 1)", () => {
+  it("a later batch holds SWIPE_BATCH_SIZE meal-eligible cards; no dessert, side or other non-meal dish ever shows", async () => {
+    const meals = mains("M", 8, 0);
+    const desserts = mains("D", 3, 11, { mealRole: "dessert" });
+    const sides = mains("S", 1, 14, { mealRole: "side" });
+    const snacks = mains("N", 2, 15, { mealRole: "snack", mealEligible: false });
+    const prior = priorAnswers(8);
+    const { deps } = setup({ dishes: [...meals, ...desserts, ...sides, ...snacks, ...prior.dishes], swipes: prior.swipes });
+
+    const first = await getSwipeState(deps);
+    expect(first.kind).toBe("batch");
+    expect(cardsOf(first)).toHaveLength(K.SWIPE_BATCH_SIZE);
+
+    const run = await swipeUntilOut(deps);
+    const shown = run.batches.flat();
+    const mealIds = meals.map((d) => d.dish_id);
+    // 8 meal-eligible unseen dishes: one full batch of SWIPE_BATCH_SIZE (5), then the 3 left (AC-03-04).
+    expect(run.batches.map((b) => b.length)).toEqual([K.SWIPE_BATCH_SIZE, mealIds.length - K.SWIPE_BATCH_SIZE]);
+    expect([...shown].sort()).toEqual([...mealIds].sort());
+    expect(run.end).toBe("out_of_cards");
+  });
+});
+
+describe("No impression comes back after its cooldown (AC-03-02, AC-03-32, AC-12-12; issue #266 item 1)", () => {
+  // The only unanswered dish is NI; everything else in the catalog has a live Would order answer.
+  const prior = priorAnswers(0);
+  const NI = mains("I", 1, 5)[0]!;
+  const dishes = [...prior.dishes, NI];
+  const noImpression = (at: string) => swipeRow(NI.dish_id, "no_impression", at);
+
+  it("stays out during the cooldown (out of cards on day NO_IMPRESSION_COOLDOWN_DAYS - 1)", async () => {
+    const { deps } = setup({ dishes, swipes: [...prior.swipes, noImpression(T0)], now: addDays(T0, K.NO_IMPRESSION_COOLDOWN_DAYS - 1) });
+    expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
+  });
+
+  it("comes back on the day its cooldown ends", async () => {
+    const { deps } = setup({ dishes, swipes: [...prior.swipes, noImpression(T0)], now: addDays(T0, K.NO_IMPRESSION_COOLDOWN_DAYS) });
+    expect(cardsOf(await getSwipeState(deps))).toEqual([NI.dish_id]);
+  });
+
+  it("comes back for its last re-ask: NO_IMPRESSION_MAX_REASKS re-asks are allowed", async () => {
+    // Asked once and re-asked MAX_REASKS - 1 times so far: one more re-ask is allowed.
+    const asked = Array.from({ length: K.NO_IMPRESSION_MAX_REASKS }, (_, i) => noImpression(addDays(T0, i * K.NO_IMPRESSION_COOLDOWN_DAYS)));
+    const last = addDays(T0, (K.NO_IMPRESSION_MAX_REASKS - 1) * K.NO_IMPRESSION_COOLDOWN_DAYS);
+    const { deps } = setup({ dishes, swipes: [...prior.swipes, ...asked], now: addDays(last, K.NO_IMPRESSION_COOLDOWN_DAYS) });
+    expect(cardsOf(await getSwipeState(deps))).toEqual([NI.dish_id]);
+  });
+
+  it("never comes back after NO_IMPRESSION_MAX_REASKS re-asks", async () => {
+    // Asked once and re-asked MAX_REASKS times: 1 + MAX_REASKS No impression answers in all.
+    const asked = Array.from({ length: K.NO_IMPRESSION_MAX_REASKS + 1 }, (_, i) =>
+      noImpression(addDays(T0, i * K.NO_IMPRESSION_COOLDOWN_DAYS)),
+    );
+    const { deps } = setup({ dishes, swipes: [...prior.swipes, ...asked], now: addDays(T0, 10 * K.NO_IMPRESSION_COOLDOWN_DAYS) });
+    expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
+  });
+});
+
+describe("[safety] Swipe never shows a dish that breaks a rule, has unknown composition, or is relabel_pending", () => {
+  const safe = mains("M", 6, 0);
+  const breaks = mains("B", 1, 6, { dietary: { pork_free: "not_compatible" } });
+  const unknown = mains("U", 1, 7, { dietary: { pork_free: "unknown" } });
+  const pending = mains("R", 2, 8, { source: "relabel_pending" });
+  const prior = priorAnswers(10);
+  const dishes = [...safe, ...breaks, ...unknown, ...pending, ...prior.dishes];
+  const ids = (rows: readonly DishRow[]) => rows.map((r) => r.dish_id);
+
+  it("with pork_free: across every batch until out of cards, only the safe dishes show (AC-07-17, AC-11-49)", async () => {
+    const { deps } = setup({ dishes, rules: makeRules(["pork_free"]), swipes: prior.swipes });
+    const run = await swipeUntilOut(deps, ["would_order", "wouldnt_order", "no_impression", "crave"]);
+    const shown = run.batches.flat();
+    for (const bad of [...ids(breaks), ...ids(unknown), ...ids(pending)]) expect(shown).not.toContain(bad);
+    expect([...shown].sort()).toEqual(ids(safe).sort());
+  });
+
+  it("with no rules at all: a relabel_pending dish still never shows (AC-11-49)", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes });
+    const run = await swipeUntilOut(deps);
+    const shown = run.batches.flat();
+    for (const bad of ids(pending)) expect(shown).not.toContain(bad);
+    expect([...shown].sort()).toEqual([...ids(safe), ...ids(breaks), ...ids(unknown)].sort());
+  });
+
+  it("an old Too spicy (card too_much chili_heat) sets a heat ceiling: a hotter dish never shows (AC-11-48, AC-12-05, AC-12-12)", async () => {
+    const hot = mains("H", 1, 6, { dims: { chili_heat: 0.8 } })[0]!;
+    const hotter = mains("X", 1, 7, { dims: { chili_heat: 0.9 } })[0]!;
+    const { deps } = setup({
+      dishes: [...safe, hot, hotter, ...prior.dishes],
+      swipes: prior.swipes,
+      // Ceiling = 0.8 - CEIL_MARGIN (0.05) = 0.75 (no anchor is that hot); 0.9 > 0.75, so `hotter` is dropped.
+      taste: { signals: [signalRow(hot.dish_id, "too_much", "card", { dimension: "chili_heat", created_at: BEFORE_T0 })] },
+    });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).not.toContain(hotter.dish_id);
+    // The Too spicy dish itself reads as Wouldn't order: answered, so it is not a new card either (AC-12-25).
+    expect(shown).not.toContain(hot.dish_id);
+    expect([...shown].sort()).toEqual(ids(safe).sort());
+  });
+});
+
+describe("old rows through the legacy reader (AC-11-48, AC-03-36; issue #266 wiring notes)", () => {
+  const prior = priorAnswers(0);
+  const D = mains("L", 1, 5)[0]!;
+  const dishes = [...prior.dishes, D];
+
+  it("an old Nope whose signal is still live reads as Wouldn't order: answered, so not a new card", async () => {
+    const nope = swipeRow(D.dish_id, "nope", T0);
+    const { deps } = setup({
+      dishes,
+      swipes: [...prior.swipes, nope],
+      taste: { signals: [signalRow(D.dish_id, "negative", "swipe", { created_at: T0 })] },
+    });
+    expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
+  });
+
+  it("an old Nope whose signal was undone reads as nothing (rule b): undone signals reach the reader", async () => {
+    const nope = swipeRow(D.dish_id, "nope", T0);
+    const { deps } = setup({
+      dishes,
+      swipes: [...prior.swipes, nope],
+      taste: { signals: [signalRow(D.dish_id, "negative", "swipe", { created_at: T0, undone_at: addDays(T0, 1) })] },
+    });
+    expect(cardsOf(await getSwipeState(deps))).toEqual([D.dish_id]);
+  });
+
+  it("a shared-scale record replaces every old reading of the dish (rule d)", async () => {
+    // Old Want to try: a Want to eat entry, which keeps the dish out of Swipe for good (AC-03-02).
+    const want = swipeRow(D.dish_id, "want", T0);
+    const wantSignal = signalRow(D.dish_id, "positive", "swipe", { created_at: T0 });
+    // Later, a shared-scale No impression on the same version: it replaces the old reading, so the dish only cools down.
+    const later = addDays(T0, 1);
+    const ni = swipeRow(D.dish_id, "no_impression", later, { version_id: D.dish_id });
+    const back = addDays(later, K.NO_IMPRESSION_COOLDOWN_DAYS);
+
+    const control = setup({ dishes, swipes: [...prior.swipes, want], taste: { signals: [wantSignal] }, now: back });
+    expect(await getSwipeState(control.deps)).toEqual({ kind: "out_of_cards" });
+
+    const replaced = setup({ dishes, swipes: [...prior.swipes, want, ni], taste: { signals: [wantSignal] }, now: back });
+    expect(cardsOf(await getSwipeState(replaced.deps))).toEqual([D.dish_id]);
+  });
+
+  it("an old Not for me feedback answer reads as Wouldn't order: answered, so not a new card (down-rank, not a list)", async () => {
+    const neg = signalRow(D.dish_id, "negative", "feedback", { created_at: T0 });
+    const { deps } = setup({
+      dishes,
+      swipes: prior.swipes,
+      taste: { feedback: [feedbackRow(D.dish_id, { rating: "not_for_me", signal_ids: [neg.id], answered_at: T0 })], signals: [neg] },
+    });
+    expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
+  });
+});
+
+describe("an answer on any version answers the dish (AC-12-25, AC-12-24; #265 note)", () => {
+  const prior = priorAnswers(0);
+  const common = dishRow({ id: "kv/common", country: "FR", format: "pancake", main: "egg", pattern: "sweet" });
+  const other = dishRow({ id: "kv/other", country: "FR", format: "pancake", main: "egg", pattern: "sweet", isCommonVersion: false });
+  const filler = mains("M", 4, 6);
+  const dishes = [...prior.dishes, common, other, ...filler];
+
+  it("a shared-scale answer on a non-common version keeps every version of the concept out of Swipe", async () => {
+    const crave = swipeRow(other.dish_id, "crave", T0, { version_id: other.dish_id });
+    const { deps } = setup({ dishes, swipes: [...prior.swipes, crave] });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).not.toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+    expect([...shown].sort()).toEqual(filler.map((d) => d.dish_id).sort());
+  });
+
+  it("an old answer (null version_id) on the non-common version keeps the concept out too", async () => {
+    const nope = swipeRow(other.dish_id, "nope", T0);
+    const { deps } = setup({
+      dishes,
+      swipes: [...prior.swipes, nope],
+      taste: { signals: [signalRow(other.dish_id, "negative", "swipe", { created_at: T0 })] },
+    });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).not.toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+  });
+});
+
+describe("undo restores the batch and the next batch exactly (PRD rule 4, AC-03-13, AC-12-08)", () => {
+  const prior = priorAnswers(14);
+  const dishes = [...mains("M", 14, 0), ...prior.dishes];
+
+  it("undoing a shared-scale answer brings back the same cards at the same place", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes });
+    const before = await getSwipeState(deps);
+    if (before.kind !== "batch") throw new Error("expected a batch");
+    for (const kind of ["no_impression", "crave", "wouldnt_order", "would_order"] as const) {
+      await answer(deps, before.batchId, 1, kind);
+      const after = await undoLastSwipe(deps, { batchId: before.batchId });
+      expect(cardsOf(after)).toEqual(cardsOf(before));
+      expect(after.kind === "batch" && after.swiped).toBe(0);
+      expect(cardsOf(await getSwipeState(deps))).toEqual(cardsOf(before));
+    }
+  });
+
+  it("a batch answered with undos on the way gives exactly the next batch it gives without them", async () => {
+    const final: Answer[] = ["crave", "no_impression", "wouldnt_order", "would_order", "no_impression"];
+
+    const straight = setup({ dishes, swipes: prior.swipes });
+    const s1 = await getSwipeState(straight.deps);
+    if (s1.kind !== "batch") throw new Error("expected a batch");
+    const kindAt = (p: number) => final[(p - 1) % final.length]!;
+    for (let p = 1; p <= s1.total; p += 1) await answer(straight.deps, s1.batchId, p, kindAt(p));
+    const straightNext = cardsOf(await getSwipeState(straight.deps));
+
+    const detour = setup({ dishes, swipes: prior.swipes });
+    const d1 = await getSwipeState(detour.deps);
+    if (d1.kind !== "batch") throw new Error("expected a batch");
+    expect(cardsOf(d1)).toEqual(cardsOf(s1));
+    for (let p = 1; p <= d1.total; p += 1) {
+      if (p < d1.total) {
+        // Every card but the last first gets another answer, undone at once (the last card applies the batch).
+        await answer(detour.deps, d1.batchId, p, kindAt(p) === "wouldnt_order" ? "crave" : "wouldnt_order");
+        await undoLastSwipe(detour.deps, { batchId: d1.batchId });
+      }
+      await answer(detour.deps, d1.batchId, p, kindAt(p));
+    }
+    expect(cardsOf(await getSwipeState(detour.deps))).toEqual(straightNext);
+  });
+});
