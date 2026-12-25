@@ -15,7 +15,15 @@
 // Family is not a column: it is derived as eat_format + "·" + main_ingredient (AC-12-23), so every fixture that
 // needs distinct families gives distinct (eat_format, main_ingredient) pairs.
 import { DEFAULT_ENGINE_CONFIG } from "../../src/engine/profile/config";
-import { DIETARY_RULES, FLAVOUR_DIMENSIONS, type DietaryRule, type DietaryStatus, type FlavourDimension } from "../../src/engine/types";
+import {
+  DIETARY_RULES,
+  FLAVOUR_DIMENSIONS,
+  type DietaryRule,
+  type DietaryStatus,
+  type Dish,
+  type DishTaste,
+  type FlavourDimension,
+} from "../../src/engine/types";
 import { buildCatalogSnapshot, type CatalogSnapshot, type DishRow } from "../../src/server/catalog/snapshot";
 
 /** The 16 flavour-source families every `flavour_sources` object holds (relabel migration check). */
@@ -384,6 +392,86 @@ export function swipeRow(dish_id: string, action: string, at: string, extra: Par
     created_at: at,
     batch_completed_at: at,
     ...extra,
+  };
+}
+
+// ---- Taste fields for `makeDish` dishes (issue #266 round 2) ----
+
+const tasteIndex = new Map<string, number>();
+const CHINA_CODES = new Set(["CN", "HK", "TW", "MO"]);
+
+/**
+ * The taste-model fields (`Dish.taste`) for an engine `Dish` built with `makeDish`, so the older Swipe and Today tests
+ * keep testing what they tested now that a dish without these fields is hidden there (owner answer 3, AC-11-42).
+ *
+ * Each new dish id gets the next (eat_format, main_ingredient) pair, so up to 210 dishes in one test file have
+ * distinct families (AC-12-23: Today never shows two of a family). The same id always gets the same pair within a
+ * file. Meal-eligible = the dish is a main, unless `over` says otherwise; popular (pop_global 0.9); a China-region
+ * dish has pop_home_CN 0.9 and the `everyday` tier, so it is a home dish for a China home (AC-12-09).
+ */
+export function tasteFor(d: Dish, over: Partial<DishTaste> = {}): DishTaste {
+  let i = tasteIndex.get(d.dishId);
+  if (i === undefined) {
+    i = tasteIndex.size;
+    tasteIndex.set(d.dishId, i);
+  }
+  const china = d.countryCode !== null && CHINA_CODES.has(d.countryCode);
+  const sources = Object.fromEntries(SOURCE_FAMILIES.map((f) => [f, 0])) as Record<string, number>;
+  sources.citrusy = 0.8;
+  sources.herbal = 0.6;
+  return {
+    mealEligible: d.mealRole === "main",
+    isCommonVersion: true,
+    pattern: PATTERNS[i % PATTERNS.length]!,
+    carrier: CARRIERS[i % CARRIERS.length]!,
+    crispElement: "none",
+    mainIngredient: MAINS[Math.floor(i / EAT_FORMATS.length) % MAINS.length]!,
+    mainSeasoned: "carried",
+    eatFormat: EAT_FORMATS[i % EAT_FORMATS.length]!,
+    numbing: d.numbingLevel ?? 0,
+    flavourSources: sources,
+    popGlobal: 0.9,
+    popHomeCn: china ? 0.9 : null,
+    chinaTier: china ? "everyday" : null,
+    ...over,
+  };
+}
+
+/** `d` with taste-model fields (see tasteFor). */
+export function withTaste<T extends Dish>(d: T, over: Partial<DishTaste> = {}): T {
+  return { ...d, taste: tasteFor(d, over) };
+}
+
+/**
+ * The taste-model columns of a `public.dishes` row (#258 layer 3, #259 popularity, `is_common_version`, #281
+ * `meal_eligible`), for DB-shaped fixture rows built elsewhere. Distinct (eat_format, main_ingredient) per call index.
+ */
+export function tasteColumns(i: number, mealRole = "main", over: Record<string, unknown> = {}): Record<string, unknown> {
+  const sources = Object.fromEntries(SOURCE_FAMILIES.map((f) => [f, 0])) as Record<string, number>;
+  sources.citrusy = 0.8;
+  sources.herbal = 0.6;
+  return {
+    is_common_version: true,
+    meal_eligible: mealRole === "main",
+    pattern: PATTERNS[i % PATTERNS.length],
+    carrier: CARRIERS[i % CARRIERS.length],
+    sauce_amount: 0.5,
+    sauce_thickness: 0.5,
+    crisp_element: "none",
+    crisp_strength: 0,
+    main_ingredient: MAINS[Math.floor(i / EAT_FORMATS.length) % MAINS.length],
+    main_seasoned: "carried",
+    eat_format: EAT_FORMATS[i % EAT_FORMATS.length],
+    numbing: 0,
+    funk_type: "none",
+    eaten_with: [],
+    flavour_sources: sources,
+    pop_global: 0.9,
+    pop_source: "wikimedia",
+    pop_home_cn: null,
+    pop_home_cn_source: null,
+    china_tier: null,
+    ...over,
   };
 }
 

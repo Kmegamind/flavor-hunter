@@ -445,6 +445,103 @@ describe("an answer on any version answers the dish (AC-12-25, AC-12-24; #265 no
   });
 });
 
+describe("the old Swipe buttons before #248 follow the AC-11-48 table (owner answer 4; #266 round 2)", () => {
+  // One earlier Wouldn't order (so this is a later batch, and no Crave or Would order yet: gated dishes are locked,
+  // AC-03-03), exactly SWIPE_BATCH_SIZE ungated mains and three gated mains.
+  const prior = mains("P", 1, 0);
+  const ungated = mains("M", K.SWIPE_BATCH_SIZE, 1);
+  const gated = mains("G", 3, 1 + K.SWIPE_BATCH_SIZE, { gated: true });
+  const dishes = [...prior, ...ungated, ...gated];
+  const ids = (rows: readonly DishRow[]) => rows.map((r) => r.dish_id);
+
+  /** Answers the first batch (the five ungated mains) with one button; returns the setup. */
+  async function answerAll(kind: string) {
+    const s = setup({ dishes, swipes: [swipeRow(prior[0]!.dish_id, "wouldnt_order", BEFORE_T0)], now: T0 });
+    const first = await getSwipeState(s.deps);
+    expect(sortedIds(cardsOf(first))).toEqual(sortedIds(ids(ungated)));
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    for (let p = 1; p <= first.total; p += 1) await answer(s.deps, first.batchId, p, kind);
+    const stored = s.mem.rows().filter((r) => r.batch_id === first.batchId);
+    return { ...s, stored };
+  }
+  const sortedIds = (xs: readonly string[]) => [...xs].sort();
+  const after = async (s: Awaited<ReturnType<typeof answerAll>>, days: number) => {
+    s.clock.now = addDays(T0, days);
+    return getSwipeState(s.deps);
+  };
+
+  it("control: Would order counts toward the gated unlock, so the next batch holds the gated dishes (AC-03-03)", async () => {
+    const s = await answerAll("would_order");
+    const next = await after(s, 0);
+    expect(cardsOf(next).length).toBeGreaterThan(0);
+    expect(cardsOf(next).every((id) => ids(gated).includes(id))).toBe(true);
+  });
+
+  it("Want to try is a Want to eat entry with no taste weight: not Would order, no unlock, never back in Swipe", async () => {
+    const s = await answerAll("want");
+    expect(s.stored.map((r) => r.action).filter((a) => a === "would_order" || a === "crave")).toEqual([]);
+    // No Crave or Would order: the gated dishes stay locked; the saved dishes never come back (AC-03-02).
+    expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
+    expect(await after(s, 2 * K.NO_IMPRESSION_COOLDOWN_DAYS)).toEqual({ kind: "out_of_cards" });
+  });
+
+  it("I'm eating this is Eat this: stored as eat, not Crave, no unlock, never back in Swipe (AC-03-16, AC-12-06)", async () => {
+    const s = await answerAll("eat");
+    expect(s.stored.map((r) => r.action)).toEqual(Array(K.SWIPE_BATCH_SIZE).fill("eat"));
+    expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
+    expect(await after(s, 2 * K.NO_IMPRESSION_COOLDOWN_DAYS)).toEqual({ kind: "out_of_cards" });
+  });
+
+  // The return after the cooldown is covered above ("No impression comes back after its cooldown"); five No
+  // impressions in a row also switch on staple mode (AC-12-10 step 7), which this fixture has no staples for.
+  it("Curious is No impression: stored as no_impression, and it does not unlock gated dishes (AC-03-32, AC-03-03)", async () => {
+    const s = await answerAll("curious");
+    expect(s.stored.map((r) => r.action)).toEqual(Array(K.SWIPE_BATCH_SIZE).fill("no_impression"));
+    expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
+  });
+
+  it("Nope is Wouldn't order: answered, no unlock, never back in Swipe (AC-03-31)", async () => {
+    const s = await answerAll("nope");
+    expect(s.stored.map((r) => r.action)).toEqual(Array(K.SWIPE_BATCH_SIZE).fill("wouldnt_order"));
+    expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
+    expect(await after(s, 2 * K.NO_IMPRESSION_COOLDOWN_DAYS)).toEqual({ kind: "out_of_cards" });
+  });
+});
+
+describe("Picks Refreshed after a batch on the shared scale (AC-03-18; #266 round 2)", () => {
+  const prior = priorAnswers(0);
+  const batch = mains("M", K.SWIPE_BATCH_SIZE, 3);
+  const dishes = [...prior.dishes, ...batch];
+  const STEADY = "Your taste is steady. Your picks are still a good fit.";
+
+  async function applyWith(kind: Answer) {
+    const { deps } = setup({ dishes, swipes: prior.swipes, now: T0 });
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error("expected a batch");
+    let last: SwipeState = first;
+    for (let p = 1; p <= first.total; p += 1) last = await answer(deps, first.batchId, p, kind);
+    if (last.kind !== "applied") throw new Error(`expected applied, got ${last.kind}`);
+    return { refresh: last.refresh, cards: cardsOf(first) };
+  }
+
+  it("a batch of Craves changes the profile: 1-2 change lines naming a dish or a taste-profile tag, not steady", async () => {
+    const { refresh, cards } = await applyWith("crave");
+    expect(refresh.steady).toBe(false);
+    expect(refresh.lines.length).toBeGreaterThanOrEqual(1);
+    expect(refresh.lines.length).toBeLessThanOrEqual(2);
+    expect(refresh.lines).not.toContain(STEADY);
+    // The new anchors are the craved dishes: a line names one of them, or a tag the replay now shows.
+    const names = cards.map((id) => `Synthetic ${id}`);
+    expect(refresh.lines.some((l) => names.some((n) => l.includes(n)) || /taste profile/i.test(l))).toBe(true);
+  });
+
+  it("a batch of No impression answers changes no anchor and no tag: steady (AC-03-18, AC-12-06)", async () => {
+    const { refresh } = await applyWith("no_impression");
+    expect(refresh.steady).toBe(true);
+    expect(refresh.lines).toEqual([STEADY]);
+  });
+});
+
 describe("undo restores the batch and the next batch exactly (PRD rule 4, AC-03-13, AC-12-08)", () => {
   const prior = priorAnswers(14);
   const dishes = [...mains("M", 14, 0), ...prior.dishes];

@@ -8,10 +8,10 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
+import { withTaste } from "../../../tests/taste/route-fixtures";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import { flavour } from "../../engine/profile/test-fixtures";
-import { rankToday } from "../../engine/today/rank-today";
 import { DIETARY_RULES, type Dish, type UserRules } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import type { EligibilityDeps } from "../eligibility/service";
@@ -32,8 +32,15 @@ import type { NewTodaySession, TodaySession, TodaySessionStore } from "./session
 const USER = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-12-18T18:00:00.000Z");
 
+/**
+ * Issue #266: Today runs on the taste model (buildToday), so every fixture dish carries the taste-model fields (owner
+ * answer 3; distinct families, tests/taste/route-fixtures.ts) and a make time within every hunger's limit, so three
+ * picks can go to Cook at home (AC-12-17; an unknown make time eats out, owner answer 2).
+ */
 function dish(id: string, extra: Parameters<typeof makeDish>[0] = {}): Dish {
-  return makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", ...extra });
+  return withTaste(
+    makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", makeTimeMin: 10, ...extra }),
+  );
 }
 const mains = (prefix: string, n: number, extra: Parameters<typeof makeDish>[0] = {}) =>
   Array.from({ length: n }, (_, i) => dish(`${prefix}-${String(i).padStart(3, "0")}`, extra));
@@ -252,6 +259,8 @@ describe("buildTodayPicks: no repeats from the last refresh of the same day (AC-
     expect(pickIds(third).sort()).toEqual(pickIds(first).sort());
   });
 
+  // Kept as is in #266 round 2 (AC-02-04): a repeat only fills places that fresh dishes cannot, so every fresh dish
+  // is shown. Rebuilding the whole board without the exclusion can drop the fresh dishes.
   it("repeats previous dishes when fewer than 6 fresh dishes remain, and still shows six", async () => {
     const { deps } = fakeDeps(mains("D", 8));
     const first = await buildTodayPicks(USER, request(), deps);
@@ -416,9 +425,11 @@ describe("todayPicksResponse", () => {
 });
 
 describe("buildTodayPicks: swap chips on each card (issue #84, AC-02-20)", () => {
+  // Issue #266: bitter 0 in these vectors. At the old 0.5 every dish is bitter-led (BITTER_LED_MIN), and Today keeps
+  // bitter-led dishes back until the user has answered one (AC-12-15), so the board would be empty.
   it("offers a chip only when an eligible, clearly different dish exists for it", async () => {
-    const plain = mains("D", 10, { flavour: flavour({ chili_heat: 0.5 }) });
-    const hot = dish("HOT", { flavour: flavour({ chili_heat: 0.9 }) });
+    const plain = mains("D", 10, { flavour: flavour({ chili_heat: 0.5, bitter: 0 }) });
+    const hot = dish("HOT", { flavour: flavour({ chili_heat: 0.9, bitter: 0 }) });
     const { deps } = fakeDeps([...plain, hot]);
     const r = await buildTodayPicks(USER, request(), deps);
     expect(r.picks).toHaveLength(6);
@@ -435,9 +446,9 @@ describe("buildTodayPicks: swap chips on each card (issue #84, AC-02-20)", () =>
   });
 
   it("[safety] never offers a chip whose only alternative breaks a rule or has unknown composition for it", async () => {
-    const plain = mains("D", 6, { flavour: flavour({ chili_heat: 0.5 }) });
-    const breaks = dish("HOTPORK", { flavour: flavour({ chili_heat: 0.9 }), dietary: { pork_free: "not_compatible" } });
-    const unknown = dish("HOTQ", { flavour: flavour({ chili_heat: 0.95 }), dietary: { pork_free: "unknown" } });
+    const plain = mains("D", 6, { flavour: flavour({ chili_heat: 0.5, bitter: 0 }) });
+    const breaks = dish("HOTPORK", { flavour: flavour({ chili_heat: 0.9, bitter: 0 }), dietary: { pork_free: "not_compatible" } });
+    const unknown = dish("HOTQ", { flavour: flavour({ chili_heat: 0.95, bitter: 0 }), dietary: { pork_free: "unknown" } });
     const { deps } = fakeDeps([...plain, breaks, unknown], { rules: makeRules(["pork_free"]) });
     const r = await buildTodayPicks(USER, request(), deps);
     expect(r.picks).toHaveLength(6);
@@ -507,7 +518,9 @@ describe("buildTodayPicks: every batch can be replayed from its log (issue 215, 
     expect(pickIds(c)).not.toEqual(pickIds(a));
   });
 
-  it("reproduces the logged six by re-running rankToday with the logged seed, also for the default random seed", async () => {
+  // Issue #266: Today no longer runs rankToday; the ranker is pure (buildToday), so the same inputs plus the logged
+  // seed rebuild the same six. The replay runs the service again with the logged seed on the same inputs.
+  it("reproduces the logged six by re-running the build with the logged seed, also for the default random seed", async () => {
     for (let i = 0; i < 5; i++) {
       const dishes = catalog();
       const { deps, events } = fakeDeps(dishes, { context: homeCtx });
@@ -517,19 +530,9 @@ describe("buildTodayPicks: every batch can be replayed from its log (issue 215, 
       const props = shownProps(events.rows);
       const seed = props.seed as number;
       expect(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff).toBe(true);
-      const replay = rankToday({
-        catalog: dishes,
-        rules: makeRules(),
-        profile: null,
-        homes: homeCtx.homes,
-        favourites: [],
-        hunger: "hungry",
-        previousPicks: [],
-        seed,
-        config: DEFAULT_ENGINE_CONFIG,
-      });
-      const replayed = [...replay.cook, ...replay.eat].map((p) => p.dish.dishId);
-      expect(replayed).toEqual((props.slots as { dish_id: string }[]).map((s) => s.dish_id));
+      const again = fakeDeps(dishes, { context: homeCtx });
+      const replay = await buildTodayPicks(USER, request(), { ...again.deps, seed: () => seed });
+      expect(pickIds(replay)).toEqual((props.slots as { dish_id: string }[]).map((s) => s.dish_id));
     }
   });
 });

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
+import { withTaste } from "../../../tests/taste/route-fixtures";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import type { ProfileStore } from "../../server/profile/profile-service";
@@ -58,8 +59,12 @@ const PEANUT_UNKNOWN = { dietary: { peanut_free: "unknown" as const } };
 
 // ------------------------------------------------------------------------------------------------ Today
 
+// Issue #266: Today runs on the taste model, so fixture dishes carry the taste-model fields (owner answer 3) and a
+// make time within every hunger's limit, so three of them can go to Cook at home (AC-12-17; unknown -> Eat out).
 const todayDish = (id: string, extra: Parameters<typeof makeDish>[0] = {}) =>
-  makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", ...extra });
+  withTaste(
+    makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", makeTimeMin: 10, ...extra }),
+  );
 const todayMains = (prefix: string, n: number, extra: Parameters<typeof makeDish>[0] = {}) =>
   Array.from({ length: n }, (_, i) => todayDish(`${prefix}-${String(i).padStart(3, "0")}`, extra));
 
@@ -243,7 +248,10 @@ function storedSession(dishIds: readonly string[], tags: Record<number, StoredPi
 // ------------------------------------------------------------------------------------------------ Swipe
 
 function swipeDish(i: number, mealRole: MealRole = "main", extra: Parameters<typeof makeDish>[0] = {}): Dish {
-  return makeDish({ dishId: `S-${i}/ref`, conceptId: `S-${i}`, countryCode: `X${String.fromCharCode(65 + i)}`, mealRole, ...extra });
+  // Issue #266: the card stack needs the taste-model fields (owner answer 3).
+  return withTaste(
+    makeDish({ dishId: `S-${i}/ref`, conceptId: `S-${i}`, countryCode: `X${String.fromCharCode(65 + i)}`, mealRole, ...extra }),
+  );
 }
 
 function memorySwipeStore() {
@@ -322,10 +330,12 @@ function swipeSetup(dishes: readonly Dish[]) {
 /** The catalog index in a swipeDish id ("S-7/ref" is 7). */
 const indexOf = (dishId: string) => Number(dishId.slice(2, -4));
 
-/** 6 mains (3 with peanuts), 2 small plates, 2 desserts: one full batch, no spares. */
+/**
+ * 10 meal-eligible mains (5 with peanuts): one full first stack, no spares. Issue #266: a user with no answer gets the
+ * 10-card onboarding stack from meal-eligible dishes only (AC-03-30, AC-12-11), so the old 6 / 2 / 2 roles are gone.
+ */
 function batchCatalog(): Dish[] {
-  const roles: MealRole[] = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert"];
-  return roles.map((r, i) => swipeDish(i, r, i % 2 === 1 ? PEANUT : {}));
+  return Array.from({ length: 10 }, (_, i) => swipeDish(i, "main", i % 2 === 1 ? PEANUT : {}));
 }
 
 describe("the remaining Swipe cards are re-checked on every read (AC-03-24, AC-07-18, AC-05-15)", () => {
