@@ -24,8 +24,8 @@ alter table public.dishes
         check (jsonb_typeof(special_equipment) = 'array');
 
 comment on column public.dishes.meal_eligible is
-    'Whether the dish is a meal on its own (relabel, AC-11-42, AC-02-05); null when the relabel does not deliver it.';
+    'Whether the dish is a meal on its own (relabel, AC-11-52, AC-02-05); null when the relabel does not deliver it.';
 comment on column public.dishes.needs_advance_prep is
-    'Whether the dish needs prep ahead of the cooking day (relabel, AC-11-42); null without a relabel row.';
+    'Whether the dish needs prep ahead of the cooking day (relabel, AC-11-52); null without a relabel row.';
 comment on column public.dishes.special_equipment is
-    'Equipment needed to make the dish at home, a JSON array as delivered by the relabel (AC-11-42); null without one.';
+    'Equipment needed to make the dish at home, a JSON array as delivered by the relabel (AC-11-52); null without one.';
