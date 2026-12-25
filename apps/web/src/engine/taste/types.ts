@@ -16,6 +16,44 @@ export interface TasteDish {
   readonly slots: Readonly<Record<SlotName, string>>;
   /** Ingredients with their `optional` flag, for the avoid-ingredient filter. */
   readonly flavour_grammar: FlavourGrammar;
+  /** Layer-2 flavour-source strengths (0-1) by source name; a missing source is 0. Read by the tags (AC-12-19). */
+  readonly flavour_sources?: Readonly<Record<string, number>>;
+}
+
+/** One slot value that defines a hidden tag (AC-12-20). */
+export interface HiddenSlotValue {
+  readonly slot: SlotName;
+  readonly value: string;
+}
+
+/** A flavour-source condition: the dish's source strength S >= min. */
+export interface SourceCondition {
+  readonly family: string;
+  readonly min: number;
+}
+
+/**
+ * The dish condition of a tag rule (AC-12-19, Appendix A). A dish matches when every `match` slot equals, every
+ * `match_any` slot is one of the listed values, no `match_not` slot is one of the listed values, and its `source`
+ * strength reaches the minimum.
+ */
+export interface TagCondition {
+  readonly match: Readonly<Partial<Record<SlotName, string>>>;
+  readonly match_any?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
+  readonly match_not?: Readonly<Partial<Record<SlotName, readonly string[]>>>;
+  readonly source?: SourceCondition;
+}
+
+/**
+ * A tag the user hid ("Not right", AC-12-20), with the slot values that define it, so slotStats can apply V_NO
+ * without the tag rules. `values` always drop. A tag with several allowed values on a slot also keeps its condition
+ * in `by_evidence`: on those slots only the values its own evidence dishes (Crave or Would order, matching) have
+ * drop, worked out from the answers each time the profile is read.
+ */
+export interface HiddenTag {
+  readonly tag_id: string;
+  readonly values: readonly HiddenSlotValue[];
+  readonly by_evidence?: { readonly slots: readonly SlotName[]; readonly condition: TagCondition };
 }
 
 /** Version rows by `version_id`. */
@@ -84,6 +122,8 @@ export interface TasteProfile {
   readonly p_eaten_adj: Readonly<Record<string, CountryEatenAdjustment>>;
   /** concept_id -> the version the user knows. */
   readonly version_choice: Readonly<Record<string, string>>;
+  /** Tags the user hid (AC-12-20); each defining slot value's C drops by V_NO once in slotStats. */
+  readonly hidden_tags: readonly HiddenTag[];
 }
 
 export type FilterReason = "dietary" | "avoid_ingredient" | "ceiling" | "excluded" | "answered" | "bitter_gate";
