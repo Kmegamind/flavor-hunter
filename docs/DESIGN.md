@@ -460,7 +460,7 @@ UITableView `.insetGrouped` / SwiftUI `List` with `.insetGrouped` (O3, O6, O7, M
 | Kind | Size | Look | Used for |
 |---|---|---|---|
 | Action chip (bordered small button) | height 32, padding 0 12, capsule | `--color-tint-soft`, subheadline 600 tint | Swap chips (C19), recipe quick chips (R4) |
-| Toggle chip | same | off: `--color-fill`, label text; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark | Feedback reasons (K10), skip tokens, recap reason and "+ Want to eat" chips (5.8a), Want to eat list filter (6.9) |
+| Toggle chip | same | off: `--color-fill`, label text; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark | Feedback reasons (K10) and recap reason chips (5.8a), except the two picker chips (AC-12-05); skip tokens, "+ Want to eat" chip (5.8a), Want to eat list filter (6.9) |
 | Context tag | height 24, padding 0 8, capsule, caption-1 600, leading icon 12 | Taste of home: `--color-mango` / `--color-on-mango`, house icon. You loved this: `--color-tint-soft` / `--color-tint`, heart icon. New for you: `--color-pea-soft` / `--color-pea-text`, sparkle icon | Card tag (C3, AC-02-14, AC-02-17) |
 | Diet tag | height 24, padding 0 8, capsule, caption-1 600, leading symbol | Fits: `--color-ok-bg` / `--color-ok-text` + checkmark ("No dairy"; never "...-free", owner 2026-12-19). Contains / ask: `--color-warn-bg` / `--color-warn-text` + warning ("Has meat", "Ask without the meat"). Unknown: `--color-fill` / label secondary + question mark | C13, AC-07-14 |
 | Flavour word tag | height 24, padding 0 8, capsule, caption-1, `--color-fill` / label | Favourites rows and swipe card flavour words (AC-01-11, AC-03-06) |
@@ -602,9 +602,11 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
 - **Empty pile.** The header stays; the group is a drop zone 44 high with a 1 px dashed `--color-separator` border and
   `--radius-card`, no text, `aria-hidden`. Piles are never hidden, so every pile is always a drop target.
 - **Reason chips** (AC-03-34): inside each row of the × Wouldn't order pile, under the subtitle (gap 8), aligned with the
-  text (not under the tile): toggle chips (5.6) "Too spicy", "Too sweet", "Has something I don't eat", "Not the version
-  I know", "Don't show again", wrapping, gap 8. No heading. Off: `--color-fill`, `--color-label`; on: `--color-tint` fill,
-  `--color-on-tint` text + leading checkmark; `aria-pressed`. Several may be on; all are optional.
+  text (not under the tile): chips (5.6) "Too spicy", "Too sweet", "Has something I don't eat", "Not the version
+  I know", "Don't show again", wrapping, gap 8. No heading. "Too spicy", "Too sweet" and "Don't show again" are toggle
+  chips; "Has something I don't eat" and "Not the version I know" open their pickers (AC-12-05). Off: `--color-fill`,
+  `--color-label`; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark; `aria-pressed`. Several may be
+  on; all are optional.
 - **Want to eat chip** (AC-03-34): inside each row of the No impression pile, under the subtitle (gap 8): one toggle chip
   "+ Want to eat" (off: plus icon) that turns into checkmark + "Want to eat" when on; `aria-pressed`.
 - **Moving by drag** (AC-03-33): press and hold a row for 300 ms with touch (or press and move 8 px with a mouse) to
@@ -644,7 +646,8 @@ UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu
 trailing icon 17; hairline separators; groups separated by an 8 px `--color-fill` gap. Groups: [Not for me
 (destructive, hand.thumbsdown)] · [Too spicy, Too sweet, Has something I don't eat, Not the version I know] · [Save to
 Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23). Not for me records Wouldn't order with Don't
-show again and replaces the card (AC-02-27); a reason chip records Wouldn't order with that chip and the card stays (AC-04-10).
+show again and replaces the card (AC-02-27); a reason chip records Wouldn't order with that chip and the card stays (AC-04-10);
+the two picker chips record only after a pick is confirmed in their picker (AC-12-05).
 Opens with a `--duration-base` scale-from-0.9 + fade (fade only under Reduce Motion). Arrow keys move, Escape closes;
 `role="menu"`. Share hands off to `navigator.share`, or copies text and shows a "Copied" toast where it is missing (AC-02-28).
 

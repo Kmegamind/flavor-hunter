@@ -38,7 +38,7 @@ undoable, and the effect shows up later in picks and taste-profile tags, never a
 
 **Card feedback (Today ⋯ menu)**
 
-- AC-04-10 (revised 2026-12-23): Given a reason chip on a Today card (Too spicy, Too sweet, Has something I don't eat, Not the version I know; 02, AC-02-26), then it is stored as Wouldn't order with that chip (12, AC-12-05) and a toast confirms in plain words ("Noted: too spicy.") with Undo; the card stays.
+- AC-04-10 (revised 2026-12-23; picker citation added 2026-12-25, owner decision): Given a reason chip on a Today card (Too spicy, Too sweet, Has something I don't eat, Not the version I know; 02, AC-02-26), then it is stored as Wouldn't order with that chip (12, AC-12-05) and a toast confirms in plain words ("Noted: too spicy.") with Undo; the card stays. "Has something I don't eat" and "Not the version I know" first open their pickers and record only after a pick is confirmed (12, AC-12-05; 02, AC-02-36).
 - AC-04-11 (revised 2026-12-23): Given "Not for me" on a card, then it is stored as Wouldn't order with Don't show again, the dish goes to the Not for me list, and a toast "Got it. We'll show fewer dishes like this." offers Undo (the card replacement is specified in 02).
 
 **When learning takes effect**
