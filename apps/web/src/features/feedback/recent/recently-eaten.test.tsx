@@ -120,4 +120,61 @@ describe("RecentlyEaten", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(row("Test noodles")).getByText("Wouldn't order")).toBeTruthy();
   });
+
+  it("two answers on the same dish, two quick Undos: the second Undo reaches the server only after the first is done; both rows end unanswered (#252 R2-1, AC-04-09)", async () => {
+    const two: RecentMealView[] = [
+      { mealLogId: id(1), dishId: "D1", dishName: "Test noodles", eatenAt: at(19), answer: null },
+      { mealLogId: id(2), dishId: "D1", dishName: "Test noodles again", eatenAt: at(18), answer: null },
+    ];
+    const log: string[] = [];
+    const pending: (() => void)[] = [];
+    let n = 0;
+    const api = {
+      opened: vi.fn(async () => {}),
+      answer: vi.fn(async () => ({ feedbackId: `fb-${++n}` })),
+      undo: vi.fn(
+        (feedbackId: string) =>
+          new Promise<void>((resolve) => {
+            log.push(`start ${feedbackId}`);
+            pending.push(() => {
+              log.push(`end ${feedbackId}`);
+              resolve();
+            });
+          }),
+      ),
+    } satisfies FeedbackApi;
+    render(
+      <ToastProvider>
+        <RecentlyEaten meals={two} api={api} now={() => NOW} />
+      </ToastProvider>,
+    );
+    const answer = async (name: string, choice: string) => {
+      await act(async () => fireEvent.click(within(row(name)).getByRole("button", { name: "How was it?" })));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: choice })));
+    };
+    // "Test noodles" also matches "Test noodles again": answer the longer name first.
+    await answer("Test noodles again", "Would order");
+    await answer("Test noodles", "Crave");
+    expect(api.answer).toHaveBeenCalledTimes(2);
+
+    // Undo the first toast, then tap Undo again at once if the screen offers one.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    const again = screen.queryByRole("button", { name: "Undo" });
+    if (again) await act(async () => fireEvent.click(again));
+    expect(log).toEqual(["start fb-1"]);
+
+    // The first Undo finishes; only then may the second start.
+    await act(async () => pending[0]());
+    const next = screen.queryByRole("button", { name: "Undo" });
+    if (next) await act(async () => fireEvent.click(next));
+    expect(log.slice(0, 3)).toEqual(["start fb-1", "end fb-1", "start fb-2"]);
+    await act(async () => pending[1]());
+
+    expect(log).toEqual(["start fb-1", "end fb-1", "start fb-2", "end fb-2"]);
+    expect(within(row("Test noodles again")).getByRole("button", { name: "How was it?" })).toBeTruthy();
+    const firstRow = screen
+      .getAllByRole("listitem")
+      .find((li) => li.textContent?.includes("Test noodles") && !li.textContent.includes("again"))!;
+    expect(within(firstRow).getByRole("button", { name: "How was it?" })).toBeTruthy();
+  });
 });
