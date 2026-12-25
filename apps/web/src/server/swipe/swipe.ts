@@ -11,7 +11,7 @@ import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "..
 import { logEvent } from "../events/log-event";
 import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
-import { picksRefreshOf } from "./picks-refresh";
+import { tasteRefreshOf } from "./taste-refresh";
 import type { SignalInput } from "../signals/signals";
 import {
   EMPTY_TASTE_ROWS,
@@ -38,10 +38,11 @@ import {
  * fails, the batch stays open with every card swiped, and the next read applies it.
  *
  * Answers (issue 266, AC-03-31): every swipe is stored on the shared scale (Crave, Would order, Wouldn't order, No
- * impression). Until the new card UI ships (issue 248) the old buttons map onto it (owner answer 4, 2026-12-25):
- * Nope -> Wouldn't order, Curious -> No impression, Want to try -> Would order, I'm eating this -> Crave. The stored
- * `swipe_actions` rows are the record the taste model replays; apply writes no signal for them. Old rows written
- * before the shared scale are read through the legacy reader (AC-11-48).
+ * impression), or as `want` / `eat`. Until the new card UI ships (issue 248) the old buttons follow the AC-11-48 table
+ * (owner answer 4, 2026-12-25): Nope -> Wouldn't order, Curious -> No impression, Want to try -> `want` (a Want to eat
+ * entry with no taste weight, AC-03-36), I'm eating this -> `eat` (Eat this, AC-03-16, AC-12-06). Every row written
+ * now carries a `version_id`. The stored `swipe_actions` rows are the record the taste model replays; apply writes no
+ * signal. Old rows written before the shared scale (null `version_id`) are read through the legacy reader (AC-11-48).
  *
  * Every read of a batch goes through `readOpenBatch` below, which re-checks the remaining cards against the user's
  * current rules and removes any that now break one (AC-03-24, issue #75; src/server/eligibility/recheck.ts).
@@ -75,17 +76,24 @@ export interface StoredAction {
 /** What a swipe_actions row holds: the shared scale (AC-03-31), or an old kind on rows written before it. */
 export type SwipeAnswerKind = SharedAnswer | SwipeActionKind;
 
-/** The old buttons on the shared scale (owner answer 4, 2026-12-25; see the module comment). */
-const SHARED_OF_OLD: Readonly<Record<SwipeActionKind, SharedAnswer>> = {
+/**
+ * What a swipe is stored as from now on (issue 266, round 2): a shared-scale answer, `want` (a Want to eat entry with
+ * no taste weight, AC-11-48, AC-03-36) or `eat` (Eat this from Swipe, AC-03-16, AC-12-06). A row written from now on
+ * carries a `version_id`, which is how the taste model tells it from an old row (AC-11-48).
+ */
+export type StoredSwipeKind = SharedAnswer | "want" | "eat";
+
+/** The old buttons before issue 248, by the AC-11-48 table (owner answer 4, 2026-12-25; see the module comment). */
+const STORED_OF_OLD: Readonly<Record<SwipeActionKind, StoredSwipeKind>> = {
   nope: "wouldnt_order",
   curious: "no_impression",
-  want: "would_order",
-  eat: "crave",
+  want: "want",
+  eat: "eat",
 };
 
-/** The shared-scale answer a swipe is stored as. */
-export function sharedAnswerOf(action: SwipeAnswerKind): SharedAnswer {
-  return isSharedAnswer(action) ? action : SHARED_OF_OLD[action];
+/** The kind a swipe is stored as. */
+export function storedKindOf(action: SwipeAnswerKind): StoredSwipeKind {
+  return isSharedAnswer(action) ? action : STORED_OF_OLD[action];
 }
 
 export interface SwipeHistory {
@@ -115,7 +123,7 @@ export interface SwipeStore {
   /** Null when the position already has a live action or the batch is applied. */
   insertAction(
     batchId: string,
-    action: { position: number; dishId: string; versionId: string; action: SharedAnswer; input: SwipeInput },
+    action: { position: number; dishId: string; versionId: string; action: StoredSwipeKind; input: SwipeInput },
   ): Promise<StoredAction | null>;
   /** False when the action is already undone or its batch is applied. */
   undoAction(actionId: string): Promise<boolean>;
@@ -310,17 +318,10 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     deps.profileStore(ctx.userId).loadUserData({ includeUndone: false }),
     ctx.store.history(),
   ]);
-  // The old profile snapshot (Picks Refreshed) learns from old-kind actions only (a batch opened before issue 266).
-  // Shared-scale answers are replayed by the taste model from swipe_actions itself and write no signal.
-  const oldKinds = open.actions.filter((a): a is StoredAction & { action: SwipeActionKind } => !isSharedAnswer(a.action));
-  const engineActions: SwipeAction[] = oldKinds.map((a) => ({
-    batchId: a.batchId,
-    position: a.position - 1,
-    dishId: a.dishId,
-    action: a.action,
-    createdAt: a.createdAt,
-    undoneAt: null,
-  }));
+  // Apply writes no signal (issue 266 round 2): the taste model replays the swipe_actions rows themselves (AC-12-08),
+  // and a row in a batch opened before issue 266 that wrote no signal is read by the AC-11-48 table on its own
+  // `undone_at` (rule b). The old profile snapshot is still stored, unchanged, for the readers that use it.
+  const engineActions: SwipeAction[] = [];
   const profile = profileInputFrom(userData, catalog);
   // profileInputFrom knows the flavours of stored signals only; the batch's new signals need their dishes' too.
   const flavours = new Map(profile.flavours);
@@ -363,8 +364,19 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     catalog.engineVersion,
   );
 
-  // Picks Refreshed (issue #82): the sheet's words, the My Taste badge (AC-03-19) and `picks_refreshed_shown`.
-  const sheet = picksRefreshOf(result.before, result.profile);
+  // Picks Refreshed (issue #82; AC-03-18 on the taste model, issue 266): the sheet's words, the My Taste badge
+  // (AC-03-19) and `picks_refreshed_shown`.
+  const [rows, eligibleDishes] = await Promise.all([
+    (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(ctx.userId),
+    getEligibleDishes(ctx.userId, "swipe", deps.eligibility),
+  ]);
+  const sheet = tasteRefreshOf({
+    rows,
+    batchId: open.batch.id,
+    appliedAt: (deps.now ?? (() => new Date()))().toISOString(),
+    snapshot: catalog,
+    isEligible: (versionId) => eligibleDishes.dishById.has(versionId),
+  });
   if (deps.setMyTasteBadge) {
     try {
       await deps.setMyTasteBadge(ctx.userId);
@@ -377,7 +389,8 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     deps,
     ctx.userId,
     "picks_refreshed_shown",
-    { batch_id: open.batch.id, n_changed_dims: sheet.changedDimensions.length, steady: sheet.steady },
+    // n_changed_dims keeps its name: it now counts the changed tags and anchors (the bands are retired, AC-03-18).
+    { batch_id: open.batch.id, n_changed_dims: sheet.changes, steady: sheet.steady },
     catalog.engineVersion,
   );
 
@@ -388,7 +401,8 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
       snapshotId,
       steady: sheet.steady,
       lines: sheet.lines,
-      band: sheet.band,
+      // The band row is retired with the bands (DESIGN 6.6 step 4, 2026-12-23).
+      band: null,
       changedDims: result.changedDims.map((c) => ({ dimension: c.dimension, direction: c.direction, shift: c.shift })),
     },
   };
@@ -513,7 +527,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
     throw new SwipeError("stale", `card ${input.position} is not the next card (${next})`);
   }
   const dishId = open.batch.dishIds[input.position - 1]!;
-  const action = sharedAnswerOf(input.action);
+  const action = storedKindOf(input.action);
   // A card is the version the stack showed, so the answer is filed under it (AC-12-02, issue 265 note 1).
   const stored = await ctx.store.insertAction(open.batch.id, {
     position: input.position,

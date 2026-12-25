@@ -13,7 +13,7 @@ import type { SwipeAnswerKind, SwipeCard, SwipeState } from "./swipe";
 
 /**
  * A stored answer as the current card UI shows it. The UI still has the old buttons until issue 248; a shared-scale answer
- * shows as the button that maps onto it (owner answer 4, issue 266; the inverse of sharedAnswerOf in ./swipe.ts).
+ * shows as the button that maps onto it (owner answer 4, issue 266; the inverse of storedKindOf in ./swipe.ts).
  */
 const BUTTON_OF_ANSWER: Readonly<Record<SwipeAnswerKind, SwipeDeckCard["action"]>> = {
   nope: "nope",

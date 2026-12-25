@@ -245,9 +245,19 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
 
   for (const f of rows.favourites) out.push({ at: f.created_at, event: { kind: "favourite", version_id: resolve(f.dish_id, null) } });
 
+  // Swipe `want` and `eat` rows written since issue 266 carry a version_id (old ones never do, AC-11-48): `want` is a
+  // Want to eat entry with no taste weight (AC-03-36), `eat` is Eat this from Swipe (AC-03-16, AC-12-06).
+  const swipeEats: SwipeActionRow[] = [];
   for (const r of rows.swipeActions) {
-    if (r.undone_at !== null || r.batch_completed_at === null || !isSharedAnswer(r.action)) continue;
-    shared(r.created_at, answerEvent(resolve(r.dish_id, r.version_id), r.action, r.reasons));
+    if (r.undone_at !== null || r.batch_completed_at === null) continue;
+    if (isSharedAnswer(r.action)) {
+      shared(r.created_at, answerEvent(resolve(r.dish_id, r.version_id), r.action, r.reasons));
+    } else if (r.version_id !== null && r.action === "want") {
+      shared(r.created_at, { kind: "saved", version_id: r.version_id });
+    } else if (r.version_id !== null && r.action === "eat") {
+      current.add(r.version_id);
+      swipeEats.push(r);
+    }
   }
   for (const r of rows.feedback) {
     if (r.undone_at !== null || r.answer === null || !isSharedAnswer(r.answer)) continue;
@@ -265,10 +275,20 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
     else shared(l.created_at, { kind: "answer", version_id: v, answer: "wouldnt_order", chips: [{ kind: "dont_show_again" }] });
   }
   const mealDishes = new Set<string>();
+  const mealsOf = new Map<string, number>();
   for (const m of rows.meals) {
+    mealsOf.set(m.dish_id, (mealsOf.get(m.dish_id) ?? 0) + 1);
     if (m.undone_at !== null) continue;
     mealDishes.add(resolve(m.dish_id, null));
     out.push({ at: m.eaten_at, event: { kind: "eat_this", version_id: resolve(m.dish_id, null) } });
+  }
+  // An `eat` swipe counts once with its meal log. When the dish's meals were all undone (the Eat this toast's Undo,
+  // PRD rule 4), the swipe no longer counts as Eat this either; with no meal row at all, the swipe row stands.
+  for (const r of swipeEats) {
+    const v = r.version_id!;
+    if (mealDishes.has(v) || mealDishes.has(resolve(r.dish_id, null))) continue;
+    if ((mealsOf.get(r.dish_id) ?? 0) > 0) continue;
+    out.push({ at: r.created_at, event: { kind: "eat_this", version_id: v } });
   }
 
   // Rows from before the shared scale, through the one AC-11-48 reader; a shared-scale record of the same version

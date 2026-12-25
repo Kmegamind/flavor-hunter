@@ -212,12 +212,60 @@ interface RankRequest {
 }
 
 /**
+ * AC-02-04 on a same-day refresh: the board built without the last refresh's dishes (`fresh`), topped up from the
+ * board built with them (`all`) only where fresh dishes cannot fill a place. Every fresh dish stays; repeats keep
+ * their segment and fill each segment up to its size on the full board first. When the fresh board loses the
+ * guaranteed Taste of home pick (PRD rule 6), the full board's home pick comes back first and, if the board is then
+ * over six, the last fresh pick of that segment makes room for it. Concepts never repeat; families stay distinct
+ * where the dishes allow it (AC-12-23).
+ */
+function withRepeats(fresh: TodaySlots, all: TodaySlots, rows: ReadonlyMap<string, { concept_id: string; family: string }>): TodaySlots {
+  const freshSize = fresh.cook.length + fresh.eat.length;
+  const lostHome = all.home.status === "guaranteed" && fresh.home.status !== "guaranteed";
+  if (freshSize >= TODAY_PICKS && !lostHome) return fresh;
+
+  const board: Record<TodaySlotPick["segment"], TodaySlotPick[]> = { cook: [...fresh.cook], eat: [...fresh.eat] };
+  const allPicks = [...all.cook, ...all.eat];
+  const homePick = lostHome ? allPicks.find((p) => p.is_home_pick) : undefined;
+  if (homePick) {
+    if (board.cook.length + board.eat.length >= TODAY_PICKS) {
+      const seg = board[homePick.segment].length > 0 ? homePick.segment : homePick.segment === "cook" ? "eat" : "cook";
+      board[seg].pop();
+    }
+    board[homePick.segment].unshift(homePick);
+  }
+  const chosen = () => [...board.cook, ...board.eat];
+  const total = () => board.cook.length + board.eat.length;
+  const fits = (p: TodaySlotPick, distinctFamily: boolean): boolean => {
+    const row = rows.get(p.version_id);
+    return chosen().every((c) => {
+      if (c.version_id === p.version_id) return false;
+      const other = rows.get(c.version_id);
+      if (!row || !other) return true;
+      return other.concept_id !== row.concept_id && (!distinctFamily || other.family !== row.family);
+    });
+  };
+  const target = { cook: all.cook.length, eat: all.eat.length };
+  for (const distinctFamily of [true, false]) {
+    // First up to each segment's size on the full board, then anywhere.
+    for (const capped of [true, false]) {
+      for (const p of allPicks) {
+        if (total() >= TODAY_PICKS) break;
+        if (capped && board[p.segment].length >= target[p.segment]) continue;
+        if (fits(p, distinctFamily)) board[p.segment].push(p);
+      }
+    }
+  }
+  return { cook: board.cook, eat: board.eat, home: homePick ? all.home : fresh.home };
+}
+
+/**
  * Today's six picks on the taste model (issue 266; 12 AC-12-12 to AC-12-18, AC-12-27): buildToday on the profile
  * replayed from the user's rows (AC-12-08), over the whole catalog (twins of excluded dishes, AC-12-05), with the
  * shared eligibility verdict (07) as the only dietary floor: a pick must be a dish getEligibleDishes handed out.
  *
  * AC-02-04: dishes shown in the last refresh of the same day are left out, unless that leaves fewer than six picks or
- * loses the Taste of home pick (PRD rule 6); then the board is built without leaving them out.
+ * loses the Taste of home pick (PRD rule 6); then the fresh dishes stay and repeats fill the rest (`withRepeats`).
  */
 async function rankWithTasteModel(
   req: RankRequest,
@@ -243,8 +291,8 @@ async function rankWithTasteModel(
     });
   const all = build(new Set());
   const fresh = req.previousPicks.length > 0 ? build(new Set(req.previousPicks)) : all;
+  const slots = fresh === all ? all : withRepeats(fresh, all, engine.rows);
   const size = (s: TodaySlots) => s.cook.length + s.eat.length;
-  const slots = size(fresh) >= TODAY_PICKS && !(all.home.status === "guaranteed" && fresh.home.status !== "guaranteed") ? fresh : all;
 
   const pick = (p: TodaySlotPick): TodayPick => {
     const entry = eligible.dishById.get(p.version_id);
