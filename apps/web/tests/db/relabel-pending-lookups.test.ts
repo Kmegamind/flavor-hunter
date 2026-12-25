@@ -2,8 +2,8 @@
  * Issue #258 (AC-11-49 [safety]; review-correctness finding 5, review-safety finding 2): a `relabel_pending` dish is
  * in public.dishes (readable by every signed-in user) but not reviewed. Server code that looks a dish up by an id the
  * client sends, or by an id stored in the user's own rows, treats it as not found: no 500, no dish name in the reply,
- * nothing written. Covered: favourites (add, cards, onboarding save), the taste ledger lists, Eat this and the
- * Passport place lookup, Recently eaten names and the feedback answer.
+ * nothing written. Covered: favourites (add, cards, onboarding save), the taste ledger lists, Eat this, the
+ * Passport place lookup and the Passport view (view-deps.ts), Recently eaten names and the feedback answer.
  *
  * Seeds two catalog rows as the table owner (ids starting with FHTEST-RLP-): one `catalog` dish with every rule
  * compatible (the guard that a real dish is still found) and one `relabel_pending` dish with every rule unknown, plus
@@ -33,7 +33,9 @@ import {
 import { loadLedgerCounts, loadLedgerList } from "../../src/server/ledger/ledger";
 import { supabaseLedgerDeps } from "../../src/server/ledger/supabase-deps";
 import { eatThis } from "../../src/server/passport/eat-this";
+import { loadPassport } from "../../src/server/passport/passport-view";
 import { supabaseEatThisDeps } from "../../src/server/passport/supabase-deps";
+import { supabasePassportViewDeps } from "../../src/server/passport/view-deps";
 import { OnboardingInputError, saveFavourites } from "../../src/server/repos/onboarding";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
@@ -43,10 +45,19 @@ const CATALOG = `${PREFIX}CAT/ref`;
 const PENDING = `${PREFIX}NEW/ref`;
 const CATALOG_NAME = "Relabel lookup catalog dish";
 const PENDING_NAME = "Relabel lookup pending dish";
+const CATALOG_REGION = "Relabel lookup catalog region";
+const PENDING_REGION = "Relabel lookup pending region";
 const VERSION = "fh-relabel-lookups-test-v1";
 const USER_TABLES = ["user_favourites", "user_signals", "feedback", "meal_logs", "app_events"];
 
-async function seedDish(db: pg.ClientBase, id: string, source: string, name: string, status: string): Promise<void> {
+async function seedDish(
+  db: pg.ClientBase,
+  id: string,
+  source: string,
+  name: string,
+  region: string,
+  status: string,
+): Promise<void> {
   // No heat: user A has no heat setting, and a hot dish would be excluded for that reason alone.
   const flavour = FLAVOUR_DIMENSIONS.map((dim) => (dim === "chili_heat" ? 0 : 0.5));
   await db.query(
@@ -57,11 +68,11 @@ async function seedDish(db: pg.ClientBase, id: string, source: string, name: str
         numbing_is_optional, numbing_ingredients, numbing_level_source, numbing_level_version, make_time_min,
         make_time_min_source, home_make_difficulty, home_make_difficulty_source, eat_out_us, eat_out_us_source,
         native_name_candidates)
-     values ($1, $1, $2, 'flavor_hunter_catalog', 'test', $3, null, lower($3), 'Test', null, null, 'main', 'main',
-             false, true, 'llm_draft', 'test', ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 5}`).join(", ")},
+     values ($1, $1, $2, 'flavor_hunter_catalog', 'test', $3, null, lower($3), $5, null, null, 'main', 'main',
+             false, true, 'llm_draft', 'test', ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 6}`).join(", ")},
              'Composition not reviewed yet: ask about every allergen.', $4::jsonb, 0, false, array[]::text[],
              'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null, 'unlabelled', '[]'::jsonb)`,
-    [id, source, name, JSON.stringify({ base: [], body: [{ ingredient: "rice", prominence: 0.9, drives: [] }], accent: [] }), ...flavour],
+    [id, source, name, JSON.stringify({ base: [], body: [{ ingredient: "rice", prominence: 0.9, drives: [] }], accent: [] }), region, ...flavour],
   );
   for (const rule of DIETARY_RULES) {
     await db.query(
@@ -126,8 +137,8 @@ describe("relabel_pending dishes in by-id lookups (AC-11-49)", () => {
         VERSION,
         JSON.stringify({ ...DEFAULT_ENGINE_CONFIG, version: VERSION }),
       ]);
-      await seedDish(db, CATALOG, "catalog", CATALOG_NAME, "compatible");
-      await seedDish(db, PENDING, "relabel_pending", PENDING_NAME, "unknown");
+      await seedDish(db, CATALOG, "catalog", CATALOG_NAME, CATALOG_REGION, "compatible");
+      await seedDish(db, PENDING, "relabel_pending", PENDING_NAME, PENDING_REGION, "unknown");
       clientA = await signedInClient("A");
       await db.query(`delete from public.user_rules where user_id = $1`, [A]);
     }, 60_000);
@@ -229,6 +240,22 @@ describe("relabel_pending dishes in by-id lookups (AC-11-49)", () => {
       const deps = supabaseEatThisDeps(clientA, eligibilityFor(clientA));
       const places = await deps.dishPlaces([CATALOG, PENDING]);
       expect([...places.keys()]).toEqual([CATALOG]);
+    });
+
+    it("the Passport view never shows a crafted meal log of a pending dish: no stamp, no name, no place", async () => {
+      await meal(PENDING);
+      await meal(CATALOG);
+      const deps = { ...supabasePassportViewDeps(clientA), eligibility: eligibilityFor(clientA) };
+      const names = await deps.dishNames([CATALOG, PENDING]);
+      expect([...names.keys()]).toEqual([CATALOG]);
+
+      const view = await loadPassport(deps, A);
+      const stampIds = [...view.recent, ...view.groups.flatMap((g) => g.stamps)].map((s) => s.dishId);
+      expect(stampIds).not.toContain(PENDING);
+      expect(stampIds).toContain(CATALOG); // guard: the catalog meal is still stamped
+      const text = JSON.stringify(view);
+      expect(text).not.toContain(PENDING_NAME);
+      expect(text).not.toContain(PENDING_REGION);
     });
 
     // ------------------------------------------------------------------ Recently eaten and feedback

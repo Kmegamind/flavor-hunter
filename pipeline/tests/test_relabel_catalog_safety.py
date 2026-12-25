@@ -543,7 +543,8 @@ def test_numbing_level_is_unchanged_by_the_load(before_after):
 
 @pytest.fixture(scope="module")
 def without_t10(tmp_path_factory):
-    """A second throwaway database: the fixture catalog plus a delivery without T-10/ref (dishes and sources)."""
+    """A second throwaway database: the fixture catalog plus a delivery without T-10/ref (dishes and sources), in
+    which T-1/ref (catalog variant label `anko`) is delivered with an empty variant label."""
     from flavor_pipeline.database import with_dbname
 
     rl = _relabel()
@@ -565,12 +566,21 @@ def without_t10(tmp_path_factory):
     def drop_t10(header, rows):
         return header, [r for r in rows if r["dish_id"] != "T-10/ref"]
 
+    def drop_t10_blank_t1_label(header, rows):
+        # T-1/ref has variant label `anko` in the catalog; this delivery leaves it empty (owner default pending,
+        # test_an_empty_delivered_variant_label_keeps_the_catalog_label)
+        header, rows = drop_t10(header, rows)
+        for r in rows:
+            if r["dish_id"] == "T-1/ref":
+                r["variant_label"] = ""
+        return header, rows
+
     try:
         url = with_dbname(admin, name)
         migrate(url)
         load(url, STAGING_FIXTURES)
         rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel_not10"),
-                                                    edit_dishes=drop_t10, edit_sources=drop_t10))
+                                                    edit_dishes=drop_t10_blank_t1_label, edit_sources=drop_t10))
         assert run_dbt(["build"], url) == 0, "dbt build failed after a relabel load without T-10/ref"
         pub.publish(url, gates_exit_code=0)
         yield url
@@ -734,3 +744,19 @@ def test_a_catalog_dish_the_relabel_does_not_deliver_has_no_version_note(without
         catalog = c.execute("select nullif(variant_label, '') from raw.catalog_dishes "
                             "where dish_id = 'T-10/ref'").fetchone()[0]
     assert got["T-10/ref"][0] == catalog
+
+
+def test_an_empty_delivered_variant_label_keeps_the_catalog_label(without_t10):
+    """AC-11-44, OWNER DEFAULT PENDING 2026-12-24 (coordinator default, flip this test if the owner decides
+    otherwise): an empty relabelled variant_label never erases a catalog label. T-1/ref is `anko` in the catalog and
+    empty in this delivery: public.dishes keeps `anko`. A non-empty relabelled label still wins: T-7/ref (no catalog
+    label) shows the delivered `classic`."""
+    url = without_t10
+    with psycopg.connect(url) as c:
+        got = {r[0]: (r[1],) for r in c.execute("select dish_id, variant_label from public.dishes").fetchall()}
+        catalog_t1 = c.execute("select variant_label from raw.catalog_dishes where dish_id = 'T-1/ref'").fetchone()[0]
+        delivered_t1 = c.execute("select coalesce(variant_label, '') from raw.relabel_dishes "
+                                 "where dish_id = 'T-1/ref'").fetchone()[0]
+    assert (catalog_t1, delivered_t1) == ("anko", ""), "fixture: T-1/ref must be labelled in the catalog only"
+    assert got["T-1/ref"][0] == "anko", f"the empty delivered label erased the catalog one: {got['T-1/ref'][0]!r}"
+    assert got["T-7/ref"][0] == "classic"
