@@ -115,6 +115,31 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     expect(screen.getByRole("button", { name: "Too sweet" }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("a pressed chip shows a hidden checkmark before its label; an unselected chip shows none (DESIGN 5.6, a11y)", async () => {
+    setup();
+    await click("Wouldn't order");
+    await click("Too spicy");
+    const group = screen.getByRole("group", { name: "What didn't work?" });
+    const pressed = group.querySelectorAll('button[aria-pressed="true"]');
+    expect(pressed).toHaveLength(1);
+    const chip = pressed[0] as HTMLButtonElement;
+    const mark = chip.querySelector('svg[aria-hidden="true"]');
+    expect(mark, "checkmark on the pressed chip").not.toBeNull();
+    // The checkmark comes before the label text.
+    const label = [...chip.childNodes].find((n) => n.textContent?.includes("Too spicy"));
+    expect(label).toBeTruthy();
+    expect(mark!.compareDocumentPosition(label!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The accessible name stays the label alone.
+    expect(screen.getByRole("button", { name: "Too spicy" })).toBe(chip);
+
+    for (const off of group.querySelectorAll('button[aria-pressed="false"]')) {
+      expect(off.querySelector("svg"), off.textContent ?? "").toBeNull();
+    }
+    // Unpressing removes the checkmark.
+    await click("Too spicy");
+    expect(screen.getByRole("button", { name: "Too spicy" }).querySelector("svg")).toBeNull();
+  });
+
   it("Done with zero chips stores wouldnt_order with no reasons (AC-04-07, AC-04-08)", async () => {
     const { api, onAnswered } = setup();
     await click("Wouldn't order");
