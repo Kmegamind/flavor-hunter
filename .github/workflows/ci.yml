@@ -143,7 +143,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # runs on main take 12-13 min; 15 cancelled a PR run during the catalog eligibility step
+    timeout-minutes: 45 # #258 added ~10 min of relabel database tests (pytest alone took 24 min on PR #276); 25 cancelled that run
     services:
       postgres:
         # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
