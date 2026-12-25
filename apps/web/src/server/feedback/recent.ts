@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { FeedbackRating } from "./answer";
+import type { FeedbackAnswerKind } from "./answer";
 import { json, readBody, UUID } from "./http";
 
 /**
@@ -28,14 +28,24 @@ export interface StoredMeal {
   readonly undone: boolean;
 }
 
+/** The live answer of one meal. */
+export interface RecentAnswer {
+  readonly answer: FeedbackAnswerKind | null;
+  readonly feedbackId: string;
+}
+
 /** One row of Recently eaten. */
 export interface RecentMeal {
   readonly mealLogId: string;
   readonly dishId: string;
   readonly dishName: string;
   readonly eatenAt: string;
-  /** The live answer, or null when the meal has none (the row then shows "How was it?"). */
-  readonly answer: { readonly rating: FeedbackRating; readonly feedbackId: string } | null;
+  /**
+   * The live answer on the shared scale, or null when the meal has none (the row then shows "How was it?"). Old rows
+   * are read as mapped on the server (AC-11-48); an old "It was fine" has no answer on the shared scale, so its
+   * `answer` is null and the row shows neither a label nor the button.
+   */
+  readonly answer: RecentAnswer | null;
 }
 
 export interface RecentlyEatenStore {
@@ -45,7 +55,7 @@ export interface RecentlyEatenStore {
   answers(
     userId: string,
     mealLogIds: readonly string[],
-  ): Promise<ReadonlyMap<string, { rating: FeedbackRating; feedbackId: string }>>;
+  ): Promise<ReadonlyMap<string, RecentAnswer>>;
   /** Catalog names of these dishes; ids no longer in the catalog are left out. */
   dishNames(dishIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
 }

@@ -3,30 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button, useToast } from "../../../ui";
-import type { FeedbackApi, FeedbackRating, FeedbackReason } from "../api";
+import type { FeedbackAnswerKind, FeedbackApi, FeedbackReason } from "../api";
 
 /**
- * The answers inside the "How was it?" sheet (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09,
- * AC-04-14; DESIGN 6.7). Three full-width Bordered buttons of equal weight; Not for me opens the optional "What didn't
- * work?" chips in the same sheet, with a Prominent Done that is always enabled. Each saved answer closes the sheet
- * (`onAnswered`) and shows a toast with Undo (needs a `ToastProvider` above): "Added to Loved.", "Noted." (It was
- * fine changes no list, AC-04-06; the toast gives its signal the one-tap Undo of PRD rule 4) or "Got it. We'll show
- * fewer dishes like this.". A successful Undo calls `onUndone`. Nothing on screen is a score, number or percentage
- * (AC-04-14).
+ * The answers inside the "How was it?" sheet on the shared scale (issues #86 and 252; docs/features/04-feedback.md
+ * AC-04-01, AC-04-07 to AC-04-09, AC-04-14, AC-04-16; DESIGN 6.7). Three full-width Bordered buttons of equal weight:
+ * Crave, Would order, Wouldn't order. Wouldn't order opens the optional "What didn't work?" toggle chips in the same
+ * sheet, with a Prominent Done that is always enabled. Owner decision 2026-12-25: "Has something I don't eat" and "Not
+ * the version I know" are left out until the shared ingredient and version pickers exist (AC-12-05, AC-02-36); without
+ * a pick they would record nothing. The server still accepts all five shared chips. Each saved answer closes the
+ * sheet (`onAnswered`) and shows a toast with Undo (needs a `ToastProvider` above): "Added to Liked." for Crave and
+ * Would order, "Got it. We'll show fewer dishes like this." for Wouldn't order. A successful Undo calls `onUndone`.
+ * Nothing on screen is a score, number or percentage (AC-04-14).
  */
 
 const REASONS: readonly { readonly reason: FeedbackReason; readonly label: string }[] = [
   { reason: "too_spicy", label: "Too spicy" },
-  { reason: "too_mild", label: "Too mild" },
-  { reason: "too_heavy", label: "Too heavy" },
-  { reason: "too_sour", label: "Too sour" },
-  { reason: "not_my_thing", label: "Not my thing" },
+  { reason: "too_sweet", label: "Too sweet" },
+  { reason: "dont_show", label: "Don't show again" },
 ];
 
-const TOAST: Readonly<Record<FeedbackRating, string>> = {
-  loved: "Added to Loved.",
-  fine: "Noted.",
-  not_for_me: "Got it. We'll show fewer dishes like this.",
+const TOAST: Readonly<Record<FeedbackAnswerKind, string>> = {
+  crave: "Added to Liked.",
+  would_order: "Added to Liked.",
+  wouldnt_order: "Got it. We'll show fewer dishes like this.",
 };
 
 export function FeedbackAnswers({
@@ -37,7 +37,7 @@ export function FeedbackAnswers({
 }: {
   mealLogId: string;
   api: Pick<FeedbackApi, "answer" | "undo">;
-  onAnswered: (answer: { rating: FeedbackRating; feedbackId: string }) => void;
+  onAnswered: (answer: { answer: FeedbackAnswerKind; feedbackId: string }) => void;
   onUndone?: () => void;
 }) {
   const toast = useToast();
@@ -52,16 +52,16 @@ export function FeedbackAnswers({
     if (askingWhy) reasonsBox.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }, [askingWhy]);
 
-  async function save(rating: FeedbackRating, chosen: readonly FeedbackReason[]) {
+  async function save(answer: FeedbackAnswerKind, chosen: readonly FeedbackReason[]) {
     if (busy) return;
     setBusy(true);
     setFailed(false);
     try {
       const ordered = REASONS.map((r) => r.reason).filter((r) => chosen.includes(r));
-      const { feedbackId } = await api.answer(mealLogId, rating, ordered);
-      onAnswered({ rating, feedbackId });
+      const { feedbackId } = await api.answer(mealLogId, answer, ordered);
+      onAnswered({ answer, feedbackId });
       toast.show({
-        message: TOAST[rating],
+        message: TOAST[answer],
         onUndo: () => {
           api
             .undo(feedbackId)
@@ -82,11 +82,11 @@ export function FeedbackAnswers({
   return (
     <div className="flex flex-col gap-3">
       <p className="-mt-3 mb-1 text-subheadline text-label-secondary">It helps us pick better next time.</p>
-      <Button variant="bordered" block disabled={busy} onClick={() => save("loved", [])}>
-        Loved it
+      <Button variant="bordered" block disabled={busy} onClick={() => save("crave", [])}>
+        Crave
       </Button>
-      <Button variant="bordered" block disabled={busy} onClick={() => save("fine", [])}>
-        It was fine
+      <Button variant="bordered" block disabled={busy} onClick={() => save("would_order", [])}>
+        Would order
       </Button>
       <Button
         variant="bordered"
@@ -96,7 +96,7 @@ export function FeedbackAnswers({
         className="text-destructive!"
         onClick={() => setAskingWhy(true)}
       >
-        Not for me
+        Wouldn&apos;t order
       </Button>
       {askingWhy && (
         <div ref={reasonsBox} className="mt-3 flex flex-col gap-3">
@@ -114,7 +114,7 @@ export function FeedbackAnswers({
               </Button>
             ))}
           </div>
-          <Button variant="prominent" block onClick={() => save("not_for_me", reasons)}>
+          <Button variant="prominent" block onClick={() => save("wouldnt_order", reasons)}>
             Done
           </Button>
         </div>
