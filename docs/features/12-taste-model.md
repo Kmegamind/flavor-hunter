@@ -171,6 +171,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | TAG_EXAMPLES_MIN / TAG_EXAMPLES_MAX | 2 / 3 | Fewest and most example dishes a shown tag lists (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_WOK_HEI_ROASTED_MIN | 0.4 | Least roasted / smoky source strength for the "Wok hei" tag (Appendix A, tag 29) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_SOURCE_MIN / TAG_SOURCE_SPAN_MIN | 0.5 / 2 | Flavour-source tag: least source strength, and fewest patterns or carriers its dishes span (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
+| COOK_TIME_LIMIT_PECKISH_MIN / COOK_TIME_LIMIT_HUNGRY_MIN / COOK_TIME_LIMIT_STARVING_MIN | 15 / 45 / 25 | Cook at home time limit in minutes at each hunger level: Peckish, Hungry, Starving (02 AC-02-06, AC-02-40) | 02 AC-02-06 (moved into this table 2026-12-25, no change in value) |
 
 Provisional values come from one tester (the owner) in the 2026-12-23 dry run. The owner's approval stands; the label
 records where the numbers came from.
