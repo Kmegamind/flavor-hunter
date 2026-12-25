@@ -50,6 +50,8 @@ const MAX_OFFSET_MIN = 14 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Six picks on Today (AC-02-04, AC-12-16). */
 const TODAY_PICKS = 6;
+/** At most 3 Cook at home picks (AC-02-04, AC-12-17). */
+const COOK_MAX = 3;
 
 export interface TodayPicksRequest {
   readonly hunger: Hunger;
@@ -233,6 +235,8 @@ function withRepeats(fresh: TodaySlots, all: TodaySlots, rows: ReadonlyMap<strin
       board[seg].pop();
     }
     board[homePick.segment].unshift(homePick);
+    // Never more than COOK_MAX Cook at home picks: the last one moves to Eat out, which has no time limit.
+    if (board.cook.length > COOK_MAX) board.eat.unshift({ ...board.cook.pop()!, segment: "eat" });
   }
   const chosen = () => [...board.cook, ...board.eat];
   const total = () => board.cook.length + board.eat.length;
@@ -245,14 +249,17 @@ function withRepeats(fresh: TodaySlots, all: TodaySlots, rows: ReadonlyMap<strin
       return other.concept_id !== row.concept_id && (!distinctFamily || other.family !== row.family);
     });
   };
-  const target = { cook: all.cook.length, eat: all.eat.length };
+  const target = { cook: Math.min(all.cook.length, COOK_MAX), eat: all.eat.length };
   for (const distinctFamily of [true, false]) {
-    // First up to each segment's size on the full board, then anywhere.
+    // First up to each segment's size on the full board, then anywhere. Cook at home never holds more than COOK_MAX
+    // in any pass (AC-02-04, AC-12-17): a cookable repeat past it goes to Eat out, which needs no time limit.
     for (const capped of [true, false]) {
       for (const p of allPicks) {
         if (total() >= TODAY_PICKS) break;
         if (capped && board[p.segment].length >= target[p.segment]) continue;
-        if (fits(p, distinctFamily)) board[p.segment].push(p);
+        if (!fits(p, distinctFamily)) continue;
+        if (p.segment === "cook" && board.cook.length >= COOK_MAX) board.eat.push({ ...p, segment: "eat" });
+        else board[p.segment].push(p);
       }
     }
   }

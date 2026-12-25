@@ -259,17 +259,24 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
       swipeEats.push(r);
     }
   }
+  // One "How was it?" answer counts once (AC-12-07, AC-12-08, AC-11-48 rule b; owner answer 2026-12-25): issue 252
+  // writes the feedback row, its signals (listed in `signal_ids`: the answer's kind plus one per chip) and the list
+  // move (source `feedback`, created at the row's `answered_at`). The feedback row is the one answer, with its chips as
+  // attributes; its signals and its list move add no event of their own.
+  const answerSignalIds = new Set(rows.feedback.flatMap((r) => r.signal_ids));
+  const answerMoves = new Set(rows.feedback.map((r) => `${resolve(r.dish_id, r.version_id)}|${Date.parse(r.answered_at)}`));
   for (const r of rows.feedback) {
     if (r.undone_at !== null || r.answer === null || !isSharedAnswer(r.answer)) continue;
     shared(r.answered_at, answerEvent(resolve(r.dish_id, r.version_id), r.answer, r.reasons));
   }
   for (const s of rows.signals) {
-    if (s.undone_at !== null || !SIGNAL_ANSWERS.has(s.kind)) continue;
+    if (s.undone_at !== null || !SIGNAL_ANSWERS.has(s.kind) || answerSignalIds.has(s.id)) continue;
     shared(s.created_at, answerEvent(resolve(s.dish_id, s.version_id), s.kind as SharedAnswer, s.chip ? [s.chip] : []));
   }
   for (const l of rows.lists) {
     if (l.removed_at !== null) continue;
     const v = resolve(l.dish_id, l.version_id);
+    if (l.source === "feedback" && answerMoves.has(`${v}|${Date.parse(l.created_at)}`)) continue;
     if (l.list === "liked") shared(l.created_at, { kind: "list_move", version_id: v, to: l.crave ? "crave" : "would_order" });
     else if (l.list === "want_to_eat") shared(l.created_at, { kind: "saved", version_id: v });
     else shared(l.created_at, { kind: "answer", version_id: v, answer: "wouldnt_order", chips: [{ kind: "dont_show_again" }] });
@@ -297,6 +304,11 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   for (const r of rows.swipeActions) at.set(`swipe_actions:${r.id}`, r.created_at);
   for (const r of rows.feedback) at.set(`feedback:${r.id}`, r.answered_at);
   for (const s of rows.signals) at.set(`user_signals:${s.id}`, s.created_at);
+  const nopeRefs = new Set([
+    ...rows.swipeActions.filter((r) => r.action === "nope").map((r) => `swipe_actions:${r.id}`),
+    ...rows.signals.filter((s) => s.kind === "negative" && s.source === "swipe").map((s) => `user_signals:${s.id}`),
+  ]);
+  const isOldNope = (ref: { readonly table: string; readonly id: string }): boolean => nopeRefs.has(`${ref.table}:${ref.id}`);
   const readings = readLegacyAnswers({
     swipeActions: rows.swipeActions,
     feedback: rows.feedback,
@@ -309,7 +321,10 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
       const t = at.get(`${ref.table}:${ref.id}`) ?? "";
       return t > latest ? t : latest;
     }, "");
-    if (r.answer !== null) out.push({ at: when, event: answerEvent(r.versionId, r.answer, r.chips) });
+    // An old Swipe Nope is Wouldn't order + Don't show again (the issue 247 mapping, owner answer 2026-12-25): the dish
+    // and its twins are excluded, as getUserRules lists it under Not for me. Only while the reading stands (rule b).
+    const chips = r.answer === "wouldnt_order" && r.from.some(isOldNope) && !r.chips.includes("dont_show") ? [...r.chips, "dont_show" as const] : r.chips;
+    if (r.answer !== null) out.push({ at: when, event: answerEvent(r.versionId, r.answer, chips) });
     if (r.list === "want_to_eat") out.push({ at: when, event: { kind: "saved", version_id: r.versionId } });
     if (r.eatThis && !mealDishes.has(r.versionId)) out.push({ at: when, event: { kind: "eat_this", version_id: r.versionId } });
   }

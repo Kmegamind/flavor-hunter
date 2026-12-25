@@ -277,10 +277,11 @@ export async function saveHeat(client: SupabaseClient, userId: string, setting: 
  * strictest heat and numbing (fails closed).
  *
  * Not for me (issue 266; AC-11-48, AC-05-30, AC-07-13): a live row of the Not for me list (`user_dish_lists`, Don't
- * show again) and an old Today card "Not for me" (a live `negative` signal with source `card`). An old Swipe Nope and
- * an old "Not for me" feedback answer (`negative` signals with source `swipe` or `feedback`) read as Wouldn't order:
- * they down-rank the dish in the taste model and never hide it. This only reads: nothing here writes any dietary or
- * list table.
+ * show again), an old Today card "Not for me" (a live `negative` signal with source `card`) and an old Swipe Nope (a
+ * live `negative` signal with source `swipe`: Wouldn't order + Don't show again, the issue 247 mapping, owner answer
+ * 2026-12-25). Undoing the signal brings the dish back. An old "Not for me" feedback answer (`negative`, source
+ * `feedback`) reads as Wouldn't order: it down-ranks the dish in the taste model and never hides it. This only reads:
+ * nothing here writes any dietary or list table.
  */
 export async function getUserRules(client: SupabaseClient, userId: string): Promise<UserRules> {
   const [dietary, heat, skipTerms, negatives, listed] = await Promise.all([
@@ -296,7 +297,9 @@ export async function getUserRules(client: SupabaseClient, userId: string): Prom
     heat: level,
     numbing,
     skipTerms,
-    notForMe: [...new Set([...negatives.filter((s) => s.source === "card").map((s) => s.dishId), ...listed])],
+    notForMe: [
+      ...new Set([...negatives.filter((s) => s.source === "card" || s.source === "swipe").map((s) => s.dishId), ...listed]),
+    ],
   };
 }
 
