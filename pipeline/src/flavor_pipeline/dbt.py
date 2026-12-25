@@ -12,6 +12,13 @@ from flavor_pipeline.database import dbt_env
 DBT_DIR = PIPELINE_DIR / "dbt"
 
 
+def target_dir() -> Path:
+    """Where dbt writes manifest.json and run_results.json: DBT_TARGET_PATH when set (each parallel pytest worker
+    sets its own, so runs never overwrite each other), otherwise the project's target/."""
+    override = os.environ.get("DBT_TARGET_PATH")
+    return Path(override) if override else Path(DBT_DIR) / "target"
+
+
 def dbt_command(args: Sequence[str]) -> list[str]:
     """`dbt <args> --project-dir pipeline/dbt --profiles-dir pipeline/dbt`, using the dbt of this venv."""
     exe = Path(sys.executable).parent / "dbt"
