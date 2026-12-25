@@ -66,11 +66,13 @@ interface MemBatch {
  * One user's swipe_batches and swipe_actions in memory, with the table rules (one open batch, one live action per
  * position, an applied batch is never changed). Seeded history rows become applied batches of one card each.
  */
-function memoryStore(seed: readonly SwipeActionRow[]) {
+function memoryStore(seed: readonly SwipeActionRow[], nowMs: () => number) {
   const batches: MemBatch[] = [];
   const actions: MemAction[] = [];
-  let clock = Date.parse("2026-12-24T09:00:00.000Z");
-  const tick = () => new Date((clock += 1000)).toISOString();
+  // Rows are stamped at the test's clock (round 3: a fixed 2026-12-24 stamp put answers after T0, so "T0 + 120 days"
+  // was still inside the No impression cooldown), one second apart so their order stays strict.
+  let last = 0;
+  const tick = () => new Date((last = Math.max(last + 1000, nowMs()))).toISOString();
   let n = 0;
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   for (const r of seed) {
@@ -207,9 +209,9 @@ interface Setup {
 
 function setup(s: Setup) {
   const catalog = snapshotFromRows(s.dishes);
-  const mem = memoryStore(s.swipes ?? []);
-  const events: AppEventRow[] = [];
   const clock = { now: s.now ?? addDays(T0, 1) };
+  const mem = memoryStore(s.swipes ?? [], () => Date.parse(clock.now));
+  const events: AppEventRow[] = [];
   const tasteRows = async (userId: string): Promise<TasteRows> => {
     if (userId !== USER) throw new Error("tasteRows read for another user");
     return { ...NO_ROWS, ...s.taste, swipeActions: mem.rows() };
@@ -492,12 +494,15 @@ describe("the old Swipe buttons before #248 follow the AC-11-48 table (owner ans
     expect(await after(s, 2 * K.NO_IMPRESSION_COOLDOWN_DAYS)).toEqual({ kind: "out_of_cards" });
   });
 
-  // The return after the cooldown is covered above ("No impression comes back after its cooldown"); five No
-  // impressions in a row also switch on staple mode (AC-12-10 step 7), which this fixture has no staples for.
-  it("Curious is No impression: stored as no_impression, and it does not unlock gated dishes (AC-03-32, AC-03-03)", async () => {
+  // Five No impressions in a row also switch on staple mode (AC-12-10 step 7); this fixture has no staple, so the
+  // stack falls back to a normal batch (owner decision 2026-12-25) and the dishes return after the cooldown.
+  it("Curious is No impression: stored as no_impression, no unlock, back after its cooldown (AC-03-32, AC-03-03)", async () => {
     const s = await answerAll("curious");
     expect(s.stored.map((r) => r.action)).toEqual(Array(K.SWIPE_BATCH_SIZE).fill("no_impression"));
     expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
+    const back = await after(s, K.NO_IMPRESSION_COOLDOWN_DAYS + 1);
+    expect(cardsOf(back).length).toBeGreaterThan(0);
+    expect(cardsOf(back).every((id) => ids(ungated).includes(id))).toBe(true);
   });
 
   it("Nope is Wouldn't order: answered, no unlock, never back in Swipe (AC-03-31)", async () => {
@@ -505,6 +510,65 @@ describe("the old Swipe buttons before #248 follow the AC-11-48 table (owner ans
     expect(s.stored.map((r) => r.action)).toEqual(Array(K.SWIPE_BATCH_SIZE).fill("wouldnt_order"));
     expect(await after(s, 0)).toEqual({ kind: "out_of_cards" });
     expect(await after(s, 2 * K.NO_IMPRESSION_COOLDOWN_DAYS)).toEqual({ kind: "out_of_cards" });
+  });
+});
+
+describe("staple mode with no eligible home staple falls back to a normal batch (AC-12-10; owner decision 2026-12-25)", () => {
+  // Three earlier Would orders (a later batch), then SWIPE_BATCH_SIZE + 12 more ungated mains, none of them a home
+  // staple. The first batch is answered No impression five times in a row (more than NOIMP_STREAK), which starts
+  // staple mode; with no eligible staple the next batch must be a normal one, never empty, with no hint or message.
+  // A staple is a dish with P >= STAPLE_P (AC-12-26; any country for a user with no home). The pool mains have
+  // pop_global 0.9, so P = P_GLOBAL_WEIGHT x 0.9 = 0.7 x 0.9 = 0.63 < STAPLE_P (0.8): none of them is a staple.
+  const prior = priorAnswers(0);
+  const pool = mains("M", 17, 3);
+  // A China dish that is a home staple for a CN home (P = P_HOME_WEIGHT x 0.95 = 0.9 x 0.95 = 0.855 >= STAPLE_P)
+  // but breaks peanut_free, so no eligible staple is left.
+  const brokenStaple = dishRow({
+    id: "CNSTAPLE/common",
+    country: "CN",
+    format: "rice_plate",
+    main: "pork",
+    popHomeCn: 0.95,
+    chinaTier: "everyday",
+    dietary: { peanut_free: "not_compatible" },
+  });
+  const dishes = [...prior.dishes, ...pool, brokenStaple];
+
+  async function nextAfterFirstBatch(kind: Answer, homes: string[]) {
+    const s = setup({
+      dishes,
+      swipes: prior.swipes,
+      rules: makeRules(["peanut_free"]),
+      taste: { homes },
+      now: T0,
+    });
+    const first = await getSwipeState(s.deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    for (let p = 1; p <= first.total; p += 1) await answer(s.deps, first.batchId, p, kind);
+    return { first: cardsOf(first), next: await getSwipeState(s.deps) };
+  }
+
+  it.each([
+    ["a user with no home", [] as string[]],
+    ["a CN-home user whose only home staple breaks a rule ([safety])", ["CN"]],
+  ])("%s: five No impressions in a row give a normal non-empty next batch and no fallback message", async (_, homes) => {
+    expect(K.SWIPE_BATCH_SIZE).toBeGreaterThan(K.NOIMP_STREAK);
+    expect(K.P_GLOBAL_WEIGHT * 0.9).toBeLessThan(K.STAPLE_P);
+    expect(K.P_HOME_WEIGHT * 0.95).toBeGreaterThanOrEqual(K.STAPLE_P);
+    const { first, next } = await nextAfterFirstBatch("no_impression", homes);
+    expect(next.kind).toBe("batch");
+    const cards = cardsOf(next);
+    expect(cards).toHaveLength(K.SWIPE_BATCH_SIZE);
+    // A normal batch: unanswered meal-eligible mains from the pool (the five just answered are in their cooldown).
+    expect(cards.every((id) => pool.some((d) => d.dish_id === id))).toBe(true);
+    expect(cards.filter((id) => first.includes(id))).toEqual([]);
+    expect(cards).not.toContain(brokenStaple.dish_id);
+
+    // No hint or message: the state has exactly the fields of a batch after a non-streak answer, and no text about it.
+    const control = await nextAfterFirstBatch("wouldnt_order", homes);
+    expect(control.next.kind).toBe("batch");
+    expect(Object.keys(next).sort()).toEqual(Object.keys(control.next).sort());
+    expect(JSON.stringify(next)).not.toMatch(/staple|fallback|no more|ran out/i);
   });
 });
 
