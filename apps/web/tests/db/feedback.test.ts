@@ -25,6 +25,7 @@ vi.mock("server-only", () => ({}));
 import { answerFeedback, undoFeedback, type FeedbackAnswerDeps } from "../../src/server/feedback/answer";
 import { loadRecentlyEaten, type RecentlyEatenDeps } from "../../src/server/feedback/recent";
 import { supabaseFeedbackAnswerDeps, supabaseRecentlyEatenDeps } from "../../src/server/feedback/supabase-deps";
+import { listSignals } from "../../src/server/signals/signals";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
@@ -54,6 +55,7 @@ describe("Recently eaten and feedback answers", () => {
     let recentB: RecentlyEatenDeps;
     let answerA: FeedbackAnswerDeps;
     let answerB: FeedbackAnswerDeps;
+    let clientA: SupabaseClient;
 
     const clear = async () => {
       await db.query("delete from public.meal_logs where user_id = any ($1::uuid[])", [[A, B]]);
@@ -112,6 +114,7 @@ describe("Recently eaten and feedback answers", () => {
       recentB = recentDeps(b);
       answerA = supabaseFeedbackAnswerDeps(a);
       answerB = supabaseFeedbackAnswerDeps(b);
+      clientA = a;
     });
     beforeEach(clear);
     afterAll(async () => {
@@ -307,6 +310,139 @@ describe("Recently eaten and feedback answers", () => {
       for (const s of ["shown", "dismissed", "expired"]) {
         const id = await meal(A, "FHTEST-FB-NL1", 5, s);
         expect((await answerFeedback(answerA, A, { mealLogId: id, answer: "would_order", reasons: [] })).ok, s).toBe(true);
+      }
+    });
+
+    // ---------------------------------------------------------------- Round 2 (correctness review finding 1 to 3)
+    // Several meals of one dish give a chain of answers on one version. Recently eaten lists every meal of the week
+    // and toasts queue, so an older answer's Undo can come after a newer answer (AC-04-09, PRD rule 4, AC-12-08).
+
+    const answered = async (mealLogId: string, answer: "crave" | "would_order" | "wouldnt_order") => {
+      const r = await answerFeedback(answerA, A, { mealLogId, answer, reasons: [] });
+      if (!r.ok) throw new Error(`answer ${answer} refused`);
+      return r.result.feedbackId;
+    };
+
+    it("two meals of one dish: Crave then Would order, Undo both → the dish is on no list, as before (AC-04-09, AC-12-08)", async () => {
+      const m1 = await meal(A, DISH, 5);
+      const m2 = await meal(A, DISH, 3);
+      const f1 = await answered(m1, "crave");
+      const f2 = await answered(m2, "would_order");
+      expect(await liveLists(A)).toEqual([{ list: "liked", dish_id: DISH, version_id: DISH, crave: false }]);
+
+      expect((await undoFeedback(answerA, A, f1)).ok).toBe(true);
+      // Meal 2's Would order still stands.
+      expect(await liveLists(A)).toEqual([{ list: "liked", dish_id: DISH, version_id: DISH, crave: false }]);
+      expect((await undoFeedback(answerA, A, f2)).ok).toBe(true);
+
+      expect(await liveLists(A)).toEqual([]);
+      expect(await liveSignals(A)).toEqual([]);
+      expect(await state(m1)).toBe("pending");
+      expect(await state(m2)).toBe("pending");
+    });
+
+    it("two meals on a Want to eat dish: Crave then Would order, Undo both → back on Want to eat (AC-04-09)", async () => {
+      await wantToEat(A, DISH);
+      const m1 = await meal(A, DISH, 5);
+      const m2 = await meal(A, DISH, 3);
+      const f1 = await answered(m1, "crave");
+      const f2 = await answered(m2, "would_order");
+      expect((await undoFeedback(answerA, A, f1)).ok).toBe(true);
+      expect((await undoFeedback(answerA, A, f2)).ok).toBe(true);
+      expect(await liveLists(A)).toEqual([{ list: "want_to_eat", dish_id: DISH, version_id: DISH, crave: false }]);
+    });
+
+    it("three meals: Would order, Crave, Would order; Undo the middle one → no error, Liked without the star, meal 1 can be answered again (AC-04-09)", async () => {
+      const m0 = await meal(A, DISH, 7);
+      const m1 = await meal(A, DISH, 5);
+      const m2 = await meal(A, DISH, 3);
+      await answered(m0, "would_order");
+      const f1 = await answered(m1, "crave");
+      await answered(m2, "would_order");
+
+      expect(await undoFeedback(answerA, A, f1)).toMatchObject({ ok: true });
+      // Meal 2's Would order is the latest live answer: Liked, no star.
+      expect(await liveLists(A)).toEqual([{ list: "liked", dish_id: DISH, version_id: DISH, crave: false }]);
+      expect(await state(m1)).toBe("pending");
+      const rows = await loadRecentlyEaten(recentA, A);
+      expect(rows.find((r) => r.mealLogId === m1)?.answer).toBeNull();
+      // Answering meal 1 again works (no not_found / 404).
+      const again = await answerFeedback(answerA, A, { mealLogId: m1, answer: "crave", reasons: [] });
+      expect(again.ok).toBe(true);
+    });
+
+    it("Undo is safe to retry: a failure part way, then a second Undo finishes; the meal ends unanswered with nothing standing (PRD rule 4)", async () => {
+      const failures: { name: string; install: string; remove: string }[] = [
+        {
+          name: "the list move cannot be reverted",
+          install: `
+            create function public.fh_test_block_lists() returns trigger language plpgsql as $f$
+            begin raise exception 'fh_test: list write blocked'; end $f$;
+            create trigger fh_test_block_lists before insert or update on public.user_dish_lists
+              for each row execute function public.fh_test_block_lists();`,
+          remove: "drop trigger fh_test_block_lists on public.user_dish_lists; drop function public.fh_test_block_lists()",
+        },
+        {
+          name: "the meal cannot go back to pending",
+          install: `
+            create function public.fh_test_block_release() returns trigger language plpgsql as $f$
+            begin
+              if new.feedback_state = 'pending' and old.feedback_state = 'answered' then
+                raise exception 'fh_test: release blocked';
+              end if;
+              return new;
+            end $f$;
+            create trigger fh_test_block_release before update on public.meal_logs
+              for each row execute function public.fh_test_block_release();`,
+          remove: "drop trigger fh_test_block_release on public.meal_logs; drop function public.fh_test_block_release()",
+        },
+      ];
+      for (const failure of failures) {
+        await clear();
+        await wantToEat(A, DISH);
+        const id = await meal(A, DISH, 3);
+        const f = await answered(id, "would_order");
+
+        await db.query(failure.install);
+        try {
+          await expect(undoFeedback(answerA, A, f), failure.name).rejects.toThrow();
+        } finally {
+          await db.query(failure.remove);
+        }
+
+        expect(await undoFeedback(answerA, A, f), failure.name).toMatchObject({ ok: true });
+        expect(await state(id), failure.name).toBe("pending");
+        expect(await liveSignals(A), failure.name).toEqual([]);
+        expect(await liveLists(A), failure.name).toEqual([
+          { list: "want_to_eat", dish_id: DISH, version_id: DISH, crave: false },
+        ]);
+        expect(
+          (await db.query("select count(*)::int as n from public.feedback where meal_log_id = $1 and undone_at is null", [id]))
+            .rows[0].n,
+          failure.name,
+        ).toBe(0);
+        expect((await answerFeedback(answerA, A, { mealLogId: id, answer: "crave", reasons: [] })).ok, failure.name).toBe(true);
+      }
+    });
+
+    it("listSignals never hands the shared-scale kinds to the profile replay or the ledger (review finding 3)", async () => {
+      const m1 = await meal(A, DISH, 5);
+      const m2 = await meal(A, "FHTEST-FB-NL1", 3);
+      await answered(m1, "crave");
+      const r = await answerFeedback(answerA, A, { mealLogId: m2, answer: "wouldnt_order", reasons: ["too_spicy", "dont_show"] });
+      if (!r.ok) throw new Error("answer refused");
+      await db.query(
+        "insert into public.user_signals (user_id, kind, dish_id, source) values ($1, 'positive', 'FHTEST-FB-OLD', 'swipe')",
+        [A],
+      );
+      // The shared-scale rows are in the table ...
+      expect((await liveSignals(A)).map((s) => s.kind)).toEqual(expect.arrayContaining(["crave", "wouldnt_order"]));
+      // ... and the default reader (profile replay, ledger) returns only the old kinds.
+      const NEW_KINDS = ["crave", "would_order", "wouldnt_order"];
+      for (const options of [{}, { includeUndone: true }]) {
+        const kinds = (await listSignals(clientA, A, options)).map((s) => s.kind as string);
+        expect(kinds, JSON.stringify(options)).toEqual(["positive"]);
+        expect(kinds.filter((k) => NEW_KINDS.includes(k))).toEqual([]);
       }
     });
 
