@@ -71,6 +71,12 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `flavour_sources` | jsonb | yes | #258 (AC-11-42): one object with the 16 flavour-source families, each 0..1; null when not delivered |
 | `flavour_grammar_relabel` | jsonb | yes | #258 (AC-11-43): the relabel's flavour grammar, display only; never read by `dish_ingredients`, the dietary models or the limits; null when not delivered |
 | `version_note` | text | yes | #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never `''`) |
+| `pop_global` | float8 | no | #259 (AC-11-42): popularity 0..1 from the pop-v1 load (`stg_popularity__dishes`). No data → 0.05 with `pop_source` `none` (every dish before the first load). A version row the file does not list inherits its concept's row (the concept's common version first) |
+| `pop_source` | text | no | #259: `wikimedia`, `wikimedia_parent_x0.8` or `none` |
+| `pop_home_cn` | float8 | yes | #259 (AC-11-42): popularity among people from China, 0..1; only for a dish whose own `region` is `China` (Hong Kong and Taiwan subregions count), null elsewhere and never filled with 0 |
+| `pop_home_cn_source` | text | yes | #259: where `pop_home_cn` comes from; null exactly when `pop_home_cn` is null |
+| `china_tier` | text | yes | #259 (AC-11-42, AC-12-09): the China home_tier, `everyday`, `well_known`, `regional` or `rare`; same region rule as `pop_home_cn` |
+| `pop_version`, `pop_computed_at` | text, date | yes | #259: provenance of the popularity row the values come from (`version`, `computed_at`); null without a row |
 
 ## `dish_dietary`
 

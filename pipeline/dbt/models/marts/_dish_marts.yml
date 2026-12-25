@@ -232,6 +232,26 @@ models:
       - name: version_note
         description: >
           #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never '').
+      - name: pop_global
+        description: >
+          #259 (AC-11-42): popularity 0-1 from the pop-v1 load; no data -> 0.05 with pop_source `none`. A version
+          row the file does not list inherits its concept's value. Gates: tests/popularity/.
+      - name: pop_source
+        description: "#259: `wikimedia`, `wikimedia_parent_x0.8` or `none` (no data)."
+      - name: pop_home_cn
+        description: >
+          #259 (AC-11-42): popularity among people from China, 0-1; dishes of China only (by the row's own region,
+          also for a version row), null elsewhere and never filled with 0.
+      - name: pop_home_cn_source
+        description: "#259: where pop_home_cn comes from; null exactly when pop_home_cn is null."
+      - name: china_tier
+        description: >
+          #259 (AC-11-42, AC-12-09): the China home_tier, `everyday`, `well_known`, `regional` or `rare`; null
+          outside China.
+      - name: pop_version
+        description: "#259: version of the popularity delivery the row's values come from (e.g. pop-v1); null without."
+      - name: pop_computed_at
+        description: "#259: date the popularity values were computed; null without a popularity row."
 
   - name: dish_dietary
     description: >
@@ -462,6 +482,13 @@ unit_tests:
           select null::text as dish_id, null::text as origin_kind, null::text[] as inspired_by,
                  null::text as origin_story, null::text as origin_blurb
           where false
+      - input: ref('stg_popularity__dishes')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::numeric as pop_global, null::text as pop_source,
+                 null::numeric as pop_home_cn, null::text as pop_home_cn_source, null::text as china_tier,
+                 null::text as version, null::date as computed_at, null::timestamptz as loaded_at
+          where false
     expect:
       rows:
         - {dish_id: M1, course_group: main}
@@ -504,6 +531,13 @@ unit_tests:
         rows: |
           select 'A'::text as dish_id, 'fusion'::text as origin_kind, array['KR']::text[] as inspired_by,
                  'A story.'::text as origin_story, 'A blurb.'::text as origin_blurb
+      - input: ref('stg_popularity__dishes')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::numeric as pop_global, null::text as pop_source,
+                 null::numeric as pop_home_cn, null::text as pop_home_cn_source, null::text as china_tier,
+                 null::text as version, null::date as computed_at, null::timestamptz as loaded_at
+          where false
     expect:
       rows:
         - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,

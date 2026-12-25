@@ -1,0 +1,29 @@
+version: 2
+
+# Popularity and the China home tier, pop-v1 (#259; docs/features/11-data-model.md field table, AC-11-42,
+# AC-12-09). Raw rows are upserted by `flavor-pipeline load-popularity` (flavor_pipeline/popularity.py) and kept
+# across runs, keyed by dish_id. The error-severity gates are pipeline/dbt/tests/popularity/ (scores in [0, 1],
+# enums, paired nulls, no data = 0.05, one row per known dish, versions share their concept, home fields for dishes
+# of China only). dim_dish places the values on every catalog dish.
+
+sources:
+  # Not `raw`: this table is written by `flavor-pipeline load-popularity`, not by the `load` step (and its Dagster
+  # asset), which truncates and refills its own tables on every run.
+  - name: raw_popularity
+    description: >
+      Popularity delivery rows, upserted by `flavor-pipeline load-popularity` from dish_popularity.csv outside the
+      repo after its sha256 matched the delivery's manifest (supabase/migrations/20261225100000_popularity.sql).
+      Empty until the owner-approved load; every dish then has the no-data values (0.05, none).
+    schema: raw
+    tables:
+      - name: dish_popularity
+        description: >
+          One row per dish id: pop_global, pop_source, pop_home_cn, pop_home_cn_source, china_tier and the
+          provenance version, computed_at. The never-loaded delivery columns (p_eaten_owner, xcf_recipes, the
+          Wikidata id, sitelinks, pv60d_*, match_via, breadth) are not in the table.
+
+models:
+  - name: stg_popularity__dishes
+    description: >
+      raw.dish_popularity as loaded, typed (one row per dish id; the gate assert_popularity_one_row_per_known_dish
+      checks it). Ranking input only: no dietary model reads it.
