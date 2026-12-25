@@ -154,7 +154,10 @@ select
     p.version::text            as pop_version,
     p.computed_at::date        as pop_computed_at,
     -- #281 (AC-11-42, AC-02-05): the relabel row's meal_eligible (newest rubric version); null without a row
-    c.meal_eligible::boolean   as meal_eligible
+    c.meal_eligible::boolean   as meal_eligible,
+    -- #281 round 2 (AC-11-42): as delivered by the relabel row; null without a row (no source / version columns)
+    c.needs_advance_prep::boolean as needs_advance_prep,
+    c.special_equipment::jsonb as special_equipment
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

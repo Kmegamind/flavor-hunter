@@ -260,6 +260,12 @@ models:
           #281 (AC-11-42, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric
           version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for
           Today, not a dietary field.
+      - name: needs_advance_prep
+        description: "#281 (AC-11-42): needs prep ahead of the cooking day, as delivered by the relabel row; null without one."
+      - name: special_equipment
+        description: >
+          #281 (AC-11-42): jsonb array of equipment needed at home, as delivered by the relabel row (a one-item
+          `["none"]` stays as is); null without one.
 
   - name: dish_dietary
     description: >

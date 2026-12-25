@@ -53,7 +53,7 @@ schema and roles; on Supabase it does nothing.
 | `20261224200000_relabel_catalog.sql` | `raw.relabel_dishes`, `raw.relabel_flavour_sources`; relabelled dims with `<dim>_v1` rollback columns, layer-3 fields, `rubric_version` and `source = relabel_pending` on `public.dishes` (#258, PR #276) |
 | `20261225100000_popularity.sql` | `raw.dish_popularity` and `pop_global`, `pop_source`, `pop_home_CN`, `pop_home_CN_source`, `china_tier` on `public.dishes` (no data = 0.05, `pop_source = none`) (#259) |
 | `20261225200000_version_id_common_version.sql` | insert triggers on `swipe_actions`, `feedback` and `user_signals` fill a missing `version_id` with the concept's common version; a sent `version_id` is kept (#265, AC-11-48) |
-| `20261225300000_meal_eligible.sql` | `meal_eligible` (boolean, nullable) on `public.dishes`, filled from the relabel by the publish step; the practicality columns are filled from the relabel in dbt (#281, AC-11-42) |
+| `20261225300000_meal_eligible.sql` | `meal_eligible`, `needs_advance_prep` (boolean) and `special_equipment` (jsonb array), all nullable, on `public.dishes`, filled from the relabel by the publish step; the practicality columns are filled from the relabel in dbt (#281, AC-11-42) |
 
 **Live status (2026-12-25):** the repo has 34 migrations (counted as the `.sql` files in `supabase/migrations/`,
 `ls supabase/migrations/*.sql | wc -l`). The first 27 were applied to the live Supabase project by 2026-12-20, each
