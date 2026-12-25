@@ -195,13 +195,15 @@ describe("one How was it? answer, as #252 writes it, counts once (AC-12-07, AC-1
 
   it.each([
     ["Crave", "crave", []],
+    // The owner's case (2026-12-25): chips are attributes of the one answer, deduped by answer id.
+    ["one Wouldn't order with two chips", "wouldnt_order", ["too_spicy", "too_sweet"]],
     ["Wouldn't order with 2 chips and Don't show again", "wouldnt_order", ["too_spicy", "too_sweet", "dont_show"]],
   ] as const)("%s: one taste event, one eaten boost, P(eaten) of a single answer", (_, answer, reasons) => {
     const all = answerRows(answer, reasons);
     // The rows really are #252's shape: for Wouldn't order, 1 + 3 chip signals and a Not for me row.
     if (answer === "wouldnt_order") {
       expect(all.signals).toHaveLength(1 + reasons.length);
-      expect(all.lists.map((l) => l.list)).toEqual(["not_for_me"]);
+      expect(all.lists.map((l) => l.list)).toEqual((reasons as readonly string[]).includes("dont_show") ? ["not_for_me"] : []);
     }
 
     const events = tasteEvents(all, snapshot).filter((e) => e.event.version_id === eaten.dish_id);

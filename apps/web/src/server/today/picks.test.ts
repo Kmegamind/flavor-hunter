@@ -334,24 +334,26 @@ describe("buildTodayPicks: a same-day refresh never shows more than 3 Cook at ho
     }
   }
 
-  it("holds over many seed pairs and catalog sizes (first visit with one seed, refresh with another)", async () => {
+  // Owner answer (2026-12-25): a property test over 1,000 seeds, including the same-day refresh.
+  const SEEDS = 1000;
+  it(`holds for ${SEEDS} seeds over catalog sizes 6 to 11 (first visit with one seed, refresh with another)`, async () => {
+    const catalogs = new Map(Array.from({ length: 6 }, (_, k) => [6 + k, collided(6 + k)]));
     let boards = 0;
-    for (let n = 6; n <= 11; n += 1) {
-      const dishes = collided(n);
-      for (let s = 0; s < 60; s += 1) {
-        const seeds = [s, s + 1000];
-        let call = 0;
-        const { deps } = fakeDeps(dishes);
-        const seeded: TodayPicksDeps = { ...deps, seed: () => seeds[Math.min(call++, 1)]! };
-        const first = await buildTodayPicks(USER, request(), seeded);
-        checkBoard(first, dishes, `n=${n} seed=${s} first`);
-        const refresh = await buildTodayPicks(USER, request({ isRefresh: true }), seeded);
-        checkBoard(refresh, dishes, `n=${n} seeds=${s}/${s + 1000} refresh`);
-        boards += 2;
-      }
+    for (let s = 0; s < SEEDS; s += 1) {
+      const n = 6 + (s % 6);
+      const dishes = catalogs.get(n)!;
+      const seeds = [s, s + SEEDS];
+      let call = 0;
+      const { deps } = fakeDeps(dishes);
+      const seeded: TodayPicksDeps = { ...deps, seed: () => seeds[Math.min(call++, 1)]! };
+      const first = await buildTodayPicks(USER, request(), seeded);
+      checkBoard(first, dishes, `n=${n} seed=${s} first`);
+      const refresh = await buildTodayPicks(USER, request({ isRefresh: true }), seeded);
+      checkBoard(refresh, dishes, `n=${n} seeds=${s}/${s + SEEDS} refresh`);
+      boards += 2;
     }
-    expect(boards).toBe(6 * 60 * 2);
-  });
+    expect(boards).toBe(2 * SEEDS);
+  }, 120_000);
 });
 
 describe("buildTodayPicks: picks_shown event and budget (AC-02-03)", () => {

@@ -285,25 +285,25 @@ describe("[safety] Today never shows a dish that breaks a rule, has unknown comp
   });
 });
 
-describe("Nope and an old Not for me feedback down-rank, never hide (AC-11-48, AC-12-12; #266 wiring note)", () => {
-  it("a home dish with an old Nope and one with Not for me feedback can still be the guaranteed home pick", async () => {
+// #266 round 5 (owner answer Q1, 2026-12-25; AC-11-48 as updated): an old Swipe Nope is no longer "down-rank only".
+// It reads as Wouldn't order + Don't show again (the #247 mapping) and is tested in "undo restores Today exactly"
+// below. An old Not for me feedback answer still down-ranks only.
+describe("an old Not for me feedback down-ranks, never hides (AC-11-48, AC-12-12; #266 wiring note)", () => {
+  it("home dishes with Not for me feedback can still be the guaranteed home pick", async () => {
     const homes = [{ code: "JP", region: "East Asia" }];
-    const j1 = plain("jp_a/common", "JP", "pancake", "vegetable", { popGlobal: 0.8 });
     const j2 = plain("jp_b/common", "JP", "rice_roll", "egg", { popGlobal: 0.8 });
     const j3 = plain("jp_c/common", "JP", "salad", "legume", { popGlobal: 0.8 });
-    const nopeSignal = signalRow(j1.dish_id, "negative", "swipe", { created_at: LONG_AGO });
     const fbSignals = [j2, j3].map((d) => signalRow(d.dish_id, "negative", "feedback", { created_at: LONG_AGO }));
     const r = await today({
-      dishes: [j1, j2, j3, ...mains("M", 5, 0)],
+      dishes: [j2, j3, ...mains("M", 5, 0)],
       homes,
       taste: {
-        swipeActions: [swipeRow(j1.dish_id, "nope", LONG_AGO)],
         feedback: [j2, j3].map((d, i) => feedbackRow(d.dish_id, { rating: "not_for_me", signal_ids: [fbSignals[i]!.id], answered_at: LONG_AGO })),
-        signals: [nopeSignal, ...fbSignals],
+        signals: fbSignals,
       },
     });
     expect(r.home.status).toBe("guaranteed");
-    expect([j1.dish_id, j2.dish_id, j3.dish_id]).toContain(homePick(r));
+    expect([j2.dish_id, j3.dish_id]).toContain(homePick(r));
   });
 });
 
@@ -340,6 +340,25 @@ describe("undo restores Today exactly (PRD rule 4, AC-12-08)", () => {
     expect(ids(hidden)).not.toContain(target.dish_id);
     expect(ids(hidden)).not.toContain(twin.dish_id);
     const undone = await today({ dishes: six, taste: { feedback: [{ ...answer, undone_at: NOW.toISOString() }] } });
+    expect(board(undone)).toEqual(board(baseline));
+  });
+
+  it("an old Swipe Nope reads as Wouldn't order + Don't show again: the dish and its twin are hidden; undone, Today is as before (AC-11-48, owner answer Q1)", async () => {
+    const twin = dishRow({ id: "twin_of_m0/common", country: "JP", format: "rice_plate", main: "pork", pattern: "sweet_salty" });
+    const six = [...rest, ...hot, twin];
+    const target = rest[0]!;
+    const baseline = await today({ dishes: six });
+    // The old row pair: the Swipe row (no version_id, AC-11-48) and its live negative signal.
+    const nope = swipeRow(target.dish_id, "nope", LONG_AGO);
+    const signal = signalRow(target.dish_id, "negative", "swipe", { created_at: LONG_AGO });
+    const hidden = await today({ dishes: six, taste: { swipeActions: [nope], signals: [signal] } });
+    expect(ids(hidden)).not.toContain(target.dish_id);
+    expect(ids(hidden)).not.toContain(twin.dish_id);
+    // Undo of the old Nope (its signal undone): nothing of it survives, as for a removed Not for me list row.
+    const undone = await today({
+      dishes: six,
+      taste: { swipeActions: [nope], signals: [{ ...signal, undone_at: NOW.toISOString() }] },
+    });
     expect(board(undone)).toEqual(board(baseline));
   });
 });

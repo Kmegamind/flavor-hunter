@@ -386,6 +386,32 @@ describe("old rows through the legacy reader (AC-11-48, AC-03-36; issue #266 wir
     expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
   });
 
+  it("an old Nope reads as Wouldn't order + Don't show again: the dish and its twin never show; undone, both come back (AC-11-48, owner answer Q1)", async () => {
+    // The twin of D: same pattern, eat format and main in another country and concept (similarity 1 >= TWIN_SIM).
+    const twin = dishRow({
+      id: "twin_of_l5/common",
+      country: "JP",
+      format: D.eat_format as RowArgs["format"],
+      main: D.main_ingredient as RowArgs["main"],
+      pattern: D.pattern as RowArgs["pattern"],
+    });
+    const withTwin = [...dishes, twin];
+    const nope = swipeRow(D.dish_id, "nope", T0);
+    const signal = signalRow(D.dish_id, "negative", "swipe", { created_at: T0 });
+
+    const live = setup({ dishes: withTwin, swipes: [...prior.swipes, nope], taste: { signals: [signal] } });
+    const shown = (await swipeUntilOut(live.deps)).batches.flat();
+    expect(shown).not.toContain(D.dish_id);
+    expect(shown).not.toContain(twin.dish_id);
+
+    const undone = setup({
+      dishes: withTwin,
+      swipes: [...prior.swipes, nope],
+      taste: { signals: [{ ...signal, undone_at: addDays(T0, 1) }] },
+    });
+    expect([...cardsOf(await getSwipeState(undone.deps))].sort()).toEqual([D.dish_id, twin.dish_id].sort());
+  });
+
   it("an old Nope whose signal was undone reads as nothing (rule b): undone signals reach the reader", async () => {
     const nope = swipeRow(D.dish_id, "nope", T0);
     const { deps } = setup({

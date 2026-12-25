@@ -1,7 +1,8 @@
 /**
- * Issue #266 wiring note (from the #242 / #243 / #244 reviews): an old Swipe Nope and an old "Not for me" feedback
- * answer down-rank the dish; they never hide it. Only an old Today card "Not for me" (`user_signals` source `card`,
- * kind `negative`) and a live Not for me list row (`user_dish_lists`, Don't show again) are Not for me
+ * Issue #266 wiring note (from the #242 / #243 / #244 reviews): an old "Not for me" feedback answer down-ranks the
+ * dish; it never hides it. An old Today card "Not for me" (`user_signals` source `card`, kind `negative`), an old Swipe
+ * Nope (source `swipe`; owner answer Q1, 2026-12-25, #266 round 5) and a live Not for me list row (`user_dish_lists`,
+ * Don't show again) are Not for me
  * (docs/features/11-data-model.md AC-11-48 table; 12 AC-12-04, AC-12-05, AC-12-12; 05 AC-05-30; 07 AC-07-13).
  *
  * `getUserRules` builds the `notForMe` list that the shared eligibility function (07) hides on every surface, so this
@@ -54,8 +55,12 @@ describe("Not for me in the user's rules (AC-11-48, AC-12-12; issue #266)", () =
       await db?.end();
     });
 
-    it("an old Swipe Nope (negative signal, source swipe) is not Not for me: it down-ranks only", async () => {
-      await recordSignal(asA, A, { kind: "negative", dishId: NOPED, source: "swipe" });
+    // #266 round 5, owner answer Q1 (2026-12-25; AC-11-48 as updated): an old Swipe Nope reads as Wouldn't order +
+    // Don't show again (the #247 mapping), so it is Not for me like a live list row; undone, it is gone (PRD rule 4).
+    it("an old Swipe Nope (negative signal, source swipe) is Not for me, like a list row; undone, it is gone", async () => {
+      const live = await recordSignal(asA, A, { kind: "negative", dishId: NOPED, source: "swipe" });
+      expect((await getUserRules(asA, A)).notForMe).toContain(NOPED);
+      await undoSignal(asA, A, live.id);
       expect((await getUserRules(asA, A)).notForMe).not.toContain(NOPED);
     });
 
