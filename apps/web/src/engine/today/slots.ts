@@ -314,21 +314,32 @@ function placeReason(row: TodayRow, stillLearning: boolean): TodayReason {
   return { text: stillLearning ? `${text} ${STILL_LEARNING}` : text, loved_version_id: null, shared_slot: null };
 }
 
-/** Built from the slot the pick shares with its nearest loved dish (the anchor with the highest weight x sim). */
-function reasonFor(row: TodayRow, p: TasteProfile, catalog: ReadonlyMap<string, TodayRow>): TodayReason {
+/**
+ * Built from the slot the pick shares with its nearest loved dish (the anchor with the highest weight x sim).
+ * Only a loved dish that passes the user's eligibility (07: dietary rules, unknown composition, heat setting) may be
+ * named; a blocked one is hidden here too (PRD §6.2, AC-12-18). None left -> the new-user wording.
+ */
+function reasonFor(
+  row: TodayRow,
+  p: TasteProfile,
+  catalog: ReadonlyMap<string, TodayRow>,
+  isEligible: (row: TodayRow) => boolean,
+): TodayReason {
+  const allowed = p.anchors.flatMap((a) => {
+    const d = catalog.get(a.version_id);
+    return d && isEligible(d) ? [{ a, d }] : [];
+  });
   let anchor: TodayRow | null = null;
   let best = -Infinity;
-  for (const a of p.anchors) {
+  for (const { a, d } of allowed) {
     if (a.version_id === row.version_id) continue;
-    const d = catalog.get(a.version_id);
-    if (!d) continue;
     const v = a.weight * similarity(row, d);
     if (v > best) {
       best = v;
       anchor = d;
     }
   }
-  if (!anchor) return placeReason(row, p.anchors.length === 0);
+  if (!anchor) return placeReason(row, allowed.length === 0);
   const loved = anchor;
   const slot = SLOT_NAMES.filter((s) => row.slots[s] === loved.slots[s] && !EMPTY_SLOT_VALUES.has(row.slots[s])).sort(
     (a, b) => K.SLOT_WEIGHTS[b] - K.SLOT_WEIGHTS[a],
@@ -451,7 +462,7 @@ function split(input: BuildTodayInput, chosen: readonly Chosen[], p: TasteProfil
       slot_kind: x.kind,
       segment,
       is_home_pick: x.kind === "home" || rules.some((h) => fromHome(x.c.row, h)),
-      reason: reasonFor(x.c.row, p, input.catalog),
+      reason: reasonFor(x.c.row, p, input.catalog, input.isEligible),
     };
     (segment === "cook" ? cook : eat).push(pick);
   }
