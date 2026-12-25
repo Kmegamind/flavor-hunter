@@ -27,6 +27,7 @@ import {
   EXP_1,
   HOME_1,
   HOT_TWIN,
+  LIKE2,
   LOVE,
   MY_SEA,
   NEW_WORLD,
@@ -247,4 +248,74 @@ describe("[safety] targeted: the slot that would pick the dish still never shows
       expect(ids(run({ dishes: BASE, rules: { notForMe: [d.version_id] } })), d.version_id).not.toContain(d.version_id);
     }
   });
+});
+
+// ---- The reason never names a dish the user's rules hide (PRD §6.2, 07, AC-12-18; review of #244, finding 1) ----
+// A loved dish the user's current rules block (a rule set after the Crave, or unknown composition for that rule) is
+// hidden everywhere, also inside another pick's reason text. The reason falls back to the next loved dish that passes,
+// or to the new-user wording (no loved dish) when none passes.
+
+interface ReasonPick {
+  readonly version_id: string;
+  readonly reason: { readonly text: string; readonly loved_version_id: string | null; readonly shared_slot: string | null };
+}
+const reasonPicks = (r: Result): ReasonPick[] => [...r.cook, ...r.eat] as unknown as ReasonPick[];
+
+const BLOCKS: readonly { label: string; rule: DietaryRule; status: DietaryStatus }[] = [
+  { label: "No pork, LOVE not_compatible", rule: "pork_free", status: "not_compatible" },
+  { label: "Egg free, LOVE unknown composition", rule: "egg_free", status: "unknown" },
+];
+
+describe("[safety] the template reason never names a loved dish the user's rules block (PRD §6.2, AC-12-18)", () => {
+  for (const b of BLOCKS) {
+    it(`${b.label}: only loved dish blocked -> no reason names it; new-user wording (control: without the rule it is named)`, () => {
+      const dishes = BASE.map((d) => (d === LOVE ? withStatus(d, b.rule, b.status) : d));
+      const crave = [{ at: ago(30), event: { kind: "answer", version_id: LOVE.version_id, answer: "crave" } as TasteEvent }];
+
+      // Control: without the rule, at least one pick's reason names LOVE.
+      const open = reasonPicks(run({ dishes, events: crave }));
+      expect(open.some((p) => p.reason.loved_version_id === LOVE.version_id && p.reason.text.includes(LOVE.name))).toBe(true);
+
+      for (const seed of ["a", "b", "c"]) {
+        const picks = reasonPicks(run({ dishes, events: crave, rules: { dietary: [b.rule] }, seed }));
+        expect(picks.length, seed).toBeGreaterThan(0);
+        for (const p of picks) {
+          const at = `${seed} ${p.version_id}: "${p.reason.text}"`;
+          expect(p.version_id, at).not.toBe(LOVE.version_id);
+          expect(p.reason.loved_version_id, at).toBeNull();
+          expect(p.reason.shared_slot, at).toBeNull();
+          expect(p.reason.text, at).not.toContain(LOVE.name);
+          expect(p.reason.text.length, at).toBeGreaterThan(0);
+        }
+      }
+    });
+
+    it(`${b.label}: a second loved dish passes -> every reason falls back to it, never the blocked one`, () => {
+      const dishes = [...BASE.map((d) => (d === LOVE ? withStatus(d, b.rule, b.status) : d)), LIKE2];
+      const events = [
+        { at: ago(30), event: { kind: "answer", version_id: LOVE.version_id, answer: "crave" } as TasteEvent },
+        { at: ago(30), event: { kind: "answer", version_id: LIKE2.version_id, answer: "would_order" } as TasteEvent },
+      ];
+
+      // Control: without the rule, LOVE (the Crave, nearest to most picks) is named in at least one reason.
+      const open = reasonPicks(run({ dishes, events }));
+      expect(open.some((p) => p.reason.loved_version_id === LOVE.version_id && p.reason.text.includes(LOVE.name))).toBe(true);
+
+      const picks = reasonPicks(run({ dishes, events, rules: { dietary: [b.rule] } }));
+      expect(picks.length).toBeGreaterThan(0);
+      for (const p of picks) {
+        const at = `${p.version_id}: "${p.reason.text}"`;
+        expect(p.reason.loved_version_id, at).not.toBe(LOVE.version_id);
+        expect(p.reason.text, at).not.toContain(LOVE.name);
+        if (p.version_id === LIKE2.version_id) {
+          // Its only other anchor is blocked: new-user wording.
+          expect(p.reason.loved_version_id, at).toBeNull();
+        } else {
+          // Every row shares the aroma slot with LIKE2, so the fallback anchor always has a shared slot.
+          expect(p.reason.loved_version_id, at).toBe(LIKE2.version_id);
+          expect(p.reason.text, at).toContain(LIKE2.name);
+        }
+      }
+    });
+  }
 });
