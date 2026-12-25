@@ -166,7 +166,8 @@ def test_popularity_reaches_no_dietary_table(before_after):
         hits = c.execute(
             "select table_schema || '.' || table_name || '.' || column_name from information_schema.columns "
             "where (table_name like '%%dietary%%' or table_name like '%%ingredient%%') "
-            "and (column_name like 'pop\\_%%' or column_name like '%%tier%%')").fetchall()
+            # china_tier / home_tier only: dish_ingredients has its own grammar `tier` column (test change request 2)
+            "and (column_name like 'pop\\_%%' or column_name in ('china_tier', 'home_tier'))").fetchall()
     assert hits == []
 
 

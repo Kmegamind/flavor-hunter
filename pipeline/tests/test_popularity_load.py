@@ -308,14 +308,17 @@ def test_raw_table_has_exactly_the_loaded_columns(test_db, popularity_delivery, 
 
 def test_columns_that_must_not_be_loaded_never_reach_the_database(test_db, popularity_delivery, tmp_path):
     """AC-12-09 and the issue's do-not-load list: p_eaten_owner (one tester's personal value), xcf_recipes (no stated
-    licence), the raw Wikidata id, sitelinks and pv60d_* columns, match_via and breadth: no such column anywhere,
-    and none of their fixture marker values in any row of any table."""
+    licence), the raw Wikidata id, sitelinks and pv60d_* columns, match_via and breadth: no such column in the tables
+    the popularity reaches (raw.dish_popularity, marts.dim_dish, public.dishes; the Wikidata raw tables have their
+    own qid and sitelinks columns from before #259, test change request 1 in impl.md), and none of their fixture
+    marker values in any row of any table."""
     _catalog(test_db, tmp_path)
     _pop().load_popularity(test_db, *popularity_delivery)
     with psycopg.connect(test_db) as c:
         cols = c.execute(
             "select table_schema || '.' || table_name || '.' || column_name from information_schema.columns "
-            "where table_schema not in ('pg_catalog', 'information_schema') "
+            "where (table_schema, table_name) in (('raw', 'dish_popularity'), ('marts', 'dim_dish'), "
+            "('public', 'dishes')) "
             "and (column_name = any(%s) or column_name like 'pv60d%%' or column_name like '%%p\\_eaten%%' "
             "or column_name like '%%xcf%%')", (NEVER_LOADED,)).fetchall()
         assert cols == []
