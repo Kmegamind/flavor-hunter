@@ -45,7 +45,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Taste of home guarantee**
 
-- AC-02-11: Given the user has at least one home, then at least one of the six picks is a Taste of home dish (same country as a home, or the home's cuisine region when the catalog has fewer than 3 dishes from that country) and carries the "Taste of home" tag. There is no upper limit.
+- AC-02-11 (rewritten 2026-12-25, owner decision): Given the user has at least one home, then at least one of the six picks is a Taste of home dish (same country as a home, or the home's cuisine region when the catalog has fewer than 3 dishes from that country) and carries the "Taste of home" tag. There is no upper limit. Which home dish fills the slot is set in 12, AC-12-27 (for a home other than China, the highest-scoring eligible home dish with P(eaten) ≥ `P_FAMILIAR_MIN`, else the highest-scoring eligible home dish).
 - AC-02-12: Given no eligible home dish exists after rules are applied, then no tag is shown and no guarantee is claimed; a one-line note says "No dishes from home fit your rules right now."
 - AC-02-13: Given the user has no home, then no Taste of home tag or marker appears anywhere on Today.
 
