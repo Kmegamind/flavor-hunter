@@ -280,7 +280,9 @@ function homePool(pool: readonly Candidate[], rules: readonly HomeRule[]): Candi
         break;
       }
     } else {
-      for (const c of mine) if (c.p >= K.P_FAMILIAR_MIN) out.add(c);
+      // AC-12-27 / AC-02-11: dishes at or above P_FAMILIAR_MIN; if none reach it, any eligible dish from that home.
+      const familiar = mine.filter((c) => c.p >= K.P_FAMILIAR_MIN);
+      for (const c of familiar.length > 0 ? familiar : mine) out.add(c);
     }
   }
   return [...out];
