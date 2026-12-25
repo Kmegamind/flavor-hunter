@@ -169,7 +169,14 @@ test.describe("How was it? answers", () => {
     for (const retired of ["Loved it", "It was fine", "Not for me"]) {
       await expect(sheet.getByRole("button", { name: retired })).toHaveCount(0);
     }
-    await expect(sheet).not.toContainText(/%|\bscore\b|\d/i);
+    // AC-04-14 is about scores: the title carries the dish name (the e2e dish is "Annotation test dish 02"), so the
+    // number rule is checked on the sheet text with the dish name taken out (TCR-2).
+    const text = ((await sheet.textContent()) ?? "").split(name).join("");
+    expect(text).toContain("It helps us pick better next time.");
+    expect(text).not.toMatch(/%|\bscore\b|\d/i);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
+    expect(((await sheet.textContent()) ?? "").split(name).join("")).not.toMatch(/%|\bscore\b|\d/i);
   });
 
   test("Crave: Added to Liked. with Undo; the row shows Crave; Liked with the star; Undo brings the button back (AC-04-16, AC-04-03, AC-04-09)", async ({
@@ -236,8 +243,12 @@ test.describe("How was it? answers", () => {
     const sheet = await openSheet(page, name);
     await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
     await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
-    for (const chip of ["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know", "Don't show again"]) {
+    for (const chip of ["Too spicy", "Too sweet", "Don't show again"]) {
       await expect(sheet.getByRole("button", { name: chip })).toHaveAttribute("aria-pressed", "false");
+    }
+    // Owner decision 2026-12-25 (TCR-1): these two need the pickers of AC-12-05 (issue #282) and stay off the sheet.
+    for (const chip of ["Has something I don't eat", "Not the version I know"]) {
+      await expect(sheet.getByRole("button", { name: chip })).toHaveCount(0);
     }
     await expect(sheet.getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
     await sheet.getByRole("button", { name: "Too sweet" }).click();

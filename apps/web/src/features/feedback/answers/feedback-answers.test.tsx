@@ -14,14 +14,17 @@ afterEach(cleanup);
 
 const MEAL = "00000000-0000-4000-b000-000000000001";
 
-/** The shared reason chips, in screen order (AC-04-07, the same set as Swipe AC-03-34 and Today AC-02-26). */
+/**
+ * The shared reason chips this sheet shows, in screen order (AC-04-07). Owner decision 2026-12-25 (TCR-1): "Has
+ * something I don't eat" and "Not the version I know" need the pickers of AC-12-05 (issue #282) and stay off the sheet
+ * until then; the server still accepts all five.
+ */
 const CHIPS: readonly [label: string, value: string][] = [
   ["Too spicy", "too_spicy"],
   ["Too sweet", "too_sweet"],
-  ["Has something I don't eat", "has_avoided"],
-  ["Not the version I know", "other_version"],
   ["Don't show again", "dont_show"],
 ];
+const PICKER_CHIPS = ["Has something I don't eat", "Not the version I know"];
 
 function setup(options: { fail?: boolean } = {}) {
   const api = {
@@ -84,7 +87,7 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
-  it("Wouldn't order asks What didn't work? with the five shared chips, all off, and an enabled Done (AC-04-07)", async () => {
+  it("Wouldn't order asks What didn't work? with Too spicy, Too sweet and Don't show again, all off, and an enabled Done (AC-04-07, TCR-1)", async () => {
     const { api, onAnswered } = setup();
     await click("Wouldn't order");
     expect(api.answer).not.toHaveBeenCalled();
@@ -95,8 +98,8 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     for (const [label] of CHIPS) {
       expect(within(group).getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe("false");
     }
-    for (const retired of ["Too mild", "Too heavy", "Too sour", "Not my thing"]) {
-      expect(screen.queryByRole("button", { name: retired })).toBeNull();
+    for (const absent of [...PICKER_CHIPS, "Too mild", "Too heavy", "Too sour", "Not my thing"]) {
+      expect(screen.queryByRole("button", { name: absent }), absent).toBeNull();
     }
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.getAttribute("aria-disabled")).toBeNull();
@@ -133,7 +136,7 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
-  it("each chip sends its shared value (AC-04-07)", async () => {
+  it("each chip on the sheet sends its shared value (AC-04-07, TCR-1)", async () => {
     const { api } = setup();
     await click("Wouldn't order");
     for (const [label] of CHIPS) await click(label);
