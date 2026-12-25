@@ -32,7 +32,7 @@ from conftest import make_relabel_delivery
 from psycopg import sql
 
 from flavor_pipeline import cli
-from flavor_pipeline.dbt import DBT_DIR, run_dbt
+from flavor_pipeline.dbt import DBT_DIR, run_dbt, target_dir
 from flavor_pipeline.load import load
 from flavor_pipeline.migrate import migrate
 
@@ -62,7 +62,7 @@ def _statements(path: Path) -> list[str]:
 
 
 def _results() -> dict[str, str]:
-    results = json.loads((DBT_DIR / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]}
 
 
@@ -113,7 +113,7 @@ def built(tmp_path_factory):
         load(url, STAGING_FIXTURES)
         rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel")))
         code = run_dbt(["build"], url)
-        manifest = json.loads((DBT_DIR / "target" / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((target_dir() / "manifest.json").read_text(encoding="utf-8"))
         yield admin, name, code, _results(), manifest["nodes"]
     finally:
         with psycopg.connect(admin, autocommit=True) as c:
@@ -321,7 +321,7 @@ def _scenario_sources(header, rows):
 
 
 def _result_entries() -> dict[str, dict]:
-    results = json.loads((DBT_DIR / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return {r["unique_id"].split(".")[2]: r for r in results["results"]}
 
 
