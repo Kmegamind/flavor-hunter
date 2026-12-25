@@ -292,4 +292,88 @@ test.describe("How was it? answers", () => {
       .toEqual([{ answer: "wouldnt_order", rating: null, reasons: [], version_id: DISH, undone: false }]);
     expect(await listsOf(userId)).toEqual([]);
   });
+
+  // Round 4 (owner decision 2026-12-25; a11y review round 2 finding 6): when the chips wrap, every chip's tap target is
+  // at least 44x44 and no two targets overlap, so a tap at the bottom edge of a chip never toggles the chip below.
+  test("reason chips: 44x44 tap targets that never overlap, also when they wrap (DESIGN 8, AC-04-07)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    const group = sheet.getByRole("group", { name: "What didn't work?" });
+    await expect(group).toBeVisible();
+    // Two pressed chips carry a checkmark and are wider, so the three chips wrap at 390 px.
+    await group.getByRole("button", { name: "Too spicy" }).click();
+    await group.getByRole("button", { name: "Too sweet" }).click();
+    await expect(group.getByRole("button", { name: "Too sweet" })).toHaveAttribute("aria-pressed", "true");
+
+    /**
+     * The tap target of each chip: the button's own box joined with its ::before / ::after box when that pseudo-element
+     * is drawn (the kit's small buttons widen their hit area with an absolutely positioned, centred ::before).
+     */
+    const targets = await group.evaluate((el) => {
+      const px = (v: string) => (v.endsWith("px") ? parseFloat(v) : NaN);
+      return [...el.querySelectorAll("button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        for (const pseudo of ["::before", "::after"]) {
+          const s = getComputedStyle(b, pseudo);
+          if (s.content === "none" || s.display === "none") continue;
+          const w = px(s.width);
+          const h = px(s.height);
+          if (!Number.isFinite(w) || !Number.isFinite(h)) continue;
+          // Centred on the button (top/left 50 % with a -50 % translate), as the kit draws it.
+          const cx = (r.left + r.right) / 2;
+          const cy = (r.top + r.bottom) / 2;
+          box = {
+            left: Math.min(box.left, cx - w / 2),
+            top: Math.min(box.top, cy - h / 2),
+            right: Math.max(box.right, cx + w / 2),
+            bottom: Math.max(box.bottom, cy + h / 2),
+          };
+        }
+        return { label: (b.textContent ?? "").trim(), ...box };
+      });
+    });
+    expect(targets.map((t) => t.label)).toEqual(["Too spicy", "Too sweet", "Don't show again"]);
+
+    for (const t of targets) {
+      expect(t.right - t.left, `${t.label} width`).toBeGreaterThanOrEqual(44);
+      expect(t.bottom - t.top, `${t.label} height`).toBeGreaterThanOrEqual(44);
+    }
+    for (let i = 0; i < targets.length; i++) {
+      for (let j = i + 1; j < targets.length; j++) {
+        const a = targets[i];
+        const b = targets[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        expect(overlapX > 0.5 && overlapY > 0.5, `${a.label} and ${b.label} tap targets overlap`).toBe(false);
+      }
+    }
+
+    // A tap 2 px inside the bottom edge of a first-row chip's target toggles that chip, not the one below.
+    const topRow = Math.min(...targets.map((t) => t.top));
+    const pair = targets
+      .filter((a) => a.top === topRow)
+      .flatMap((a) =>
+        targets
+          .filter((b) => b.top > a.top + 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 4)
+          .map((b) => ({ a, b })),
+      )[0];
+    test.skip(!pair, "the chips did not wrap into rows that share x positions at this width");
+    const { a, b } = pair!;
+    const x = (Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2;
+    const y = a.bottom - 2;
+    const aChip = group.getByRole("button", { name: a.label });
+    const bChip = group.getByRole("button", { name: b.label });
+    const aBefore = await aChip.getAttribute("aria-pressed");
+    const bBefore = await bChip.getAttribute("aria-pressed");
+    await page.mouse.click(x, y);
+    await expect(aChip, `tap at the bottom edge of ${a.label}`).toHaveAttribute(
+      "aria-pressed",
+      aBefore === "true" ? "false" : "true",
+    );
+    await expect(bChip, `${b.label} must not change`).toHaveAttribute("aria-pressed", bBefore ?? "false");
+  });
 });
