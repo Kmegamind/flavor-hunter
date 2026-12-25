@@ -32,7 +32,7 @@ import {
 } from "../../../tests/taste/route-fixtures";
 import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
 import { makeRules } from "../../engine/eligibility/test-fixtures";
-import type { UserRules } from "../../engine/types";
+import { MAIN_LABELS, mainTagId } from "../../engine/taste/tags";import type { UserRules } from "../../engine/types";
 import type { DishRow } from "../catalog/snapshot";
 import type { AppEventRow } from "../events/log-event";
 import type { ProfileStore } from "../profile/profile-service";
@@ -687,6 +687,10 @@ describe("[safety] Picks Refreshed never names a dish, or a tag built only from 
   // them can raise a main tag (TAG_MAIN_CRAVE_MIN Craves over TAG_MAIN_PATTERNS_MIN patterns) whose only evidence is
   // the batch. The user Craves every card but the last, then something changes mid-batch (AC-03-24), then the batch
   // is applied. A control run with no change shows the batch does name those dishes and that tag.
+  // Round 7 (review-safety.md R2-1): the change refuses exactly the cards already Craved (SWIPE_BATCH_SIZE - 1) and
+  // keeps the last card eligible, so the last card is Craved too and the batch carries all SWIPE_BATCH_SIZE Craves,
+  // as in the control, where the Game tag appears. The tag then has one eligible example, below TAG_EXAMPLES_MIN, so
+  // it must stay hidden; if tagsFor were given `() => true` instead of the eligibility verdict it would show.
   const prior = priorAnswers(0);
   const batchRows = (dietary: RowArgs["dietary"] = {}, source: RowArgs["source"] = "catalog") =>
     mains("B", K.SWIPE_BATCH_SIZE, 3, { main: "game", dietary, source });
@@ -703,6 +707,8 @@ describe("[safety] Picks Refreshed never names a dish, or a tag built only from 
     /** The setup reads `rules` on every request, so assigning it is the user adding a rule in My rules. */
     readonly cfg: { dishes: readonly DishRow[]; swipes: readonly SwipeActionRow[]; rules: UserRules; now: string };
     readonly setDishes: (rows: readonly DishRow[]) => void;
+    /** The batch's dish ids in card order; every one but the last is already Craved. */
+    readonly order: readonly string[];
   }
   async function refreshLines(batch: readonly DishRow[], midBatch: (m: MidBatch) => void) {
     const cfg: MidBatch["cfg"] = { dishes: [...prior.dishes, ...batch], swipes: prior.swipes, rules: makeRules(), now: T0 };
@@ -711,7 +717,7 @@ describe("[safety] Picks Refreshed never names a dish, or a tag built only from 
     if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
     expect([...cardsOf(first)].sort()).toEqual(batch.map((r) => r.dish_id).sort());
     for (let p = 1; p < first.total; p += 1) await answer(s.deps, first.batchId, p, "crave");
-    midBatch({ cfg, setDishes: s.setDishes });
+    midBatch({ cfg, setDishes: s.setDishes, order: cardsOf(first) });
     let state = await getSwipeState(s.deps);
     while (state.kind === "batch") {
       const next = state.cards.findIndex((c) => c.action === null);
@@ -719,48 +725,74 @@ describe("[safety] Picks Refreshed never names a dish, or a tag built only from 
       state = await answer(s.deps, state.batchId, next + 1, "crave");
     }
     if (state.kind !== "applied") throw new Error(`expected applied, got ${state.kind}`);
-    return state.refresh.lines;
+    const craves = s.mem.rows().filter((r) => r.batch_id === first.batchId && r.undone_at === null && r.action === "crave");
+    return { lines: state.refresh.lines, craves: craves.length, order: cardsOf(first) };
   }
 
   /** Control: the same flow, the batch stays eligible. */
   async function control() {
-    return refreshLines(batchRows(), () => {});
+    return (await refreshLines(batchRows(), () => {})).lines;
   }
 
+  // The Game main tag: id `mainTagId("game")`, name `MAIN_LABELS.game` (src/engine/taste/tags/rules.ts). The sheet
+  // carries lines only, so the tests check the name, and that no line leaks the id.
+  const GAME_TAG_ID = mainTagId("game");
+
   // Without this control the three [safety] tests below could pass with no filter at all.
-  it("control: with nothing refused, the lines name a batch dish and a tag built from the batch", async () => {
-    const lines = await control();
+  it("control: with nothing refused, the lines name a batch dish and the Game tag built from the batch", async () => {
+    const { lines, craves } = await refreshLines(batchRows(), () => {});
+    expect(craves).toBe(K.SWIPE_BATCH_SIZE);
     expect(lines.some((l) => names(batchRows()).some((n) => l.includes(n)))).toBe(true);
-    expect(tagNames(lines).length).toBeGreaterThan(0);
+    expect(tagNames(lines)).toContain(MAIN_LABELS.game);
   });
 
-  async function expectNothingRefused(lines: readonly string[]) {
+  /** The batch with every card but the last (in card order) replaced by `refuse(row)`; the last stays as is. */
+  const refuseAllButLast = (order: readonly string[], refuse: (r: DishRow) => DishRow) =>
+    batchRows().map((r) => (order.indexOf(r.dish_id) < order.length - 1 ? refuse(r) : r));
+  /** The same rows with a peanut_free status (a rebuilt fixture row, so the dish_dietary rows match). */
+  const withPeanut = (status: "not_compatible" | "unknown") => {
+    const rows = new Map(batchRows({ peanut_free: status }).map((r) => [r.dish_id, r]));
+    return (r: DishRow) => rows.get(r.dish_id)!;
+  };
+
+  async function expectNothingRefused(run: { lines: readonly string[]; craves: number; order: readonly string[] }) {
+    // Every card was Craved, as in the control: the Game tag's evidence is the same five dishes.
+    expect(run.craves).toBe(K.SWIPE_BATCH_SIZE);
+    const refused = run.order.slice(0, -1);
     // No line names a refused dish.
-    for (const n of names(batchRows())) expect(lines.filter((l) => l.includes(n))).toEqual([]);
-    // No line names a tag that, in the control run, came only from the batch.
-    const batchTags = tagNames(await control());
-    for (const t of batchTags) expect(tagNames(lines)).not.toContain(t);
+    for (const id of refused) expect(run.lines.filter((l) => l.includes(`Synthetic ${id}`))).toEqual([]);
+    // The Game tag (evidence: four refused dishes and one eligible one, below TAG_EXAMPLES_MIN eligible examples)
+    // never shows, by the control's name or by any line about game.
+    expect(K.TAG_EXAMPLES_MIN).toBeGreaterThan(1);
+    expect(tagNames(run.lines)).not.toContain(MAIN_LABELS.game);
+    expect(run.lines.filter((l) => /\bgame\b/i.test(l) && TAG_LINE.test(l))).toEqual([]);
+    expect(run.lines.join("\n")).not.toContain(GAME_TAG_ID);
+    // Any other tag the control showed came only from the batch too.
+    for (const t of tagNames(await control())) expect(tagNames(run.lines)).not.toContain(t);
   }
 
   it("(1) a rule added mid-batch that the craved dishes break: no line names them or a tag built only from them", async () => {
-    const lines = await refreshLines(batchRows({ peanut_free: "not_compatible" }), ({ cfg }) => {
+    const run = await refreshLines(batchRows(), ({ cfg, setDishes, order }) => {
+      setDishes([...prior.dishes, ...refuseAllButLast(order, withPeanut("not_compatible"))]);
       cfg.rules = makeRules(["peanut_free"]);
     });
-    await expectNothingRefused(lines);
+    await expectNothingRefused(run);
   });
 
   it("(2) a rule added mid-batch for which the craved dishes' composition is unknown: same (unknown is hidden)", async () => {
-    const lines = await refreshLines(batchRows({ peanut_free: "unknown" }), ({ cfg }) => {
+    const run = await refreshLines(batchRows(), ({ cfg, setDishes, order }) => {
+      setDishes([...prior.dishes, ...refuseAllButLast(order, withPeanut("unknown"))]);
       cfg.rules = makeRules(["peanut_free"]);
     });
-    await expectNothingRefused(lines);
+    await expectNothingRefused(run);
   });
 
   it("(3) the craved dishes turn relabel_pending mid-batch (AC-11-49): same", async () => {
-    const lines = await refreshLines(batchRows(), ({ cfg, setDishes }) => {
-      setDishes([...cfg.dishes.filter((r) => !r.dish_id.startsWith("B")), ...batchRows({}, "relabel_pending")]);
+    const pending = new Map(batchRows({}, "relabel_pending").map((r) => [r.dish_id, r]));
+    const run = await refreshLines(batchRows(), ({ setDishes, order }) => {
+      setDishes([...prior.dishes, ...refuseAllButLast(order, (r) => pending.get(r.dish_id)!)]);
     });
-    await expectNothingRefused(lines);
+    await expectNothingRefused(run);
   });
 });
 
