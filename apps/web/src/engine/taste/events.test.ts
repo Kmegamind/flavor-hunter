@@ -221,7 +221,7 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     expect(p.excluded).toEqual([N1.version_id]);
     expect(changed(plain, p)).toEqual(["excluded"]);
     const ctx = { catalog, isEligible: () => true };
-    // X4 is N1's twin: sim(X4, N1) = 8048/8400 = 0.958095... >= TWIN_SIM 0.8 (tests.md, step 3).
+    // X4 is N1's twin: sim(X4, N1) = 7544/8400 = 0.898095... >= TWIN_SIM 0.8 (#268 tests.md; was 8048/8400 before the aroma set).
     expect(filterCandidate(X4, p, ctx)).toEqual({ keep: false, reason: "excluded" });
     expect(filterCandidate(N1, p, ctx).keep).toBe(false);
     // X1 is not: sim(X1, N1) = 3552/8400 = 0.422857...
