@@ -23,7 +23,8 @@ import { json, readBody, unavailable, UUID } from "./http";
  *     it changes no list. A move marks the version's live list row removed and adds the new one, both at the feedback
  *     row's `answered_at`, so Undo can find them again (rows are kept, PRD rule 4).
  *
- * Undo reverts exactly that: the answer, its signals and the list move, and the meal log goes back to `pending`, so
+ * Undo reverts the answer, its signals and its list move (the latest answer still live on the version then decides the
+ * list; with none, the list is what it was before the first answer), and the meal log goes back to `pending`, so
  * its Recently eaten row shows "How was it?" again (AC-04-09). An answer that fails half way is reverted the same way
  * before the error is reported. Meal logs and stamps are never touched: the Passport records what was eaten, not what
  * was liked (AC-04-08, AC-06-06).
@@ -50,9 +51,9 @@ function canonicalReasons(reasons: readonly FeedbackReason[]): FeedbackReason[] 
 }
 
 /** The list an answer puts the dish on, or null when it changes no list (AC-04-08, AC-04-16). */
-function listMoveFor(
+export function listMoveFor(
   answer: FeedbackAnswerKind,
-  reasons: readonly FeedbackReason[],
+  reasons: readonly string[],
 ): { list: DishList; crave: boolean } | null {
   if (answer === "crave") return { list: "liked", crave: true };
   if (answer === "would_order") return { list: "liked", crave: false };
@@ -114,14 +115,13 @@ export interface FeedbackAnswerStore {
       signalIds: readonly string[];
     },
   ): Promise<{ id: string; answeredAt: string }>;
-  /**
-   * Sets undone_at on a live answer; its meal log, version, answer time and signal ids, or null when there is none
-   * with that id.
-   */
-  undo(
+  /** A live answer: its meal log, dish, version and signal ids, or null when there is none with that id. */
+  live(
     userId: string,
     feedbackId: string,
-  ): Promise<{ mealLogId: string; versionId: string | null; answeredAt: string; signalIds: string[] } | null>;
+  ): Promise<{ mealLogId: string; dishId: string; versionId: string | null; signalIds: string[] } | null>;
+  /** Sets undone_at on the answer (nothing when it is already undone). */
+  markUndone(userId: string, feedbackId: string): Promise<void>;
   /** Writes the answer's signals; their ids. */
   recordSignals(userId: string, signals: readonly FeedbackSignal[]): Promise<string[]>;
   /** Sets undone_at on one standing signal (a second call finds nothing and does nothing). */
@@ -134,8 +134,14 @@ export interface FeedbackAnswerStore {
     userId: string,
     move: { dishId: string; versionId: string; list: DishList; crave: boolean; at: string },
   ): Promise<void>;
-  /** Reverts a moveToList made at `at`: removes the row it created and puts back the row it removed. */
-  revertListMove(userId: string, move: { versionId: string; at: string }): Promise<void>;
+  /**
+   * Sets the version's list from its live answers (Undo, or an answer that failed half way); idempotent, so a retry
+   * after a failure part way is safe. The latest live answer that moves a list decides (answers other than
+   * `excludeFeedbackId`); with none, the feedback row comes off and the row the first answer of the chain moved away
+   * (removed at a feedback row's `answered_at`) is put back. A live row from anywhere else than feedback (made after
+   * the answers) is left as it is.
+   */
+  syncList(userId: string, version: { dishId: string; versionId: string; excludeFeedbackId?: string }): Promise<void>;
 }
 
 export interface FeedbackAnswerDeps {
@@ -181,7 +187,6 @@ export async function answerFeedback(
 
   let signalIds: string[] = [];
   let feedbackId: string | null = null;
-  let movedAt: string | null = null;
   try {
     signalIds = await deps.feedback.recordSignals(userId, feedbackSignals(meal.dishId, versionId, input.answer, reasons));
     const row = await deps.feedback.insert(userId, {
@@ -193,13 +198,14 @@ export async function answerFeedback(
     });
     feedbackId = row.id;
     if (move) {
-      movedAt = row.answeredAt;
       await deps.feedback.moveToList(userId, { dishId: meal.dishId, versionId, ...move, at: row.answeredAt });
     }
   } catch (err) {
     // Put things back as they were, so nothing half done stands and a retry starts clean; then report the failure.
-    if (movedAt) await deps.feedback.revertListMove(userId, { versionId, at: movedAt }).catch(() => undefined);
-    if (feedbackId) await deps.feedback.undo(userId, feedbackId).catch(() => null);
+    if (feedbackId) {
+      await deps.feedback.markUndone(userId, feedbackId).catch(() => undefined);
+      if (move) await deps.feedback.syncList(userId, { dishId: meal.dishId, versionId }).catch(() => undefined);
+    }
     for (const id of signalIds) await deps.feedback.undoSignal(userId, id).catch(() => undefined);
     await deps.feedback.release(userId, input.mealLogId).catch(() => undefined);
     throw err;
@@ -213,19 +219,26 @@ export async function answerFeedback(
   return { ok: true, result: { feedbackId, mealLogId: input.mealLogId, answer: input.answer, reasons } };
 }
 
-/** Undo one answer (AC-04-09): the answer, its signals and any list move. */
+/**
+ * Undo one answer (AC-04-09): its signals, its list move (the version's list is set again from the answers still
+ * live, see `syncList`) and the meal state. The feedback row is marked undone last: every step before it can be
+ * repeated, so when one fails the answer stays live and a second Undo finishes the job (PRD rule 4).
+ */
 export async function undoFeedback(
   deps: FeedbackAnswerDeps,
   userId: string,
   feedbackId: string,
 ): Promise<Outcome<{ feedbackId: string; mealLogId: string }, "not_found">> {
-  const undone = await deps.feedback.undo(userId, feedbackId);
-  if (!undone) return { ok: false, error: "not_found" };
-  for (const id of undone.signalIds) await deps.feedback.undoSignal(userId, id);
-  if (undone.versionId) await deps.feedback.revertListMove(userId, { versionId: undone.versionId, at: undone.answeredAt });
-  await deps.feedback.release(userId, undone.mealLogId);
-  await emit(deps, userId, "feedback_undone", { meal_log_id: undone.mealLogId });
-  return { ok: true, result: { feedbackId, mealLogId: undone.mealLogId } };
+  const live = await deps.feedback.live(userId, feedbackId);
+  if (!live) return { ok: false, error: "not_found" };
+  for (const id of live.signalIds) await deps.feedback.undoSignal(userId, id);
+  if (live.versionId) {
+    await deps.feedback.syncList(userId, { dishId: live.dishId, versionId: live.versionId, excludeFeedbackId: feedbackId });
+  }
+  await deps.feedback.release(userId, live.mealLogId);
+  await deps.feedback.markUndone(userId, feedbackId);
+  await emit(deps, userId, "feedback_undone", { meal_log_id: live.mealLogId });
+  return { ok: true, result: { feedbackId, mealLogId: live.mealLogId } };
 }
 
 // ------------------------------------------------------------------ route handlers

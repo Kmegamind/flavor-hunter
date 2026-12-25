@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Button, useToast } from "../../../ui";
+import { Button, Icon, useToast } from "../../../ui";
 import type { FeedbackAnswerKind, FeedbackApi, FeedbackReason } from "../api";
 
 /**
@@ -110,6 +110,8 @@ export function FeedbackAnswers({
                 className="aria-pressed:bg-tint aria-pressed:text-on-tint"
                 onClick={() => toggle(reason)}
               >
+                {/* DESIGN 5.6: a pressed toggle chip shows a leading checkmark, not only a colour change. */}
+                {reasons.includes(reason) && <Icon name="checkmark" className="size-4" strokeWidth={2.4} />}
                 {label}
               </Button>
             ))}
