@@ -37,7 +37,7 @@ function fakeDeps(meals: StoredMeal[], names: Record<string, string>, answers: R
         new Map(
           ids
             .filter((m) => m in answers)
-            .map((m) => [m, { rating: answers[m] as "loved" | "fine" | "not_for_me", feedbackId: `fb-${m}` }]),
+            .map((m) => [m, { answer: answers[m] as "crave" | "would_order" | "wouldnt_order", feedbackId: `fb-${m}` }]),
         ),
       dishNames: async (ids) => new Map(ids.filter((d) => d in names).map((d) => [d, names[d]])),
     },
@@ -70,8 +70,8 @@ describe("selectRecent", () => {
 });
 
 describe("loadRecentlyEaten", () => {
-  it("names each meal from the catalog and shows the answer already given (AC-04-01, AC-04-03)", async () => {
-    const { deps } = fakeDeps([meal(1, 5), meal(2, 30)], { D1: "Test noodles", D2: "Test stew" }, { [id(2)]: "fine" });
+  it("names each meal from the catalog and shows the answer already given, on the shared scale (AC-04-01, AC-04-03)", async () => {
+    const { deps } = fakeDeps([meal(1, 5), meal(2, 30)], { D1: "Test noodles", D2: "Test stew" }, { [id(2)]: "would_order" });
     expect(await loadRecentlyEaten(deps, USER)).toEqual([
       { mealLogId: id(1), dishId: "D1", dishName: "Test noodles", eatenAt: hoursAgo(5), answer: null },
       {
@@ -79,7 +79,7 @@ describe("loadRecentlyEaten", () => {
         dishId: "D2",
         dishName: "Test stew",
         eatenAt: hoursAgo(30),
-        answer: { rating: "fine", feedbackId: `fb-${id(2)}` },
+        answer: { answer: "would_order", feedbackId: `fb-${id(2)}` },
       },
     ]);
   });

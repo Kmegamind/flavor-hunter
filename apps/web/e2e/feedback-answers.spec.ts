@@ -1,8 +1,9 @@
 /**
- * Answers to "How was it?" (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09, AC-04-14; 06-passport.md
- * AC-06-06), opened from Recently eaten on My Taste: Loved it, It was fine and Not for me with reason chips, each
- * through the real POST /api/feedback/answer and /api/feedback/undo; the test reads feedback, user_signals and the
- * stamps view back, and checks that the row shows the answer and, after Undo, the button again.
+ * Answers to "How was it?" on the shared scale (issues #86, #252; docs/features/04-feedback.md AC-04-01, AC-04-03,
+ * AC-04-07 to AC-04-09, AC-04-14, AC-04-16; 06-passport.md AC-06-06), opened from Recently eaten on My Taste: Crave,
+ * Would order and Wouldn't order with the shared reason chips, each through the real POST /api/feedback/answer and
+ * /api/feedback/undo; the test reads feedback, user_signals, user_dish_lists and the stamps view back, and checks that
+ * the row shows the answer and, after Undo, the button again.
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`).
  */
@@ -107,8 +108,8 @@ const signalsOf = (userId: string) =>
     async (db) =>
       (
         await db.query(
-          `select kind, dimension, source, undone_at is not null as undone from public.user_signals
-            where user_id = $1 order by kind, dimension`,
+          `select kind, chip, version_id, source, undone_at is not null as undone from public.user_signals
+            where user_id = $1 order by kind, chip nulls first`,
           [userId],
         )
       ).rows,
@@ -117,9 +118,22 @@ const feedbackOf = (userId: string) =>
   withDb(
     async (db) =>
       (
-        await db.query("select rating, reasons, undone_at is not null as undone from public.feedback where user_id = $1", [
-          userId,
-        ])
+        await db.query(
+          "select answer, rating, reasons, version_id, undone_at is not null as undone from public.feedback where user_id = $1",
+          [userId],
+        )
+      ).rows,
+  );
+/** The user's live My dishes list rows for DISH (05, AC-05-17). */
+const listsOf = (userId: string) =>
+  withDb(
+    async (db) =>
+      (
+        await db.query(
+          `select list, crave from public.user_dish_lists
+            where user_id = $1 and dish_id = $2 and removed_at is null order by created_at`,
+          [userId, DISH],
+        )
       ).rows,
   );
 const stampCount = (userId: string) =>
@@ -141,7 +155,7 @@ test.describe("How was it? answers", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Loved it: Added to Loved. with Undo; the row shows the answer; Undo brings the button back (AC-04-05, AC-04-09, AC-04-14)", async ({
+  test("the sheet offers Crave, Would order and Wouldn't order only; no number on screen (AC-04-01, AC-04-14)", async ({
     page,
   }) => {
     const userId = await newUser(page);
@@ -149,77 +163,122 @@ test.describe("How was it? answers", () => {
     const name = await dishName();
     const sheet = await openSheet(page, name);
     await expect(sheet.getByText("It helps us pick better next time.")).toBeVisible();
-    await expect(sheet).not.toContainText(/%|\bscore\b/i);
-    await sheet.getByRole("button", { name: "Loved it" }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(toast(page)).toContainText("Added to Loved.");
-    await expect(row(page, name)).toContainText("Loved it");
-    await expect
-      .poll(() => signalsOf(userId))
-      .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: false }]);
-
-    await toast(page).getByRole("button", { name: "Undo" }).click();
-    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
-    await expect
-      .poll(() => signalsOf(userId))
-      .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: true }]);
-    expect(await feedbackOf(userId)).toEqual([{ rating: "loved", reasons: [], undone: true }]);
-
-    await page.reload();
-    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    for (const answer of ["Crave", "Would order", "Wouldn't order"]) {
+      await expect(sheet.getByRole("button", { name: answer, exact: true })).toBeVisible();
+    }
+    for (const retired of ["Loved it", "It was fine", "Not for me"]) {
+      await expect(sheet.getByRole("button", { name: retired })).toHaveCount(0);
+    }
+    await expect(sheet).not.toContainText(/%|\bscore\b|\d/i);
   });
 
-  test("It was fine: a neutral answer, Noted. with Undo, the stamp stays (AC-04-06, AC-06-06)", async ({ page }) => {
-    const userId = await newUser(page);
-    await eaten(userId);
-    const name = await dishName();
-    const sheet = await openSheet(page, name);
-    await sheet.getByRole("button", { name: "It was fine" }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(toast(page)).toContainText("Noted.");
-    await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: false }]);
-    expect(await signalsOf(userId)).toEqual([{ kind: "neutral", dimension: null, source: "feedback", undone: false }]);
-    expect(await stampCount(userId)).toBe(1);
-
-    await toast(page).getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: true }]);
-    expect(await stampCount(userId)).toBe(1);
-  });
-
-  test("Not for me: reasons, Done, the toast and Undo; the stamp stays (AC-04-07, AC-04-08, AC-04-09, AC-06-06)", async ({
+  test("Crave: Added to Liked. with Undo; the row shows Crave; Liked with the star; Undo brings the button back (AC-04-16, AC-04-03, AC-04-09)", async ({
     page,
   }) => {
     const userId = await newUser(page);
     await eaten(userId);
     const name = await dishName();
     const sheet = await openSheet(page, name);
-    await sheet.getByRole("button", { name: "Not for me" }).click();
+    await sheet.getByRole("button", { name: "Crave", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast(page)).toContainText("Added to Liked.");
+    await expect(row(page, name)).toContainText("Crave");
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "crave", rating: null, reasons: [], version_id: DISH, undone: false }]);
+    const signals = await signalsOf(userId);
+    expect(signals.map((s) => s.kind)).toContain("crave");
+    for (const s of signals) expect(s).toMatchObject({ version_id: DISH, source: "feedback", undone: false });
+    expect(await listsOf(userId)).toEqual([{ list: "liked", crave: true }]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    await expect.poll(async () => (await signalsOf(userId)).every((s) => s.undone)).toBe(true);
+    expect(await listsOf(userId)).toEqual([]);
+    expect((await feedbackOf(userId))[0]).toMatchObject({ answer: "crave", undone: true });
+
+    await page.reload();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+  });
+
+  test("Would order on a Want to eat dish: it moves to Liked; Undo puts it back on Want to eat (AC-04-16, AC-04-09)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await withDb((db) =>
+      db.query(
+        `insert into public.user_dish_lists (user_id, list, dish_id, version_id, source)
+         values ($1, 'want_to_eat', $2, $2, 'swipe')`,
+        [userId, DISH],
+      ),
+    );
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Would order", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast(page)).toContainText("Added to Liked.");
+    await expect(row(page, name)).toContainText("Would order");
+    await expect.poll(() => listsOf(userId)).toEqual([{ list: "liked", crave: false }]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    await expect.poll(() => listsOf(userId)).toEqual([{ list: "want_to_eat", crave: false }]);
+    expect(await stampCount(userId)).toBe(1);
+  });
+
+  test("Wouldn't order: the shared chips, Done, the toast and Undo; Don't show again → Not for me; the stamp stays (AC-04-07, AC-04-08, AC-04-09, AC-06-06)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
     await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
+    for (const chip of ["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know", "Don't show again"]) {
+      await expect(sheet.getByRole("button", { name: chip })).toHaveAttribute("aria-pressed", "false");
+    }
     await expect(sheet.getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
-    await sheet.getByRole("button", { name: "Too heavy" }).click();
-    await sheet.getByRole("button", { name: "Too sour" }).click();
-    await expect(sheet.getByRole("button", { name: "Too sour" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Too sweet" }).click();
+    await sheet.getByRole("button", { name: "Don't show again" }).click();
+    await expect(sheet.getByRole("button", { name: "Too sweet" })).toHaveAttribute("aria-pressed", "true");
     await sheet.getByRole("button", { name: "Done" }).click();
 
     await expect(sheet).toHaveCount(0);
     await expect(toast(page)).toContainText("Got it. We'll show fewer dishes like this.");
-    await expect(row(page, name)).toContainText("Not for me");
+    await expect(row(page, name)).toContainText("Wouldn't order");
     await expect
       .poll(() => feedbackOf(userId))
-      .toEqual([{ rating: "not_for_me", reasons: ["too_heavy", "too_sour"], undone: false }]);
-    expect(await signalsOf(userId)).toEqual([
-      { kind: "negative", dimension: null, source: "feedback", undone: false },
-      { kind: "too_much", dimension: "richness", source: "feedback", undone: false },
-      { kind: "too_much", dimension: "sour_citrus", source: "feedback", undone: false },
-      { kind: "too_much", dimension: "sour_ferment", source: "feedback", undone: false },
-    ]);
+      .toEqual([
+        { answer: "wouldnt_order", rating: null, reasons: ["too_sweet", "dont_show"], version_id: DISH, undone: false },
+      ]);
+    const signals = await signalsOf(userId);
+    for (const s of signals) expect(s).toMatchObject({ kind: "wouldnt_order", version_id: DISH, source: "feedback" });
+    expect(signals.flatMap((s) => (s.chip ? [s.chip] : [])).sort()).toEqual(["dont_show", "too_sweet"]);
+    expect(await listsOf(userId)).toEqual([{ list: "not_for_me", crave: false }]);
     expect(await stampCount(userId)).toBe(1);
 
     await toast(page).getByRole("button", { name: "Undo" }).click();
     await expect.poll(async () => (await signalsOf(userId)).every((s) => s.undone)).toBe(true);
-    expect(await feedbackOf(userId)).toEqual([
-      { rating: "not_for_me", reasons: ["too_heavy", "too_sour"], undone: true },
-    ]);
+    expect(await listsOf(userId)).toEqual([]);
+    expect((await feedbackOf(userId))[0]).toMatchObject({ answer: "wouldnt_order", undone: true });
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
     expect(await stampCount(userId)).toBe(1);
+  });
+
+  test("Wouldn't order, Done with zero chips: stored with no reasons and no list (AC-04-07)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(row(page, name)).toContainText("Wouldn't order");
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "wouldnt_order", rating: null, reasons: [], version_id: DISH, undone: false }]);
+    expect(await listsOf(userId)).toEqual([]);
   });
 });

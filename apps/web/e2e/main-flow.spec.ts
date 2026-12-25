@@ -286,7 +286,8 @@ test.describe("main flow", () => {
     await expect(wantItems).toHaveCount(wanted.length);
     for (const name of wanted) await expect(wantItems.filter({ hasText: name })).toHaveCount(1);
 
-    // 9. The next day: the meal waits in Recently eaten with "How was it?"; Loved it lands in Loved.
+    // 9. The next day: the meal waits in Recently eaten with "How was it?"; Crave puts it on Liked with the star
+    // (issue #252, AC-04-16). The Liked list screen itself belongs to #253; here the list row is read back.
     await withDb((db) =>
       db.query("update public.meal_logs set eaten_at = eaten_at - interval '1 day' where user_id = $1", [userId]),
     );
@@ -294,16 +295,19 @@ test.describe("main flow", () => {
     const recent = page.getByRole("list", { name: "Recently eaten" }).getByRole("listitem").filter({ hasText: eatenName });
     await recent.getByRole("button", { name: "How was it?" }).click();
     const sheet = page.getByRole("dialog", { name: `How was the ${eatenName}?` });
-    await sheet.getByRole("button", { name: "Loved it" }).click();
+    await sheet.getByRole("button", { name: "Crave" }).click();
     await expect(sheet).toHaveCount(0);
     await expect(recent.getByRole("button", { name: "How was it?" })).toHaveCount(0);
-    expect(await rowsOf("select rating from public.feedback where user_id = $1 and undone_at is null", [userId])).toEqual([
-      { rating: "loved" },
-    ]);
-    await page.reload();
-    await expect(
-      page.getByRole("list", { name: "Your lists" }).getByRole("link").filter({ hasText: "Loved" }),
-    ).toContainText("1");
+    await expect(recent).toContainText("Crave");
+    expect(
+      await rowsOf("select answer, rating from public.feedback where user_id = $1 and undone_at is null", [userId]),
+    ).toEqual([{ answer: "crave", rating: null }]);
+    expect(
+      await rowsOf(
+        "select list, crave from public.user_dish_lists where user_id = $1 and removed_at is null and list = 'liked'",
+        [userId],
+      ),
+    ).toEqual([{ list: "liked", crave: true }]);
   });
 
   // Bug found by this spec (issue 206; AC-03-18: "See new picks" opens Today and refreshes picks). When Today was
