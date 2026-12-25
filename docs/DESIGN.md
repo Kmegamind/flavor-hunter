@@ -83,7 +83,7 @@ share sheet hand-off). The "What do these mean?" sheet and the swipe tip are ret
 | Cover screen emoji cloud, tilted badge, giant shadowed title, purple cover | Decoration; replaced by a plain Welcome (feature 09). Still out after the 2026-12-21 decisions: no purple cover, no floating emoji | O1, A1 |
 | Sticker look: 2 px dark borders, hard offset shadows, dotted background, tilted elements, per-dish colour wash, sticker bounce | Decoration; the strongest non-iOS signal. Region colour returns only on the dish tile (4.6), never on the whole card | G5–G7, G10 |
 | Full-screen Mango reveal and Picks Refreshed | Replaced by a Mango hero band on the top of those two screens (4.2, owner 2026-12-21) | O10, A14 (in part) |
-| Card flip for Recipe and for swaps | Replaced by a pushed screen and a cross-fade. The Swipe Had it turn is retired (2026-12-23); the Stream 1 card back (Recipe + Tweak it, AC-08-25) is specified in issue #255 | C16, C21, R1, R11 |
+| Card flip for swaps | Replaced by a cross-fade. The Swipe Had it turn is retired (2026-12-23). The Today card's Recipe is a card back again (Recipe + Tweak it; AC-02-29, AC-08-25; owner decision 2026-12-23, applied here 2026-12-25); its layout and motion are not specified yet (02 open question 7). A Recipe opened from a Liked row stays a pushed screen (6.4) | C16, C21, R1, R11 |
 | Centred busy loaders that cover content | Replaced by inline progress | T11, S11, R9, K9, A20 |
 | Ledger accordions and "See all" inside them | Replaced by pushed list screens | M8, M11, A19 |
 | Curious list and Curious outline stamps | Curious no longer exists (2026-12-23); lists are Liked / Want to eat / Not for me | D2, D3 |
@@ -460,7 +460,7 @@ UITableView `.insetGrouped` / SwiftUI `List` with `.insetGrouped` (O3, O6, O7, M
 | Kind | Size | Look | Used for |
 |---|---|---|---|
 | Action chip (bordered small button) | height 32, padding 0 12, capsule | `--color-tint-soft`, subheadline 600 tint | Swap chips (C19), recipe quick chips (R4) |
-| Toggle chip | same | off: `--color-fill`, label text; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark | Feedback reasons (K10), skip tokens, recap reason and "+ Want to eat" chips (5.8a), Want to eat list filter (6.9) |
+| Toggle chip | same | off: `--color-fill`, label text; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark | Feedback reasons (K10) and recap reason chips (5.8a), except the two picker chips ("Has something I don't eat", "Not the version I know", AC-12-05); skip tokens, "+ Want to eat" chip (5.8a), Want to eat list filter (6.9) |
 | Context tag | height 24, padding 0 8, capsule, caption-1 600, leading icon 12 | Taste of home: `--color-mango` / `--color-on-mango`, house icon. You loved this: `--color-tint-soft` / `--color-tint`, heart icon. New for you: `--color-pea-soft` / `--color-pea-text`, sparkle icon | Card tag (C3, AC-02-14, AC-02-17) |
 | Diet tag | height 24, padding 0 8, capsule, caption-1 600, leading symbol | Fits: `--color-ok-bg` / `--color-ok-text` + checkmark ("No dairy"; never "...-free", owner 2026-12-19). Contains / ask: `--color-warn-bg` / `--color-warn-text` + warning ("Has meat", "Ask without the meat"). Unknown: `--color-fill` / label secondary + question mark | C13, AC-07-14 |
 | Flavour word tag | height 24, padding 0 8, capsule, caption-1, `--color-fill` / label | Favourites rows and swipe card flavour words (AC-01-11, AC-03-06) |
@@ -484,11 +484,11 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    template with a `--duration-base` cross-fade inside a block whose height may only grow; buttons below never jump up (AC-02-18).
    A 16 px inline spinner may sit after the lead-in while the AI reason loads; nothing covers the card.
 6. **Flavour rows** (max 3; C11): block on `--color-surface-inset`, radius control, padding 8 12. Row (height 28): name
-   subheadline, five 8 px dots (gap 4; filled `--color-tint`, to become `--color-label` per 4.2.1 rule 3; empty `--color-fill`), note caption-1 600 `--color-tint`
-   ("just right" with checkmark icon, "bolder than usual"). Dots are `aria-hidden`; the row reads "Sour: medium, just right".
+   subheadline, five 8 px dots (gap 4; filled `--color-tint`, to become `--color-label` per 4.2.1 rule 3; empty `--color-fill`). No note after the dots: there is no personal sweet spot to compare with (AC-02-14, AC-12-03;
+   the "just right" / "bolder than usual" notes were removed 2026-12-25, owner decision). Dots are `aria-hidden`; the row reads "Sour: medium".
 7. **Diet tags** (wrap, gap 6) and **safety notes**: footnote, warning icon `--color-warn-text`, text label
    ("Check with the cook: fish sauce.", "Ask for it without the pork.", "Skip the Sichuan pepper."; AC-07-04, AC-07-11, AC-07-12, AC-07-14).
-8. **Actions**: row, gap 8: Eat this (Prominent, flexible width), Recipe (Bordered, book icon + "Recipe"; pushes 6.4),
+8. **Actions**: row, gap 8: Eat this (Prominent, flexible width), Recipe (Bordered, book icon + "Recipe"; flips the card to its recipe back, AC-02-29, AC-08-25),
    ⋯ (Circle icon, name "More for {dish}"; opens the card menu 5.10). **Stamped line** (AC-02-35, owner 2026-12-21):
    once Eat this is saved, a footnote line 8 below the row reads "{stamp mark} Stamped · {place mark} {place}" for the
    rest of the local day (also after a reload), in `--color-label-secondary`. The stamp mark is a 16 px circle with a
@@ -500,12 +500,14 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
 10. **Change captions** (AC-02-36, owner 2026-12-21; UX review R5): the same pattern as the Swapped line says on the card
    what changed, so the user does not depend on the 5 s toast. After Not for me, the replacement card shows
-   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After a shared reason chip
-   (Too spicy, Too sweet, Has something I don't eat, Not the version I know; AC-02-26, AC-04-10), the card stays and
-   shows "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"; AC-02-36 revised 2026-12-24). "Has something I don't
-   eat" first opens the ingredient picker (AC-12-05): "Noted: has something I don't eat · Undo" appears only after the
-   user confirms an ingredient there; cancelling the picker records nothing and shows nothing (no caption, no toast;
-   owner decision 2026-12-24). Footnote secondary with a plain
+   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After a reason chip, what
+   the card does is set in AC-02-36 only (rewritten 2026-12-25, owner decision): Too spicy and Too sweet keep the card
+   and show "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"). "Has something I don't eat" and "Not the version
+   I know" first open their pickers (AC-12-05); after a confirmed ingredient the card is replaced like after Not for
+   me when the ingredient makes it ineligible (toast only, no Replaced caption, since Undo keeps the skip term,
+   AC-12-08), else it stays with "Noted: has something I don't eat · Undo"; after a confirmed version the card
+   cross-fades to that version and shows "Noted: not the version I know · Undo". Cancelling a picker records nothing
+   and shows nothing (no caption, no toast). Footnote secondary with a plain
    Undo button (subheadline 600 tint, 44 target), in the swap line's place; it stays until picks refresh or the screen is
    left. The toasts stay as specified (AC-02-26). Text, so a screen reader reads it in order; it appears with motion 5.
 
@@ -602,8 +604,10 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
 - **Empty pile.** The header stays; the group is a drop zone 44 high with a 1 px dashed `--color-separator` border and
   `--radius-card`, no text, `aria-hidden`. Piles are never hidden, so every pile is always a drop target.
 - **Reason chips** (AC-03-34): inside each row of the × Wouldn't order pile, under the subtitle (gap 8), aligned with the
-  text (not under the tile): toggle chips (5.6) "Too spicy", "Too sweet", "Has something I don't eat", "Not the version
-  I know", "Don't show again", wrapping, gap 8. No heading. Off: `--color-fill`, `--color-label`; on: `--color-tint` fill,
+  text (not under the tile): chips (5.6) "Too spicy", "Too sweet", "Has something I don't eat", "Not the version
+  I know", "Don't show again", wrapping, gap 8. No heading. "Too spicy", "Too sweet" and "Don't show again" are toggle
+  chips; "Has something I don't eat" and "Not the version I know" open their pickers (AC-03-34, AC-12-05) and show
+  selected only after a pick is confirmed. Off: `--color-fill`, `--color-label`; on: `--color-tint` fill,
   `--color-on-tint` text + leading checkmark; `aria-pressed`. Several may be on; all are optional.
 - **Want to eat chip** (AC-03-34): inside each row of the No impression pile, under the subtitle (gap 8): one toggle chip
   "+ Want to eat" (off: plus icon) that turns into checkmark + "Want to eat" when on; `aria-pressed`.
@@ -644,7 +648,8 @@ UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu
 trailing icon 17; hairline separators; groups separated by an 8 px `--color-fill` gap. Groups: [Not for me
 (destructive, hand.thumbsdown)] · [Too spicy, Too sweet, Has something I don't eat, Not the version I know] · [Save to
 Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23). Not for me records Wouldn't order with Don't
-show again and replaces the card (AC-02-27); a reason chip records Wouldn't order with that chip and the card stays (AC-04-10).
+show again and replaces the card (AC-02-27); what each reason chip records and whether the card stays, is replaced or
+switches version is set in AC-02-36 (the two picker chips open their pickers first, AC-12-05).
 Opens with a `--duration-base` scale-from-0.9 + fade (fade only under Reduce Motion). Arrow keys move, Escape closes;
 `role="menu"`. Share hands off to `navigator.share`, or copies text and shows a "Copied" toast where it is missing (AC-02-28).
 
@@ -756,7 +761,7 @@ a No impression answer fills no segment, as it does not count toward the 10) wit
 
 | Step | Elements (top to bottom) | States | Reference |
 |---|---|---|---|
-| 1 "Where's home?" | Group "Your name": text field "First name (optional)" (AC-01-08). Search field "Search places" (AC-01-05). Section "Selected" (removable rows, AC-01-07). Place list: rows "{flag} {name}" with trailing checkmark, IOC names (AC-01-06). Bar: Continue (disabled until a place is chosen) + plain "Skip for now". | empty, searching, selected, skipped note (AC-01-09) | [empty](design/reference/light/onboarding-1-home-empty.png), [selected](design/reference/light/onboarding-1-home-selected.png) |
+| 1 "Where's home?" | Group "Your name": text field "First name (optional)" (AC-01-08). Search field "Search places" (AC-01-05). Section "Selected" (removable rows, AC-01-07). Place list: rows "{flag} {name}" with trailing checkmark, display names from the places table (ISO 3166 English short names with overrides; AC-01-06, AC-06-12). Bar: Continue (disabled until a place is chosen) + plain "Skip for now". | empty, searching, selected, skipped note (AC-01-09) | [empty](design/reference/light/onboarding-1-home-empty.png), [selected](design/reference/light/onboarding-1-home-selected.png) |
 | 2 "Your top 3 dishes" | Search field "Search dishes". Suggestions (≥ 2 characters): up to 5 rows (tile-sm, name, "{flag} {place}") + row "Find “{text}”" (AC-01-10). Chosen section: rows (tile-sm, name, place, up to 3 flavour word tags) with trailing remove button and swipe-to-delete (AC-01-11). Search field hides at 3 (AC-01-15). Bar: Continue (enabled at 3). | lookup pending: spinner + "Looking it up…" (AC-01-12); "Which one?" with a small bordered button per candidate (AC-01-13); "We couldn't find this dish" + plain Try again / Remove (AC-01-14) | [search](design/reference/light/onboarding-2-favs-search.png), [lookup](design/reference/light/onboarding-2-favs-lookup.png), [done](design/reference/light/onboarding-2-favs-done.png) |
 | 3 "Anything you can't eat?" | Group "Allergies": 9 multi-select rows (Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame). Group "Diet": Vegetarian, Vegan, Halal, No pork (AC-01-17, D5). Coverage footnote as row subtitle on Shellfish, Eggs, Soy when chosen (AC-01-19). Group "Skip ingredients": token field (AC-01-17). Footer: "Choosing none is fine." Bar: Continue. | none selected (valid), some selected | [no-gos](design/reference/light/onboarding-3-nogos.png) |
 | 4 "How do you handle heat?" | Group "Heat": 5 single-select rows Not spicy, Mild, Medium (default), Hot, Extra hot, with 0–4 chili icons (`--color-chili`, `aria-hidden`) before the checkmark (D4). Group "Numbing": segmented control No numbing · A little (default) · Bring the tingle (AC-01-20). Bar: "Build my taste". | saving: button disabled with spinner + "Building your taste…" (≤ 2 s, AC-01-21, no overlay per option A); error: footnote "We couldn't save your answers. Try again." + Try again (AC-01-22) | [heat](design/reference/light/onboarding-4-heat.png) |
@@ -789,7 +794,7 @@ Large title "Today"; subtitle footnote secondary under it with greeting and day 
 | 6 | Section header "Your picks" (title-3), 32 below | T6 |
 | 7 | Cook at home · Eat out segmented control, with the Mango marker | AC-02-09, AC-02-10; default by day/time, then remembered |
 | 8 | Notes, footnote secondary, when they apply: "No dishes from home fit your rules right now." | AC-02-12; nothing Taste-of-home related when no home (AC-02-13) |
-| 9 | 3 dish cards for the selected segment, stacked (5.7), 16 apart | T8, AC-02-04, AC-02-14 |
+| 9 | The dish cards for the selected segment (Cook at home up to 3, Eat out the rest of the 6; AC-02-04), stacked (5.7), 16 apart | T8, AC-02-04, AC-02-14 |
 
 States:
 
@@ -802,7 +807,7 @@ States:
 | Eating | Eat this done state (check draws on) + Stamped line on the card (5.7 item 8) + "Stamped!" toast with Undo; level-up toast with Share after it | AC-02-23, AC-06-04, AC-06-15 · [eating toast](design/reference/light/today-eating-toast.png) |
 | Menu open | Card menu (5.10) | AC-02-26 · [menu](design/reference/light/today-card-menu.png) |
 | Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo | AC-02-27, AC-04-11, AC-02-36 |
-| Card signal | Shared reason chip (Too spicy, Too sweet, Has something I don't eat, Not the version I know): the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast; Has something I don't eat does this only after an ingredient is confirmed in its picker, and a cancelled picker records and shows nothing (owner decision 2026-12-24) | AC-02-26, AC-04-10, AC-02-36, AC-12-05 |
+| Card signal | Too spicy, Too sweet: the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast. Has something I don't eat (after an ingredient is confirmed in its picker): the card is replaced in place (cross-fade) when the ingredient makes it ineligible, with the toast only, else it stays with the Noted caption. Not the version I know (after a version is confirmed): the card cross-fades to that version + Noted caption. A cancelled picker records and shows nothing. Rule: AC-02-36 (rewritten 2026-12-25, owner decision) | AC-02-26, AC-02-36, AC-12-05, AC-07-18 |
 | First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
 | Empty | Content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules), replacing items 7–9 | AC-02-30, AC-07-16, T9 (copy fixed, B7) · [no picks](design/reference/light/today-no-picks.png) |
 | Error | Content unavailable: "Couldn't load picks. Check your connection and try again." + "Try again"; hunger control stays usable | AC-02-31, T10 |
@@ -810,10 +815,10 @@ States:
 
 Keyboard and gesture-free use (AC-02-32): every card control is a button in tab order; swap row scrolls with focus.
 
-### 6.4 Recipe (pushed from a card or a Liked row; features 08, 02)
+### 6.4 Recipe (pushed from a Liked row; its content is also the Today card's recipe back, AC-02-29; features 08, 02)
 
 Inline title = dish name (truncates in the bar; the full name repeats as title-2 at the top of the content). Trailing
-bar button Share. Tab bar hidden; bottom action bar with Eat this (same states as the card, AC-02-29). Order:
+bar button Share. Tab bar hidden; bottom action bar with Eat this (same states as the card, AC-02-23). Order:
 
 1. Dish name (title-2) and facts line, footnote secondary: "45 min total · 20 min hands-on · Easy" (R2).
 2. Group: "Servings" row with a stepper (two 44 × 32 buttons − / + in a `--color-fill` capsule, value body between; default 2; AC-08-18).
@@ -887,7 +892,7 @@ Large title "My Taste"; trailing bar button Settings (gear, "Settings"). Order:
 
 | Order | Section | Spec | AC / ref |
 |---|---|---|---|
-| 1 | Identity card | `--color-tint` card, `--radius-card`, padding 20, text `--color-on-tint`. Level capsule (height 24, `--color-mango` / `--color-on-mango`, caption-1 600; to become `on-tint` at 24 % mix with `--color-on-tint` text, 4.2.1 rule 4) "Level 4 · Wanderer"; name title-1 (`--font-rounded` default; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint` text on `on-tint` at 16 % mix, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}"; progress bar (track `on-tint` at 24 % mix, fill Mango; fill to become `--color-on-tint`, 4.2.1 rule 4) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
+| 1 | Identity card | `--color-tint` card, `--radius-card`, padding 20, text `--color-on-tint`. Level capsule (height 24, `--color-mango` / `--color-on-mango`, caption-1 600; to become `on-tint` at 24 % mix with `--color-on-tint` text, 4.2.1 rule 4) "Level 4 · Wanderer"; name title-1 (`--font-rounded` default; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint` text on `on-tint` at 16 % mix, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}" (one entry per home, in the user's order, separated by " · "; AC-05-01); progress bar (track `on-tint` at 24 % mix, fill Mango; fill to become `--color-on-tint`, 4.2.1 rule 4) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
 | 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-12-19, AC-12-20 |
 | 3 | My dishes | Prominent header "My dishes". Group of 3 rows: Liked (heart, `--color-matcha-text`), Want to eat (bookmark, `--color-tint`), Not for me (xmark, `--color-chili-text`); trailing count (body secondary) + chevron → List screen. No No impression row. | AC-05-17 · [ledger](design/reference/light/mytaste-ledger-open.png) (content only) |
 | 4 | Food passport | Prominent header with trailing "See all" (when > 8 stamps); stamp grid of the latest 8, then at most one row of empty slots; empty: footnote "Tap Eat this on a pick to collect your first stamp." + one empty row | AC-06-07, AC-06-08 · [passport](design/reference/light/mytaste-passport.png) |
@@ -974,7 +979,7 @@ Vibration API, so no moment may rely on a haptic.
 
 - WCAG 2.2 AA: contrast pairs are machine-checked (section 4.2); 44 × 44 targets; focus visible; no information by colour alone.
 - Every gesture has a button: swipe actions, swipe-to-delete (visible remove or Edit), sheet dismiss (Done / Escape).
-- Screen reader text: origin "Origin: {place}"; taste tag rows read the tag, then the example dishes ("crave" before a Crave dish); flavour dots as words; heat mark as "Mild heat" / "Medium heat" / "Hot" (4.6); Swipe progress counts by action in `aria-valuetext` (5.8); stamps "{dish}, {place}, eaten 3 times"; Taste of home marker per AC-02-10; badge ", new".
+- Screen reader text: origin "Origin: {place}"; taste tag rows read the tag, then the example dishes ("crave" before a Crave dish); flavour dots as words; heat mark as "Mild heat" / "Medium heat" / "Hot" (4.6); Swipe progress reads "{n} of {N}" in `aria-valuetext` (5.8, AC-03-12); stamps "{dish}, {place}, eaten 3 times"; Taste of home marker per AC-02-10; badge ", new".
 - Native-script names carry `lang` (BCP 47 from enrichment).
 - Live regions: toasts (`polite`); loading containers `aria-busy`; Picks Refreshed moves focus to its title.
 - Text scales with browser font size (rem type); at 200 % the card meta wraps, tags wrap, and the swipe tile shrinks before text does.
@@ -994,7 +999,7 @@ Sentence case everywhere; friendly, specific, never snobby. Internal terms never
 | Negative signal | "Not for me" |
 | Familiarity | "Taste of home" |
 | Cold start | "We're still learning your taste" |
-| Openness score | never shown (raised by Crave and Would order answers) |
+| Gated-dish unlock (`GATED_UNLOCK`, 12; there is no openness score) | never shown |
 | Consumption event | "Eat this" → "Stamped!" |
 
 Never on screen: scores, percentages, "algorithm", "AI", "model", "exotic", "strange", "weird", "bizarre",
