@@ -103,7 +103,8 @@ export function FeedbackAnswers({
       {askingWhy && (
         <div ref={reasonsBox} className="mt-3 flex flex-col gap-3">
           <h3 className="text-headline text-label">What didn&apos;t work?</h3>
-          <div role="group" aria-label="What didn't work?" className="flex flex-wrap gap-2">
+          {/* Row gap 3 = touch (44) - control (32): the chips' 44-high hit areas meet but never overlap when they wrap (DESIGN 8). */}
+          <div role="group" aria-label="What didn't work?" className="flex flex-wrap gap-x-2 gap-y-3">
             {REASONS.map(({ reason, label }) => (
               <Button
                 key={reason}
