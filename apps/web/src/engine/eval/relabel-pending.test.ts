@@ -19,7 +19,9 @@ function dishRow(id: string, extra: Record<string, unknown> = {}) {
     region: "Testland Region",
     country_code: "XT",
     meal_role: "main",
-    flavour: Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, 0.4])),
+    // chili_heat 0: both raters have heat null or mild, so a hotter dish fails their heat rule (AC-07-10) and the
+    // study stops for that reason; the rated dishes must be eligible so these tests reach the pending-row check.
+    flavour: Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, d === "chili_heat" ? 0 : 0.4])),
     flavour_grammar: { base: [], body: [{ ingredient: "rice", prominence: 1, drives: [] }], accent: [] },
     hidden_ingredient_risks: null,
     numbing_level: 0,
