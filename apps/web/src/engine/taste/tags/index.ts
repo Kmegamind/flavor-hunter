@@ -2,7 +2,7 @@
 // (AC-12-19), and hiding a tag (AC-12-20). Pure and deterministic; the dietary floor (07) is passed in as
 // `isEligible`, as in filterCandidate. Every number comes from ../../config/taste-constants.
 import { SLOT_NAMES, TASTE_CONSTANTS as K, type SlotName } from "../../config/taste-constants";
-import { isAromaFamily } from "../aroma";
+import { isAromaFamily, slotValues } from "../aroma";
 import { conceptAnswers, matchesCondition } from "../match";
 import { slotStats, type SlotStats } from "../score";
 import type { HiddenSlotValue, HiddenTag, TasteCatalog, TasteDish, TasteProfile } from "../types";
@@ -188,15 +188,20 @@ function setC(dishes: readonly Answered[], p: TasteProfile): number {
 
 /**
  * A tag's C (AC-12-19): the mean of C[s, v] over its defining slots. A slot with several allowed values is the mean
- * over the distinct values its evidence dishes have (one value gives C[s, v] itself). A rule with no defining slot (a
- * source that is not an aroma family) falls back to the C over its matching answered dishes.
+ * over the distinct values its evidence dishes have (one value gives C[s, v] itself). On the aroma slot an aroma-source
+ * rule reads its own source's cell, C[aroma, <source>] (AC-12-13, AC-12-19). A rule with no defining slot (a source
+ * that is not an aroma family) falls back to the C over its matching answered dishes.
  */
 function tagC(rule: TagRule, evidence: readonly Answered[], matching: readonly Answered[], stats: SlotStats, p: TasteProfile): number {
   const slots = definingSlots(rule);
   if (slots.length === 0) return setC(matching, p);
   let sum = 0;
   for (const s of slots) {
-    const values = [...new Set(evidence.map((a) => a.dish.slots[s]))];
+    const values =
+      s === "aroma" && rule.source && isAromaFamily(rule.source.family)
+        ? [rule.source.family]
+        : [...new Set(evidence.flatMap((a) => slotValues(a.dish, s)))];
+    if (values.length === 0) continue;
     sum += values.reduce((t, v) => t + (stats[s][v] ?? 0), 0) / values.length;
   }
   return sum / slots.length;
