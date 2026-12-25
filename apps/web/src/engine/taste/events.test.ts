@@ -221,7 +221,7 @@ describe("reason chips on Wouldn't order (AC-12-05)", () => {
     expect(p.excluded).toEqual([N1.version_id]);
     expect(changed(plain, p)).toEqual(["excluded"]);
     const ctx = { catalog, isEligible: () => true };
-    // X4 is N1's twin: sim(X4, N1) = 8048/8400 = 0.958095... >= TWIN_SIM 0.8 (tests.md, step 3).
+    // X4 is N1's twin: sim(X4, N1) = 7544/8400 = 0.898095... >= TWIN_SIM 0.8 (#268 tests.md; was 8048/8400 before the aroma set).
     expect(filterCandidate(X4, p, ctx)).toEqual({ keep: false, reason: "excluded" });
     expect(filterCandidate(N1, p, ctx).keep).toBe(false);
     // X1 is not: sim(X1, N1) = 3552/8400 = 0.422857...
@@ -463,8 +463,16 @@ describe("eaten signals (AC-12-07)", () => {
     ["Wouldn't order", answer(A1, "wouldnt_order")],
     ["Eat this", { kind: "eat_this", version_id: A1.version_id }],
     ["cooked", { kind: "cooked", version_id: A1.version_id }],
-    ["saved", { kind: "saved", version_id: A1.version_id }],
   ];
+
+  // Owner decision 2026-12-24 (sweep follow-up, #243 round 2): Want to eat (saved) and No impression are not eaten
+  // signals; Wouldn't order is (the user knows the dish).
+  it("Want to eat (saved) is not an eaten signal: p_eaten_adj does not change", () => {
+    const p = applyAnswer(fresh(), { kind: "saved", version_id: A1.version_id }, catalog);
+    expect(p.p_eaten_adj).toEqual(fresh().p_eaten_adj);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBe(1);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBe(1);
+  });
 
   // Owner decision 2026-12-24: the (c, f) cell takes EATEN_FAMILY_MULT only (1.3, not 1.3 x 1.1 = 1.43); every other
   // family of c takes EATEN_COUNTRY_MULT (1.1); other countries stay at 1. Never both multipliers on one cell.
@@ -550,6 +558,163 @@ describe("list moves replace the answer (AC-12-08)", () => {
     expect(tasteOnly(moved)).toEqual(tasteOnly(replay(fresh(), [answer(CORIANDER_REQUIRED, "crave")], catalog)));
   });
 
+  // #243 review round 1 finding 6. AC-12-08: a move replaces the old answer and nothing the old answer caused
+  // survives, so the No impression cut (x0.5 on CN/braise, x0.8 on other CN families) goes; AC-12-07: the new answer
+  // is a Crave / Would order, an eaten signal, so (CN, braise) x1.3 and other CN families x1.1. Expected: exactly the
+  // profile of a direct answer: braise 1.3 (not 0.5, not 0.5 x 1.3 = 0.65), stirfry 1.1 (not 0.8 or 0.88).
+  it.each(["crave", "would_order"] as const)(
+    "No impression -> %s by a move gives the full eaten boost: (CN, braise) 1.3, other CN families 1.1",
+    (to) => {
+      const moved = replay(
+        fresh(),
+        [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to }],
+        catalog,
+      );
+      expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(1.3, 12);
+      expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(1.1, 12);
+      expect(moved.p_eaten_adj).toEqual(replay(fresh(), [answer(A1, to)], catalog).p_eaten_adj);
+    },
+  );
+
+  // #243 review round 2 finding 3. AC-12-08: a pile move replaces the answer before it, and the result equals the
+  // profile of a user who never gave the old answer. Crave -> No impression pile -> Crave ends as a plain Crave:
+  // (CN, braise) 1 x 1.3 = 1.3, other CN families 1 x 1.1 = 1.1. Not 1.3 x 0.5 = 0.65 (the replaced pile move's cut
+  // kept) and not 1.1 x 0.8 = 0.88.
+  it("Crave -> move to No impression -> move back to Crave ends at the full eaten adjustment: (CN, braise) 1.3, other CN 1.1", () => {
+    const moved = replay(
+      fresh(),
+      [
+        answer(A1, "crave"),
+        { kind: "list_move", version_id: A1.version_id, to: "no_impression" },
+        { kind: "list_move", version_id: A1.version_id, to: "crave" },
+      ],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "crave")], catalog));
+  });
+
+  // #243 review round 2 finding 4 (judgement b). AC-12-07: Wouldn't order is an eaten signal (the user knows the
+  // dish); AC-12-08: a move replaces the No impression answer under the same rules. So braise 1 x 1.3 = 1.3,
+  // stirfry 1 x 1.1 = 1.1, equal to a direct Wouldn't order (not 0.5, not 0.65).
+  it("No impression -> move to Wouldn't order counts as eaten: (CN, braise) 1.3, other CN 1.1, as a direct Wouldn't order", () => {
+    const moved = replay(
+      fresh(),
+      [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to: "wouldnt_order" }],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(moved, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "wouldnt_order")], catalog));
+  });
+
+  // #243 review round 2 finding 4. Two moves after No impression count the eaten signal once: 1.3, not 1.3 x 1.3 = 1.69.
+  it("No impression -> Crave -> Would order by moves: the eaten signal counts once, (CN, braise) 1.3", () => {
+    const moved = replay(
+      fresh(),
+      [
+        answer(A1, "no_impression"),
+        { kind: "list_move", version_id: A1.version_id, to: "crave" },
+        { kind: "list_move", version_id: A1.version_id, to: "would_order" },
+      ],
+      catalog,
+    );
+    expect(pEatenAdjustment(moved, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(moved).toEqual(replay(fresh(), [answer(A1, "would_order")], catalog));
+  });
+
+  // #243 review round 2 findings 3 and 4, PRD rule 4: undoing a move gives back the state before it.
+  it("No impression -> Crave, then undo of the move: back to the No impression cut, (CN, braise) 0.5, other CN 0.8", () => {
+    const events: TasteEvent[] = [answer(A1, "no_impression"), { kind: "list_move", version_id: A1.version_id, to: "crave" }];
+    const p = undo(fresh(), events, 1, catalog);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p).toEqual(replay(fresh(), [answer(A1, "no_impression")], catalog));
+  });
+
+  it("Crave -> No impression pile -> Crave, then undo of the last move: the No impression pile state (no Crave anchor)", () => {
+    const toPile: TasteEvent = { kind: "list_move", version_id: A1.version_id, to: "no_impression" };
+    const events: TasteEvent[] = [answer(A1, "crave"), toPile, { kind: "list_move", version_id: A1.version_id, to: "crave" }];
+    const p = undo(fresh(), events, 2, catalog);
+    expect(p.anchors).toEqual([]);
+    expect(p).toEqual(replay(fresh(), [answer(A1, "crave"), toPile], catalog));
+  });
+
+  // Coordinator default, owner default pending 2026-12-24 (review round 2 note: the spec does not say whether a
+  // re-ask answer replaces an old No impression). Default: a No impression dish that comes back on a re-ask
+  // (AC-03-32) and is answered directly with Crave or Would order is replaced by that answer, the same as a move
+  // (AC-12-08), so the cut goes and the eaten signal counts in full: (CN, braise) 1 x 1.3 = 1.3, other CN 1.1, not
+  // 0.5 x 1.3 = 0.65 and not 0.8 x 1.1 = 0.88. If the owner decides otherwise, flip this one test.
+  it.each(["crave", "would_order"] as const)(
+    "owner default pending 2026-12-24: a re-ask answer %s replaces the earlier No impression: (CN, braise) 1.3, other CN 1.1",
+    (a) => {
+      const p = replay(fresh(), [answer(A1, "no_impression"), answer(A1, a)], catalog);
+      expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+      expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+      expect(p).toEqual(replay(fresh(), [answer(A1, a)], catalog));
+    },
+  );
+
+  // AC-12-08 (re-ask sentence added 2026-12-24 in 1358eda, coordinator default seen by the owner): a re-ask Crave,
+  // Would order or Wouldn't order replaces the No impression answer, the same as a pile move. Wouldn't order is an
+  // eaten signal (AC-12-07): (CN, braise) 1 x 1.3 = 1.3, other CN 1 x 1.1 = 1.1; not 0.5 x 1.3 = 0.65, not
+  // 0.8 x 1.1 = 0.88. With a Too spicy chip the result still equals the direct answer with that chip.
+  it.each([
+    ["no chip", undefined],
+    ["Too spicy chip", [{ kind: "too_much", dim: "chili_heat" }] as const],
+  ] as const)("a re-ask Wouldn't order (%s) replaces the earlier No impression: (CN, braise) 1.3, other CN 1.1", (_n, chips) => {
+    const reask = answer(A1, "wouldnt_order", chips ? [...chips] : undefined);
+    const p = replay(fresh(), [answer(A1, "no_impression"), reask], catalog);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "stirfry")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+    expect(p).toEqual(replay(fresh(), [reask], catalog));
+  });
+
+  // AC-12-08: a "Not the version I know" answer on a re-ask does not replace the No impression. AC-12-05: that answer
+  // is undone and only version_choice changes. So (CN, tofu) keeps the No impression cut 1 x 0.5 = 0.5, other CN
+  // families 1 x 0.8 = 0.8, no anchor, no answers entry, and version_choice[mapo] = mapo/home.
+  it("a re-ask answered Not the version I know does not replace the No impression: (CN, tofu) 0.5, other CN 0.8, version_choice set", () => {
+    const ni = answer(MAPO_SICHUAN, "no_impression");
+    const notMine = answer(MAPO_SICHUAN, "wouldnt_order", [{ kind: "not_my_version", other_version_id: MAPO_HOME.version_id }]);
+    const p = replay(fresh(), [ni, notMine], catalog);
+    expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p.anchors).toEqual([]);
+    expect(p.answers).toEqual({});
+    const onlyNi = replay(fresh(), [ni], catalog);
+    expect(p).toEqual({ ...onlyNi, version_choice: { ...onlyNi.version_choice, [MAPO_SICHUAN.concept_id]: MAPO_HOME.version_id } });
+  });
+
+  // Coordinator default applied in c80a343 (owner answer 6; AC-12-25 "answered = any version of the concept",
+  // AC-12-08): the re-ask rule works per concept. A later Crave, Would order or Wouldn't order on ANOTHER version of
+  // the concept replaces that concept's earlier No impression, the same as a re-ask on the same version: (CN, tofu)
+  // 1 x 1.3 = 1.3, other CN families 1 x 1.1 = 1.1; not 0.5 x 1.3 = 0.65, not 0.8 x 1.1 = 0.88. Guard test.
+  it.each(["crave", "would_order", "wouldnt_order"] as const)(
+    "an answer %s on another version of the concept replaces its earlier No impression: (CN, tofu) 1.3, other CN 1.1",
+    (a) => {
+      const later = answer(MAPO_HOME, a);
+      const p = replay(fresh(), [answer(MAPO_SICHUAN, "no_impression"), later], catalog);
+      expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.EATEN_FAMILY_MULT, 12);
+      expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.EATEN_COUNTRY_MULT, 12);
+      expect(p).toEqual(replay(fresh(), [later], catalog));
+    },
+  );
+
+  // Same default: "Not the version I know" on another version is not an answer (AC-12-05: it is undone and only
+  // version_choice changes), so the No impression stays: (CN, tofu) 0.5, other CN 0.8, version_choice set.
+  it("Not the version I know on another version of the concept does not replace its No impression: (CN, tofu) 0.5, other CN 0.8", () => {
+    const ni = answer(MAPO_SICHUAN, "no_impression");
+    const notMine = answer(MAPO_HOME, "wouldnt_order", [{ kind: "not_my_version", other_version_id: MAPO_SICHUAN.version_id }]);
+    const p = replay(fresh(), [ni, notMine], catalog);
+    expect(pEatenAdjustment(p, "CN", "tofu")).toBeCloseTo(K.NOIMP_FAMILY_MULT, 12);
+    expect(pEatenAdjustment(p, "CN", "braise")).toBeCloseTo(K.NOIMP_COUNTRY_MULT, 12);
+    expect(p.anchors).toEqual([]);
+    expect(p.answers).toEqual({});
+    const onlyNi = replay(fresh(), [ni], catalog);
+    expect(p).toEqual({ ...onlyNi, version_choice: { ...onlyNi.version_choice, [MAPO_SICHUAN.concept_id]: MAPO_SICHUAN.version_id } });
+  });
+
   it("keeps one anchor per dish after a move (no duplicate)", () => {
     const p = replay(
       fresh(),
@@ -583,8 +748,9 @@ describe("replay and undo (PRD rule 4)", () => {
     ],
     ["Eat this", { kind: "eat_this", version_id: A1.version_id }],
     ["cooked", { kind: "cooked", version_id: A1.version_id }],
-    ["saved", { kind: "saved", version_id: A1.version_id }],
-    ["list move", { kind: "list_move", version_id: A3.version_id, to: "wouldnt_order" }],
+    // "saved" is not listed: since the owner decision of 2026-12-24 it changes no profile field (AC-12-07), so there is
+    // nothing to undo; the saved test in "eaten signals" covers it.
+    ["list move",{ kind: "list_move", version_id: A3.version_id, to: "wouldnt_order" }],
   ];
 
   it("replay folds applyAnswer over the events", () => {

@@ -62,7 +62,7 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 **Dish visuals (added 2026-12-21, owner decision)**
 
 - ~~AC-11-39~~ Retired 2026-12-24 (owner): the separate `dish_form` field and its LLM draft are replaced by `eat_format` from the one relabel run (frozen field list, AC-11-42); dish-form icons key on `eat_format`.
-- AC-11-40 (added 2026-12-21, owner decision): Given the dish image asset table `dish_images` (`dish_id`, image path, `model`, `prompt_version`, `status` draft / approved / rejected, `approved_by`, `approved_at`, `created_at`, review note; at most one approved image per dish; catalog-table rules), then the app shows only `approved` images and falls back to the dish-form icon for every other dish; an image is approved only after the review checklist of DESIGN 4.6 (ingredients match `flavour_grammar`, no conflict with dietary statuses, no cultural stereotype, no text, flags or national symbols, checked against a real photo); `approved_by` is a role name, never an email.
+- AC-11-40 (added 2026-12-21, owner decision; rewritten 2026-12-24, owner decision: storage): Given the dish image asset table `dish_images` (`dish_id`, image path in Supabase Storage, `model`, `prompt_version`, `status` draft / approved / rejected, `approved_by`, `approved_at`, `created_at`, review note; at most one approved image per dish; catalog-table rules), then the app shows only `approved` images and falls back to the dish-form icon for every other dish; an image is approved only after the review checklist of DESIGN 4.6 (ingredients match `flavour_grammar`, no conflict with dietary statuses, no cultural stereotype, no text, flags or national symbols, checked against a real photo); `approved_by` is a role name, never an email.
 - AC-11-41 (added 2026-12-21, owner decision): Given the places and regions data, then each cuisine region has one tile hue (0–359) kept as seed data and published with the catalog; the app tints a dish tile with its region's hue, and no code chooses a hue for a particular region.
 
 **17-dimension validation (before any dimension carries ranking weight)**
@@ -92,12 +92,14 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 | crisp_strength | 0–1 | stew 0 | tempura / cochinillo 0.9 | same ≈ 28 % | LLM; tied to the element (rubric v2.4 C4, added 2026-12-24, owner decision: crisp_element `none` exactly when crisp_strength is 0) |
 | main_ingredient | enum, 17 values (incl. `cheese_dairy`, `game`, `insect`, `varies`) | — | — | all | LLM; diner-assembled dishes (hot pot, mala xiang guo) = `varies` |
 | main_seasoned | `carried` / `plain` | white-cut chicken: plain | red-braised pork: carried | all (plain ≈ 5 %) | LLM |
-| eat_format | enum, 14 values (incl. `rice_roll`) | — | — | all | LLM |
+| eat_format | enum, 14 values (listed under the table) | — | — | all | LLM; keys the dish-form icon (DESIGN 4.6) |
 | numbing | 0 / 1 / 2 | none 0 | mala xiang guo 2 | ≈ 4 % non-zero | LLM; tied to the numbing source (rubric v2.4 C6, added 2026-12-24, owner decision: numbing > 0 needs the `numbing` flavour source > 0, and a `numbing` flavour source ≥ 0.3 needs numbing > 0) |
 | funk_type | enum, 6 values | none | pungent_stinky: luosifen | ≈ 21 % non-none | LLM |
 | eaten_with | list (not scored) | — | — | all | LLM (side pickles, lime and similar go here, not into the dish's taste) |
 | version fields | `variant_label`, `version_note`, `is_common_version`; dish id `<concept>/<variant>` | — | — | all; 96 split concepts in the first batch | LLM plus the reviewed split list |
 | meal_eligible | bool | dip: false | jianbing: true | all | LLM plus the owner rule (30 snacks made meal-eligible) |
+| family (added 2026-12-24, owner decision) | text, derived | — | — | all | dbt: `eat_format` + "·" + `main_ingredient`, or `eat_format` alone when `main_ingredient` is `varies`; never labelled (12, AC-12-23) |
+| gated (added 2026-12-24, owner decision) | bool | — | — | all | catalog flag carried over unchanged from the current catalog (`is_gated`); not relabelled (03, AC-03-03) |
 | make_time_min | int minutes, multiple of 5, 2 servings incl. prep | fried rice 15 | braises 150 | all | LLM, median of 3 runs |
 | home_make_difficulty | 0–3 | grilled cheese 0 | xiaolongbao 3 | all | LLM |
 | needs_advance_prep, special_equipment | bool, enum list | — | — | all | LLM |
@@ -109,6 +111,15 @@ or field must be a scale with two extreme anchor dishes and a stated coverage (o
 | pop_home_CN (added 2026-12-24, owner decision) | 0–1 | — | — | dishes of China; null for dishes outside China, never filled with 0 | popularity step; a value outside [0, 1] is refused, never truncated; a version row inherits its concept's `pop_home_CN` and `pop_home_CN_source`, and whether a version is a dish of China is decided by the version's own region field, not its concept's (added 2026-12-24, owner decision; loaded by #259) |
 | pop_home_CN_source (added 2026-12-24, owner decision) | text | — | — | same as pop_home_CN; null exactly when pop_home_CN is null | popularity step |
 | provenance | `rubric_version`, `instruction_sha256`, `model_id`, `run_id`, `labelled_at`, per-field `conf` (h / m / l), `human_edited` | — | — | all | merge step |
+
+`eat_format` values (rubric v2.3, unchanged in v2.4; the dbt `accepted_values` test keys on exactly these 14; each maps to one icon in DESIGN 4.6, owner 2026-12-24):
+`rice_plate` rice under or beside a topping in one portion; `rice_cooked_in` rice cooked with the other ingredients;
+`noodle_soup` noodles in broth; `noodles_tossed` noodles with sauce, no broth; `soup_stew_bowl` a soup, stew or curry
+from a bowl, no noodles; `wrap_bread` filling in or on bread or a flatbread, eaten by hand; `dumpling_bun` filled dough
+parcels; `shared_pot` a pot the table cooks from or shares; `pancake` a batter or dough pancake, street crepes included;
+`rice_roll` rice shaped into a roll or ball; `skewer_handheld` food on a stick or eaten by hand as one piece; `salad` a
+cold or room-temperature salad as the dish; `plate` a main on a plate, rice or bread only as a side; `porridge` rice or
+grain cooked soft into a porridge.
 
 Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sarma). Bitter-led dishes have no pattern of their own; they are found by bitter ≥ `BITTER_LED_MIN` (12, constants table).
 

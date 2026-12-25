@@ -5,6 +5,7 @@
 // Paths are judged relative to the git checkout that holds the file (a worktree or the main checkout).
 
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isMain, preToolUse, runHook } from './lib.mjs';
 
@@ -46,7 +47,8 @@ const WHY = {
   implementer:
     'The implementer does not edit tests or guardrails. If a test looks wrong, write a test change request in ' +
     '.agent-handoff/<issue>/impl.md for the test writer instead.',
-  reviewer: 'Reviewers are read-only; write findings to .agent-handoff/<issue>/review-<kind>.md.',
+  reviewer:
+    'Reviewers are read-only; write findings to .agent-handoff/<issue>/review-<kind>.md (scratch files may go in the temp folder, outside every git checkout).',
   'data-scientist': 'The data scientist edits analysis/ and docs/research/ only.',
   'release-watcher': 'The release watcher does not edit files; it reports in .agent-handoff/<issue>/release.md.',
   scribe: 'The scribe edits the build log, decisions, known issues and agent-runs only.',
@@ -63,7 +65,13 @@ export function gitRootOf(file) {
   }
 }
 
-export function decide(input, role, { rootOf = gitRootOf } = {}) {
+/** Temp folders where a reviewer may write scratch files (probes, fuzz tests); never inside a git checkout. */
+const TEMP_ROOTS = [...new Set([os.tmpdir(), '/tmp', '/private/tmp'].map((d) => path.resolve(d)))];
+const SCRATCH_ROLES = new Set(['reviewer']);
+
+const isUnder = (file, dir) => file.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+export function decide(input, role, { rootOf = gitRootOf, tempRoots = TEMP_ROOTS } = {}) {
   const rules = ROLES[role];
   if (!rules) return null; // no or unknown role: this hook does not apply
   if (!['Edit', 'Write', 'NotebookEdit'].includes(input?.tool_name)) return null;
@@ -73,6 +81,8 @@ export function decide(input, role, { rootOf = gitRootOf } = {}) {
   const root = rootOf(file);
   const rel = root ? path.relative(root, file).split(path.sep).join('/') : null;
   if (rel === null || rel.startsWith('..')) {
+    // Owner 2026-12-24: reviewers may write throwaway files in the temp folder, outside every git checkout.
+    if (SCRATCH_ROLES.has(role) && tempRoots.some((d) => isUnder(file, d))) return null;
     return preToolUse('deny', `Role ${role}: ${file} is outside a git checkout. ${WHY[role]}`);
   }
   const allowed = rules.allow.some((re) => re.test(rel)) && !rules.deny.some((re) => re.test(rel));
