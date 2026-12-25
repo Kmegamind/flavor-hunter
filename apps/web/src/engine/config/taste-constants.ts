@@ -8,7 +8,7 @@
 import { FLAVOUR_DIMENSIONS, type FlavourDimension } from "../types";
 
 /** Version of the taste rules and constants below; stored with every pick (`engine_version`, AC-11-23). */
-export const TASTE_ENGINE_VERSION = "taste-2026-12-24.2";
+export const TASTE_ENGINE_VERSION = "taste-2026-12-24.3";
 
 const SLOT_WEIGHT_TABLE = Object.freeze({
   pattern_carrier: 1.0,

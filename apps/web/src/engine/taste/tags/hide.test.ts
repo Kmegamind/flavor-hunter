@@ -35,7 +35,7 @@ const hiddenIds = (p: TasteProfile) =>
 // Three Crave dishes with the same slots: every slot value they have gets C = 3 x V_CRAVE / (3 + SHRINK_K) = 0.6.
 const H = { main: "game", pattern: "sour_savoury", carrier: "broth" };
 const H_DISHES = tagSeries("hide", 3, H);
-/** Not answered; shares pattern, carrier, aroma, texture and format with H, not main. */
+/** Not answered; shares pattern, carrier, texture and format with H, not main (no aroma source: empty aroma, #268). */
 const X = tagDish("hide-x", { ...H, main: "insect" });
 const catalog = catalogOf([...H_DISHES, X]);
 const events = H_DISHES.map((d) => ans(d, "crave"));
@@ -150,11 +150,13 @@ describe("its slot values' C drop by V_NO for future scoring (AC-12-20)", () => 
     expect(after.pattern.sour_savoury).toBeCloseTo(0.3, DIGITS);
   });
 
-  it("scoreDish reads the drop: combination 2.04 / 5 = 0.408 -> 1.86 / 5 = 0.372; score down by 0.2 x 0.036 = 0.0072", () => {
+  // #268: these dishes have no aroma source, so their aroma is empty and adds nothing (was C["none"] = 0.6, i.e.
+  // 0.6 x 0.6 = 0.36 of the weighted sum: 2.04 -> 1.68 before, 1.86 -> 1.50 after; the score change is the same).
+  it("scoreDish reads the drop: combination 1.68 / 5 = 0.336 -> 1.50 / 5 = 0.3; score down by 0.2 x 0.036 = 0.0072", () => {
     const before = scoreDish(X, p, catalog);
     const after = scoreDish(X, hideTag(p, R_PATTERN), catalog);
-    expect(before.combination).toBeCloseTo(0.408, DIGITS);
-    expect(after.combination).toBeCloseTo(0.372, DIGITS);
+    expect(before.combination).toBeCloseTo(0.336, DIGITS);
+    expect(after.combination).toBeCloseTo(0.3, DIGITS);
     expect(after.nearest_loved).toBeCloseTo(before.nearest_loved, DIGITS);
     expect(after.penalty).toBe(before.penalty);
     expect(after.score - before.score).toBeCloseTo(-0.0072, DIGITS);
