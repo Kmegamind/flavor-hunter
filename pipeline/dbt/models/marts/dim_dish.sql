@@ -8,7 +8,18 @@
 -- flavour difference. `main` = every main, however sweet (owner decision 2026-12-18, #141: sweet-leaning savoury
 -- mains such as char siu stay with mains; sweetness is carried by the `sweet` dimension); `sweet` = dessert, or
 -- sweet >= 0.6 in any other role; `savory_other` = the rest.
+--
+-- #258: stg_catalog__dishes is the catalog after the relabel load (relabelled dims, version rows and dishes new
+-- after the load). is_common_version, rubric_version and the 17 <dim>_v1 rollback columns come from there
+-- (AC-11-44, AC-11-45), and so do the layer-3 fields, flavour_sources and flavour_grammar_relabel (AC-11-42; null
+-- for a catalog dish the relabel does not deliver). flavour_grammar is always the catalog grammar: a dish new after
+-- the load has none (no item), and the relabel's grammar is only in flavour_grammar_relabel, display only
+-- (AC-11-43). variant_label and version_note are the relabel's when delivered (AC-11-44). Such a dish (staging source flavor_hunter_relabel) is published with source `relabel_pending`
+-- (AC-11-49 [safety]): the app never recommends or indexes it until #264 reviews its composition.
 {%- set sweet_threshold = 0.6 %}
+{%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
+                'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
+                'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] %}
 with native as (
     select
         dish_id,
@@ -22,7 +33,8 @@ with native as (
 select
     c.dish_id,
     c.concept_id,
-    'catalog'::text as source,
+    -- AC-11-49 [safety]: a dish new after the relabel load is published as relabel_pending (never recommended)
+    case when c.source = 'flavor_hunter_relabel' then 'relabel_pending' else 'catalog' end::text as source,
     c.source        as catalog_source,
     c.batch,
     c.canonical_name,
@@ -78,7 +90,27 @@ select
     o.origin_kind,
     coalesce(o.inspired_by, '{}'::text[]) as inspired_by,
     o.origin_story,
-    o.origin_blurb
+    o.origin_blurb,
+    c.is_common_version,
+    c.rubric_version,
+    {%- for d in dims %}
+    c.{{ d }}_v1,
+    {%- endfor %}
+    c.pattern::text            as pattern,
+    c.carrier::text            as carrier,
+    c.sauce_amount::float8     as sauce_amount,
+    c.sauce_thickness::float8  as sauce_thickness,
+    c.crisp_element::text      as crisp_element,
+    c.crisp_strength::float8   as crisp_strength,
+    c.main_ingredient::text    as main_ingredient,
+    c.main_seasoned::text      as main_seasoned,
+    c.eat_format::text         as eat_format,
+    c.numbing::smallint        as numbing,
+    c.funk_type::text          as funk_type,
+    c.eaten_with::jsonb        as eaten_with,
+    c.flavour_sources::jsonb   as flavour_sources,
+    c.flavour_grammar_relabel::jsonb as flavour_grammar_relabel,
+    c.version_note::text       as version_note
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

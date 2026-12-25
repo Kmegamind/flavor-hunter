@@ -96,14 +96,32 @@ export function cached<T>(load: () => Promise<T>, ttlMs: number, now: () => numb
   };
 }
 
+/**
+ * The only dish source search shows. A `relabel_pending` dish (issue 258, AC-11-49) is new after the relabel load
+ * and its composition is not reviewed yet: it is hidden from every user, so neither it nor its aliases or search
+ * names enter the index.
+ */
+const SEARCHABLE_SOURCE = "catalog";
+
 let reader: CatalogReader | null = null;
 const loadDishIndex = cached(async () => {
   const client = reader!;
-  const [dishes, aliases, searchNames] = await Promise.all([
-    readAll<DishRow>(client, "dishes", "dish_id, canonical_name, variant_label, country_code", ["dish_id"]),
+  const [allDishes, allAliases, allSearchNames] = await Promise.all([
+    readAll<DishRow & { source: string }>(
+      client,
+      "dishes",
+      "dish_id, canonical_name, variant_label, country_code, source",
+      ["dish_id"],
+    ),
     readAll<DishAliasRow>(client, "dish_aliases", "dish_id, alias", ["dish_id", "alias_norm"]),
     readOptional<DishSearchNameRow>(client, "dish_search_names", "dish_id, name, lang, kind", ["dish_id", "name_norm"]),
   ]);
+  const dishes = allDishes
+    .filter((d) => d.source === SEARCHABLE_SOURCE)
+    .map(({ dish_id, canonical_name, variant_label, country_code }) => ({ dish_id, canonical_name, variant_label, country_code }));
+  const kept = new Set(dishes.map((d) => d.dish_id));
+  const aliases = allAliases.filter((a) => kept.has(a.dish_id));
+  const searchNames = allSearchNames.filter((n) => kept.has(n.dish_id));
   return buildDishIndex(dishes, aliases, searchNames);
 }, CATALOG_TTL_MS);
 

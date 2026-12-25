@@ -10,6 +10,73 @@ FIXTURES = Path(__file__).parent / "fixtures"
 STAGING_FIXTURES = FIXTURES / "staging"
 
 
+# #258: invented stand-in for the relabel delivery (fixtures/relabel/README.md). The loader refuses paths git would
+# commit, so tests load a copy made by `make_relabel_delivery`, never these files in place.
+RELABEL_FIXTURE = FIXTURES / "relabel" / "full_v24"
+RELABEL_DISHES = "staged_dishes_v2.4.csv"
+RELABEL_SOURCES = "staged_flavour_sources_v2.4.csv"
+RELABEL_MANIFEST = "MANIFEST_outputs_v2.4.sha256"
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rewrite_csv(src: Path, dest: Path, edit, crlf: bool) -> None:
+    import csv
+
+    with src.open(newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        rows = [dict(zip(header, r, strict=True)) for r in reader]
+    if edit is not None:
+        out = edit(header, rows)
+        if out is not None:
+            header, rows = out
+    with dest.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\r\n" if crlf else "\n")
+        w.writerow(header)
+        for r in rows:
+            w.writerow([r.get(h, "") for h in header])
+
+
+def make_relabel_delivery(dest: Path, *, edit_dishes=None, edit_sources=None, crlf: bool = False,
+                          manifest: str | None = None, omit_from_manifest: tuple[str, ...] = ()
+                          ) -> tuple[Path, Path, Path]:
+    """Copy the relabel fixture to `dest/full_v24/` (outside the repo) and return (dishes, sources, manifest).
+
+    Without edits the committed CSVs and manifest are copied byte for byte (`manifest="broken"` copies the broken
+    manifest). With `edit_dishes` / `edit_sources` (`(header, rows) -> None | (header, rows)`, rows are dicts) or
+    `crlf`, the CSVs are rewritten and a fresh manifest in the delivery's format is written for them, so the edited
+    file passes the sha256 check and the test reaches the check it is about."""
+    folder = dest / "full_v24"
+    folder.mkdir(parents=True, exist_ok=True)
+    dishes, sources, man = folder / RELABEL_DISHES, folder / RELABEL_SOURCES, folder / RELABEL_MANIFEST
+    rewrite = edit_dishes is not None or edit_sources is not None or crlf or omit_from_manifest
+    if not rewrite:
+        shutil.copyfile(RELABEL_FIXTURE / RELABEL_DISHES, dishes)
+        shutil.copyfile(RELABEL_FIXTURE / RELABEL_SOURCES, sources)
+        name = "MANIFEST_outputs_v2.4.broken.sha256" if manifest == "broken" else RELABEL_MANIFEST
+        shutil.copyfile(RELABEL_FIXTURE / name, man)
+        return dishes, sources, man
+    _rewrite_csv(RELABEL_FIXTURE / RELABEL_DISHES, dishes, edit_dishes, crlf)
+    _rewrite_csv(RELABEL_FIXTURE / RELABEL_SOURCES, sources, edit_sources, crlf)
+    lines = ["1111111111111111111111111111111111111111111111111111111111111111  postrun_v24.py"]
+    for p in (dishes, sources):
+        if p.name not in omit_from_manifest:
+            lines.append(f"{_sha256(p)}  full_v24/{p.name}")
+    man.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return dishes, sources, man
+
+
+@pytest.fixture
+def relabel_delivery(tmp_path: Path):
+    """The relabel fixture copied outside the repo: (dishes csv, flavour sources csv, manifest)."""
+    return make_relabel_delivery(tmp_path / "delivery")
+
+
 @pytest.fixture
 def fixtures() -> Path:
     return FIXTURES

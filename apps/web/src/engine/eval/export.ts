@@ -269,6 +269,9 @@ export function parseEvalExport(raw: unknown): EvalData {
   const dishes = new Map<string, Dish>();
   const sitelinks = new Map<string, number>();
   for (const row of list(raw, "dishes")) {
+    // AC-11-49: a relabel_pending dish (published, not reviewed yet) is hidden from every app ranking, so the offline
+    // scorer never sees it either. Any other unknown source still stops the parse in dishFromRow.
+    if (row.source === "relabel_pending") continue;
     const dish = dishFromRow(row);
     if (dishes.has(dish.dishId)) fail(`duplicate dish ${dish.dishId}`);
     dishes.set(dish.dishId, dish);

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
@@ -27,6 +28,7 @@ export function supabasePassportViewDeps(client: SupabaseClient): PassportViewDe
       const { data, error } = await client
         .from("dishes")
         .select("dish_id, canonical_name")
+        .eq("source", SHOWN_DISH_SOURCE) // AC-11-49: never names a relabel_pending dish
         .in("dish_id", [...dishIds]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return new Map((data ?? []).map((r) => [r.dish_id as string, r.canonical_name as string]));

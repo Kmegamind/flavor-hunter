@@ -6,7 +6,12 @@ version: 2
 
 models:
   - name: dim_dish
-    data_tests: [catalog_values_unchanged]
+    data_tests:
+      - catalog_values_unchanged
+      # AC-11-44: at most one common version per concept (the relabel gate checks the delivered rows)
+      - unique:
+          arguments: {column_name: concept_id}
+          config: {where: "is_common_version"}
     description: >
       One row per catalog dish: names, place, meal role, course group, the 17 flavour/texture dimensions (0..1),
       the flavour grammar, derived attributes (numbing, practicality) and native-name candidates. The app loads it
@@ -21,11 +26,14 @@ models:
       - name: concept_id
         data_tests: [not_null]
       - name: source
-        description: "`catalog` for every row (the app's own `llm_lookup` dishes never come from the pipeline)."
+        description: >
+          `catalog`, or `relabel_pending` for a dish new after the relabel load (#258, AC-11-49 [safety]: no
+          reviewed composition yet, never recommended or indexed by the app until #264). The app's own `llm_lookup`
+          dishes never come from the pipeline.
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [catalog]}
+              arguments: {values: [catalog, relabel_pending]}
       - name: catalog_source
         description: Name of the catalog release the row came from (staging `source`), for attribution.
         data_tests: [not_null]
@@ -143,6 +151,87 @@ models:
         description: 1-3 factual sentences for the detail sheet's Origin block (AC-03-25); null when none.
       - name: origin_blurb
         description: One-line card description of a non-traditional dish (AC-02-34); null keeps the usual text.
+      - name: is_common_version
+        description: >
+          #258 (AC-11-44): the version a concept is shown as by default, as delivered by the relabel; true for an
+          unsplit dish. Exactly one per concept.
+        data_tests: [not_null]
+      - name: rubric_version
+        description: "#258 (AC-11-45, AC-11-50): rubric of the relabelled values (newest wins); null = not relabelled."
+        data_tests:
+          - accepted_values:
+              arguments: {values: [v2.3, v2.4]}
+      - name: sweet_v1
+        description: "Pre-relabel sweet (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: salty_v1
+        description: "Pre-relabel salty (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_citrus_v1
+        description: "Pre-relabel sour_citrus (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sour_ferment_v1
+        description: "Pre-relabel sour_ferment (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: umami_v1
+        description: "Pre-relabel umami (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: richness_v1
+        description: "Pre-relabel richness (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: chili_heat_v1
+        description: "Pre-relabel chili_heat (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: warm_earthy_spice_v1
+        description: "Pre-relabel warm_earthy_spice (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: herbaceous_green_v1
+        description: "Pre-relabel herbaceous_green (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: allium_pungent_v1
+        description: "Pre-relabel allium_pungent (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: hardness_v1
+        description: "Pre-relabel hardness (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: elasticity_v1
+        description: "Pre-relabel elasticity (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: fracturability_v1
+        description: "Pre-relabel fracturability (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: adhesiveness_viscosity_v1
+        description: "Pre-relabel adhesiveness_viscosity (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: serving_temp_v1
+        description: "Pre-relabel serving_temp (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: funky_ferment_v1
+        description: "Pre-relabel funky_ferment (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: bitter_v1
+        description: "Pre-relabel bitter (AC-11-45 rollback); null only for a dish new after the relabel load."
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: pattern
+        description: >
+          #258 layer-3 fields (AC-11-42), as delivered by the relabel: pattern, carrier, sauce_amount,
+          sauce_thickness, crisp_element, crisp_strength, main_ingredient, main_seasoned, eat_format, numbing (0-2;
+          not numbing_level), funk_type, eaten_with (JSON array) and flavour_sources (one object, the 16 families).
+          Null for a catalog dish the relabel does not deliver. Enums and ranges are checked on the relabel staging
+          models (tests/relabel/) and again by the app table's checks.
+      - name: sauce_amount
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: sauce_thickness
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: crisp_strength
+        data_tests: [{in_range: {arguments: {min_value: 0, max_value: 1}}}]
+      - name: flavour_grammar_relabel
+        description: >
+          #258 (AC-11-42, AC-11-43): the relabel's flavour grammar, display only. Never read by dish_ingredients,
+          the dietary models or the personal limits, which read the catalog flavour_grammar.
+      - name: version_note
+        description: >
+          #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never '').
 
   - name: dish_dietary
     description: >
