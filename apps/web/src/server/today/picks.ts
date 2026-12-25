@@ -2,14 +2,24 @@ import "server-only";
 
 import type { EligibilityNote } from "../../engine/eligibility/eligibility";
 import type { ProfileSnapshot } from "../../engine/profile/types";
-import { HUNGER_LEVELS, rankToday, type HomeStatus, type Hunger, type Segment, type TodayHome, type TodayPick } from "../../engine/today/rank-today";
+import {
+  HUNGER_LEVELS,
+  type HomeStatus,
+  type Hunger,
+  type Segment,
+  type TodayHome,
+  type TodayPick,
+  type TodayResult,
+} from "../../engine/today/rank-today";
+import { buildToday, type TodaySlotPick, type TodaySlots } from "../../engine/today/slots";
 import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
 import type { DietaryRule, Dish, DishOrigin, MealRole } from "../../engine/types";
-import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
+import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import type { SwapChipView } from "../swaps/swaps";
+import { EMPTY_TASTE_ROWS, engineCatalog, tasteEvents, type TasteRows } from "../taste/taste-input";
 import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
 import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./states";
 
@@ -18,15 +28,15 @@ import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./s
  *
  *   POST /api/today/picks  `{ hunger, mode, isRefresh?, utcOffsetMinutes? }`
  *
- * Builds the six picks with `rankToday` on the dishes `getEligibleDishes(userId, "today")` hands out (never on the
- * catalog directly), excludes the dishes of the last refresh of the same local day (rankToday repeats them only when
- * fewer than 6 fresh concepts remain), stores the session in `today_sessions` through ./sessions.ts, and logs
- * `picks_shown`.
+ * Builds the six picks with the taste model's `buildToday` (src/engine/today/slots.ts, issue 266) on the profile
+ * replayed from the user's rows, where a pick must be a dish `getEligibleDishes(userId, "today")` hands out (the one
+ * eligibility verdict), excludes the dishes of the last refresh of the same local day (repeated only when fewer than
+ * 6 picks remain), stores the session in `today_sessions` through ./sessions.ts, and logs `picks_shown`.
  *
- * Batch log (issue 215, AC-11-23): `picks_shown` also carries the seed handed to rankToday, the id of the taste
+ * Batch log (issue 215, AC-11-23): `picks_shown` also carries the seed handed to buildToday, the id of the taste
  * profile snapshot that ranked the batch and, per slot, its kind (`home` for the guaranteed Taste of home slot, `top`
  * for a slot filled by score) and rank within its segment; the engine config version is the event's
- * `engine_version`. rankToday is pure, so the logged inputs and seed reproduce the batch. This lives in `app_events`
+ * `engine_version`. buildToday is pure, so the user's rows, the catalog and the seed reproduce the batch. This lives in `app_events`
  * because `today_sessions` rows are deleted on Start over, while events are kept.
  *
  * The 2 s budget (AC-02-03): the build is one pass over in-memory data, so it answers well inside the budget; the
@@ -38,7 +48,8 @@ export const TODAY_PICKS_BUDGET_MS = 2000;
 /** Bounds of real UTC offsets, in minutes east of UTC (UTC-12:00 to UTC+14:00). */
 const MAX_OFFSET_MIN = 14 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PICKS_PER_SEGMENT = 3;
+/** Six picks on Today (AC-02-04, AC-12-16). */
+const TODAY_PICKS = 6;
 
 export interface TodayPicksRequest {
   readonly hunger: Hunger;
@@ -55,7 +66,7 @@ export interface TodayUserContext {
   readonly homes: readonly TodayHome[];
   /** Catalog dish ids of the onboarding favourites. */
   readonly favourites: readonly string[];
-  /** The newest stored taste profile, or null (rankToday falls back to a neutral fit). */
+  /** The newest stored (old-model) taste profile, or null; read by the swap chips, not by the ranking (issue 266). */
   readonly profile: ProfileSnapshot | null;
   /** The `taste_profile_snapshots` row `profile` came from (logged with the batch, issue 215); null or absent when none. */
   readonly profileSnapshotId?: string | null;
@@ -71,11 +82,16 @@ export interface TodayPicksDeps {
   userContext(userId: string): Promise<TodayUserContext>;
   readonly events: EventStore;
   now?: () => Date;
-  /** Seed for rankToday's tie-breaking jitter (a uint32, logged in picks_shown); random by default. */
+  /** Seed for buildToday's last tie-break (a uint32, logged in picks_shown); random by default. */
   seed?: () => number;
   /** Milliseconds, for latency; performance.now by default. */
   clock?: () => number;
   warn?: (message: string) => void;
+  /**
+   * The user's rows the taste model replays (src/server/taste/taste-input.ts). The app always passes it; without it
+   * the user reads as having no rows.
+   */
+  tasteRows?: (userId: string) => Promise<TasteRows>;
 }
 
 /** What a card needs to start with. Taste numbers stay on the server (PRD rule 3). */
@@ -182,6 +198,78 @@ function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0];
 }
 
+/** Roles Peckish takes and roles never on Today (AC-02-05, as in buildToday); Hungry and Starving take `meal_eligible` dishes. */
+const PECKISH_ROLES: ReadonlySet<MealRole> = new Set<MealRole>(["main", "snack", "small plate"]);
+const NEVER_ROLES: ReadonlySet<MealRole> = new Set<MealRole>(["side", "dessert", "seasonal"]);
+
+interface RankRequest {
+  readonly userId: string;
+  readonly hunger: Hunger;
+  readonly seed: number;
+  readonly now: Date;
+  /** Dish ids shown in the last refresh of the same local day (AC-02-04). */
+  readonly previousPicks: readonly string[];
+}
+
+/**
+ * Today's six picks on the taste model (issue 266; 12 AC-12-12 to AC-12-18, AC-12-27): buildToday on the profile
+ * replayed from the user's rows (AC-12-08), over the whole catalog (twins of excluded dishes, AC-12-05), with the
+ * shared eligibility verdict (07) as the only dietary floor: a pick must be a dish getEligibleDishes handed out.
+ *
+ * AC-02-04: dishes shown in the last refresh of the same day are left out, unless that leaves fewer than six picks or
+ * loses the Taste of home pick (PRD rule 6); then the board is built without leaving them out.
+ */
+async function rankWithTasteModel(
+  req: RankRequest,
+  eligible: EligibleDishes,
+  context: TodayUserContext,
+  deps: TodayPicksDeps,
+): Promise<TodayResult> {
+  const [catalog, rows] = await Promise.all([
+    deps.eligibility.catalog(),
+    (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(req.userId),
+  ]);
+  const engine = engineCatalog(catalog);
+  const events = tasteEvents(rows, catalog);
+  const build = (skip: ReadonlySet<string>): TodaySlots =>
+    buildToday({
+      hunger: req.hunger,
+      seed: String(req.seed),
+      now: req.now.toISOString(),
+      homes: context.homes.map((h) => ({ country: h.countryCode, cuisine_region: h.cuisineRegion })),
+      events,
+      catalog: engine.rows,
+      isEligible: (row) => eligible.dishById.has(row.version_id) && !skip.has(row.version_id),
+    });
+  const all = build(new Set());
+  const fresh = req.previousPicks.length > 0 ? build(new Set(req.previousPicks)) : all;
+  const size = (s: TodaySlots) => s.cook.length + s.eat.length;
+  const slots = size(fresh) >= TODAY_PICKS && !(all.home.status === "guaranteed" && fresh.home.status !== "guaranteed") ? fresh : all;
+
+  const pick = (p: TodaySlotPick): TodayPick => {
+    const entry = eligible.dishById.get(p.version_id);
+    if (!entry) throw new Error("buildToday returned a dish that is not eligible");
+    return { dish: entry.dish, segment: p.segment, isHomePick: p.is_home_pick, notes: entry.notes };
+  };
+  const at = (segment: Segment) => (segment === "cook" ? slots.cook : slots.eat).findIndex((p) => p.slot_kind === "home");
+  const homeSegment: Segment | null = at("cook") >= 0 ? "cook" : at("eat") >= 0 ? "eat" : null;
+  const nEligible = eligible.dishes.filter(({ dish }) => {
+    const row = engine.rows.get(dish.dishId);
+    if (!row) return false;
+    if (NEVER_ROLES.has(row.meal_role)) return false;
+    return req.hunger === "peckish" ? PECKISH_ROLES.has(row.meal_role) : row.meal_eligible;
+  }).length;
+  return {
+    cook: slots.cook.map(pick),
+    eat: slots.eat.map(pick),
+    homeSlot: homeSegment === null ? null : { segment: homeSegment, index: at(homeSegment) },
+    home: slots.home,
+    complete: size(slots) >= TODAY_PICKS,
+    nEligible,
+    engineVersion: eligible.engineVersion,
+  };
+}
+
 /** Build, store and log the user's Today picks. Throws when the picks cannot be built or stored. */
 export async function buildTodayPicks(
   userId: string,
@@ -201,17 +289,12 @@ export async function buildTodayPicks(
   ]);
 
   const seed = (deps.seed ?? randomSeed)();
-  const ranked = rankToday({
-    catalog: eligible.dishes.map((d) => d.dish),
-    rules: eligible.rules,
-    profile: context.profile,
-    homes: context.homes,
-    favourites: context.favourites,
-    hunger: request.hunger,
-    previousPicks: previous ? previous.picks.map((p) => p.dishId) : [],
-    seed,
-    config: eligible.engineConfig,
-  });
+  const ranked = await rankWithTasteModel(
+    { userId, hunger: request.hunger, seed, now, previousPicks: previous ? previous.picks.map((p) => p.dishId) : [] },
+    eligible,
+    context,
+    deps,
+  );
 
   // Swap chips (issue #84): on the same eligible dishes and the board as shown.
   const chipContext = {
@@ -228,7 +311,7 @@ export async function buildTodayPicks(
   const slotted = (picks: readonly TodayPick[], first: number) =>
     picks.map((pick, i): TodayPickView => {
       // Defence in depth: only a dish the entry point handed out may leave the server.
-      if (!eligible.dishById.has(pick.dish.dishId)) throw new Error("rankToday returned a dish that is not eligible");
+      if (!eligible.dishById.has(pick.dish.dishId)) throw new Error("buildToday returned a dish that is not eligible");
       return {
         slot: first + i,
         segment: pick.segment,
@@ -241,10 +324,10 @@ export async function buildTodayPicks(
         reasonFacts: reasonFacts(pick.dish, context),
       };
     });
-  const picks = [...slotted(ranked.cook, 1), ...slotted(ranked.eat, PICKS_PER_SEGMENT + 1)];
-  const homeSlot = ranked.homeSlot
-    ? (ranked.homeSlot.segment === "cook" ? 1 : PICKS_PER_SEGMENT + 1) + ranked.homeSlot.index
-    : null;
+  // Cook at home is slots 1..n and Eat out n+1..6 (owner answer 6, 2026-12-25: fewer than 3 cookable dishes).
+  const firstEat = ranked.cook.length + 1;
+  const picks = [...slotted(ranked.cook, 1), ...slotted(ranked.eat, firstEat)];
+  const homeSlot = ranked.homeSlot ? (ranked.homeSlot.segment === "cook" ? 1 : firstEat) + ranked.homeSlot.index : null;
 
   const stored: StoredPick[] = picks.map((p) => ({
     slot: p.slot,
@@ -283,7 +366,7 @@ export async function buildTodayPicks(
           segment: p.segment,
           dish_id: p.dish.dishId,
           slot_kind: p.slot === homeSlot ? "home" : "top",
-          rank: p.segment === "cook" ? p.slot : p.slot - PICKS_PER_SEGMENT,
+          rank: p.segment === "cook" ? p.slot : p.slot - firstEat + 1,
         })),
       },
       engineVersion: eligible.engineVersion,

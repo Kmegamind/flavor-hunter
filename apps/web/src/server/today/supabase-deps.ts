@@ -11,6 +11,7 @@ import { supabaseEventStore } from "../events/supabase-store";
 import { getFavourites, getHomes, latestProfileSnapshots } from "../repos/onboarding";
 import { listSignals } from "../signals/signals";
 import { createServerSupabaseClient } from "../supabase/server";
+import { supabaseTasteRows } from "../taste/taste-input";
 import type { TodayPicksDeps, TodayUserContext } from "./picks";
 import { supabaseTodaySessionStore } from "./sessions";
 
@@ -89,6 +90,7 @@ export function supabaseTodayPicksDeps(
     sessions: supabaseTodaySessionStore(client, todayRecheck({ eligibility, userContext })),
     userContext,
     events: supabaseEventStore(client),
+    tasteRows: supabaseTasteRows(client),
   };
 }
 

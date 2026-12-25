@@ -1,24 +1,34 @@
 import "server-only";
 
 import { applyBatch, type DimensionChange, type SwipeAction, type SwipeActionKind } from "../../engine/swipe/apply";
-import { buildBatch } from "../../engine/swipe/batch";
+import { buildBatch, type CardStack } from "../../engine/swipe/card-stack";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import type { FlavourDimension, MealRole } from "../../engine/types";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../../features/swipe/refreshed/model";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import { recheckBatchCards } from "../eligibility/recheck";
-import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
+import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent } from "../events/log-event";
 import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
 import { picksRefreshOf } from "./picks-refresh";
 import type { SignalInput } from "../signals/signals";
+import {
+  EMPTY_TASTE_ROWS,
+  engineCatalog,
+  isSharedAnswer,
+  tasteEvents,
+  type SharedAnswer,
+  type TasteRows,
+} from "../taste/taste-input";
 
 /**
  * The Swipe batch service (issue #72; docs/features/03-swipe.md AC-03-05, -11, -13, -14, -17).
  *
- *   getSwipeState   the batch in progress (resume at the same card, AC-03-05), or a new one built from
- *                   getEligibleDishes(userId, "swipe") with the engine's buildBatch (AC-03-01..04)
+ *   getSwipeState   the batch in progress (resume at the same card, AC-03-05), or a new one built by the taste-model
+ *                   card stack (src/engine/swipe/card-stack.ts, AC-12-10, AC-12-11; issue 266) on the profile
+ *                   replayed from the user's rows (AC-12-08), with getEligibleDishes(userId, "swipe") as the one
+ *                   eligibility verdict (07)
  *   recordSwipe     stores one swipe as a pending action (AC-03-11); the last card applies the batch (AC-03-17)
  *   undoLastSwipe   undoes the last action of the batch in progress; an applied batch is out of reach (AC-03-13, -14)
  *   recordDetailOpened  logs `swipe_detail_opened` for a card of the batch in progress (AC-03-15, issue #81)
@@ -27,9 +37,11 @@ import type { SignalInput } from "../signals/signals";
  * the swipe signals, the new profile snapshot and the batch's completed_at are written together or not at all. If it
  * fails, the batch stays open with every card swiped, and the next read applies it.
  *
- * Lists: there is no separate ledger table. Not for me is a standing `negative` signal (AC-07-13) and Want to try a
- * standing `positive` signal with source `swipe`; Curious writes no signal (openness is the count of Curious actions in
- * applied batches). The engine's `ledger` output is therefore carried by the signals themselves.
+ * Answers (issue 266, AC-03-31): every swipe is stored on the shared scale (Crave, Would order, Wouldn't order, No
+ * impression). Until the new card UI ships (issue 248) the old buttons map onto it (owner answer 4, 2026-12-25):
+ * Nope -> Wouldn't order, Curious -> No impression, Want to try -> Would order, I'm eating this -> Crave. The stored
+ * `swipe_actions` rows are the record the taste model replays; apply writes no signal for them. Old rows written
+ * before the shared scale are read through the legacy reader (AC-11-48).
  *
  * Every read of a batch goes through `readOpenBatch` below, which re-checks the remaining cards against the user's
  * current rules and removes any that now break one (AC-03-24, issue #75; src/server/eligibility/recheck.ts).
@@ -53,10 +65,27 @@ export interface StoredAction {
   readonly batchId: string;
   readonly position: number;
   readonly dishId: string;
-  readonly action: SwipeActionKind;
+  /** Shared scale; old kinds only on rows written before issue 266. */
+  readonly action: SwipeAnswerKind;
   readonly input: SwipeInput;
   /** ISO 8601. */
   readonly createdAt: string;
+}
+
+/** What a swipe_actions row holds: the shared scale (AC-03-31), or an old kind on rows written before it. */
+export type SwipeAnswerKind = SharedAnswer | SwipeActionKind;
+
+/** The old buttons on the shared scale (owner answer 4, 2026-12-25; see the module comment). */
+const SHARED_OF_OLD: Readonly<Record<SwipeActionKind, SharedAnswer>> = {
+  nope: "wouldnt_order",
+  curious: "no_impression",
+  want: "would_order",
+  eat: "crave",
+};
+
+/** The shared-scale answer a swipe is stored as. */
+export function sharedAnswerOf(action: SwipeAnswerKind): SharedAnswer {
+  return isSharedAnswer(action) ? action : SHARED_OF_OLD[action];
 }
 
 export interface SwipeHistory {
@@ -86,7 +115,7 @@ export interface SwipeStore {
   /** Null when the position already has a live action or the batch is applied. */
   insertAction(
     batchId: string,
-    action: { position: number; dishId: string; action: SwipeActionKind; input: SwipeInput },
+    action: { position: number; dishId: string; versionId: string; action: SharedAnswer; input: SwipeInput },
   ): Promise<StoredAction | null>;
   /** False when the action is already undone or its batch is applied. */
   undoAction(actionId: string): Promise<boolean>;
@@ -112,8 +141,15 @@ export interface SwipeDeps {
   catalog(): Promise<CatalogSnapshot>;
   store(userId: string): SwipeStore;
   profileStore(userId: string): ProfileStore;
-  /** Seed for buildBatch; random by default. */
+  /** Seed for the card stack; random by default. */
   newSeed?: () => string;
+  /**
+   * The user's rows the taste model replays (src/server/taste/taste-input.ts). The app always passes it; without it
+   * the user reads as having no rows.
+   */
+  tasteRows?: (userId: string) => Promise<TasteRows>;
+  /** The clock for the No impression cooldown (AC-03-32); the system clock by default. */
+  now?: () => Date;
   /** Where a failed event write is reported; defaults to console.warn. */
   warn?: (message: string) => void;
   /**
@@ -130,7 +166,7 @@ export interface SwipeCard {
   /** Null when the dish has left the catalog since the batch was built. */
   readonly mealRole: MealRole | null;
   /** The live action on this card, or null when it is still to swipe. */
-  readonly action: SwipeActionKind | null;
+  readonly action: SwipeAnswerKind | null;
 }
 
 /**
@@ -274,7 +310,10 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     deps.profileStore(ctx.userId).loadUserData({ includeUndone: false }),
     ctx.store.history(),
   ]);
-  const engineActions: SwipeAction[] = open.actions.map((a) => ({
+  // The old profile snapshot (Picks Refreshed) learns from old-kind actions only (a batch opened before issue 266).
+  // Shared-scale answers are replayed by the taste model from swipe_actions itself and write no signal.
+  const oldKinds = open.actions.filter((a): a is StoredAction & { action: SwipeActionKind } => !isSharedAnswer(a.action));
+  const engineActions: SwipeAction[] = oldKinds.map((a) => ({
     batchId: a.batchId,
     position: a.position - 1,
     dishId: a.dishId,
@@ -314,8 +353,8 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
   const snapshotId = await ctx.store.apply(open.batch.id, signals, snapshot);
   if (snapshotId === null) throw new SwipeError("stale", "this batch was already applied");
 
-  const counts = { nope: 0, curious: 0, want: 0, eat: 0 };
-  for (const a of open.actions) counts[a.action] += 1;
+  const counts: Record<string, number> = { crave: 0, would_order: 0, wouldnt_order: 0, no_impression: 0 };
+  for (const a of open.actions) counts[a.action] = (counts[a.action] ?? 0) + 1;
   await track(
     deps,
     ctx.userId,
@@ -367,13 +406,32 @@ export async function recordPicksRefreshedChoice(
   await track(deps, ctx.userId, "picks_refreshed_choice", { choice: input.choice });
 }
 
-/** Builds and stores a new batch from the user's eligible dishes (AC-03-01..04). */
+/**
+ * The card stack for the user now (AC-12-10, AC-12-11): the profile is the replay of the user's stored rows
+ * (AC-12-08), the catalog is the whole catalog (twins, AC-12-05), and the only eligibility verdict is the shared one
+ * (07): a card must be a dish getEligibleDishes handed out. A user with no answer yet gets the onboarding stack
+ * (owner answer 5, 2026-12-25); everyone else a later batch.
+ */
+async function cardStack(deps: SwipeDeps, userId: string, eligibleDishes: EligibleDishes): Promise<CardStack> {
+  const [catalog, rows] = await Promise.all([deps.catalog(), (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(userId)]);
+  const events = tasteEvents(rows, catalog);
+  const answered = events.some((e) => e.event.kind === "answer" || e.event.kind === "list_move");
+  return buildBatch({
+    kind: answered ? "batch" : "onboarding",
+    seed: (deps.newSeed ?? (() => crypto.randomUUID()))(),
+    now: (deps.now ?? (() => new Date()))().toISOString(),
+    homes: rows.homes,
+    events,
+    catalog: engineCatalog(catalog).rows,
+    isEligible: (row) => eligibleDishes.dishById.has(row.version_id),
+  });
+}
+
+/** Builds and stores a new batch from the user's eligible dishes (AC-03-01..04, AC-03-30). */
 async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
-  const [eligibleDishes, history, ledgerDishIds, stampedDishIds] = await Promise.all([
+  const [eligibleDishes, history] = await Promise.all([
     getEligibleDishes(ctx.userId, "swipe", deps.eligibility),
     ctx.store.history(),
-    ctx.store.ledgerDishIds(),
-    ctx.store.stampedDishIds(),
   ]);
   if (eligibleDishes.dishes.length === 0) {
     // Nothing passes the rules: the empty state, never a dish that breaks a rule (AC-07-16). The event carries the
@@ -387,22 +445,15 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
     );
     return { kind: "rules_empty" };
   }
-  const built = buildBatch(
-    {
-      rules: eligibleDishes.rules,
-      seenDishIds: history.seenDishIds,
-      ledgerDishIds,
-      stampedDishIds,
-      curiousCount: history.curiousCount,
-    },
-    eligibleDishes.dishes.map((d) => d.dish),
-    (deps.newSeed ?? (() => crypto.randomUUID()))(),
-  );
-  if (built.outOfCards) {
+  const built = await cardStack(deps, ctx.userId, eligibleDishes);
+  const dishIds = built.cards.map((c) => c.version_id);
+  // Defence in depth: only a dish the entry point handed out may become a card.
+  if (dishIds.some((id) => !eligibleDishes.dishById.has(id))) throw new Error("the card stack returned a dish that is not eligible");
+  if (dishIds.length === 0) {
     await track(deps, ctx.userId, "swipe_out_of_cards", {}, eligibleDishes.engineVersion);
     return { kind: "out_of_cards" };
   }
-  const created = await ctx.store.createBatch(built.dishIds);
+  const created = await ctx.store.createBatch(dishIds);
   const catalog = await deps.catalog();
   if (created === null) {
     // Another request opened a batch first: resume that one.
@@ -444,7 +495,8 @@ export interface RecordSwipeInput {
   readonly batchId: string;
   /** 1-based; must be the next card. */
   readonly position: number;
-  readonly action: SwipeActionKind;
+  /** A shared-scale answer, or an old button (mapped onto the shared scale, owner answer 4). */
+  readonly action: SwipeAnswerKind;
   readonly input: SwipeInput;
 }
 
@@ -461,10 +513,13 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
     throw new SwipeError("stale", `card ${input.position} is not the next card (${next})`);
   }
   const dishId = open.batch.dishIds[input.position - 1]!;
+  const action = sharedAnswerOf(input.action);
+  // A card is the version the stack showed, so the answer is filed under it (AC-12-02, issue 265 note 1).
   const stored = await ctx.store.insertAction(open.batch.id, {
     position: input.position,
     dishId,
-    action: input.action,
+    versionId: dishId,
+    action,
     input: input.input,
   });
   if (stored === null) throw new SwipeError("stale", `card ${input.position} is already swiped`);
@@ -478,7 +533,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
       batch_id: open.batch.id,
       position: input.position,
       dish_id: dishId,
-      action: input.action,
+      action,
       input: input.input,
       meal_role: catalog.dishById.get(dishId)?.mealRole ?? null,
     },

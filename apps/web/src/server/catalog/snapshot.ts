@@ -12,6 +12,7 @@ import {
   ORIGIN_KINDS,
   type DietaryStatus,
   type DishOrigin,
+  type DishTaste,
   type OriginKind,
   type DietaryStatuses,
   type Dish,
@@ -175,6 +176,46 @@ function originFromRow(row: DishRow): DishOrigin | undefined {
   };
 }
 
+const CHINA_TIERS: ReadonlySet<string> = new Set(["everyday", "well_known", "regional", "rare"]);
+const nonEmpty = (x: unknown): x is string => typeof x === "string" && x.trim() !== "";
+const finite01 = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+
+/**
+ * The taste-model fields (12) of a row, or undefined when any of them is missing or malformed: the dish then has no
+ * taste row and is hidden on Swipe and Today (issue 266, owner answer 3: null layer-3 fields hide the dish). Other
+ * surfaces are unaffected. `meal_eligible` arrives with issue 281.
+ */
+function tasteFromRow(row: DishRow): DishTaste | undefined {
+  const r = row as Record<string, unknown>;
+  const text = ["pattern", "carrier", "crisp_element", "main_ingredient", "main_seasoned", "eat_format"] as const;
+  if (!text.every((c) => nonEmpty(r[c]))) return undefined;
+  if (typeof r.meal_eligible !== "boolean" || typeof r.is_common_version !== "boolean") return undefined;
+  const sources = r.flavour_sources;
+  if (!isRecord(sources) || !Object.values(sources).every(finite01)) return undefined;
+  if (!finite01(r.pop_global)) return undefined;
+  const popHomeCn = r.pop_home_cn ?? null;
+  if (popHomeCn !== null && !finite01(popHomeCn)) return undefined;
+  const tier = r.china_tier ?? null;
+  if (tier !== null && !(typeof tier === "string" && CHINA_TIERS.has(tier))) return undefined;
+  const numbing = r.numbing ?? row.numbing_level ?? 0;
+  if (typeof numbing !== "number" || !Number.isInteger(numbing) || numbing < 0 || numbing > 2) return undefined;
+  return Object.freeze({
+    mealEligible: r.meal_eligible,
+    isCommonVersion: r.is_common_version,
+    pattern: r.pattern as string,
+    carrier: r.carrier as string,
+    crispElement: r.crisp_element as string,
+    mainIngredient: r.main_ingredient as string,
+    mainSeasoned: r.main_seasoned as string,
+    eatFormat: r.eat_format as string,
+    numbing,
+    flavourSources: Object.freeze({ ...(sources as Record<string, number>) }),
+    popGlobal: r.pop_global,
+    popHomeCn: popHomeCn as number | null,
+    chinaTier: tier as DishTaste["chinaTier"],
+  });
+}
+
 function dietaryFromRows(rows: DishRow["dish_dietary"] | null | undefined): DietaryStatuses {
   const found = new Map<string, string>();
   for (const r of rows ?? []) found.set(r.rule, r.status);
@@ -194,8 +235,10 @@ export function dishFromRow(row: DishRow): Dish {
   if (!MEAL_ROLE_SET.has(row.meal_role)) bad(id, `unknown meal_role ${row.meal_role}`);
   const flavour = Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, unit(id, d, row[d])])) as FlavourVector;
   const origin = originFromRow(row);
+  const taste = tasteFromRow(row);
   return {
     ...(origin ? { origin } : {}),
+    ...(taste ? { taste } : {}),
     dishId: id,
     conceptId: row.concept_id,
     source: "catalog",
@@ -373,6 +416,20 @@ const DISH_COLUMNS = [
   "inspired_by",
   "origin_story",
   "origin_blurb",
+  // the taste model (12): layer 3 (issue 258), popularity (issue 259), meal_eligible (issue 281); issue 266
+  "is_common_version",
+  "meal_eligible",
+  "pattern",
+  "carrier",
+  "crisp_element",
+  "main_ingredient",
+  "main_seasoned",
+  "eat_format",
+  "numbing",
+  "flavour_sources",
+  "pop_global",
+  "pop_home_cn",
+  "china_tier",
   "dish_dietary(rule,status)",
 ].join(",");
 

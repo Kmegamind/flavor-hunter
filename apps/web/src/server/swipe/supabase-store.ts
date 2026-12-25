@@ -2,14 +2,14 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { SwipeActionKind } from "../../engine/swipe/apply";
 import { setMyTasteBadge } from "../badge/my-taste-badge";
 import { getCatalogSnapshot } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { supabaseProfileStore } from "../profile/profile-service";
 import { listSignals } from "../signals/signals";
 import { createServerSupabaseClient } from "../supabase/server";
-import type { StoredAction, StoredBatch, SwipeDeps, SwipeInput, SwipeStore } from "./swipe";
+import { supabaseTasteRows } from "../taste/taste-input";
+import type { StoredAction, StoredBatch, SwipeAnswerKind, SwipeDeps, SwipeInput, SwipeStore } from "./swipe";
 
 /**
  * The Swipe store on Supabase (issue #72): swipe_batches, swipe_actions, the stamps view, user_signals, and the
@@ -34,7 +34,7 @@ interface ActionRow {
   batch_id: string;
   position: number;
   dish_id: string;
-  action: SwipeActionKind;
+  action: SwipeAnswerKind;
   input: SwipeInput;
   created_at: string;
 }
@@ -134,7 +134,15 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
     async insertAction(batchId, a) {
       const { data, error } = await client
         .from("swipe_actions")
-        .insert({ user_id: userId, batch_id: batchId, position: a.position, dish_id: a.dishId, action: a.action, input: a.input })
+        .insert({
+          user_id: userId,
+          batch_id: batchId,
+          position: a.position,
+          dish_id: a.dishId,
+          version_id: a.versionId,
+          action: a.action,
+          input: a.input,
+        })
         .select(ACTION_COLUMNS)
         .single();
       if (error?.code === UNIQUE_VIOLATION || error?.code === BATCH_NOT_OPEN) return null;
@@ -204,6 +212,7 @@ export function supabaseSwipeDeps(client: SupabaseClient): SwipeDeps {
     catalog: getCatalogSnapshot,
     store: (userId) => supabaseSwipeStore(client, userId),
     profileStore: (userId) => supabaseProfileStore(client, userId),
+    tasteRows: supabaseTasteRows(client),
     setMyTasteBadge: (userId) => setMyTasteBadge(client, userId),
   };
 }

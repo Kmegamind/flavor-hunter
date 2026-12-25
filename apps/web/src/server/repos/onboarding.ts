@@ -273,15 +273,22 @@ export async function saveHeat(client: SupabaseClient, userId: string, setting: 
 // Everything the eligibility function needs (07)
 
 /**
- * The user's rules for `eligible()`: dietary rules, heat, numbing, skip terms and Not for me (standing `negative`
- * signals). No heat row reads as the strictest heat and numbing (fails closed).
+ * The user's rules for `eligible()`: dietary rules, heat, numbing, skip terms and Not for me. No heat row reads as the
+ * strictest heat and numbing (fails closed).
+ *
+ * Not for me (issue 266; AC-11-48, AC-05-30, AC-07-13): a live row of the Not for me list (`user_dish_lists`, Don't
+ * show again) and an old Today card "Not for me" (a live `negative` signal with source `card`). An old Swipe Nope and
+ * an old "Not for me" feedback answer (`negative` signals with source `swipe` or `feedback`) read as Wouldn't order:
+ * they down-rank the dish in the taste model and never hide it. This only reads: nothing here writes any dietary or
+ * list table.
  */
 export async function getUserRules(client: SupabaseClient, userId: string): Promise<UserRules> {
-  const [dietary, heat, skipTerms, negatives] = await Promise.all([
+  const [dietary, heat, skipTerms, negatives, listed] = await Promise.all([
     getRules(client, userId),
     getHeat(client, userId),
     getSkipTerms(client, userId),
     listSignals(client, userId, { kinds: ["negative"] }),
+    notForMeListDishIds(client, userId),
   ]);
   const { heat: level, numbing } = heat ?? heatFromRow(null);
   return {
@@ -289,8 +296,20 @@ export async function getUserRules(client: SupabaseClient, userId: string): Prom
     heat: level,
     numbing,
     skipTerms,
-    notForMe: [...new Set(negatives.map((s) => s.dishId))],
+    notForMe: [...new Set([...negatives.filter((s) => s.source === "card").map((s) => s.dishId), ...listed])],
   };
+}
+
+/** Dish and version ids on the user's live Not for me list (`user_dish_lists`, AC-05-30). */
+async function notForMeListDishIds(client: SupabaseClient, userId: string): Promise<string[]> {
+  const { data, error } = await client
+    .from("user_dish_lists")
+    .select("dish_id, version_id")
+    .eq("user_id", userId)
+    .eq("list", "not_for_me")
+    .is("removed_at", null);
+  fail("reading the Not for me list", error);
+  return ((data ?? []) as { dish_id: string; version_id: string }[]).flatMap((r) => [r.dish_id, r.version_id]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
