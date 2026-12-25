@@ -44,9 +44,9 @@ same way. One shared eligibility function decides every surface, and automated t
 - AC-07-10: Given a heat level (Not spicy, Mild, Medium, Hot, Extra hot), then dishes whose chili heat exceeds that level's ceiling (0.12, 0.35, 0.60, 0.82, 1.00 on the 0–1 scale, plus 0.03 tolerance) are ineligible on Today and Swipe (Q12).
 - AC-07-11: Given numbing "No numbing", then dishes with a non-optional numbing ingredient (Sichuan pepper, timur, sansho and similar) are ineligible, and dishes where it is optional show "Skip the {ingredient}."; given "A little", only strongly numbing dishes (level 2) are ineligible; given "Bring the tingle", no numbing limit applies (Q13).
 - AC-07-12: Given a skip term (e.g. "cilantro"), then dishes with a non-optional ingredient matching the term or a listed synonym (e.g. cilantro = coriander leaf) are ineligible, and dishes where it is optional show "Skip the {ingredient}." (Q14)
-- AC-07-13: Given a dish the user marked Not for me, then it is ineligible until the user undoes it.
+- AC-07-13 (rewritten 2026-12-25, owner decision): Given a dish the user marked Not for me (Wouldn't order with Don't show again, 12 AC-12-05), then it is ineligible until the user undoes it, and its twins (sim ≥ `TWIN_SIM`) are left out too until then. The twin rule lives in the engine's candidate filter (12, AC-12-12), not in dietary status data; the dish itself is left out by the shared eligibility function (AC-07-17).
 - AC-07-25 (added 2026-12-24, owner decision, spec-gap sweep): Given the user's heat setting (AC-07-10), then it is a hard user rule: the learned heat ceiling (12, AC-12-05, AC-12-22) applies inside it and can only hide more dishes, and a Crave or Would order answer on a hotter dish never raises the setting or shows a dish above it. **[safety]**
-- AC-07-26 (added 2026-12-24, owner decision, spec-gap sweep): Given the user picks an ingredient through the "Has something I don't eat" chip (03, 02, 04), then it is added to the user's skip terms (`user_skip_terms`, the same list as the profile's `avoid_ingredients`, 12) and is applied as in AC-07-12; it shows in Food rules and My rules (05).
+- AC-07-26 (added 2026-12-24, owner decision, spec-gap sweep): Given the user picks an ingredient through the "Has something I don't eat" chip (03, 02, 04), then it is added to the user's skip terms (`user_skip_terms`, the same list as the profile's `avoid_ingredients`, 12) and is applied as in AC-07-12; it shows in Food rules and My rules (05). Undoing or moving the answer that added it keeps the term; only the user removes it, in My rules (12, AC-12-08; sentence added 2026-12-25, owner decision). Given the term makes dishes already on screen ineligible, then AC-07-18 applies (they are dropped and replaced). **[safety]**
 
 **Display and copy**
 
@@ -56,7 +56,7 @@ same way. One shared eligibility function decides every surface, and automated t
 
 **Enforcement points**
 
-- AC-07-17: Given any surface that shows a dish to a user (Today picks, swaps, Swipe batches, ledger "Eat this", Taste of home fallback, group picks in 10), then eligibility comes from one shared server-side function; no surface filters on its own. **[safety]**
+- AC-07-17: Given any surface that shows a dish to a user (Today picks, swaps, Swipe batches, "Eat this" on Want to eat rows (05), Taste of home fallback, group picks in 10), then eligibility comes from one shared server-side function; no surface filters on its own. **[safety]**
 - AC-07-18: Given a rule is added, then within the same request any already-computed picks or batch cards that break it are dropped and replaced (02, 03, 05). **[safety]**
 - AC-07-19: Given an AI-generated recipe (08), then before it is shown its ingredient list is checked against the user's 13 rules and skips with the same ingredient lexicon; a violating recipe is regenerated once with the rule restated, and if it still violates, the "Couldn't write this recipe" state shows. A violating recipe is never displayed. **[safety]**
 - AC-07-20: Given an AI-looked-up favourite (custom dish), then it is never recommended to anyone (its statuses are all `unknown`). **[safety]**

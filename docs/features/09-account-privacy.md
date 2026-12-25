@@ -29,7 +29,7 @@ delete their account, which deletes all their data. A short privacy page says wh
 - AC-09-02: Given "Continue with email", when the user submits a valid address, then a sign-in link is sent and the screen says "Check your inbox for a sign-in link."; an invalid address shows an inline error; the link expires after 1 hour.
 - AC-09-03: Given Google sign-in succeeds, or the email link is opened, then the user lands in onboarding (01) if not completed, otherwise on Today.
 - AC-09-04: Given sign-in fails (cancelled, expired link, network), then the welcome screen shows a plain message ("That link has expired. Send a new one.") and the user can retry.
-- AC-09-05: Given a signed-in user on a second device, then all their data (onboarding answers, rules, profile, ledger, Passport, batch in progress) is the same as on the first device.
+- AC-09-05: Given a signed-in user on a second device, then all their data (onboarding answers, rules, profile, My dishes lists, Passport, batch in progress) is the same as on the first device.
 - AC-09-06: Given Settings → Account, then it shows the sign-in email and method and a "Sign out" button; after sign-out, no user data remains readable in the browser (local caches cleared).
 
 **Data protection**
@@ -42,7 +42,7 @@ delete their account, which deletes all their data. A short privacy page says wh
 **Start over**
 
 - AC-09-11: Given Settings → Start over, then a confirmation dialog says "Start over? This clears your taste, rules, lists and Passport. Your account stays." with a destructive "Start over" and "Cancel".
-- AC-09-12: Given confirmation, then onboarding answers, rules, skips, heat, signals, swipe batches, profile snapshots, ledger, meal logs, stamps, feedback and cached reasons/recipes for that user are deleted, and the user lands on onboarding step 1; the account and display name stay. (Q19)
+- AC-09-12: Given confirmation, then onboarding answers, rules, skips, heat, signals, swipe batches, profile snapshots, My dishes lists, meal logs, stamps, feedback and cached reasons/recipes for that user are deleted, and the user lands on onboarding step 1; the account and display name stay. (Q19)
 
 **Delete account**
 

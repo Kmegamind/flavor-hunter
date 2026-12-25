@@ -30,7 +30,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 
 - AC-05-01 (revised 2026-12-23): Given My Taste opens, then the identity card shows: level as "Level {n} · {name}" (06), the display name (or nothing when no name is set), up to 2 taste-profile tags (AC-05-28; none when no tag has enough evidence), "{d} dishes · {c} places" (from Passport stamps), home place(s), and a progress bar with the caption "{k} more places to {next level}" (or no bar at the top level).
 - ~~AC-05-02~~ Retired 2026-12-23: fixed identity phrases per dimension (e.g. "Warm-spice devotee") label the person and come from layer 1; replaced by taste-profile tags (AC-05-28).
-- AC-05-03 (revised 2026-12-23): Given tags are shown, then they change only when a batch is applied, onboarding completes, or the user moves a dish between lists or hides a tag, never mid-batch.
+- AC-05-03 (revised 2026-12-23; rewritten 2026-12-25 to cover every answer source): Given tags are shown, then they change only when the answers behind them change (12, AC-12-19: a batch is applied, onboarding completes, a "How was it?" answer (04), a Today card signal (02), a dish moved between lists, or any of these undone) or the user hides a tag, never mid-batch.
 - AC-05-04 (revised 2026-12-23): Given the user taps the card, then the system share sheet opens with a short text ("My taste: {tag}, {tag}. Level {n} · {name} on Flavor Hunter.", or without the tag part when there is none) and no personal data beyond the display name.
 
 **Tolerance bands (retired 2026-12-23)**

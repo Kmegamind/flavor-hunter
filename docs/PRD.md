@@ -74,7 +74,7 @@ The model learns from one shared answer scale on every surface: Crave, Would ord
 | # | Feature | v1 | PRD |
 |---|---|---|---|
 | 01 | Onboarding: home (country), three favourite dishes, no-gos, heat, 10-card stack | Build | [`features/01-onboarding.md`](features/01-onboarding.md) |
-| 02 | Today: hunger level, 1 home + 1 familiar + 2 best match + 2 explore split Cook at home / Eat out (3 + 3), Taste of home guarantee, "Why this", swaps, Eat this | Build (restaurant layer deferred) | [`features/02-today.md`](features/02-today.md) |
+| 02 | Today: hunger level, 1 home + 1 familiar + 2 best match + 2 explore split Cook at home (up to 3, by the hunger level's time limit) / Eat out (the rest), Taste of home guarantee, "Why this", swaps, Eat this | Build (restaurant layer deferred) | [`features/02-today.md`](features/02-today.md) |
 | 03 | Swipe: Crave / Would order / Wouldn't order / No impression, card stack, batch recap, Picks Refreshed | Build | [`features/03-swipe.md`](features/03-swipe.md) |
 | 04 | Feedback and learning: "How was it?" on the shared answer scale, reason chips | Build | [`features/04-feedback.md`](features/04-feedback.md) |
 | 05 | My Taste: identity card and level, taste profile tags and food rules, My dishes lists with undo | Build | [`features/05-my-taste.md`](features/05-my-taste.md) |
@@ -90,12 +90,12 @@ Main flow for v1: **sign up → onboarding (ends with a 10-card stack) → Today
 
 ## 6. Product rules (apply to every feature)
 
-1. **Today recommends main dishes.** Sides and desserts are never Today picks. Exception: at the Peckish hunger level, snacks and small plates are eligible. Swipe may show any course, because it is for learning taste.
+1. **Today recommends main dishes.** Sides and desserts are never Today picks. Exception: at the Peckish hunger level, snacks and small plates are eligible. Swipe shows meal-eligible dishes only (features 03 AC-03-30, 12 AC-12-10; revised 2026-12-25).
 2. **Dietary rules are never broken.** Strict exclusions are hard filters. A dish whose composition is unknown for a user's rule is hidden by default. AI-generated recipes are re-checked against the user's rules before they are shown.
-3. **Users steer with food, not with controls.** No sliders or editable numbers; feedback actions (the answer scale Crave / Would order / Wouldn't order / No impression with its reason chips, Eat this) are the only way to change the taste profile. Dietary rules, heat ceiling, numbing and skipped ingredients in My rules are filtering settings, not profile edits.
-4. **Every signal can be undone** in one tap (swipe undo within a batch, Not for me undo in the ledger, toast undo for mis-taps).
+3. **Users steer with food, not with controls.** No sliders or editable numbers; food actions are the only way to change the taste profile: the answer scale Crave / Would order / Wouldn't order / No impression with its reason chips, Eat this, moving a dish between My dishes lists, and hiding a taste-profile tag ("Not right") (features 12 AC-12-08, AC-12-20; revised 2026-12-25). Dietary rules, heat ceiling, numbing and skipped ingredients in My rules are filtering settings, not profile edits.
+4. **Every signal can be undone** in one tap (swipe undo within a batch, Not for me undo in My dishes, toast undo for mis-taps).
 5. **"Eat this" is the only way to log a meal** and the only source of Passport stamps.
-6. **Home is always on the table:** when a home region is set and an eligible home dish exists, at least one of the picks is a Taste of home pick, and the user can always see where it is.
+6. **Home is always on the table:** when the user has at least one home (several are allowed, feature 01) and an eligible home dish exists, at least one of the picks is a Taste of home pick, and the user can always see where it is.
 7. **Explain like a food writer, never like a model** (vocabulary mapping in design.md §10, carried into DESIGN.md).
 8. **Every culture at full size:** native-script names where known; no "exotic" framing; every place name and flag comes from the one places table.
 
@@ -143,7 +143,7 @@ Success for v1 is **the owner's judgement after using it with friends**. These e
 | Risk | Mitigation |
 |---|---|
 | LLM-drafted dish labels are wrong (flavour or dietary) | Unknown-hides-by-default; pipeline checks; human pilot annotation and agreement measurement (feature 11) |
-| Three favourites are too little to personalise | Region priors for cold start; Swipe batches; honest "still learning" wording |
+| Three favourites are too little to personalise | The 10-card onboarding stack and familiarity from home and popular dishes (feature 12; region priors are a reference only, feature 11 AC-11-19); Swipe batches; honest "still learning" wording |
 | Users do not give feedback | Feedback is one tap and optional; the model must degrade to sensible picks without it |
 | AI text is inaccurate or culturally insensitive | Prompt rules, template fallback, "Report this"; editorial review before any public launch |
 | Small friend group gives too little data for a confident model comparison | Report confidence intervals honestly; treat v1 results as a pilot |
