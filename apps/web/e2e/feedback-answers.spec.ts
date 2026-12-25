@@ -1,8 +1,9 @@
 /**
- * Answers to "How was it?" (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09, AC-04-14; 06-passport.md
- * AC-06-06), opened from Recently eaten on My Taste: Loved it, It was fine and Not for me with reason chips, each
- * through the real POST /api/feedback/answer and /api/feedback/undo; the test reads feedback, user_signals and the
- * stamps view back, and checks that the row shows the answer and, after Undo, the button again.
+ * Answers to "How was it?" on the shared scale (issues #86, #252; docs/features/04-feedback.md AC-04-01, AC-04-03,
+ * AC-04-07 to AC-04-09, AC-04-14, AC-04-16; 06-passport.md AC-06-06), opened from Recently eaten on My Taste: Crave,
+ * Would order and Wouldn't order with the shared reason chips, each through the real POST /api/feedback/answer and
+ * /api/feedback/undo; the test reads feedback, user_signals, user_dish_lists and the stamps view back, and checks that
+ * the row shows the answer and, after Undo, the button again.
  *
  * Needs the local Supabase stack (CI; locally `eval "$(npm run -s db:env)"` before `npm run test:e2e`).
  */
@@ -107,8 +108,8 @@ const signalsOf = (userId: string) =>
     async (db) =>
       (
         await db.query(
-          `select kind, dimension, source, undone_at is not null as undone from public.user_signals
-            where user_id = $1 order by kind, dimension`,
+          `select kind, chip, version_id, source, undone_at is not null as undone from public.user_signals
+            where user_id = $1 order by kind, chip nulls first`,
           [userId],
         )
       ).rows,
@@ -117,9 +118,22 @@ const feedbackOf = (userId: string) =>
   withDb(
     async (db) =>
       (
-        await db.query("select rating, reasons, undone_at is not null as undone from public.feedback where user_id = $1", [
-          userId,
-        ])
+        await db.query(
+          "select answer, rating, reasons, version_id, undone_at is not null as undone from public.feedback where user_id = $1",
+          [userId],
+        )
+      ).rows,
+  );
+/** The user's live My dishes list rows for DISH (05, AC-05-17). */
+const listsOf = (userId: string) =>
+  withDb(
+    async (db) =>
+      (
+        await db.query(
+          `select list, crave from public.user_dish_lists
+            where user_id = $1 and dish_id = $2 and removed_at is null order by created_at`,
+          [userId, DISH],
+        )
       ).rows,
   );
 const stampCount = (userId: string) =>
@@ -141,7 +155,7 @@ test.describe("How was it? answers", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Loved it: Added to Loved. with Undo; the row shows the answer; Undo brings the button back (AC-04-05, AC-04-09, AC-04-14)", async ({
+  test("the sheet offers Crave, Would order and Wouldn't order only; no number on screen (AC-04-01, AC-04-14)", async ({
     page,
   }) => {
     const userId = await newUser(page);
@@ -149,77 +163,217 @@ test.describe("How was it? answers", () => {
     const name = await dishName();
     const sheet = await openSheet(page, name);
     await expect(sheet.getByText("It helps us pick better next time.")).toBeVisible();
-    await expect(sheet).not.toContainText(/%|\bscore\b/i);
-    await sheet.getByRole("button", { name: "Loved it" }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(toast(page)).toContainText("Added to Loved.");
-    await expect(row(page, name)).toContainText("Loved it");
-    await expect
-      .poll(() => signalsOf(userId))
-      .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: false }]);
-
-    await toast(page).getByRole("button", { name: "Undo" }).click();
-    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
-    await expect
-      .poll(() => signalsOf(userId))
-      .toEqual([{ kind: "positive", dimension: null, source: "feedback", undone: true }]);
-    expect(await feedbackOf(userId)).toEqual([{ rating: "loved", reasons: [], undone: true }]);
-
-    await page.reload();
-    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    for (const answer of ["Crave", "Would order", "Wouldn't order"]) {
+      await expect(sheet.getByRole("button", { name: answer, exact: true })).toBeVisible();
+    }
+    for (const retired of ["Loved it", "It was fine", "Not for me"]) {
+      await expect(sheet.getByRole("button", { name: retired })).toHaveCount(0);
+    }
+    // AC-04-14 is about scores: the title carries the dish name (the e2e dish is "Annotation test dish 02"), so the
+    // number rule is checked on the sheet text with the dish name taken out (TCR-2).
+    const text = ((await sheet.textContent()) ?? "").split(name).join("");
+    expect(text).toContain("It helps us pick better next time.");
+    expect(text).not.toMatch(/%|\bscore\b|\d/i);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
+    expect(((await sheet.textContent()) ?? "").split(name).join("")).not.toMatch(/%|\bscore\b|\d/i);
   });
 
-  test("It was fine: a neutral answer, Noted. with Undo, the stamp stays (AC-04-06, AC-06-06)", async ({ page }) => {
-    const userId = await newUser(page);
-    await eaten(userId);
-    const name = await dishName();
-    const sheet = await openSheet(page, name);
-    await sheet.getByRole("button", { name: "It was fine" }).click();
-    await expect(sheet).toHaveCount(0);
-    await expect(toast(page)).toContainText("Noted.");
-    await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: false }]);
-    expect(await signalsOf(userId)).toEqual([{ kind: "neutral", dimension: null, source: "feedback", undone: false }]);
-    expect(await stampCount(userId)).toBe(1);
-
-    await toast(page).getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => feedbackOf(userId)).toEqual([{ rating: "fine", reasons: [], undone: true }]);
-    expect(await stampCount(userId)).toBe(1);
-  });
-
-  test("Not for me: reasons, Done, the toast and Undo; the stamp stays (AC-04-07, AC-04-08, AC-04-09, AC-06-06)", async ({
+  test("Crave: Added to Liked. with Undo; the row shows Crave; Liked with the star; Undo brings the button back (AC-04-16, AC-04-03, AC-04-09)", async ({
     page,
   }) => {
     const userId = await newUser(page);
     await eaten(userId);
     const name = await dishName();
     const sheet = await openSheet(page, name);
-    await sheet.getByRole("button", { name: "Not for me" }).click();
+    await sheet.getByRole("button", { name: "Crave", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast(page)).toContainText("Added to Liked.");
+    await expect(row(page, name)).toContainText("Crave");
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "crave", rating: null, reasons: [], version_id: DISH, undone: false }]);
+    const signals = await signalsOf(userId);
+    expect(signals.map((s) => s.kind)).toContain("crave");
+    for (const s of signals) expect(s).toMatchObject({ version_id: DISH, source: "feedback", undone: false });
+    expect(await listsOf(userId)).toEqual([{ list: "liked", crave: true }]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    await expect.poll(async () => (await signalsOf(userId)).every((s) => s.undone)).toBe(true);
+    expect(await listsOf(userId)).toEqual([]);
+    expect((await feedbackOf(userId))[0]).toMatchObject({ answer: "crave", undone: true });
+
+    await page.reload();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+  });
+
+  test("Would order on a Want to eat dish: it moves to Liked; Undo puts it back on Want to eat (AC-04-16, AC-04-09)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await withDb((db) =>
+      db.query(
+        `insert into public.user_dish_lists (user_id, list, dish_id, version_id, source)
+         values ($1, 'want_to_eat', $2, $2, 'swipe')`,
+        [userId, DISH],
+      ),
+    );
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Would order", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast(page)).toContainText("Added to Liked.");
+    await expect(row(page, name)).toContainText("Would order");
+    await expect.poll(() => listsOf(userId)).toEqual([{ list: "liked", crave: false }]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
+    await expect.poll(() => listsOf(userId)).toEqual([{ list: "want_to_eat", crave: false }]);
+    expect(await stampCount(userId)).toBe(1);
+  });
+
+  test("Wouldn't order: the shared chips, Done, the toast and Undo; Don't show again → Not for me; the stamp stays (AC-04-07, AC-04-08, AC-04-09, AC-06-06)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
     await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
+    for (const chip of ["Too spicy", "Too sweet", "Don't show again"]) {
+      await expect(sheet.getByRole("button", { name: chip })).toHaveAttribute("aria-pressed", "false");
+    }
+    // Owner decision 2026-12-25 (TCR-1): these two need the pickers of AC-12-05 (issue #282) and stay off the sheet.
+    for (const chip of ["Has something I don't eat", "Not the version I know"]) {
+      await expect(sheet.getByRole("button", { name: chip })).toHaveCount(0);
+    }
     await expect(sheet.getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
-    await sheet.getByRole("button", { name: "Too heavy" }).click();
-    await sheet.getByRole("button", { name: "Too sour" }).click();
-    await expect(sheet.getByRole("button", { name: "Too sour" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Too sweet" }).click();
+    await sheet.getByRole("button", { name: "Don't show again" }).click();
+    await expect(sheet.getByRole("button", { name: "Too sweet" })).toHaveAttribute("aria-pressed", "true");
     await sheet.getByRole("button", { name: "Done" }).click();
 
     await expect(sheet).toHaveCount(0);
     await expect(toast(page)).toContainText("Got it. We'll show fewer dishes like this.");
-    await expect(row(page, name)).toContainText("Not for me");
+    await expect(row(page, name)).toContainText("Wouldn't order");
     await expect
       .poll(() => feedbackOf(userId))
-      .toEqual([{ rating: "not_for_me", reasons: ["too_heavy", "too_sour"], undone: false }]);
-    expect(await signalsOf(userId)).toEqual([
-      { kind: "negative", dimension: null, source: "feedback", undone: false },
-      { kind: "too_much", dimension: "richness", source: "feedback", undone: false },
-      { kind: "too_much", dimension: "sour_citrus", source: "feedback", undone: false },
-      { kind: "too_much", dimension: "sour_ferment", source: "feedback", undone: false },
-    ]);
+      .toEqual([
+        { answer: "wouldnt_order", rating: null, reasons: ["too_sweet", "dont_show"], version_id: DISH, undone: false },
+      ]);
+    const signals = await signalsOf(userId);
+    for (const s of signals) expect(s).toMatchObject({ kind: "wouldnt_order", version_id: DISH, source: "feedback" });
+    expect(signals.flatMap((s) => (s.chip ? [s.chip] : [])).sort()).toEqual(["dont_show", "too_sweet"]);
+    expect(await listsOf(userId)).toEqual([{ list: "not_for_me", crave: false }]);
     expect(await stampCount(userId)).toBe(1);
 
     await toast(page).getByRole("button", { name: "Undo" }).click();
     await expect.poll(async () => (await signalsOf(userId)).every((s) => s.undone)).toBe(true);
-    expect(await feedbackOf(userId)).toEqual([
-      { rating: "not_for_me", reasons: ["too_heavy", "too_sour"], undone: true },
-    ]);
+    expect(await listsOf(userId)).toEqual([]);
+    expect((await feedbackOf(userId))[0]).toMatchObject({ answer: "wouldnt_order", undone: true });
+    await expect(row(page, name).getByRole("button", { name: "How was it?" })).toBeVisible();
     expect(await stampCount(userId)).toBe(1);
+  });
+
+  test("Wouldn't order, Done with zero chips: stored with no reasons and no list (AC-04-07)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(row(page, name)).toContainText("Wouldn't order");
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "wouldnt_order", rating: null, reasons: [], version_id: DISH, undone: false }]);
+    expect(await listsOf(userId)).toEqual([]);
+  });
+
+  // Round 4 (owner decision 2026-12-25; a11y review round 2 finding 6): when the chips wrap, every chip's tap target is
+  // at least 44x44 and no two targets overlap, so a tap at the bottom edge of a chip never toggles the chip below.
+  test("reason chips: 44x44 tap targets that never overlap, also when they wrap (DESIGN 8, AC-04-07)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    const group = sheet.getByRole("group", { name: "What didn't work?" });
+    await expect(group).toBeVisible();
+    // Two pressed chips carry a checkmark and are wider, so the three chips wrap at 390 px.
+    await group.getByRole("button", { name: "Too spicy" }).click();
+    await group.getByRole("button", { name: "Too sweet" }).click();
+    await expect(group.getByRole("button", { name: "Too sweet" })).toHaveAttribute("aria-pressed", "true");
+
+    /**
+     * The tap target of each chip: the button's own box joined with its ::before / ::after box when that pseudo-element
+     * is drawn (the kit's small buttons widen their hit area with an absolutely positioned, centred ::before).
+     */
+    const targets = await group.evaluate((el) => {
+      const px = (v: string) => (v.endsWith("px") ? parseFloat(v) : NaN);
+      return [...el.querySelectorAll("button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        for (const pseudo of ["::before", "::after"]) {
+          const s = getComputedStyle(b, pseudo);
+          if (s.content === "none" || s.display === "none") continue;
+          const w = px(s.width);
+          const h = px(s.height);
+          if (!Number.isFinite(w) || !Number.isFinite(h)) continue;
+          // Centred on the button (top/left 50 % with a -50 % translate), as the kit draws it.
+          const cx = (r.left + r.right) / 2;
+          const cy = (r.top + r.bottom) / 2;
+          box = {
+            left: Math.min(box.left, cx - w / 2),
+            top: Math.min(box.top, cy - h / 2),
+            right: Math.max(box.right, cx + w / 2),
+            bottom: Math.max(box.bottom, cy + h / 2),
+          };
+        }
+        return { label: (b.textContent ?? "").trim(), ...box };
+      });
+    });
+    expect(targets.map((t) => t.label)).toEqual(["Too spicy", "Too sweet", "Don't show again"]);
+
+    for (const t of targets) {
+      expect(t.right - t.left, `${t.label} width`).toBeGreaterThanOrEqual(44);
+      expect(t.bottom - t.top, `${t.label} height`).toBeGreaterThanOrEqual(44);
+    }
+    for (let i = 0; i < targets.length; i++) {
+      for (let j = i + 1; j < targets.length; j++) {
+        const a = targets[i];
+        const b = targets[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        expect(overlapX > 0.5 && overlapY > 0.5, `${a.label} and ${b.label} tap targets overlap`).toBe(false);
+      }
+    }
+
+    // A tap 2 px inside the bottom edge of a first-row chip's target toggles that chip, not the one below.
+    const topRow = Math.min(...targets.map((t) => t.top));
+    const pair = targets
+      .filter((a) => a.top === topRow)
+      .flatMap((a) =>
+        targets
+          .filter((b) => b.top > a.top + 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 4)
+          .map((b) => ({ a, b })),
+      )[0];
+    test.skip(!pair, "the chips did not wrap into rows that share x positions at this width");
+    const { a, b } = pair!;
+    const x = (Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2;
+    const y = a.bottom - 2;
+    const aChip = group.getByRole("button", { name: a.label });
+    const bChip = group.getByRole("button", { name: b.label });
+    const aBefore = await aChip.getAttribute("aria-pressed");
+    const bBefore = await bChip.getAttribute("aria-pressed");
+    await page.mouse.click(x, y);
+    await expect(aChip, `tap at the bottom edge of ${a.label}`).toHaveAttribute(
+      "aria-pressed",
+      aBefore === "true" ? "false" : "true",
+    );
+    await expect(bChip, `${b.label} must not change`).toHaveAttribute("aria-pressed", bBefore ?? "false");
   });
 });

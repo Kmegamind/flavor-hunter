@@ -158,7 +158,9 @@ export async function listSignals(
 ): Promise<ProfileSignal[]> {
   let query = client.from("user_signals").select(COLUMNS).eq("user_id", userId);
   if (!options.includeUndone) query = query.is("undone_at", null);
-  if (options.kinds) query = query.in("kind", [...options.kinds]);
+  // Only the kinds the engine replays: the shared-scale kinds (crave / would_order / wouldnt_order, written by
+  // feedback since issue 252) are not wired into the profile yet (issue 266), and an unknown kind must not reach the replay.
+  query = query.in("kind", [...(options.kinds ?? SIGNAL_KINDS)]);
   if (options.dishId !== undefined) query = query.eq("dish_id", options.dishId);
   query = query.order("created_at", { ascending: false }).order("id", { ascending: false });
   if (options.limit !== undefined) query = query.limit(options.limit);

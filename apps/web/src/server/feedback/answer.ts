@@ -1,90 +1,70 @@
 import "server-only";
 
 import type { ProfileSignal } from "../../engine/profile/types";
-import type { SignalInput } from "../signals/signals";
 import { json, readBody, unavailable, UUID } from "./http";
 
 /**
- * Answers to "How was it?" (issue #86; docs/features/04-feedback.md AC-04-05 to AC-04-09, AC-04-14; 06-passport.md
- * AC-06-06).
+ * Answers to "How was it?" on the shared scale (issues #86 and 252; docs/features/04-feedback.md AC-04-01, AC-04-03,
+ * AC-04-07 to AC-04-09, AC-04-14, AC-04-16; 06-passport.md AC-06-06; 12 AC-12-02).
  *
- *   POST /api/feedback/answer  `{ mealLogId, rating, reasons }`  store one answer
+ *   POST /api/feedback/answer  `{ mealLogId, answer, reasons }`  store one answer
  *   POST /api/feedback/undo    `{ feedbackId }`                  the toast's Undo
  *
  * The sheet opens from a Recently eaten row on My Taste (./recent.ts; the app never asks on its own). An answer is
  * accepted for a meal log of the user's that is not undone and has no live answer; its `feedback_state` moves to
  * `answered` (meal logs from the earlier automatic prompt, in `shown`, `dismissed` or `expired`, can be answered
- * too). It writes one `feedback` row (rating and reasons, the ordinal outcome for model evaluation) and its
- * taste signals through the shared signals module (src/server/signals/signals.ts), source `feedback` (04 "Engine"):
+ * too). One answer writes, each with the version actually eaten (the meal log's dish id) as `version_id`:
  *
- *   loved       → positive            (the Loved list)
- *   fine        → neutral             (an informative observation: not missing, not negative)
- *   not_for_me  → negative            (the Not for me list), plus one scoped signal per reason chip:
- *     too_spicy → too_much(chili_heat)   too_mild → too_little(chili_heat)   too_heavy → too_much(richness)
- *     too_sour  → too_much(sour_citrus) and too_much(sour_ferment)          not_my_thing → nothing more
+ *   - one `feedback` row: `answer` (crave / would_order / wouldnt_order) and the shared reason chips (only with
+ *     Wouldn't order, in screen order); never the retired `rating`;
+ *   - its signals, source `feedback`: one of the answer's kind, plus one `wouldnt_order` signal per chip;
+ *   - the list move (05 "My dishes", one live list per version, AC-12-08): Crave → Liked with the star, Would order →
+ *     Liked (a dish on Want to eat moves), Wouldn't order with Don't show again → Not for me. Wouldn't order without
+ *     it changes no list. A move marks the version's live list row removed and adds the new one, both at the feedback
+ *     row's `answered_at`, so Undo can find them again (rows are kept, PRD rule 4).
  *
- * The feedback row keeps the ids of the signals it wrote, so Undo reverts exactly those: the answer, its reasons and
- * any list move, and the meal log goes back to `pending`, so its Recently eaten row shows "How was it?" again
- * (AC-04-09). Meal logs and stamps are never touched: the Passport records what was eaten, not what was liked
- * (AC-04-08, AC-06-06).
+ * Undo reverts the answer, its signals and its list move (the latest answer still live on the version then decides the
+ * list; with none, the list is what it was before the first answer), and the meal log goes back to `pending`, so
+ * its Recently eaten row shows "How was it?" again (AC-04-09). An answer that fails half way is reverted the same way
+ * before the error is reported. Meal logs and stamps are never touched: the Passport records what was eaten, not what
+ * was liked (AC-04-08, AC-06-06).
  *
- * Lists are read from standing signals (there is no ledger table; src/server/swipe/swipe.ts): see `listsOf`. "Loved
- * it" takes the dish off Want to try because a standing Loved signal outranks a Want to try one when lists are read,
- * so Undo needs no second write to put it back.
+ * Eligibility and the engine do not read the new kinds and lists yet (that wiring is issue 266).
  *
- * Events (through logEvent; a lost event never fails the answer): `feedback_submitted`, `feedback_undone`.
+ * Events (through logEvent; a lost event never fails the answer): `feedback_submitted` (prop `rating` carries the
+ * answer, 04 analytics), `feedback_undone`.
  */
 
-export const FEEDBACK_RATINGS = ["loved", "fine", "not_for_me"] as const;
-export type FeedbackRating = (typeof FEEDBACK_RATINGS)[number];
+/** The answers (AC-04-16). No impression is never one: the user has eaten the dish (AC-04-01). */
+export const FEEDBACK_ANSWERS = ["crave", "would_order", "wouldnt_order"] as const;
+export type FeedbackAnswerKind = (typeof FEEDBACK_ANSWERS)[number];
 
-/** The "What didn't work?" chips, in screen order (AC-04-07); the `feedback.reasons` check uses the same values. */
-export const FEEDBACK_REASONS = ["too_spicy", "too_mild", "too_heavy", "too_sour", "not_my_thing"] as const;
+/** The shared "What didn't work?" chips, in screen order (AC-04-07); the `feedback.reasons` check uses the same values. */
+export const FEEDBACK_REASONS = ["too_spicy", "too_sweet", "has_avoided", "other_version", "dont_show"] as const;
 export type FeedbackReason = (typeof FEEDBACK_REASONS)[number];
 
-type ScopedSignal = Pick<SignalInput, "kind" | "dimension">;
-
-const RATING_SIGNAL: Readonly<Record<FeedbackRating, ScopedSignal>> = {
-  loved: { kind: "positive" },
-  fine: { kind: "neutral" },
-  not_for_me: { kind: "negative" },
-};
-
-const REASON_SIGNALS: Readonly<Record<FeedbackReason, readonly ScopedSignal[]>> = {
-  too_spicy: [{ kind: "too_much", dimension: "chili_heat" }],
-  too_mild: [{ kind: "too_little", dimension: "chili_heat" }],
-  too_heavy: [{ kind: "too_much", dimension: "richness" }],
-  too_sour: [
-    { kind: "too_much", dimension: "sour_citrus" },
-    { kind: "too_much", dimension: "sour_ferment" },
-  ],
-  not_my_thing: [],
-};
+export type DishList = "liked" | "want_to_eat" | "not_for_me";
 
 /** The reasons in screen order, without repeats. */
 function canonicalReasons(reasons: readonly FeedbackReason[]): FeedbackReason[] {
   return FEEDBACK_REASONS.filter((r) => reasons.includes(r));
 }
 
-/** Pure: the signals one answer writes. Reasons count only with Not for me. */
-export function signalsForAnswer(
-  dishId: string,
-  rating: FeedbackRating,
-  reasons: readonly FeedbackReason[],
-): SignalInput[] {
-  const scoped = rating === "not_for_me" ? canonicalReasons(reasons).flatMap((r) => REASON_SIGNALS[r]) : [];
-  return [RATING_SIGNAL[rating], ...scoped].map((s) => ({
-    kind: s.kind,
-    dishId,
-    ...(s.dimension ? { dimension: s.dimension } : {}),
-    source: "feedback" as const,
-  }));
+/** The list an answer puts the dish on, or null when it changes no list (AC-04-08, AC-04-16). */
+export function listMoveFor(
+  answer: FeedbackAnswerKind,
+  reasons: readonly string[],
+): { list: DishList; crave: boolean } | null {
+  if (answer === "crave") return { list: "liked", crave: true };
+  if (answer === "would_order") return { list: "liked", crave: false };
+  return reasons.includes("dont_show") ? { list: "not_for_me", crave: false } : null;
 }
 
 /**
- * Pure: the three lists (05 "Your lists") from the user's signals. Standing signals only. Not for me = a standing
- * negative; Loved = a standing positive from feedback (and not Not for me); Want to try = a standing positive from
- * Swipe or Save (and on neither other list). Each list in the order the dishes first appear.
+ * Pure: the three lists (05 "Your lists") from the user's old-scale signals, as the ledger reads them. Standing
+ * signals only. Not for me = a standing negative; Loved = a standing positive from feedback (and not Not for me);
+ * Want to try = a standing positive from Swipe or Save (and on neither other list). Each list in the order the dishes
+ * first appear.
  */
 export function listsOf(signals: readonly ProfileSignal[]): {
   loved: string[];
@@ -101,6 +81,25 @@ export function listsOf(signals: readonly ProfileSignal[]): {
   return { loved, wantToTry, notForMe };
 }
 
+/** One feedback signal to write (public.user_signals, source `feedback`). */
+export interface FeedbackSignal {
+  readonly kind: FeedbackAnswerKind;
+  readonly dishId: string;
+  readonly versionId: string;
+  readonly chip: FeedbackReason | null;
+}
+
+/** Pure: the signals one answer writes: the answer itself, plus one per chip with Wouldn't order. */
+export function feedbackSignals(
+  dishId: string,
+  versionId: string,
+  answer: FeedbackAnswerKind,
+  reasons: readonly FeedbackReason[],
+): FeedbackSignal[] {
+  const chips = answer === "wouldnt_order" ? canonicalReasons(reasons) : [];
+  return [null, ...chips].map((chip) => ({ kind: answer, dishId, versionId, chip }));
+}
+
 export interface FeedbackAnswerStore {
   /** Moves an unanswered meal log (not undone) to `answered`; its dish id, or null when there is none to answer. */
   claim(userId: string, mealLogId: string): Promise<{ dishId: string } | null>;
@@ -108,27 +107,53 @@ export interface FeedbackAnswerStore {
   release(userId: string, mealLogId: string): Promise<void>;
   insert(
     userId: string,
-    row: { mealLogId: string; rating: FeedbackRating; reasons: readonly FeedbackReason[]; signalIds: readonly string[] },
-  ): Promise<{ id: string }>;
-  /** Sets undone_at on a live answer; its meal log and signal ids, or null when there is none with that id. */
-  undo(userId: string, feedbackId: string): Promise<{ mealLogId: string; signalIds: string[] } | null>;
+    row: {
+      mealLogId: string;
+      versionId: string;
+      answer: FeedbackAnswerKind;
+      reasons: readonly FeedbackReason[];
+      signalIds: readonly string[];
+    },
+  ): Promise<{ id: string; answeredAt: string }>;
+  /** A live answer: its meal log, dish, version and signal ids, or null when there is none with that id. */
+  live(
+    userId: string,
+    feedbackId: string,
+  ): Promise<{ mealLogId: string; dishId: string; versionId: string | null; signalIds: string[] } | null>;
+  /** Sets undone_at on the answer (nothing when it is already undone). */
+  markUndone(userId: string, feedbackId: string): Promise<void>;
+  /** Writes the answer's signals; their ids. */
+  recordSignals(userId: string, signals: readonly FeedbackSignal[]): Promise<string[]>;
+  /** Sets undone_at on one standing signal (a second call finds nothing and does nothing). */
+  undoSignal(userId: string, signalId: string): Promise<void>;
+  /**
+   * Puts the version on `list`: the version's live list row (if any) is marked removed at `at`, and a new row (source
+   * `feedback`) is created at `at`.
+   */
+  moveToList(
+    userId: string,
+    move: { dishId: string; versionId: string; list: DishList; crave: boolean; at: string },
+  ): Promise<void>;
+  /**
+   * Sets the version's list from its live answers (Undo, or an answer that failed half way); idempotent, so a retry
+   * after a failure part way is safe. The latest live answer that moves a list decides (answers other than
+   * `excludeFeedbackId`); with none, the feedback row comes off and the row the first answer of the chain moved away
+   * (removed at a feedback row's `answered_at`) is put back. A live row from anywhere else than feedback (made after
+   * the answers) is left as it is.
+   */
+  syncList(userId: string, version: { dishId: string; versionId: string; excludeFeedbackId?: string }): Promise<void>;
 }
 
 export interface FeedbackAnswerDeps {
   /** The verified signed-in user's id, or null. */
   userId(): Promise<string | null>;
   feedback: FeedbackAnswerStore;
-  /** The shared signals module (recordSignals / undoSignal). */
-  signals: {
-    record(userId: string, inputs: readonly SignalInput[]): Promise<ProfileSignal[]>;
-    undo(userId: string, signalId: string): Promise<ProfileSignal | null>;
-  };
   logEvent(userId: string, eventName: string, props: Record<string, unknown>): Promise<void>;
 }
 
 export interface FeedbackAnswer {
   readonly mealLogId: string;
-  readonly rating: FeedbackRating;
+  readonly answer: FeedbackAnswerKind;
   readonly reasons: readonly FeedbackReason[];
 }
 
@@ -142,69 +167,95 @@ async function emit(deps: FeedbackAnswerDeps, userId: string, eventName: string,
   }
 }
 
-/** Store one answer and its signals. */
+/** Store one answer, its signals and its list move. */
 export async function answerFeedback(
   deps: FeedbackAnswerDeps,
   userId: string,
   input: FeedbackAnswer,
-): Promise<Outcome<{ feedbackId: string; mealLogId: string; rating: FeedbackRating; reasons: FeedbackReason[] }, "not_found">> {
-  const reasons = input.rating === "not_for_me" ? canonicalReasons(input.reasons) : [];
+): Promise<
+  Outcome<
+    { feedbackId: string; mealLogId: string; answer: FeedbackAnswerKind; reasons: FeedbackReason[] },
+    "not_found"
+  >
+> {
+  const reasons = input.answer === "wouldnt_order" ? canonicalReasons(input.reasons) : [];
   const meal = await deps.feedback.claim(userId, input.mealLogId);
   if (!meal) return { ok: false, error: "not_found" };
+  // AC-12-02: the version actually eaten. meal_logs has no version column, so it is the meal's dish id.
+  const versionId = meal.dishId;
+  const move = listMoveFor(input.answer, reasons);
 
-  let signals: ProfileSignal[] = [];
+  let signalIds: string[] = [];
+  let feedbackId: string | null = null;
   try {
-    signals = await deps.signals.record(userId, signalsForAnswer(meal.dishId, input.rating, reasons));
+    signalIds = await deps.feedback.recordSignals(userId, feedbackSignals(meal.dishId, versionId, input.answer, reasons));
     const row = await deps.feedback.insert(userId, {
       mealLogId: input.mealLogId,
-      rating: input.rating,
+      versionId,
+      answer: input.answer,
       reasons,
-      signalIds: signals.map((s) => s.id),
+      signalIds,
     });
-    await emit(deps, userId, "feedback_submitted", {
-      meal_log_id: input.mealLogId,
-      rating: input.rating,
-      reasons,
-      n_reasons: reasons.length,
-    });
-    return { ok: true, result: { feedbackId: row.id, mealLogId: input.mealLogId, rating: input.rating, reasons } };
+    feedbackId = row.id;
+    if (move) {
+      await deps.feedback.moveToList(userId, { dishId: meal.dishId, versionId, ...move, at: row.answeredAt });
+    }
   } catch (err) {
-    // Put things back as they were, so a retry starts clean; then report the failure.
-    for (const s of signals) await deps.signals.undo(userId, s.id).catch(() => null);
+    // Put things back as they were, so nothing half done stands and a retry starts clean; then report the failure.
+    if (feedbackId) {
+      await deps.feedback.markUndone(userId, feedbackId).catch(() => undefined);
+      if (move) await deps.feedback.syncList(userId, { dishId: meal.dishId, versionId }).catch(() => undefined);
+    }
+    for (const id of signalIds) await deps.feedback.undoSignal(userId, id).catch(() => undefined);
     await deps.feedback.release(userId, input.mealLogId).catch(() => undefined);
     throw err;
   }
+  await emit(deps, userId, "feedback_submitted", {
+    meal_log_id: input.mealLogId,
+    rating: input.answer,
+    reasons,
+    n_reasons: reasons.length,
+  });
+  return { ok: true, result: { feedbackId, mealLogId: input.mealLogId, answer: input.answer, reasons } };
 }
 
-/** Undo one answer (AC-04-09). */
+/**
+ * Undo one answer (AC-04-09): its signals, its list move (the version's list is set again from the answers still
+ * live, see `syncList`) and the meal state. The feedback row is marked undone last: every step before it can be
+ * repeated, so when one fails the answer stays live and a second Undo finishes the job (PRD rule 4).
+ */
 export async function undoFeedback(
   deps: FeedbackAnswerDeps,
   userId: string,
   feedbackId: string,
 ): Promise<Outcome<{ feedbackId: string; mealLogId: string }, "not_found">> {
-  const undone = await deps.feedback.undo(userId, feedbackId);
-  if (!undone) return { ok: false, error: "not_found" };
-  for (const id of undone.signalIds) await deps.signals.undo(userId, id);
-  await deps.feedback.release(userId, undone.mealLogId);
-  await emit(deps, userId, "feedback_undone", { meal_log_id: undone.mealLogId });
-  return { ok: true, result: { feedbackId, mealLogId: undone.mealLogId } };
+  const live = await deps.feedback.live(userId, feedbackId);
+  if (!live) return { ok: false, error: "not_found" };
+  for (const id of live.signalIds) await deps.feedback.undoSignal(userId, id);
+  if (live.versionId) {
+    await deps.feedback.syncList(userId, { dishId: live.dishId, versionId: live.versionId, excludeFeedbackId: feedbackId });
+  }
+  await deps.feedback.release(userId, live.mealLogId);
+  await deps.feedback.markUndone(userId, feedbackId);
+  await emit(deps, userId, "feedback_undone", { meal_log_id: live.mealLogId });
+  return { ok: true, result: { feedbackId, mealLogId: live.mealLogId } };
 }
 
 // ------------------------------------------------------------------ route handlers
 
-const RATING_SET: ReadonlySet<string> = new Set(FEEDBACK_RATINGS);
+const ANSWER_SET: ReadonlySet<string> = new Set(FEEDBACK_ANSWERS);
 const REASON_SET: ReadonlySet<string> = new Set(FEEDBACK_REASONS);
 
-/** The answer in a request body, or null when it is not one. */
+/** The answer in a request body, or null when it is not one (the retired `rating` key and values are refused). */
 export function parseFeedbackAnswer(body: Record<string, unknown> | null): FeedbackAnswer | null {
   if (!body) return null;
-  const { mealLogId, rating, reasons = [] } = body;
+  const { mealLogId, answer, reasons = [] } = body;
   if (typeof mealLogId !== "string" || !UUID.test(mealLogId)) return null;
-  if (typeof rating !== "string" || !RATING_SET.has(rating)) return null;
+  if (typeof answer !== "string" || !ANSWER_SET.has(answer)) return null;
   if (!Array.isArray(reasons) || reasons.length > FEEDBACK_REASONS.length) return null;
   if (!reasons.every((r) => typeof r === "string" && REASON_SET.has(r))) return null;
-  if (rating !== "not_for_me" && reasons.length > 0) return null;
-  return { mealLogId, rating: rating as FeedbackRating, reasons: reasons as FeedbackReason[] };
+  if (answer !== "wouldnt_order" && reasons.length > 0) return null;
+  return { mealLogId, answer: answer as FeedbackAnswerKind, reasons: reasons as FeedbackReason[] };
 }
 
 /** POST /api/feedback/answer. */

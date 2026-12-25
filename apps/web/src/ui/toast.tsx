@@ -7,6 +7,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
  * time for `--duration-toast`; the next waits. The timer pauses while the toast is hovered or has focus and resumes
  * with the time that was left. Undo calls its callback once and closes the toast; after the toast ends, Undo is gone.
  * The toast sits in a `role="status"` polite live region that is always mounted, so screen readers announce it.
+ * When an Undo callback returns a promise, the toast hides at once but holds the queue until that promise settles
+ * (resolve or reject; the toast swallows the rejection), so the next toast and its Undo show only after the first Undo
+ * is done, and its timer starts then (issue 252, R2-1). A callback that returns nothing releases the queue at once.
  *
  * `placement`: "tabbar" (above the tab bar, the default) or "bottom" (screens without a tab bar: safe area + 16).
  */
@@ -15,7 +18,7 @@ export const TOAST_DURATION_MS = 5000; // = --duration-toast in tokens.css (chec
 export type ToastOptions = {
   message: string;
   /** Shows an Undo button; called at most once, only while the toast is on screen. */
-  onUndo?: () => void;
+  onUndo?: () => void | PromiseLike<unknown>;
   undoLabel?: string;
 };
 
@@ -66,7 +69,9 @@ function ToastView({ toast, onDone }: { toast: QueuedToast; onDone: () => void }
   const [paused, setPaused] = useState({ hover: false, focus: false });
   const remaining = useRef(TOAST_DURATION_MS);
   const done = useRef(false);
-  const isPaused = paused.hover || paused.focus;
+  const undone = useRef(false);
+  const [waiting, setWaiting] = useState(false);
+  const isPaused = paused.hover || paused.focus || waiting;
 
   const finish = useCallback(() => {
     if (done.current) return;
@@ -84,6 +89,8 @@ function ToastView({ toast, onDone }: { toast: QueuedToast; onDone: () => void }
     };
   }, [isPaused, finish]);
 
+  if (waiting) return null;
+
   return (
     <div
       data-toast
@@ -98,9 +105,15 @@ function ToastView({ toast, onDone }: { toast: QueuedToast; onDone: () => void }
         <button
           type="button"
           onClick={() => {
-            if (done.current) return;
-            toast.onUndo?.();
-            finish();
+            if (done.current || undone.current) return;
+            undone.current = true;
+            const result = toast.onUndo?.();
+            if (result && typeof result.then === "function") {
+              setWaiting(true);
+              Promise.resolve(result).then(finish, finish);
+            } else {
+              finish();
+            }
           }}
           className="-my-3 min-h-touch min-w-touch shrink-0 px-2 text-subheadline font-semibold text-toast-action active:opacity-70"
         >

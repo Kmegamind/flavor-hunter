@@ -8,7 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { fromSignalRow, SignalInputError, toSignalRow, type SignalRow } from "./signals";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { fromSignalRow, listSignals, SignalInputError, toSignalRow, type SignalRow } from "./signals";
 
 const USER = "00000000-0000-4000-a000-00000000000a";
 
@@ -75,5 +77,63 @@ describe("fromSignalRow", () => {
     const signal = fromSignalRow({ ...row, kind: "negative", dimension: null, undone_at: "2026-12-18T07:00:00+00:00" });
     expect(signal).not.toHaveProperty("dimension");
     expect(signal.undoneAt).toBe("2026-12-18T07:00:00.000Z");
+  });
+});
+
+/**
+ * A tiny in-memory stand-in for the Data API query builder: it applies eq / is / in filters to the rows, so the test
+ * checks what listSignals returns, not how it builds the query.
+ */
+function fakeClient(rows: SignalRow[]): SupabaseClient {
+  const builder = (current: SignalRow[]) => {
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      eq: (col: keyof SignalRow, value: unknown) => builder(current.filter((r) => r[col] === value)),
+      is: (col: keyof SignalRow, value: unknown) => builder(current.filter((r) => r[col] === value)),
+      in: (col: keyof SignalRow, values: readonly unknown[]) => builder(current.filter((r) => values.includes(r[col]))),
+      order: () => chain,
+      limit: (n: number) => builder(current.slice(0, n)),
+      then: (resolve: (v: { data: SignalRow[]; error: null }) => unknown) =>
+        resolve({ data: current.map((r) => ({ ...r })), error: null }),
+    };
+    return chain;
+  };
+  return {
+    from: (table: string) => {
+      if (table !== "user_signals") throw new Error(`unexpected table ${table}`);
+      return builder(rows);
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("listSignals: the shared-scale kinds never reach the replay (issue 252, review finding 3)", () => {
+  const row = (id: string, kind: string, undone: string | null = null) =>
+    ({
+      id,
+      user_id: USER,
+      kind,
+      dish_id: "EA-JP-044/ref",
+      dimension: null,
+      source: "feedback",
+      created_at: "2026-12-25T07:00:00+00:00",
+      undone_at: undone,
+    }) as unknown as SignalRow;
+  const rows = [
+    row("s1", "positive"),
+    row("s2", "crave"),
+    row("s3", "would_order"),
+    row("s4", "wouldnt_order"),
+    row("s5", "negative", "2026-12-25T08:00:00+00:00"),
+    row("s6", "crave", "2026-12-25T08:00:00+00:00"),
+  ];
+
+  it("by default returns only the kinds the engine replays (no crave, would_order, wouldnt_order)", async () => {
+    const kinds = (await listSignals(fakeClient(rows), USER)).map((s) => s.kind);
+    expect(kinds).toEqual(["positive"]);
+  });
+
+  it("with includeUndone (the profile replay with asOf) too", async () => {
+    const kinds = (await listSignals(fakeClient(rows), USER, { includeUndone: true })).map((s) => s.kind).sort();
+    expect(kinds).toEqual(["negative", "positive"]);
   });
 });

@@ -120,3 +120,63 @@ describe("toast (DESIGN 5.11)", () => {
     expect(() => render(<Trigger toasts={[]} />)).toThrow(/ToastProvider/);
   });
 });
+
+/**
+ * Issue #252 round 3 (review R2-1): two Undos of answers on the same dish must not run at once. Choice made here: when
+ * an Undo callback returns a promise, the next queued toast is NOT SHOWN until that promise settles (resolves or
+ * rejects), so its Undo cannot be tapped before the first Undo is done. A callback that returns nothing keeps the old
+ * behaviour (the next toast shows at once; see "Undo within 5 s ..." above).
+ */
+describe("toast: an async Undo holds the queue until it settles (#252 R2-1)", () => {
+  function deferred() {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+  const flush = () => act(async () => {});
+
+  it("the next toast, and so its Undo, waits until the first Undo's promise resolves", async () => {
+    const first = deferred();
+    const firstUndo = vi.fn(() => first.promise);
+    const secondUndo = vi.fn();
+    setup([
+      { message: "Added to Liked.", onUndo: firstUndo },
+      { message: "Second answer", onUndo: secondUndo },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(firstUndo).toHaveBeenCalledTimes(1);
+    await flush();
+
+    // Still pending: the second toast is not on screen and there is no Undo to tap.
+    expect(screen.queryByText("Second answer")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    // Even after its own 5 s would have run out, it has not been shown or dropped.
+    advance(TOAST_DURATION_MS + 100);
+    expect(screen.queryByText("Second answer")).toBeNull();
+    expect(secondUndo).not.toHaveBeenCalled();
+
+    first.resolve();
+    await flush();
+    expect(screen.queryByText("Second answer")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(secondUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("a rejected Undo also releases the queue", async () => {
+    const first = deferred();
+    setup([
+      { message: "Added to Liked.", onUndo: () => first.promise },
+      { message: "Second answer", onUndo: vi.fn() },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await flush();
+    expect(screen.queryByText("Second answer")).toBeNull();
+    first.reject(new Error("offline"));
+    await flush();
+    expect(screen.queryByText("Second answer")).not.toBeNull();
+  });
+});
