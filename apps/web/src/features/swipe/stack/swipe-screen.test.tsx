@@ -190,6 +190,46 @@ describe("Swipe screen: Picks Refreshed (issue #82; AC-03-17, AC-03-18)", () => 
   });
 });
 
+describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner decision 2026-12-25; #266 round 6)", () => {
+  // A user who finished onboarding but has no live answer gets the 10 starter cards (the server half is in
+  // src/server/swipe/swipe-engine.test.ts). In normal Swipe they show with the normal progress bar and the normal
+  // batch recap: no "Step n of m" label and no taste reveal ("…you're a…", 01).
+  const STARTER = 10;
+  const starter = (swiped = 0) =>
+    batch({
+      cards: Array.from({ length: STARTER }, (_, i) => ({ ...deckCard(i + 1, `Starter ${i + 1}`), action: i < swiped ? "would_order" : null })),
+      total: STARTER,
+      swiped,
+      canUndo: swiped > 0,
+    } as Partial<Extract<SwipeView, { kind: "batch" }>>);
+  const noOnboardingChrome = () => {
+    expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull();
+    expect(screen.queryByLabelText(/Step \d+ of \d+/)).toBeNull();
+    expect(screen.queryByText(/you're a/i)).toBeNull();
+  };
+
+  it("shows the normal progress bar: 0 of 10 · Your picks refresh at 10, with no step label and no reveal", () => {
+    render(<SwipeScreen initial={starter()} api={api()} />);
+    expect(progressNow()).toBe("0");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuemax")).toBe(String(STARTER));
+    expect(screen.getByText(`0 of ${STARTER} · Your picks refresh at ${STARTER}`)).toBeTruthy();
+    noOnboardingChrome();
+  });
+
+  it("the last starter card opens the normal batch recap (Picks refreshed), not a taste reveal", async () => {
+    const applied: SwipeApiResult = {
+      ok: true,
+      state: { kind: "applied", refresh: { steady: false, lines: ["More like Starter 3 in your picks."], band: null } },
+    };
+    render(<SwipeScreen initial={starter(STARTER - 1)} api={api({ act: vi.fn(async () => applied) })} />);
+    expect(screen.getByText(`${STARTER - 1} of ${STARTER} · Your picks refresh at ${STARTER}`)).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
+    expect(screen.getByText("More like Starter 3 in your picks.")).toBeTruthy();
+    noOnboardingChrome();
+  });
+});
+
 describe("Swipe screen: the one-time tip (AC-03-21)", () => {
   it("shows on the first visit, goes away after the first action and stays away", async () => {
     const first = render(<SwipeScreen initial={batch({ firstVisit: true })} api={api()} />);

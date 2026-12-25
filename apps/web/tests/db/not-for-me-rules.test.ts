@@ -104,7 +104,9 @@ describe("Not for me in the user's rules (AC-11-48, AC-12-12; issue #266)", () =
       expect(notForMe).not.toContain(LIST_REMOVED);
     });
 
-    it("all four together: exactly the card and the list dish are Not for me", async () => {
+    // #266 round 6 (TCR from d78beba; owner answer Q1, AC-11-48): the old Swipe Nope is Not for me too; only the old
+    // feedback answer is not.
+    it("all four together: exactly the old Nope, the card and the list dish are Not for me", async () => {
       await recordSignal(asA, A, { kind: "negative", dishId: NOPED, source: "swipe" });
       await recordSignal(asA, A, { kind: "negative", dishId: FEEDBACK_NO, source: "feedback" });
       await recordSignal(asA, A, { kind: "negative", dishId: CARD_NO, source: "card" });
@@ -112,7 +114,7 @@ describe("Not for me in the user's rules (AC-11-48, AC-12-12; issue #266)", () =
         .from("user_dish_lists")
         .insert({ user_id: A, list: "not_for_me", dish_id: LISTED_NO, version_id: LISTED_NO, source: "card" });
       expect(error).toBeNull();
-      expect([...(await getUserRules(asA, A)).notForMe].sort()).toEqual([CARD_NO, LISTED_NO].sort());
+      expect([...(await getUserRules(asA, A)).notForMe].sort()).toEqual([NOPED, CARD_NO, LISTED_NO].sort());
     });
   });
 });

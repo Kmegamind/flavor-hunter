@@ -25,6 +25,7 @@ import {
   signalRow,
   snapshotFromRows,
   swipeRow,
+  type DishListRow,
   type RowArgs,
   type SwipeActionRow,
   type TasteRows,
@@ -291,6 +292,49 @@ describe("Swipe batches come from the card stack (AC-03-30, AC-12-11; issue #266
     expect(run.batches.map((b) => b.length)).toEqual([K.SWIPE_BATCH_SIZE, mealIds.length - K.SWIPE_BATCH_SIZE]);
     expect([...shown].sort()).toEqual([...mealIds].sort());
     expect(run.end).toBe("out_of_cards");
+  });
+});
+
+describe("the 10 starter cards for a user with no live answer (AC-12-11, AC-03-30; owner decision 2026-12-25; #266 round 6)", () => {
+  // The AC-12-11 example: a user whose only rows are favourites, two Want to eat saves and one "I'm eating this" (a
+  // meal) gets the onboarding stack of ONBOARDING_CARDS. It applies like any batch (the normal recap, AC-03-33), and
+  // the stack after it is a later batch of SWIPE_BATCH_SIZE. Pool: 20 meal-eligible mains.
+  const pool = mains("M", 20, 0);
+  const [fav, save1, save2, eaten] = pool;
+  const list = (d: DishRow, i: number): DishListRow => ({
+    id: `list-${i}`,
+    list: "want_to_eat",
+    dish_id: d.dish_id,
+    version_id: d.dish_id,
+    crave: false,
+    source: "swipe",
+    created_at: BEFORE_T0,
+    removed_at: null,
+  });
+  const taste: Partial<TasteRows> = {
+    favourites: [{ dish_id: fav!.dish_id, created_at: BEFORE_T0 }],
+    lists: [list(save1!, 1), list(save2!, 2)],
+    meals: [{ id: "meal-1", dish_id: eaten!.dish_id, eaten_at: BEFORE_T0, undone_at: null }],
+  };
+
+  it("gets ONBOARDING_CARDS starter cards, applied with the normal recap, then a later batch of SWIPE_BATCH_SIZE", async () => {
+    const { deps } = setup({ dishes: pool, taste, now: T0 });
+    const first = await getSwipeState(deps);
+    expect(first.kind).toBe("batch");
+    if (first.kind !== "batch") return;
+    expect(first.total).toBe(K.ONBOARDING_CARDS);
+    // Saved and eaten dishes never show in Swipe (AC-03-02).
+    for (const d of [save1!, save2!, eaten!]) expect(cardsOf(first)).not.toContain(d.dish_id);
+
+    let last: SwipeState = first;
+    for (let p = 1; p <= first.total; p += 1) last = await answer(deps, first.batchId, p, "would_order");
+    expect(last.kind).toBe("applied");
+    if (last.kind !== "applied") return;
+    expect(last.refresh.lines.length).toBeGreaterThanOrEqual(1);
+
+    const next = await getSwipeState(deps);
+    expect(next.kind).toBe("batch");
+    if (next.kind === "batch") expect(next.total).toBe(K.SWIPE_BATCH_SIZE);
   });
 });
 
