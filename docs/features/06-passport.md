@@ -29,7 +29,7 @@ screen names a place the same way.
 - AC-06-03: Given the Eat this is undone (toast Undo), then that meal's contribution to the stamp (and the count, level and place totals) is removed; if it was the only meal, the stamp disappears.
 - AC-06-04: Given the first stamp from a place the user has never stamped (and it is not their first stamp ever), then the toast reads "Stamped! {flag} First stamp from {place}."; otherwise "Stamped! {Dish} added to your Passport."
 - AC-06-05 (rewritten 2026-12-21, owner decision): Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and on the first My Taste or Passport visit after it the new stamp plays once: its flag fades in while its Mango ring draws around it (about 450 ms, DESIGN 7 `stamp-in`); under Reduce Motion it simply appears complete. No spring or drop.
-- AC-06-06: Given feedback "It was fine" or "Not for me" on an eaten dish, then the stamp stays.
+- AC-06-06 (revised 2026-12-25 to the shared answer scale): Given any feedback answer on an eaten dish (Wouldn't order and Don't show again included; 04, AC-04-08), then the stamp stays.
 
 **Passport on My Taste**
 
@@ -61,7 +61,7 @@ screen names a place the same way.
 
 ## Data dependencies
 
-- Tables: `meal_logs` (meal_id, user_id, dish_id, eaten_at, source: `today` / `recipe` / `swipe` / `want_to_try`, undone_at), `stamps` view or table (user_id, dish_id, first_eaten_at, count), `places` (iso2, display_name, flag, region; from pipeline `countries.csv`, 11).
+- Tables: `meal_logs` (meal_id, user_id, dish_id, eaten_at, source: `today` / `recipe` / `swipe` / `want_to_try`, undone_at; `want_to_try` is the stored value for Eat this on a Want to eat row, kept from before the list was renamed), `stamps` view or table (user_id, dish_id, first_eaten_at, count), `places` (iso2, display_name, flag, region; from pipeline `countries.csv`, 11).
 - Catalog: `dish.country_code` (ISO alpha-2, nullable), `dish.region`.
 - Derived: places stamped, level, next-level gap; computed on the server so all screens agree.
 

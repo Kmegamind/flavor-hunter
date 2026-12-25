@@ -4,7 +4,7 @@
 |---|---|
 | Status | Build in v1 |
 | Source | design.md §13, §7.3, §9.2; prototype screens [cover](../design/reference/light/cover.png), [home empty](../design/reference/light/onboarding-1-home-empty.png), [home selected](../design/reference/light/onboarding-1-home-selected.png), [favs search](../design/reference/light/onboarding-2-favs-search.png), [favs lookup](../design/reference/light/onboarding-2-favs-lookup.png), [favs done](../design/reference/light/onboarding-2-favs-done.png), [no-gos](../design/reference/light/onboarding-3-nogos.png), [heat](../design/reference/light/onboarding-4-heat.png), [building](../design/reference/light/onboarding-building-taste.png), [reveal](../design/reference/light/onboarding-reveal.png); audit rows O1–O10, D4, D5, D6, D10 |
-| Depends on | 09 (account must exist), 07 (rule definitions), 08 (dish lookup), 11 (catalog, region priors, place names), 05 (identity tags) |
+| Depends on | 09 (account must exist), 07 (rule definitions), 08 (dish lookup), 11 (catalog, region priors, place names), 05 (taste-profile tags) |
 
 ## Summary
 
@@ -103,3 +103,4 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 3. **Skip field** (Q14): keep free-text ingredient skips? *Default: keep, as flexible no-gos (07).*
 4. **Sign-in before onboarding** (Q20)? *Default: yes; the cover's button leads to sign-in, then step 1.*
 5. Should numbing default to "A little" or to "Bring the tingle" (the prototype default)? *Default: "A little", the safer starting point; the user can change it.*
+6. **Adding a home later** (added 2026-12-25, AC-01-09): the skip note says "You can add one in My Taste.", but no criterion gives My Taste a home editor (05: AC-05-01 shows homes, AC-05-14 covers rules, skips, heat and numbing, AC-05-23 Settings covers name, account, Start over and delete). Add a home editor to My Taste (or Settings), or change the copy? *No default: owner decision; until then the copy promises a control that does not exist.*
