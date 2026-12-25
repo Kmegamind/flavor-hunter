@@ -56,6 +56,8 @@ NEW_IDS = {"T-7/egg", "T-N1/ref", "T-N2/ref"}  # in the relabel fixture, not in 
 # Every relabel fixture grammar has this base ingredient and no catalog grammar has it (fixtures/relabel/README.md)
 RELABEL_ONLY_INGREDIENT = "seasoning base"
 OLD_T6_SWEET = "0.6"  # T-6/ref in the later v2.3 delivery; the v2.4 row says 0.15
+BLANK = "   "  # a delivered variant_label / version_note of spaces only (AC-11-44: counts as empty)
+T2_CATALOG_LABEL = "street style"  # the catalog label T-2/ref gets in the without_t10 database (no lexicon term)
 
 
 def _delivered() -> dict[str, dict[str, str]]:
@@ -544,7 +546,9 @@ def test_numbing_level_is_unchanged_by_the_load(before_after):
 @pytest.fixture(scope="module")
 def without_t10(tmp_path_factory):
     """A second throwaway database: the fixture catalog plus a delivery without T-10/ref (dishes and sources), in
-    which T-1/ref (catalog variant label `anko`) is delivered with an empty variant label."""
+    which T-1/ref (catalog variant label `anko`) is delivered with an empty variant label, T-2/ref (catalog variant
+    label `street style`, set in raw before the build) with a variant label of spaces only, and T-6/ref with a
+    version note of spaces only (AC-11-44)."""
     from flavor_pipeline.database import with_dbname
 
     rl = _relabel()
@@ -567,18 +571,26 @@ def without_t10(tmp_path_factory):
         return header, [r for r in rows if r["dish_id"] != "T-10/ref"]
 
     def drop_t10_blank_t1_label(header, rows):
-        # T-1/ref has variant label `anko` in the catalog; this delivery leaves it empty (owner default pending,
-        # test_an_empty_delivered_variant_label_keeps_the_catalog_label)
+        # T-1/ref has variant label `anko` in the catalog; this delivery leaves it empty (owner decision 2026-12-24,
+        # test_an_empty_delivered_variant_label_keeps_the_catalog_label). T-2/ref gets a label of spaces only and
+        # T-6/ref a note of spaces only (AC-11-44: blank counts as empty, test_a_blank_delivered_*).
         header, rows = drop_t10(header, rows)
         for r in rows:
             if r["dish_id"] == "T-1/ref":
                 r["variant_label"] = ""
+            if r["dish_id"] == "T-2/ref":
+                r["variant_label"] = BLANK
+            if r["dish_id"] == "T-6/ref":
+                r["version_note"] = BLANK
         return header, rows
 
     try:
         url = with_dbname(admin, name)
         migrate(url)
         load(url, STAGING_FIXTURES)
+        with psycopg.connect(url) as c:  # T-2/ref has no catalog label in the fixture: give it one
+            assert c.execute("update raw.catalog_dishes set variant_label = %s where dish_id = 'T-2/ref'",
+                             (T2_CATALOG_LABEL,)).rowcount == 1
         rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel_not10"),
                                                     edit_dishes=drop_t10_blank_t1_label, edit_sources=drop_t10))
         assert run_dbt(["build"], url) == 0, "dbt build failed after a relabel load without T-10/ref"
@@ -747,10 +759,9 @@ def test_a_catalog_dish_the_relabel_does_not_deliver_has_no_version_note(without
 
 
 def test_an_empty_delivered_variant_label_keeps_the_catalog_label(without_t10):
-    """AC-11-44, OWNER DEFAULT PENDING 2026-12-24 (coordinator default, flip this test if the owner decides
-    otherwise): an empty relabelled variant_label never erases a catalog label. T-1/ref is `anko` in the catalog and
-    empty in this delivery: public.dishes keeps `anko`. A non-empty relabelled label still wins: T-7/ref (no catalog
-    label) shows the delivered `classic`."""
+    """AC-11-44 (owner decision 2026-12-24): an empty relabelled variant_label never erases a catalog label. T-1/ref
+    is `anko` in the catalog and empty in this delivery: public.dishes keeps `anko`. A non-empty relabelled label
+    still wins: T-7/ref (no catalog label) shows the delivered `classic`."""
     url = without_t10
     with psycopg.connect(url) as c:
         got = {r[0]: (r[1],) for r in c.execute("select dish_id, variant_label from public.dishes").fetchall()}
@@ -760,3 +771,54 @@ def test_an_empty_delivered_variant_label_keeps_the_catalog_label(without_t10):
     assert (catalog_t1, delivered_t1) == ("anko", ""), "fixture: T-1/ref must be labelled in the catalog only"
     assert got["T-1/ref"][0] == "anko", f"the empty delivered label erased the catalog one: {got['T-1/ref'][0]!r}"
     assert got["T-7/ref"][0] == "classic"
+
+
+# ------------------------------------------------------------------------------- round 6: blank labels and notes
+
+VERSION_LAYERS = (("staging", "stg_catalog__dishes"), ("marts", "dim_dish"), ("public", "dishes"))
+
+
+def _version_field_by_layer(url: str, column: str, dish_id: str) -> dict[str, str | None]:
+    """The column's value for one dish in the staging model, the mart and the app table."""
+    with psycopg.connect(url) as c:
+        return {f"{s}.{t}": c.execute(sql.SQL("select {} from {} where dish_id = %s").format(
+            sql.Identifier(column), sql.Identifier(s, t)), (dish_id,)).fetchone()[0] for s, t in VERSION_LAYERS}
+
+
+def _delivered_raw(url: str, column: str, dish_id: str) -> str | None:
+    with psycopg.connect(url) as c:
+        return c.execute(sql.SQL("select {} from raw.relabel_dishes where dish_id = %s").format(
+            sql.Identifier(column)), (dish_id,)).fetchone()[0]
+
+
+def test_a_blank_delivered_variant_label_keeps_the_catalog_label(without_t10):
+    """AC-11-44 (owner decision 2026-12-24): a delivered variant_label of spaces only counts as empty (trimmed), so
+    it never replaces a catalog label. T-2/ref is `street style` in the catalog and `   ` in this delivery: the
+    staging model, the mart and public.dishes all keep `street style`."""
+    url = without_t10
+    with psycopg.connect(url) as c:
+        catalog = c.execute("select variant_label from raw.catalog_dishes where dish_id = 'T-2/ref'").fetchone()[0]
+    assert (catalog, _delivered_raw(url, "variant_label", "T-2/ref")) == (T2_CATALOG_LABEL, BLANK), \
+        "fixture: T-2/ref must be labelled in the catalog and delivered with a label of spaces only"
+    got = _version_field_by_layer(url, "variant_label", "T-2/ref")
+    assert got == dict.fromkeys(got, T2_CATALOG_LABEL), f"a blank delivered label replaced the catalog one: {got}"
+
+
+def test_a_blank_delivered_version_note_is_published_as_null(without_t10):
+    """AC-11-44 (owner decision 2026-12-24): a delivered version_note of spaces only counts as empty: it is null in
+    the staging model, the mart and public.dishes, never a blank string. Guard: T-7/ref keeps its real note."""
+    url = without_t10
+    assert _delivered_raw(url, "version_note", "T-6/ref") == BLANK, "fixture: T-6/ref note must be spaces only"
+    got = _version_field_by_layer(url, "version_note", "T-6/ref")
+    assert got == dict.fromkeys(got), f"a blank delivered note was published: {got}"
+    assert _version_field_by_layer(url, "version_note", "T-7/ref")["public.dishes"] == \
+        _delivered()["T-7/ref"]["version_note"]
+
+
+@pytest.mark.parametrize("note", ["", BLANK], ids=["empty", "spaces only"])
+def test_public_dishes_refuses_a_blank_version_note(without_t10, note):
+    """AC-11-44: the table itself refuses an empty or spaces-only version_note (`check (btrim(version_note) <> '')`),
+    so no later writer can publish a blank note. The empty case passes today (guard); spaces only is new."""
+    url = without_t10
+    with psycopg.connect(url) as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("update public.dishes set version_note = %s where dish_id = 'T-1/ref'", (note,))

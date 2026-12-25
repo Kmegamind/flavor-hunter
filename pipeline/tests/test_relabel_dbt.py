@@ -10,6 +10,14 @@ rebuilt and the tests the file names are run (`-- fails:` must fail and stop the
 The dbt tests read the staging models `stg_relabel__dishes` and `stg_relabel__flavour_sources` (columns named as
 in the delivered CSVs, typed). Until those models exist dbt skips the tests with a warning, so these tests fail on
 "did not run" rather than breaking the rest of the dbt project.
+
+Round 6 (AC-11-51, spec-r3 and its amendment 522ab2c): the label-composition check is a warn-severity singular dbt
+test, `pipeline/dbt/tests/relabel_warn/assert_relabel_label_names_absent_term.sql` (its own folder: every test in
+tests/relabel/ is error severity, and tests/warn/ holds one test per dq_summary warn check). One row per listed dish
+and matched term, with at least a `dish_id` column, the label and the matched (normalised) lexicon term. It passes on
+the clean fixture. On a scenario database (a copy of the clean build, see `label_check`) it lists exactly the
+delivered `source = catalog` dishes whose delivered variant_label or `<variant>` id part names a lexicon term that
+their catalog composition lacks, and `dbt build` still exits 0.
 """
 
 import json
@@ -36,6 +44,9 @@ RELABEL_TESTS_DIR = DBT_DIR / "tests" / "relabel"
 RELABEL_TESTS = sorted(p.stem for p in RELABEL_TESTS_DIR.glob("*.sql"))
 STAGING_MODELS = ["stg_relabel__dishes", "stg_relabel__flavour_sources"]
 RAW_TABLES = ["relabel_dishes", "relabel_flavour_sources"]
+# AC-11-51: the warn-severity label-composition check (round 6)
+LABEL_CHECK = "assert_relabel_label_names_absent_term"
+LABEL_CHECK_FILE = DBT_DIR / "tests" / "relabel_warn" / f"{LABEL_CHECK}.sql"
 ROW_CHANGE = re.compile(r"^\s*(insert|update|delete)\b", re.IGNORECASE)
 
 
@@ -269,3 +280,153 @@ def test_a_later_dishes_file_without_its_sources_row_stops_the_run(clone, tmp_pa
                      "--indirect-selection", "cautious"])
     assert _results().get(test) == "fail"
     assert code != 0
+
+
+# ------------------------------------------------------------------------------- round 6: AC-11-51 label check
+
+# The scenario (synthetic, on a copy of the clean build). Every catalog dish of the staging fixture has the catalog
+# grammar body `rice` only, so a label naming a lexicon term names a term its composition lacks, unless the scenario
+# adds that term to the catalog grammar (T-12/ref: cilantro, a skip synonym with no dietary rule, so the dietary
+# gates stay green on the scenario).
+T13 = "T-13/prawn"  # a catalog dish (added to raw.catalog_dishes) whose <variant> id part is a lexicon term
+T13_NAME = "Test noodle plate"
+SCENARIO_LABELS = {
+    "T-2/ref": "with shrimps",  # listed: shrimp (plural form); its RELABEL grammar names shrimp, which never counts
+    "T-3/ref": "Sichuan pepper",  # listed: sichuan pepper (a numbing term)
+    "T-8/ref": "cilantro",  # listed: cilantro (a skip synonym)
+    "T-6/ref": "oyster mushroom",  # not listed: an exception of the shellfish rule, so `oyster` does not count
+    "T-12/ref": "fresh cilantro",  # not listed: cilantro is in its catalog grammar
+    "T-N1/ref": "shrimp",  # not listed: relabel_pending (checked in #264, amendment 522ab2c)
+}
+EXPECTED_LISTED = {"T-2/ref": "shrimp", "T-3/ref": "sichuan pepper", "T-8/ref": "cilantro", T13: "prawn"}
+T12_GRAMMAR = {"base": [], "body": [{"ingredient": "rice", "prominence": 0.5, "drives": []},
+                                    {"ingredient": "cilantro", "prominence": 0.4, "drives": []}], "accent": []}
+
+
+def _scenario_dishes(header, rows):
+    by_id = {r["dish_id"]: r for r in rows}
+    for dish_id, label in SCENARIO_LABELS.items():
+        by_id[dish_id]["variant_label"] = label
+    grammar = json.loads(by_id["T-2/ref"]["flavour_grammar"])
+    grammar.setdefault("body", []).append({"ingredient": "shrimp", "prominence": 0.3, "drives": ["umami"]})
+    by_id["T-2/ref"]["flavour_grammar"] = json.dumps(grammar)
+    rows.append(dict(by_id["T-9/ref"], dish_id=T13, concept_id="T-13", canonical_name=T13_NAME, variant_label="",
+                     version_note=""))
+    return header, rows
+
+
+def _scenario_sources(header, rows):
+    rows.append(dict(next(r for r in rows if r["dish_id"] == "T-9/ref"), dish_id=T13))
+    return header, rows
+
+
+def _result_entries() -> dict[str, dict]:
+    results = json.loads((DBT_DIR / "target" / "run_results.json").read_text(encoding="utf-8"))
+    return {r["unique_id"].split(".")[2]: r for r in results["results"]}
+
+
+@pytest.fixture(scope="module")
+def label_check(built, tmp_path_factory):
+    """A copy of the clean build with the scenario: T-12/ref's catalog grammar names cilantro, a catalog dish
+    T-13/prawn (a copy of T-9/ref), the scenario labels delivered, then a full `dbt build`.
+    Returns (exit code, the label check's run result, rows the check's compiled SQL returns as dicts)."""
+    from flavor_pipeline.database import with_dbname
+    from flavor_pipeline.normalize import key, norm
+
+    admin, template, code, _, _ = built
+    assert code == 0, "the clean relabel fixture build must pass before the scenario can prove anything"
+    rl = _relabel()
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_rllabel"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("create database {} template {}").format(sql.Identifier(name), sql.Identifier(template)))
+    try:
+        url = with_dbname(admin, name)
+        from psycopg.types.json import Jsonb
+
+        with psycopg.connect(url) as c:
+            assert c.execute("update raw.catalog_dishes set flavour_grammar = %s where dish_id = 'T-12/ref'",
+                             (json.dumps(T12_GRAMMAR),)).rowcount == 1
+            assert c.execute(
+                "insert into raw.catalog_dishes select (jsonb_populate_record(null::raw.catalog_dishes, "
+                "to_jsonb(c) || %s)).* from raw.catalog_dishes c where dish_id = 'T-9/ref'",
+                (Jsonb({"dish_id": T13, "concept_id": "T-13", "canonical_name": T13_NAME, "name_norm": norm(T13_NAME),
+                        "name_key": key(T13_NAME), "variant_label": ""}),)).rowcount == 1
+        rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel_label"),
+                                                    edit_dishes=_scenario_dishes, edit_sources=_scenario_sources))
+        scenario_code = run_dbt(["build"], url)
+        result = _result_entries().get(LABEL_CHECK)
+        rows: list[dict] = []
+        if result is not None and result.get("compiled_code"):
+            with psycopg.connect(url) as c:
+                cur = c.execute(result["compiled_code"])
+                cols = [d.name for d in cur.description]
+                rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+        yield scenario_code, result, rows
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def test_label_check_file_reads_the_lexicon_and_no_relabel_grammar():
+    """AC-11-51: the check exists where the implementer was told to put it, takes its terms from
+    raw.ingredient_lexicon matched with the lexicon_norm macro (like int_dietary_ingredient_hits), never reads the
+    relabel grammar (display only, AC-11-43) and only selects (it writes nothing)."""
+    assert LABEL_CHECK_FILE.is_file(), f"the AC-11-51 warn check {LABEL_CHECK_FILE.relative_to(DBT_DIR)} is missing"
+    text = LABEL_CHECK_FILE.read_text(encoding="utf-8")
+    code = "\n".join(line.split("--")[0] for line in text.splitlines())
+    assert re.search(r"source\(\s*'raw'\s*,\s*'ingredient_lexicon'\s*\)", code), "terms must come from the lexicon"
+    assert "lexicon_norm(" in code, "labels must be matched with the lexicon_norm macro"
+    assert "flavour_grammar_relabel" not in code, "the relabel grammar is display only (AC-11-43)"
+    assert not re.search(r"\b(insert|update|delete|truncate|alter|drop|create)\b", code, re.I), \
+        "the check must only select"
+
+
+def test_label_check_is_warn_severity(built):
+    """AC-11-51: the check warns and never stops the dbt build."""
+    _, _, _, _, nodes = built
+    tests = {n["name"]: n for n in nodes.values() if n["resource_type"] == "test"}
+    assert LABEL_CHECK in tests, f"dbt has no test {LABEL_CHECK}"
+    assert tests[LABEL_CHECK]["config"]["severity"].lower() == "warn"
+    assert tests[LABEL_CHECK]["config"]["enabled"] is True
+
+
+def test_label_check_lists_nothing_on_the_clean_fixture(built):
+    """AC-11-51: on the clean fixture no delivered catalog label names a term (`anko`, `classic`; `with braised egg`
+    is on the relabel_pending version row T-7/egg, which the check skips), so the check runs and passes."""
+    _, _, code, results, _ = built
+    assert results.get(LABEL_CHECK, "did not run") == "pass"
+    assert code == 0
+
+
+def test_label_check_warns_and_the_build_still_succeeds(label_check):
+    """AC-11-51: when the check finds rows its status is `warn` and `dbt build` exits 0."""
+    code, result, _ = label_check
+    assert result is not None, f"{LABEL_CHECK} did not run in the scenario build"
+    assert result["status"] == "warn", result["status"]
+    assert (result.get("failures") or 0) > 0
+    assert code == 0, "a warn-severity check must never stop the dbt build"
+
+
+def test_label_check_lists_exactly_the_catalog_dishes_whose_version_name_names_an_absent_term(label_check):
+    """AC-11-51: listed are T-2/ref (`with shrimps`; shrimp only in its relabel grammar, which is not composition),
+    T-3/ref (`Sichuan pepper`, a numbing term), T-8/ref (`cilantro`, a skip synonym) and T-13/prawn (the `<variant>`
+    part of its id). Not listed: T-12/ref (`fresh cilantro`: cilantro is in its catalog grammar), T-6/ref
+    (`oyster mushroom` is an exception), T-N1/ref and T-7/egg (relabel_pending), T-9/ref and the other unchanged
+    dishes."""
+    _, result, rows = label_check
+    assert result is not None, f"{LABEL_CHECK} did not run in the scenario build"
+    assert rows and "dish_id" in rows[0], f"the check must return a dish_id column: {rows[:1]}"
+    listed = {r["dish_id"] for r in rows}
+    assert listed == set(EXPECTED_LISTED), f"listed {sorted(listed)}, expected {sorted(EXPECTED_LISTED)}"
+    for dish_id, term in EXPECTED_LISTED.items():
+        values = {str(v).strip().lower() for r in rows if r["dish_id"] == dish_id for v in r.values()}
+        assert term in values, f"{dish_id}: no row names the matched term {term!r}: {values}"
+
+
+def test_label_check_shows_the_delivered_label(label_check):
+    """AC-11-51: each row carries the label it read, so the owner can review the list (dish id, label, term)."""
+    _, _, rows = label_check
+    assert rows, f"{LABEL_CHECK} returned no row in the scenario"
+    for dish_id in ("T-2/ref", "T-3/ref", "T-8/ref"):
+        values = {str(v) for r in rows if r["dish_id"] == dish_id for v in r.values()}
+        assert SCENARIO_LABELS[dish_id] in values, f"{dish_id}: the label {SCENARIO_LABELS[dish_id]!r} is not shown"
