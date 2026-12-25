@@ -77,6 +77,44 @@ def relabel_delivery(tmp_path: Path):
     return make_relabel_delivery(tmp_path / "delivery")
 
 
+# #259: invented stand-in for the popularity delivery pop-v1 (fixtures/popularity/README.md). The manifest lists paths
+# relative to its own folder. Tests load a copy made by `make_popularity_delivery`, never these files in place.
+POPULARITY_FIXTURE = FIXTURES / "popularity" / "pop_v1"
+POPULARITY_FILE = "dish_popularity.csv"
+POPULARITY_MANIFEST = "MANIFEST_pop-v1.sha256"
+
+
+def make_popularity_delivery(dest: Path, *, edit=None, crlf: bool = False, manifest: str | None = None,
+                             omit_from_manifest: bool = False) -> tuple[Path, Path]:
+    """Copy the popularity fixture to `dest/pop_v1/` (outside the repo) and return (csv, manifest).
+
+    Without edits the committed CSV and manifest are copied byte for byte (`manifest="broken"` copies the broken
+    manifest). With `edit` (`(header, rows) -> None | (header, rows)`, rows are dicts) or `crlf` the CSV is rewritten
+    and a fresh manifest in the delivery's format is written, so the edited file passes the sha256 check and the
+    test reaches the check it is about; `omit_from_manifest` leaves the CSV out of that manifest."""
+    folder = dest / "pop_v1"
+    folder.mkdir(parents=True, exist_ok=True)
+    csv_path, man = folder / POPULARITY_FILE, folder / POPULARITY_MANIFEST
+    if edit is None and not crlf and not omit_from_manifest:
+        shutil.copyfile(POPULARITY_FIXTURE / POPULARITY_FILE, csv_path)
+        name = "MANIFEST_pop-v1.broken.sha256" if manifest == "broken" else POPULARITY_MANIFEST
+        shutil.copyfile(POPULARITY_FIXTURE / name, man)
+        return csv_path, man
+    _rewrite_csv(POPULARITY_FIXTURE / POPULARITY_FILE, csv_path, edit, crlf)
+    lines = ["3333333333333333333333333333333333333333333333333333333333333333  compute.py",
+             "5555555555555555555555555555555555555555555555555555555555555555  ../fixture-scratch/tiers.py"]
+    if not omit_from_manifest:
+        lines.insert(0, f"{_sha256(csv_path)}  {POPULARITY_FILE}")
+    man.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return csv_path, man
+
+
+@pytest.fixture
+def popularity_delivery(tmp_path: Path):
+    """The popularity fixture copied outside the repo: (csv, manifest)."""
+    return make_popularity_delivery(tmp_path / "popdelivery")
+
+
 @pytest.fixture
 def fixtures() -> Path:
     return FIXTURES

@@ -216,7 +216,8 @@ def test_row_count_drift_compares_with_the_previous_run(fixture_db):
 def test_report_is_written_from_the_database(fixture_db, tmp_path):
     _build(fixture_db)
     rows = load_dq_summary(fixture_db)
-    assert {r["section"] for r in rows} == {"dietary_coverage", "warn_check", "row_count"}
+    # #259: popularity coverage is reported too (zero counts included, so the section exists without a load)
+    assert {r["section"] for r in rows} == {"dietary_coverage", "warn_check", "row_count", "popularity_coverage"}
     md_path = write_dq_report(fixture_db, tmp_path)
     md = md_path.read_text(encoding="utf-8")
     assert md_path.name == "dq_summary.md"

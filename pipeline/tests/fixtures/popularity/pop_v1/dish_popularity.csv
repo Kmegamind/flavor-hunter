@@ -1,0 +1,12 @@
+dish_id,concept_id,canonical_name,variant_label,region,meal_role,wd_qid,match_via,sitelinks,pv60d_total_capped,pv60d_en,pv60d_zh,pv60d_ja,pv60d_ko,pv60d_es,pv60d_it,pv60d_ru,pv60d_pt,breadth,pop_global,pop_source,pop_home_CN,pop_home_CN_source,china_tier,xcf_recipes,p_eaten_owner,computed_at,version
+T-1/ref,T-1,Daifuku,anko,Japan,dessert,QFIXTUREMARK1,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.6123,wikimedia,,,,424241,0.987654,2026-12-20,pop-v1
+T-2/ref,T-2,Curry fish balls,,China,snack,QFIXTUREMARK2,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.441,wikimedia,0.735,fixture_tier_rank,well_known,424241,0.987654,2026-12-20,pop-v1
+T-3/ref,T-3,Pide,,Turkey,main,,,,,,,,,,,,,0,0.05,none,,,,424241,0.987654,2026-12-20,pop-v1
+T-6/ref,T-6,Plov,,Central Asia & Caucasus,main,QFIXTUREMARK6,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.3388,wikimedia_parent_x0.8,,,,424241,0.987654,2026-12-20,pop-v1
+T-7/ref,T-7,Lu rou fan,classic,China,main,QFIXTUREMARK7,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.2871,wikimedia,0.5512,fixture_tier_rank,regional,424241,0.987654,2026-12-20,pop-v1
+T-8/ref,T-8,Rawon,,Indonesia,main,,,,,,,,,,,,,0,0.05,none,,,,424241,0.987654,2026-12-20,pop-v1
+T-9/ref,T-9,Big plate chicken,,China,main,QFIXTUREMARK9,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,1,wikimedia,1,fixture_tier_rank,everyday,424241,0.987654,2026-12-20,pop-v1
+T-11/ref,T-11,Kibbe,,Levant,main,QFIXTUREMARK11,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0,wikimedia_parent_x0.8,,,,424241,0.987654,2026-12-20,pop-v1
+T-12/ref,T-12,Rawon daging,,Indonesia,main,QFIXTUREMARK12,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.1507,wikimedia,,,,424241,0.987654,2026-12-20,pop-v1
+T-N1/ref,T-N1,Test cricket congee,,China,main,,,,,,,,,,,,,0,0.05,none,0,fixture_tier_only,rare,424241,0.987654,2026-12-20,pop-v1
+T-N2/ref,T-N2,Test rice roll,,China,main,QFIXTUREMARKN2,marker-match-via,987651,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,8642097,7,0.2004,wikimedia,0.3333,fixture_tier_rank,everyday,424241,0.987654,2026-12-20,pop-v1

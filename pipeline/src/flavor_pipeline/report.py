@@ -9,7 +9,8 @@ Data-quality report of the database layer (#26, AC-11-10, AC-11-12): renders the
 
 Sections: "Dietary coverage" (per rule the share of each status for mains, with the `unknown` share in bold,
 and the `unknown` share per meal role), "Warnings (do not block)" (the warn checks with their failing items) and
-"Row counts" (rows per model now and in the previous run, flagging changes over 10 %).
+"Row counts" (rows per model now and in the previous run, flagging changes over 10 %) and "Popularity coverage"
+(#259: dishes per pop_source value and dishes with pop_home_CN).
 
 Run after `dbt build`:  uv run --project pipeline python -m flavor_pipeline.report
 Writes dq_summary.md and dq_summary.json next to the staging report (data/staging/ by default).
@@ -36,6 +37,7 @@ ROLE_ORDER = ("main", "small plate", "snack", "side", "dessert", "seasonal")
 WARN_CHECKS = ("chili_ingredient_heat_0", "sichuan_pepper_drives_chili_heat", "grammar_driver_value_0",
                "value_off_grid", "country_conflict", "course_conflict", "near_duplicate", "dish_without_country",
                "row_count_drift")
+POP_SOURCES = ("wikimedia", "wikimedia_parent_x0.8", "none")  # report order of popularity_coverage (#259)
 DRIFT_LIMIT = 0.10
 MAX_ITEMS = 100  # failing items listed per check in the details section
 N_EXAMPLES = 5
@@ -143,11 +145,27 @@ def _row_counts(rows: list[dict[str, Any]]) -> list[str]:
     return [*out, ""]
 
 
+def _popularity(rows: list[dict[str, Any]]) -> list[str]:
+    """#259: dishes per pop_source value and dishes with pop_home_CN (dq_summary section popularity_coverage)."""
+    pop = {r["check_name"]: r for r in rows if r["section"] == "popularity_coverage"}
+    if not pop:
+        return []
+    out = ["## Popularity coverage", "",
+           "Dishes per popularity source (`none` = no data, ranked with pop_global 0.05) and dishes of China with a "
+           "home score (pop_home_CN).", "",
+           "| Field | Dishes | Of | Share |", "|---|---:|---:|---:|"]
+    keys = _order(set(pop), (*(f"pop_source:{s}" for s in POP_SOURCES), "pop_home_cn"))
+    for k in keys:
+        r = pop[k]
+        out.append(f"| {_cell(k)} | {r['n']:,} | {r['n_total']:,} | {_pct(r['share'])} |")
+    return [*out, ""]
+
+
 def render_dq_markdown(rows: list[dict[str, Any]], run_label: str) -> str:
     out = [f"# Data-quality summary · {run_label}", "",
            "From `marts.dq_summary`, built by `dbt build`. The staging report (rows in and out per step) is "
            "dq_report.md.", ""]
-    out += _coverage(rows) + _warnings(rows) + _row_counts(rows)
+    out += _coverage(rows) + _warnings(rows) + _row_counts(rows) + _popularity(rows)
     return "\n".join(out).rstrip("\n") + "\n"
 
 
