@@ -5,39 +5,54 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
 import { SwipeProgress, UndoButton } from "./progress";
 
 afterEach(cleanup);
 
+// #266 round 8, owner decision 2026-12-25: AC-03-12 (revised 2026-12-23) wins. One segment per card, no caption or
+// sentence under the bar; the accessible value reads "{n} of {N}" with N the batch's own size: SWIPE_BATCH_SIZE for a
+// later batch, ONBOARDING_CARDS for the starter stack (AC-12-11), fewer when a new rule removed cards (AC-03-24).
+const N = K.SWIPE_BATCH_SIZE;
+const STARTER = K.ONBOARDING_CARDS;
+
+/** No visible text in the progress block at all (the old caption "{n} of 10 · Your picks refresh at 10" is gone). */
+function expectNoCaption(container: HTMLElement) {
+  expect(container.textContent?.trim()).toBe("");
+  expect(screen.queryByText(/Your picks refresh/)).toBeNull();
+  expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+}
+
 describe("SwipeProgress (AC-03-12)", () => {
-  it("shows one segment per card, the swiped ones filled, and the caption under them", () => {
-    render(<SwipeProgress swiped={3} total={10} />);
+  it("a later batch: one segment per card, the swiped ones filled, value \"{n} of SWIPE_BATCH_SIZE\", no caption", () => {
+    const { container } = render(<SwipeProgress swiped={3} total={N} />);
     const bar = screen.getByRole("progressbar");
     expect(bar.getAttribute("aria-valuenow")).toBe("3");
     expect(bar.getAttribute("aria-valuemin")).toBe("0");
-    expect(bar.getAttribute("aria-valuemax")).toBe("10");
-    expect(bar.getAttribute("aria-valuetext")).toBe("3 of 10 · Your picks refresh at 10");
+    expect(bar.getAttribute("aria-valuemax")).toBe(String(N));
+    expect(bar.getAttribute("aria-valuetext")).toBe(`3 of ${N}`);
     const segments = bar.querySelectorAll("[data-segment]");
-    expect(segments).toHaveLength(10);
-    expect([...segments].map((s) => s.getAttribute("data-segment"))).toEqual([
-      "done",
-      "done",
-      "done",
-      "todo",
-      "todo",
-      "todo",
-      "todo",
-      "todo",
-      "todo",
-      "todo",
-    ]);
-    expect(screen.getByText("3 of 10 · Your picks refresh at 10")).toBeTruthy();
+    expect(segments).toHaveLength(N);
+    expect([...segments].map((s) => s.getAttribute("data-segment"))).toEqual(
+      Array.from({ length: N }, (_, i) => (i < 3 ? "done" : "todo")),
+    );
+    expectNoCaption(container);
+  });
+
+  it("the starter stack: value \"{n} of ONBOARDING_CARDS\", no caption (AC-12-11)", () => {
+    const { container } = render(<SwipeProgress swiped={0} total={STARTER} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar.getAttribute("aria-valuetext")).toBe(`0 of ${STARTER}`);
+    expect(bar.querySelectorAll("[data-segment]")).toHaveLength(STARTER);
+    expectNoCaption(container);
   });
 
   it("counts a shorter batch (cards a new rule removed) by its own size", () => {
-    render(<SwipeProgress swiped={0} total={8} />);
-    expect(screen.getByRole("progressbar").querySelectorAll("[data-segment]")).toHaveLength(8);
-    expect(screen.getByText("0 of 8 · Your picks refresh at 8")).toBeTruthy();
+    const { container } = render(<SwipeProgress swiped={0} total={N - 1} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar.querySelectorAll("[data-segment]")).toHaveLength(N - 1);
+    expect(bar.getAttribute("aria-valuetext")).toBe(`0 of ${N - 1}`);
+    expectNoCaption(container);
   });
 });
 
