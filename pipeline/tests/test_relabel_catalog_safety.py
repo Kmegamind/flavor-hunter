@@ -58,6 +58,12 @@ RELABEL_ONLY_INGREDIENT = "seasoning base"
 OLD_T6_SWEET = "0.6"  # T-6/ref in the later v2.3 delivery; the v2.4 row says 0.15
 BLANK = "   "  # a delivered variant_label / version_note of spaces only (AC-11-44: counts as empty)
 T2_CATALOG_LABEL = "street style"  # the catalog label T-2/ref gets in the without_t10 database (no lexicon term)
+# Round 7 (AC-11-44): delivered (variant_label, version_note) padded with whitespace, starting and/or ending with the
+# letter v, in the without_t10 database. They must publish trimmed of whitespace only, letters intact.
+PADDED_V_VALUES = {
+    "T-8/ref": (" vegan ", "  Kyiv style v  "),
+    "T-9/ref": ("\t v \t", "\tvariant served cold, with velvet sauce v\t "),
+}
 
 
 def _delivered() -> dict[str, dict[str, str]]:
@@ -582,6 +588,11 @@ def without_t10(tmp_path_factory):
                 r["variant_label"] = BLANK
             if r["dish_id"] == "T-6/ref":
                 r["version_note"] = BLANK
+            # AC-11-44: non-blank values with whitespace around letters `v` at either end (round 7: on Postgres 15
+            # E'\v' is the letter v, so a trim set holding it also strips real letters).
+            for dish_id, (label, note) in PADDED_V_VALUES.items():
+                if r["dish_id"] == dish_id:
+                    r["variant_label"], r["version_note"] = label, note
         return header, rows
 
     try:
@@ -822,3 +833,34 @@ def test_public_dishes_refuses_a_blank_version_note(without_t10, note):
     url = without_t10
     with psycopg.connect(url) as c, pytest.raises(psycopg.errors.CheckViolation):
         c.execute("update public.dishes set version_note = %s where dish_id = 'T-1/ref'", (note,))
+
+
+# ------------------------------------------------------------- round 7: trim whitespace only, never the letter v
+
+
+@pytest.mark.parametrize("dish_id", sorted(PADDED_V_VALUES))
+@pytest.mark.parametrize("column", ["variant_label", "version_note"])
+def test_a_padded_delivered_value_is_published_trimmed_of_whitespace_only(without_t10, dish_id, column):
+    """AC-11-44: a non-blank delivered variant_label / version_note is published unchanged apart from trimming the
+    whitespace around it, in the staging model, the mart and public.dishes. Values that start or end with the letter
+    `v` (" vegan ", "  Kyiv style v  ", "\\tvariant ... v\\t ") keep every letter: on Postgres 15 (CI) E'\\v' is the
+    letter v, so a trim set written with it would publish "egan", "Kyiv style" and "ariant ...". Expected values come
+    from Python's str.strip (whitespace only)."""
+    url = without_t10
+    delivered = PADDED_V_VALUES[dish_id][0 if column == "variant_label" else 1]
+    assert _delivered_raw(url, column, dish_id) == delivered, f"fixture: {dish_id} {column} not delivered padded"
+    want = delivered.strip()
+    assert want and want != delivered and "v" in (want[0], want[-1]), "fixture: value must be padded and edge on v"
+    got = _version_field_by_layer(url, column, dish_id)
+    assert got == dict.fromkeys(got, want), f"{dish_id} {column} not trimmed of whitespace only: {got}"
+
+
+@pytest.mark.parametrize("note", ["v", "Kyiv style v", "vegetarian version"])
+def test_public_dishes_accepts_a_version_note_that_starts_or_ends_with_v(without_t10, note):
+    """AC-11-44: the table check refuses blank notes only; a note made of, starting with or ending with the letter
+    `v` is accepted and stored as written (on Postgres 15 a trim set holding E'\\v' turns "v" into blank)."""
+    url = without_t10
+    with psycopg.connect(url) as c:
+        c.execute("update public.dishes set version_note = %s where dish_id = 'T-1/ref'", (note,))
+        assert c.execute("select version_note from public.dishes where dish_id = 'T-1/ref'").fetchone()[0] == note
+        c.rollback()

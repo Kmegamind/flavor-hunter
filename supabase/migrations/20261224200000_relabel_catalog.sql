@@ -296,7 +296,7 @@ alter table public.dishes
     -- the delivered note on a version (AC-11-44); null when none ('' or whitespace only is not a note; the same
     -- characters as the dbt macro blank_to_null: space, tab, line feed, carriage return, form feed, vertical tab)
     add column version_note text constraint dishes_version_note_check
-        check (btrim(version_note, E' \t\n\r\f\v') <> '');
+        check (btrim(version_note, E' \t\n\r\f\x0B') <> '');
 
 -- AC-11-49 [safety]: a dish new after the relabel load is published as `relabel_pending` until #264 reviews it.
 alter table public.dishes drop constraint dishes_source_check;

@@ -6,6 +6,7 @@ import {
   TASTE_CONSTANTS as K,
 } from "../config/taste-constants";
 import type { FlavourDimension } from "../types";
+import { slotValues } from "./aroma";
 import type { TasteDish } from "./types";
 
 /** The ends of the 0..1 dim scale (not tunable constants: the rubric's range). */
@@ -38,10 +39,16 @@ export function closeness(x: TasteDish, a: TasteDish): number {
 
 const TOTAL_SLOT_WEIGHT = SLOT_NAMES.reduce((s, n) => s + K.SLOT_WEIGHTS[n], 0);
 
-/** Share of SLOT_WEIGHTS on the slots where x and a have the same value. */
+/**
+ * Share of SLOT_WEIGHTS on the slots where x and a match: the same value, or on the aroma slot at least one shared
+ * source (an empty aroma matches nothing, AC-12-13).
+ */
 export function overlap(x: TasteDish, a: TasteDish): number {
   let matched = 0;
-  for (const s of SLOT_NAMES) if (x.slots[s] === a.slots[s]) matched += K.SLOT_WEIGHTS[s];
+  for (const s of SLOT_NAMES) {
+    const av = slotValues(a, s);
+    if (slotValues(x, s).some((v) => av.includes(v))) matched += K.SLOT_WEIGHTS[s];
+  }
   return matched / TOTAL_SLOT_WEIGHT;
 }
 

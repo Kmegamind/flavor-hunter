@@ -5,6 +5,12 @@
 // overlap, sim, nearest_loved, C with SHRINK_K, combination, penalty, score), not by running code. Values are
 // written as exact fractions where the arithmetic gives one. Tolerance: 1e-9.
 //
+// Issue #268 (AC-12-13, aroma = a set of aroma families, read from flavour_sources): this fixture's flavour sources
+// (soy, allium, numbing, chili, citrus, herb, ferment, fruit) are none of the 11 aroma families, so every dish has an
+// empty aroma, which matches nothing. Every pair that matched on the old joined aroma string (x1-A1, x2-A2, x3-A3,
+// x4-N1) loses 0.6 / 5 of overlap (504 / 8400 of sim) and every aroma cell of C is gone (0.6 x C[aroma] / 5 off
+// combination). Recomputed by hand in .agent-handoff/268/tests.md; the old values are in the comments.
+//
 // Profile: A2 onboarding favourite (Crave), A1 Crave, A3 Would order, N1 Wouldn't order.
 // Closeness runs over the 14 dims whose AC-11-23 role allows it (not salty, bitter or serving_temp; AC-12-13 as
 // rewritten 2026-12-24), hardness and elasticity binned by DIM_BIN_EDGES (0.35, 0.65; an edge value goes to the bin
@@ -69,26 +75,26 @@ const CLOSENESS: Record<string, Four> = {
 };
 // Step 2: overlap = matched SLOT_WEIGHTS / 5.0
 const OVERLAP: Record<string, Four> = {
-  x1: [4.4 / 5, 0, 0, 0.3 / 5],
-  x2: [0.3 / 5, 3.1 / 5, 0.3 / 5, 1.2 / 5],
-  x3: [0.3 / 5, 0.9 / 5, 3.4 / 5, 0.3 / 5],
-  x4: [0.6 / 5, 0.3 / 5, 0.3 / 5, 4.7 / 5],
+  x1: [3.8 / 5, 0, 0, 0.3 / 5], // #242: 4.4 / 5 (aroma matched A1)
+  x2: [0.3 / 5, 2.5 / 5, 0.3 / 5, 1.2 / 5], // #242: 3.1 / 5 vs A2
+  x3: [0.3 / 5, 0.9 / 5, 2.8 / 5, 0.3 / 5], // #242: 3.4 / 5 vs A3
+  x4: [0.6 / 5, 0.3 / 5, 0.3 / 5, 4.1 / 5], // #242: 4.7 / 5 vs N1
   x5: [0, 0, 0, 0.3 / 5],
 };
 // Step 3: sim = 0.5 x closeness + 0.5 x overlap = (25 n + 84 m) / 8400 (n / 168 closeness, m / 50 overlap)
 const SIM: Record<string, Four> = {
-  x1: [7796 / 8400, 3700 / 8400, 3500 / 8400, 3552 / 8400],
-  x2: [3852 / 8400, 6604 / 8400, 3252 / 8400, 4008 / 8400],
-  x3: [3677 / 8400, 3581 / 8400, 6581 / 8400, 2877 / 8400],
-  x4: [3804 / 8400, 2952 / 8400, 2952 / 8400, 8048 / 8400],
+  x1: [7292 / 8400, 3700 / 8400, 3500 / 8400, 3552 / 8400], // #242: 7796
+  x2: [3852 / 8400, 6100 / 8400, 3252 / 8400, 4008 / 8400], // #242: 6604
+  x3: [3677 / 8400, 3581 / 8400, 6077 / 8400, 2877 / 8400], // #242: 6581
+  x4: [3804 / 8400, 2952 / 8400, 2952 / 8400, 7544 / 8400], // #242: 8048
   x5: [1450 / 8400, 1450 / 8400, 1450 / 8400, 902 / 8400],
 };
 // Steps 4 to 8
 const EXPECTED: Record<string, { nearest_loved: number; combination: number; penalty: number; score: number }> = {
-  x1: { nearest_loved: 7796 / 8400, combination: 431 / 1500, penalty: 0, score: 41997 / 52500 }, // 0.7999428571
-  x2: { nearest_loved: 6604 / 8400, combination: 283 / 1500, penalty: 0, score: 35001 / 52500 }, // 0.6666857143
-  x3: { nearest_loved: 5593.85 / 8400, combination: 0.109, penalty: 0, score: 23291 / 42000 }, // 0.5545476190
-  x4: { nearest_loved: 3804 / 8400, combination: -0.048, penalty: 2414.4 / 8400, score: 1142 / 17500 }, // 0.0652571429
+  x1: { nearest_loved: 7292 / 8400, combination: 371 / 1500, penalty: 0, score: 39057 / 52500 }, // 0.7439428571
+  x2: { nearest_loved: 6100 / 8400, combination: 223 / 1500, penalty: 0, score: 32061 / 52500 }, // 0.6106857143
+  x3: { nearest_loved: 5165.45 / 8400, combination: 0.097, penalty: 0, score: 107383 / 210000 }, // 0.5113476190
+  x4: { nearest_loved: 3804 / 8400, combination: -0.036, penalty: 2263.2 / 8400, score: 1499 / 17500 }, // 0.0856571429
   x5: { nearest_loved: 1450 / 8400, combination: -0.006, penalty: 0, score: 7187 / 52500 }, // 0.1368952381
 };
 const CANDIDATES: Record<string, SyntheticDish> = { x1: X1, x2: X2, x3: X3, x4: X4, x5: X5 };
@@ -144,6 +150,11 @@ describe("slot statistics C with SHRINK_K (AC-12-13)", () => {
     near(c("carrier", "broth"), 0.325, "A2 + A3: 1.3 / 4");
     near(c("texture", "none"), 1 / 3, "all four: 2.0 / 6");
     near(c("format", "plate_shared"), -0.1, "N1 alone");
+  });
+
+  it("has no aroma cell: no answered dish has an aroma family at or above AROMA_SOURCE_MIN (#268)", () => {
+    expect(C.aroma ?? {}).toEqual({});
+    near(c("aroma", "soy+allium"), 0, "old joined value of A1");
   });
 
   it("is 0 for a slot value no answered dish has", () => {
