@@ -93,12 +93,23 @@ function clearAnswer(p: Mutable<TasteProfile>, d: TasteDish): void {
   }
 }
 
+/**
+ * Sets d's answer value as the newest answer: the key moves to the end, so the order of `answers` is the order of
+ * the latest answer on each dish (AC-12-19 "newest ★": answering Crave again makes the dish the newest Crave).
+ */
+function setAnswer(p: Mutable<TasteProfile>, d: TasteDish, value: number): void {
+  const answers = { ...p.answers };
+  delete answers[d.version_id];
+  answers[d.version_id] = value;
+  p.answers = answers;
+}
+
 /** Crave or favourite (W_CRAVE, V_CRAVE) or Would order (W_LIKE, V_LIKE); lifts ceilings below d (AC-12-22). */
 function addLoved(p: Mutable<TasteProfile>, d: TasteDish, weight: number, value: number): void {
   if (!p.anchors.some((a) => a.version_id === d.version_id)) {
     p.anchors = [...p.anchors, { version_id: d.version_id, weight }];
   }
-  p.answers = { ...p.answers, [d.version_id]: value };
+  setAnswer(p, d, value);
   const ceilings = p.ceilings as Mutable<TasteProfile["ceilings"]>;
   for (const k of CEILING_DIMENSIONS) {
     const c = ceilings[k];
@@ -108,7 +119,7 @@ function addLoved(p: Mutable<TasteProfile>, d: TasteDish, weight: number, value:
 
 /** Wouldn't order: V_NO, down-ranked, nothing excluded (AC-12-04); then its chips (AC-12-05). */
 function addWouldntOrder(p: Mutable<TasteProfile>, d: TasteDish, chips: readonly Chip[], catalog: TasteCatalog): void {
-  p.answers = { ...p.answers, [d.version_id]: K.V_NO };
+  setAnswer(p, d, K.V_NO);
   if (!p.downranked.includes(d.version_id)) p.downranked = [...p.downranked, d.version_id];
   const ceilings = p.ceilings as Mutable<TasteProfile["ceilings"]>;
   for (const chip of chips) {

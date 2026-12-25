@@ -1687,3 +1687,39 @@ Turned two UX/visual research reviews and an owner product call into a spec chan
 a motion budget with accessibility fallbacks, and an approval-gated asset pipeline before any code.
 
 **Evidence:** `docs/features/03-swipe.md`, `docs/DESIGN.md` (sections 4.2.1, 4.6, 7), `docs/decisions.md` rows dated 2026-12-21.
+
+## 51 · 2026-12-24 · Sprint 6 closed: recipes, account controls, studies
+Area: platform, product, data science
+
+**Q: What was the situation?**
+Sprint 6 planned 17 issues: recipes with rule checks, Start over and Delete account, the privacy page, main-flow and
+accessibility tests, metric views, the annotation study and model comparison, and the launch to friends.
+
+**Q: What problems did it raise?**
+The end-to-end specs found two real bugs (stale picks after `/today?start=1`, #206; a double meal log in the read
+window, #212). Both studies need raters other than the owner, so they stayed a one-rater pilot. The e2e and axe runs
+were local only, not in CI.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+See [`sprints/sprint-6-retro.md`](sprints/sprint-6-retro.md). The annotation method moved to band-and-order on 20
+dishes to make rating shorter (PR #209); #108, #109 and #113 are carried over, with the milestone to be set by the owner.
+
+**Q: What changed? (before → after, with numbers)**
+| | Sprint start | Sprint end |
+|---|---|---|
+| Planned issues closed | 0 of 17 (#99 and #112 already merged in Sprint 5) | 13 of 17 (#108, #109, #113 carried over; this close is the 17th) |
+| PRs merged | — | 2 wave PRs + 2 own live-DB PRs + 4 follow-up PRs + 1 study write-up PR |
+| Web unit tests | 3,524 | 3,794 (PR #214) |
+| DB tests | 367 | 390 (PR #214) |
+| e2e tests | 125 | 170/170 (PR #214; PR #221 later recorded 178 of 179 with one keyboard flake) |
+| Analysis tests | 70 | 111 (PR #209) |
+| pytest, hook tests | 653, 18 | not recorded |
+| Migrations in the repo | 25 | 29 |
+| Migrations on live | 25 | not queried by this close |
+| Annotation pilot (1 rater) | — | 340 band-and-order answers; 6 dimensions plus serving temperature agree with the LLM, 10 unclear, 0 "LLM off" (PR #221) |
+
+**Q: How would I describe it in one line?**
+Shipped fail-closed AI recipes, a schema-driven Start over and Delete account, and end-to-end and accessibility specs
+that caught two real bugs, while keeping the model study honestly labelled as a one-rater pilot.
+
+**Evidence:** [`sprints/sprint-6-retro.md`](sprints/sprint-6-retro.md), PRs #203, #207–#209, #211, #214, #216, #217, #221.

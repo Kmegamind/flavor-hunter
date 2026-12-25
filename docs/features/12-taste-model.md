@@ -102,7 +102,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 **Tags (05)**
 
 - AC-12-19 (rewritten 2026-12-24, owner decision, spec-gap sweep): Given the tag rules (the tag list and naming rules in Appendix A; name the dish, not the person; [main] + [pattern] + [carrier]), then:
-  - a tag shows only when ≥ `TAG_MIN_EVIDENCE` dishes answered Crave or Would order match it, its share is ≥ `TAG_POS_SHARE`, and its C is positive; share = (Crave + Would order) / (Crave + Would order + Wouldn't order) over the answered dishes that carry the tag (No impression is left out); a tag's C = the mean of C[s, v] (AC-12-13) over the slots that define it; a tag on pattern and carrier uses the combined pattern × carrier slot once; when a tag allows several values on one slot (for example "Crispy & sauced", any crisp element), its C is the mean over the values its own evidence dishes have (added 2026-12-24, owner decision);
+  - a tag shows only when ≥ `TAG_MIN_EVIDENCE` dishes answered Crave or Would order match it, its share is ≥ `TAG_POS_SHARE`, and its C is positive; share = (Crave + Would order) / (Crave + Would order + Wouldn't order) over the answered dishes that carry the tag (No impression is left out); a tag's C = the mean of C[s, v] (AC-12-13) over the slots that define it; a tag on pattern and carrier uses the combined pattern × carrier slot once; when a tag allows several values on one slot (for example "Crispy & sauced", any crisp element), that slot's part of its C is the mean of C[s, v] over the distinct values v present in the user's own evidence dishes for the tag, each value counted once however many evidence dishes have it, the same values a hide applies `V_NO` to (AC-12-20) (added 2026-12-24, owner decision; tightened 2026-12-24, owner decision); a flavour-source tag with no slot behind it (Sichuan pepper, Sea umami, Soy & bean paste) takes its C from the dishes it matches: the sum of the answer values (`V_CRAVE`, `V_LIKE`, `V_NO`) of the answered dishes that carry the tag, divided by (count + `SHRINK_K`), as C[s, v] is computed (AC-12-13) (added 2026-12-24, owner decision);
   - at most `TAG_MAX_SHOWN` show, ranked by evidence (Crave = `TAG_EVIDENCE_CRAVE`, Would order = `TAG_EVIDENCE_LIKE`, summed over the tag's matching dishes), then the newest ★, then the most specific tag (the tag with more conditions; for this count the combined pattern × carrier slot counts as 2 conditions; added 2026-12-24, owner decision);
   - a parent tag (Appendix A groups C, D and E) is hidden when a shown child tag covers all its evidence;
   - each tag shows `TAG_EXAMPLES_MIN` to `TAG_EXAMPLES_MAX` example dishes the user answered (Crave first); a dish is the example on at most `TAG_EXAMPLE_MAX_TAGS` shown tags; a dish that breaks one of the user's dietary rules (07) still counts as tag evidence but is never shown as an example, and a tag with no showable example is hidden (added 2026-12-24, owner decision, sweep follow-up);
@@ -166,6 +166,7 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 | TAG_EVIDENCE_CRAVE / TAG_EVIDENCE_LIKE | 3 / 1 | Evidence a Crave and a Would order dish add to a tag's rank (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_EXAMPLE_MAX_TAGS | 2 | Most shown tags one dish is the example on (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_MAIN_PREFIX_MIN | 3 | Fewest tag dishes sharing a main for the main prefix (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
+| TAG_NAME_MAX_WORDS_WITH_MAIN | 4 | Most words in a tag name with a main prefix, counted without "&" and the "& <word>" part of a main label (Appendix A naming rule 5) | Owner 2026-12-24 |
 | TAG_MAIN_CRAVE_MIN / TAG_MAIN_PATTERNS_MIN | 3 / 2 | Standalone main tag: fewest Crave dishes with that main, and fewest patterns they span (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_EXAMPLES_MIN / TAG_EXAMPLES_MAX | 2 / 3 | Fewest and most example dishes a shown tag lists (AC-12-19) | Owner approved 2026-12-24 (spec-gap sweep) |
 | TAG_WOK_HEI_ROASTED_MIN | 0.4 | Least roasted / smoky source strength for the "Wok hei" tag (Appendix A, tag 29) | Owner approved 2026-12-24 (spec-gap sweep) |
@@ -199,7 +200,7 @@ Uses `swipe_action`, `swipe_recap_changed`, `swipe_reason_chip` (03), `picks_sho
 3. ~~Aroma families~~: closed 2026-12-24 (owner, sweep follow-up): `pickled` and `pungent_funk` are not aroma families; the 11 aroma families are listed in AC-12-13.
 4. ~~Ceiling ladder dims~~: closed 2026-12-24 (owner, sweep follow-up): numbing uses the layer-3 `numbing` column for card picking only, sour is the higher of the two sour dims, the ladder starts one `LADDER_STEP` above the highest value answered and never goes above a ceiling the user has set (AC-12-10 step 4).
 5. **Aroma C** (AC-12-13): C[aroma, v] for a slot that holds up to `AROMA_SOURCES_MAX` sources, and a dish with no source ≥ `AROMA_SOURCE_MIN`. *No default.*
-6. **Tag triggers** (Appendix A): the triggers use the research note's wording ("thick sauce", "dry/crisp", main labels such as Chicken, Duck or Eggplant), not the v2.4 enum values (`thick_sauce`, `dry_stirfry` / `fried_dry` / `dry_grill_roast`, `poultry`); the mapping, and the C of a flavour-source tag (a source is not a slot), are open. *No default.*
+6. **Tag triggers** (Appendix A): the triggers use the research note's wording ("thick sauce", "dry/crisp", main labels such as Chicken, Duck or Eggplant), not the v2.4 enum values (`thick_sauce`, `dry_stirfry` / `fried_dry` / `dry_grill_roast`, `poultry`); the mapping is open (the C of a flavour-source tag with no slot behind it is closed 2026-12-24, owner: AC-12-19). *No default.*
 7. **Skip term from a chip** (AC-12-05, AC-12-08): when the answer that added an avoid ingredient is undone, is the skip term removed even if the user also added it in My rules, and does removing it in My rules change the answer? *No default.*
 8. **Cook at home with unknown make time** (AC-12-17): a dish with no `make_time_min` (until the relabel loads it) counts as cookable or not. *No default.*
 
@@ -222,9 +223,12 @@ the note's wording; mapping them to the v2.4 enum values is open question 6.
 4. **Build names from slots in a fixed order: [main] + [pattern] + [carrier]**, using only the slots the evidence
    shares, main first ("Hot & sour broth"; with a shared seafood main, "Seafood hot & sour broth"; "Fish curry").
    (Main-first rewritten 2026-12-24, owner decision.) Tag 3 (Sweet-sour-spicy / Yu xiang) never takes a main prefix.
-5. **Length**: 1–3 words, 4 with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
+5. **Length**: 1–3 words, `TAG_NAME_MAX_WORDS_WITH_MAIN` (4) with a main. US spelling ("savory", "flavor"), following the 2026-12-19 decision that
    UI copy uses US spelling (rewritten 2026-12-24, owner decision); catalog field names such as `flavour_grammar`
-   keep their spelling.
+   keep their spelling. Words are counted without "&" and without the "& <word>" part of a main label, so
+   "Cheese & dairy clear savory broth" counts as 4 words and keeps its prefix. If a name with a main prefix is still
+   over `TAG_NAME_MAX_WORDS_WITH_MAIN` words, the prefix is dropped and the base tag name is shown with the same examples; no name in today's
+   list reaches that, the rule is there for future tags (added 2026-12-24, owner decision).
 6. **Main modifier** (group F): the prefix, standalone and `varies` rules are in AC-12-19. Main labels in tag names
    (rewritten 2026-12-24, owner decision; they replace the note's list): `poultry` "Chicken & duck", `grain_noodle`
    "Noodle & rice", `legume` "Bean"; every other main ingredient uses its plain English name: `pork` "Pork", `beef`
