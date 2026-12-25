@@ -77,9 +77,9 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `pop_home_cn_source` | text | yes | #259: where `pop_home_cn` comes from; null exactly when `pop_home_cn` is null |
 | `china_tier` | text | yes | #259 (AC-11-42, AC-12-09): the China home_tier, `everyday`, `well_known`, `regional` or `rare`; same region rule as `pop_home_cn` |
 | `pop_version`, `pop_computed_at` | text, date | yes | #259: provenance of the popularity row the values come from (`version`, `computed_at`); null without a row |
-| `meal_eligible` | boolean | yes | #281 (AC-11-42, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for Today, not a dietary field |
-| `needs_advance_prep` | boolean | yes | #281 (AC-11-42): needs prep ahead of the cooking day, as delivered by the relabel row; null without one |
-| `special_equipment` | jsonb | yes | #281 (AC-11-42): JSON array of equipment needed at home, as delivered by the relabel row (a one-item `["none"]` stays as is); null without one |
+| `meal_eligible` | boolean | yes | #281 (AC-11-52, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for Today, not a dietary field |
+| `needs_advance_prep` | boolean | yes | #281 (AC-11-52): needs prep ahead of the cooking day, as delivered by the relabel row; null without one |
+| `special_equipment` | jsonb | yes | #281 (AC-11-52): JSON array of equipment needed at home, as delivered by the relabel row (a one-item `["none"]` stays as is); null without one |
 
 ## `dish_dietary`
 
