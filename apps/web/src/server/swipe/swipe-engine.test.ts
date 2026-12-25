@@ -25,6 +25,7 @@ import {
   signalRow,
   snapshotFromRows,
   swipeRow,
+  type RowArgs,
   type SwipeActionRow,
   type TasteRows,
 } from "../../../tests/taste/route-fixtures";
@@ -208,7 +209,11 @@ interface Setup {
 }
 
 function setup(s: Setup) {
-  const catalog = snapshotFromRows(s.dishes);
+  // `setDishes` republishes the catalog mid-test (round 4: a dish turns relabel_pending after it was answered).
+  let catalog = snapshotFromRows(s.dishes);
+  const setDishes = (rows: readonly DishRow[]) => {
+    catalog = snapshotFromRows(rows);
+  };
   const clock = { now: s.now ?? addDays(T0, 1) };
   const mem = memoryStore(s.swipes ?? [], () => Date.parse(clock.now));
   const events: AppEventRow[] = [];
@@ -232,7 +237,7 @@ function setup(s: Setup) {
   };
   // The #266 dependencies (see tests/taste/route-fixtures.ts): the user's rows and the clock.
   const deps: SwipeDeps = Object.assign(base, { tasteRows, now: () => new Date(clock.now) });
-  return { deps, mem, clock, events };
+  return { deps, mem, clock, events, setDishes };
 }
 
 const answer = (deps: SwipeDeps, batchId: string, position: number, kind: Answer | string) =>
@@ -603,6 +608,89 @@ describe("Picks Refreshed after a batch on the shared scale (AC-03-18; #266 roun
     const { refresh } = await applyWith("no_impression");
     expect(refresh.steady).toBe(true);
     expect(refresh.lines).toEqual([STEADY]);
+  });
+});
+
+describe("[safety] Picks Refreshed never names a dish, or a tag built only from dishes, that the user's rules refuse (AC-03-18, AC-07-17, AC-11-49; #266 round 4)", () => {
+  // Picks Refreshed names anchor dishes and taste-profile tags, so it is a surface that shows dishes (CLAUDE.md).
+  // The batch is SWIPE_BATCH_SIZE mains that share one main ingredient (game) used by no other dish, so a Crave on
+  // them can raise a main tag (TAG_MAIN_CRAVE_MIN Craves over TAG_MAIN_PATTERNS_MIN patterns) whose only evidence is
+  // the batch. The user Craves every card but the last, then something changes mid-batch (AC-03-24), then the batch
+  // is applied. A control run with no change shows the batch does name those dishes and that tag.
+  const prior = priorAnswers(0);
+  const batchRows = (dietary: RowArgs["dietary"] = {}, source: RowArgs["source"] = "catalog") =>
+    mains("B", K.SWIPE_BATCH_SIZE, 3, { main: "game", dietary, source });
+  const names = (rows: readonly DishRow[]) => rows.map((r) => `Synthetic ${r.dish_id}`);
+  const TAG_LINE = /^New in your taste profile: (.+)\.$|^(.+) is no longer in your taste profile\.$/;
+  const tagNames = (lines: readonly string[]) =>
+    lines.flatMap((l) => {
+      const m = TAG_LINE.exec(l);
+      return m ? [(m[1] ?? m[2])!] : [];
+    });
+
+  /** Craves all but the last card, runs `midBatch`, answers what is left (Crave) and returns the refresh lines. */
+  interface MidBatch {
+    /** The setup reads `rules` on every request, so assigning it is the user adding a rule in My rules. */
+    readonly cfg: { dishes: readonly DishRow[]; swipes: readonly SwipeActionRow[]; rules: UserRules; now: string };
+    readonly setDishes: (rows: readonly DishRow[]) => void;
+  }
+  async function refreshLines(batch: readonly DishRow[], midBatch: (m: MidBatch) => void) {
+    const cfg: MidBatch["cfg"] = { dishes: [...prior.dishes, ...batch], swipes: prior.swipes, rules: makeRules(), now: T0 };
+    const s = setup(cfg);
+    const first = await getSwipeState(s.deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    expect([...cardsOf(first)].sort()).toEqual(batch.map((r) => r.dish_id).sort());
+    for (let p = 1; p < first.total; p += 1) await answer(s.deps, first.batchId, p, "crave");
+    midBatch({ cfg, setDishes: s.setDishes });
+    let state = await getSwipeState(s.deps);
+    while (state.kind === "batch") {
+      const next = state.cards.findIndex((c) => c.action === null);
+      if (next < 0) throw new Error("batch with every card answered was not applied");
+      state = await answer(s.deps, state.batchId, next + 1, "crave");
+    }
+    if (state.kind !== "applied") throw new Error(`expected applied, got ${state.kind}`);
+    return state.refresh.lines;
+  }
+
+  /** Control: the same flow, the batch stays eligible. */
+  async function control() {
+    return refreshLines(batchRows(), () => {});
+  }
+
+  // Without this control the three [safety] tests below could pass with no filter at all.
+  it("control: with nothing refused, the lines name a batch dish and a tag built from the batch", async () => {
+    const lines = await control();
+    expect(lines.some((l) => names(batchRows()).some((n) => l.includes(n)))).toBe(true);
+    expect(tagNames(lines).length).toBeGreaterThan(0);
+  });
+
+  async function expectNothingRefused(lines: readonly string[]) {
+    // No line names a refused dish.
+    for (const n of names(batchRows())) expect(lines.filter((l) => l.includes(n))).toEqual([]);
+    // No line names a tag that, in the control run, came only from the batch.
+    const batchTags = tagNames(await control());
+    for (const t of batchTags) expect(tagNames(lines)).not.toContain(t);
+  }
+
+  it("(1) a rule added mid-batch that the craved dishes break: no line names them or a tag built only from them", async () => {
+    const lines = await refreshLines(batchRows({ peanut_free: "not_compatible" }), ({ cfg }) => {
+      cfg.rules = makeRules(["peanut_free"]);
+    });
+    await expectNothingRefused(lines);
+  });
+
+  it("(2) a rule added mid-batch for which the craved dishes' composition is unknown: same (unknown is hidden)", async () => {
+    const lines = await refreshLines(batchRows({ peanut_free: "unknown" }), ({ cfg }) => {
+      cfg.rules = makeRules(["peanut_free"]);
+    });
+    await expectNothingRefused(lines);
+  });
+
+  it("(3) the craved dishes turn relabel_pending mid-batch (AC-11-49): same", async () => {
+    const lines = await refreshLines(batchRows(), ({ cfg, setDishes }) => {
+      setDishes([...cfg.dishes.filter((r) => !r.dish_id.startsWith("B")), ...batchRows({}, "relabel_pending")]);
+    });
+    await expectNothingRefused(lines);
   });
 });
 
