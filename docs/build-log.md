@@ -1723,3 +1723,44 @@ Shipped fail-closed AI recipes, a schema-driven Start over and Delete account, a
 that caught two real bugs, while keeping the model study honestly labelled as a one-rater pilot.
 
 **Evidence:** [`sprints/sprint-6-retro.md`](sprints/sprint-6-retro.md), PRs #203, #207–#209, #211, #214, #216, #217, #221.
+
+## 52 · 2026-12-25 · How was it? moved to the shared answer scale (#252)
+Area: product, safety
+
+**Q: What was the situation?**
+The "How was it?" sheet still used the retired Loved it / It was fine / Not for me scale and five old reason chips.
+AC-04-01, AC-04-07, AC-04-08 and AC-04-16 now ask for the shared scale (Crave, Would order, Wouldn't order) with the
+chips Too spicy, Too sweet and Don't show again, and for answers that move the dish between lists.
+
+**Q: What problems did it raise?**
+Undo had to put back exactly what the answer changed, even with several meals of one dish (review rounds 1 and 2).
+Two quick Undos of one dish could race, so Undo is now serialised in the client. The two picker chips (AC-12-05) cannot
+record anything until the shared pickers exist, so the owner took them off the screen for now (TCR-1). Chips that
+wrapped had overlapping 44 pt tap areas, fixed in round 4. "Don't show again" is stored but does not hide the dish
+until #266 reads the new lists (owner, 2026-12-25).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Cross-tab Undo race: a client queue now, no migration; a server-side lock stays a known issue. Picker chips: left off
+rather than shipped as toggles that do nothing. #252 does not wait for #266: the owner accepted the gap and it is in
+`known-issues.md`. Old answers are mapped on the server (loved to Crave, not_for_me to Wouldn't order, fine to no
+answer) and old rows are not rewritten (AC-11-48).
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Answers on the sheet | 3 (Loved it, It was fine, Not for me) | 3 (Crave, Would order, Wouldn't order) |
+| Reason chips on the screen | 5 old chips | 3 (the server accepts all 5 shared chips) |
+| Tests written for the issue (`tests.md`) | none | 54 entries: 42 in round 1, 6 in round 2, 5 in round 3, 1 in round 4 |
+| Web unit tests, full run | not recorded | 4,930 passed, 8 skipped, 1 todo (205 files) |
+| DB tests, full run (round 1) | not recorded | 475 passed (28 files) |
+| E2E, `feedback-answers.spec.ts` | not recorded | 6 passed |
+| Review rounds | | correctness 3 (CHANGES, CHANGES, PASS), a11y 2 (CHANGES, PASS), safety 1, design 1 |
+| Findings | | 5 blocking, 18 minor, counted per review round; the blocking ones are fixed or owner-accepted |
+| Test change requests | | 2, both accepted |
+
+**Q: How would I describe it in one line?**
+Moved the feedback sheet to the shared answer scale with list moves and an Undo that restores exactly what an answer
+changed, and kept the open gaps (Don't show again before #266, a cross-tab Undo race) written down.
+
+**Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-08, AC-04-09, AC-04-16), `docs/design/app/feedback-*.png`,
+`docs/known-issues.md` rows dated 2026-12-25, commits `2fbb2a4` to `db5aea7`.
