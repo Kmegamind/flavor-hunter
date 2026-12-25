@@ -31,6 +31,12 @@ async function post<T>(url: string, body: unknown = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * Undo requests from this browser run one after another (issue 252, R2-1): two Undos of meals of one dish that run at once
+ * can leave the dish on Liked. A failed Undo still rejects to its caller but does not block the next one.
+ */
+let undoChain: Promise<unknown> = Promise.resolve();
+
 export const feedbackApi: FeedbackApi = {
   async opened(mealLogId) {
     await post("/api/feedback/opened", { mealLogId });
@@ -43,7 +49,11 @@ export const feedbackApi: FeedbackApi = {
     });
     return { feedbackId: result.feedbackId };
   },
-  async undo(feedbackId) {
-    await post("/api/feedback/undo", { feedbackId });
+  undo(feedbackId) {
+    const run = undoChain.then(async () => {
+      await post("/api/feedback/undo", { feedbackId });
+    });
+    undoChain = run.catch(() => undefined);
+    return run;
   },
 };

@@ -62,12 +62,14 @@ export function FeedbackAnswers({
       onAnswered({ answer, feedbackId });
       toast.show({
         message: TOAST[answer],
-        onUndo: () => {
+        // Returning the promise makes the toast hold the next toast until this Undo is done (issue 252, R2-1).
+        onUndo: () =>
           api
             .undo(feedbackId)
             .then(() => onUndone?.())
-            .catch(() => toast.show({ message: "Couldn't undo. Try again." }));
-        },
+            .catch(() => {
+              toast.show({ message: "Couldn't undo. Try again." });
+            }),
       });
     } catch {
       setFailed(true);
