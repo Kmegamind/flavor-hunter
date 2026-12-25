@@ -242,6 +242,12 @@ function deepFreezeDish(dish: Dish): Dish {
  */
 export const RELABEL_PENDING_SOURCE = "relabel_pending";
 
+/**
+ * The only `dishes.source` a user ever sees (AC-11-49). Server code that reads `public.dishes` by an id the client
+ * sent, or by an id stored in the user's own rows, filters on it, so a `relabel_pending` dish is "not found" there too.
+ */
+export const SHOWN_DISH_SOURCE = "catalog";
+
 /** Build a snapshot from rows already read. Throws on an invalid engine configuration or dish row. */
 export function buildCatalogSnapshot(rows: CatalogRows, loadMs: number): CatalogSnapshot {
   const engineConfig = parseEngineConfig(rows.engineConfig.config);

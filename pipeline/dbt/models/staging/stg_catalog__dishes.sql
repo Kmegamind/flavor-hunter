@@ -8,7 +8,8 @@
 --     is_common_version as delivered, and the layer-3 fields, flavour sources and relabel grammar
 --     (flavour_grammar_relabel, display only) of the relabel (AC-11-42). Names, place, role, flags,
 --     hidden_ingredient_risks and flavour_grammar stay the catalog's: the relabel never changes composition or
---     dietary data (AC-11-43).
+--     dietary data (AC-11-43). Version fields (AC-11-44, owner 2026-12-24): a non-empty relabelled variant_label
+--     replaces the catalog label (an empty one keeps it), and version_note is the delivered note (empty -> null).
 --   - a catalog dish the relabel does not cover keeps its values (<dim>_v1 = the same values, rubric_version and
 --     every layer-3 field null); it is its concept's common version unless the relabel delivered another common
 --     version for that concept.
@@ -65,7 +66,8 @@ select
     c.source,
     c.batch,
     c.canonical_name,
-    c.variant_label,
+    -- AC-11-44: a non-empty relabelled variant label replaces the catalog one; an empty one keeps the catalog label
+    coalesce(nullif(r.variant_label, ''), c.variant_label) as variant_label,
     c.name_norm,
     c.name_key,
     c.region,
@@ -96,6 +98,7 @@ select
     r.{{ f }},
     {%- endfor %}
     r.flavour_sources,
+    nullif(r.version_note, '') as version_note,
     c._loaded_at as loaded_at
 from catalog as c
 left join relabel as r on r.dish_id = c.dish_id
@@ -108,7 +111,7 @@ select
     '{{ new_dish_source }}' as source,
     null::text as batch,
     n.canonical_name,
-    n.variant_label,
+    nullif(n.variant_label, '') as variant_label,
     n.name_norm,
     n.name_key,
     n.region,
@@ -137,6 +140,7 @@ select
     n.{{ f }},
     {%- endfor %}
     n.flavour_sources,
+    nullif(n.version_note, '') as version_note,
     n.loaded_at
 from new_dishes as n
 -- the raw country list (what stg_countries reads), so this model adds no dependency on another staging model

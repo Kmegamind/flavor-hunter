@@ -15,6 +15,7 @@ import {
   type NumbingSetting,
   type UserRules,
 } from "../../engine/types";
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { listSignals } from "../signals/signals";
 
 /**
@@ -107,6 +108,18 @@ export async function saveFavourites(
     if (!UUID.test(f.customDishId)) throw new OnboardingInputError(`not a custom dish id: ${f.customDishId}`);
     return { user_id: userId, position: i + 1, dish_id: null, custom_dish_id: f.customDishId };
   });
+  // AC-11-49: a dish no user may see (relabel_pending) is refused as input, as if it did not exist.
+  const dishIds = [...new Set(rows.flatMap((r) => (r.dish_id ? [r.dish_id] : [])))];
+  if (dishIds.length > 0) {
+    const { data, error } = await client
+      .from("dishes")
+      .select("dish_id")
+      .neq("source", SHOWN_DISH_SOURCE)
+      .in("dish_id", dishIds);
+    fail("reading favourite dishes", error);
+    const hidden = (data ?? []).map((r) => r.dish_id as string);
+    if (hidden.length > 0) throw new OnboardingInputError(`unknown dish id: ${JSON.stringify(hidden[0])}`);
+  }
   // Remove positions past the new list first, so a dish moving up does not collide with its old row.
   fail(
     "removing favourites",

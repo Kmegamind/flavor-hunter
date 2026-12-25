@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
@@ -26,6 +27,7 @@ export function supabaseLedgerDeps(client: SupabaseClient): LedgerDeps {
       const { data, error } = await client
         .from("dishes")
         .select("dish_id, canonical_name, country_code, region")
+        .eq("source", SHOWN_DISH_SOURCE) // AC-11-49: a signal on a relabel_pending dish gives no row
         .in("dish_id", [...ids]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return new Map(

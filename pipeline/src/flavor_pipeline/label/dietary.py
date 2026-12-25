@@ -322,6 +322,8 @@ select x.rule, d.dish_id, d.canonical_name, coalesce(p.display_name, d.region), 
   left join marts.dim_place p on p.iso2 = d.country_code
  where x.rule = any(%s)
    and x.status = 'unknown' and x.labelled_status = 'unknown'
+   -- AC-11-49 [safety]: a relabel_pending dish has no reviewed composition; it waits for its own review (#264)
+   and d.source = 'catalog'
    -- a status a definition decides is not the LLM's to fill: no rule covering this one (vegan, vegetarian,
    -- legacy fish) is omit_on_request or compatible (same rule as int_dietary_derived step 4)
    and not exists (

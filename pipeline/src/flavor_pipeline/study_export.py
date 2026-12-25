@@ -258,7 +258,8 @@ def read_study_data(url: str, engine_version: str | None = None) -> dict:
         dishes = cur.execute(sql.SQL(
             "select {}, (select max(x.wd_sitelinks) from public.dish_external_refs x where x.dish_id = d.dish_id "
             "and x.source = 'wikidata' and x.is_best_for_dish) as wd_sitelinks "
-            "from public.dishes d order by d.dish_id").format(
+            "from public.dishes d where d.source is distinct from 'relabel_pending' "  # AC-11-49: never ranked
+            "order by d.dish_id").format(
             sql.SQL(", ").join(sql.SQL("d.{}").format(sql.Identifier(k)) for k in _DISH_COLUMNS))).fetchall()
         data = {
             "engine_config": ec,
@@ -268,7 +269,9 @@ def read_study_data(url: str, engine_version: str | None = None) -> dict:
             "places": cur.execute("select iso2, cuisine_region from public.places order by iso2").fetchall(),
             "dishes": dishes,
             "dietary": c.execute(
-                "select dish_id, rule, status::text from public.dish_dietary order by dish_id, rule").fetchall(),
+                "select y.dish_id, y.rule, y.status::text from public.dish_dietary y "
+                "join public.dishes d on d.dish_id = y.dish_id where d.source is distinct from 'relabel_pending' "
+                "order by y.dish_id, y.rule").fetchall(),
             "participants": cur.execute(
                 "select sp.study_id, sp.consent_at, pr.homes, pr.favourites, pr.rules, pr.heat, pr.numbing, "
                 "pr.onboarding_done_at, pr.completed_at, pr.sample, pr.sample_seed "

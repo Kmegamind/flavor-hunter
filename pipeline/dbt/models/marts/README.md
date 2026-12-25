@@ -34,7 +34,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `catalog_source` | text | no | Catalog release the row came from (`flavor_hunter_catalog`; `flavor_hunter_relabel` for a dish new after the relabel load, #258), for attribution |
 | `batch` | text | yes | Labelling batch |
 | `canonical_name` | text | no | English display name |
-| `variant_label` | text | yes | The specific version rated, e.g. `anko` |
+| `variant_label` | text | yes | The specific version rated, e.g. `anko`. #258 (AC-11-44): a non-empty relabelled label replaces the catalog one; an empty one keeps it |
 | `name_norm` | text | no | Normalised name for search (lower case, no accents or punctuation) |
 | `region` | text | no | Cuisine region (internal grouping for priors; shown only when there is no country) |
 | `subregion` | text | yes | Finer origin, e.g. `Sichuan` |
@@ -70,6 +70,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `eaten_with` | jsonb | yes | #258 (AC-11-42): JSON array of what the dish is eaten with; null when not delivered |
 | `flavour_sources` | jsonb | yes | #258 (AC-11-42): one object with the 16 flavour-source families, each 0..1; null when not delivered |
 | `flavour_grammar_relabel` | jsonb | yes | #258 (AC-11-43): the relabel's flavour grammar, display only; never read by `dish_ingredients`, the dietary models or the limits; null when not delivered |
+| `version_note` | text | yes | #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never `''`) |
 
 ## `dish_dietary`
 

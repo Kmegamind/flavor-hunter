@@ -31,6 +31,8 @@
 --                      the layer-3 numbing does not replace it.
 --   flavour_grammar_relabel  the relabel's grammar, display only (AC-11-43): flavour_grammar keeps the catalog
 --                      grammar, which composition, dietary rules and personal limits read.
+--   version_note       the relabel's note on a version (AC-11-44); null when not delivered or empty. variant_label
+--                      (existing column) takes a non-empty relabelled label; an empty one keeps the catalog label.
 -- The 17 app-facing dimension columns hold the relabelled values from this load on.
 --
 -- public.dishes.source also accepts `relabel_pending` (AC-11-49 [safety]): a dish new after the load (a version row
@@ -289,7 +291,9 @@ alter table public.dishes
         and (flavour_sources ->> 'pungent_funk')::numeric between 0 and 1),
     -- the relabel's grammar, display only (AC-11-43); never read by composition, dietary rules or limits
     add column flavour_grammar_relabel jsonb constraint dishes_flavour_grammar_relabel_check
-        check (jsonb_typeof(flavour_grammar_relabel) = 'object');
+        check (jsonb_typeof(flavour_grammar_relabel) = 'object'),
+    -- the delivered note on a version (AC-11-44); null when none ('' is not a note)
+    add column version_note text constraint dishes_version_note_check check (version_note <> '');
 
 -- AC-11-49 [safety]: a dish new after the relabel load is published as `relabel_pending` until #264 reviews it.
 alter table public.dishes drop constraint dishes_source_check;
@@ -303,5 +307,7 @@ comment on column public.dishes.flavour_sources is
     'The 16 flavour-source families of the relabel, each 0-1 (AC-11-42); null when the relabel did not deliver the dish.';
 comment on column public.dishes.flavour_grammar_relabel is
     'The relabel''s flavour grammar, display only (AC-11-43); flavour_grammar keeps the catalog grammar.';
+comment on column public.dishes.version_note is
+    'The relabel''s note on this version (AC-11-44); null when the relabel did not deliver one.';
 comment on column public.dishes.sweet_v1 is
     'Pre-relabel value of sweet (AC-11-45 rollback; same for every <dim>_v1). Null only for a dish new after the load.';

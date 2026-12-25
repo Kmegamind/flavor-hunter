@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { FLAVOUR_DIMENSIONS, type FlavourVector } from "../../engine/types";
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
 import { getPlaces } from "../places/places";
@@ -36,7 +37,12 @@ export function supabaseFavouritesDeps(client: SupabaseClient): FavouritesDeps {
       }
     },
     async catalogDishes(ids) {
-      const { data, error } = await client.from("dishes").select(DISH_COLUMNS).in("dish_id", [...ids]);
+      // AC-11-49: a relabel_pending dish is not found (404 on add, a null card)
+      const { data, error } = await client
+        .from("dishes")
+        .select(DISH_COLUMNS)
+        .eq("source", SHOWN_DISH_SOURCE)
+        .in("dish_id", [...ids]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return ((data ?? []) as unknown as DishRow[]).map(
         (row): CatalogFavouriteDish => ({

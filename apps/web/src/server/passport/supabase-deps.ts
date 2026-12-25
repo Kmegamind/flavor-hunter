@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { setMyTasteBadge } from "../badge/my-taste-badge";
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
@@ -36,7 +37,12 @@ export function supabaseEatThisDeps(
       return found ? { dishId, countryCode: found.dish.countryCode, region: found.dish.region } : null;
     },
     async dishPlaces(ids) {
-      const { data, error } = await client.from("dishes").select("dish_id, country_code, region").in("dish_id", [...ids]);
+      // AC-11-49: a relabel_pending dish has no place here, so it never gets a stamp
+      const { data, error } = await client
+        .from("dishes")
+        .select("dish_id, country_code, region")
+        .eq("source", SHOWN_DISH_SOURCE)
+        .in("dish_id", [...ids]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return new Map(
         ((data ?? []) as { dish_id: string; country_code: string | null; region: string }[]).map(

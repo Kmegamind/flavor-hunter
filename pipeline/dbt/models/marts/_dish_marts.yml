@@ -229,6 +229,9 @@ models:
         description: >
           #258 (AC-11-42, AC-11-43): the relabel's flavour grammar, display only. Never read by dish_ingredients,
           the dietary models or the personal limits, which read the catalog flavour_grammar.
+      - name: version_note
+        description: >
+          #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never '').
 
   - name: dish_dietary
     description: >

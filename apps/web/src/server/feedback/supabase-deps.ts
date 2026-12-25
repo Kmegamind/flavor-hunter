@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
 import { recordSignals, undoSignal } from "../signals/signals";
@@ -32,6 +33,23 @@ async function signedInUserId(client: SupabaseClient): Promise<string | null> {
 export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAnswerStore {
   return {
     async claim(userId, mealLogId) {
+      // AC-11-49: a meal of a relabel_pending dish (only a crafted request can log one) is not found: checked before
+      // the update, so the meal never moves to `answered`.
+      const { data: meal, error: readError } = await client
+        .from("meal_logs")
+        .select("dish_id")
+        .eq("user_id", userId)
+        .eq("id", mealLogId)
+        .maybeSingle();
+      if (readError) throw new Error(`reading the meal log failed: ${readError.message}`);
+      if (!meal) return null;
+      const { data: hidden, error: dishError } = await client
+        .from("dishes")
+        .select("dish_id")
+        .neq("source", SHOWN_DISH_SOURCE)
+        .eq("dish_id", meal.dish_id as string);
+      if (dishError) throw new Error(`reading the dish failed: ${dishError.message}`);
+      if (hidden?.length) return null;
       const { data, error } = await client
         .from("meal_logs")
         .update({ feedback_state: "answered" })
@@ -121,7 +139,12 @@ export function supabaseRecentlyEatenStore(client: SupabaseClient): RecentlyEate
     async dishNames(dishIds) {
       if (dishIds.length === 0) return new Map();
       // History, like Passport stamps: named from the catalog, not re-filtered by the user's current rules.
-      const { data, error } = await client.from("dishes").select("dish_id, canonical_name").in("dish_id", [...dishIds]);
+      // AC-11-49: never names a relabel_pending dish
+      const { data, error } = await client
+        .from("dishes")
+        .select("dish_id, canonical_name")
+        .eq("source", SHOWN_DISH_SOURCE)
+        .in("dish_id", [...dishIds]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return new Map((data ?? []).map((r) => [r.dish_id as string, r.canonical_name as string]));
     },

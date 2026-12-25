@@ -14,7 +14,7 @@
 -- (AC-11-44, AC-11-45), and so do the layer-3 fields, flavour_sources and flavour_grammar_relabel (AC-11-42; null
 -- for a catalog dish the relabel does not deliver). flavour_grammar is always the catalog grammar: a dish new after
 -- the load has none (no item), and the relabel's grammar is only in flavour_grammar_relabel, display only
--- (AC-11-43). Such a dish (staging source flavor_hunter_relabel) is published with source `relabel_pending`
+-- (AC-11-43). variant_label and version_note are the relabel's when delivered (AC-11-44). Such a dish (staging source flavor_hunter_relabel) is published with source `relabel_pending`
 -- (AC-11-49 [safety]): the app never recommends or indexes it until #264 reviews its composition.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
@@ -109,7 +109,8 @@ select
     c.funk_type::text          as funk_type,
     c.eaten_with::jsonb        as eaten_with,
     c.flavour_sources::jsonb   as flavour_sources,
-    c.flavour_grammar_relabel::jsonb as flavour_grammar_relabel
+    c.flavour_grammar_relabel::jsonb as flavour_grammar_relabel,
+    c.version_note::text       as version_note
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id
