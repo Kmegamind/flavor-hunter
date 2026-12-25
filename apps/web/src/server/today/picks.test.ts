@@ -294,6 +294,66 @@ describe("buildTodayPicks: no repeats from the last refresh of the same day (AC-
   });
 });
 
+describe("buildTodayPicks: a same-day refresh never shows more than 3 Cook at home picks (AC-02-04, AC-12-17; #266 round 5)", () => {
+  // review-correctness.md finding 2: when the refresh fills with repeats, families collide and the first visit and
+  // the refresh use different seeds (production seeds each request), a board could get 4 Cook at home picks.
+  // Fixture: n dishes (6 to 11) in only 4 families (eat_format x main), half cookable within the Hungry limit and
+  // half not (a make time far above every hunger's limit). Every board must keep the AC-02-04 / AC-12-17 caps.
+  const FAMILIES = [
+    { eatFormat: "rice_plate", mainIngredient: "pork" },
+    { eatFormat: "noodle_soup", mainIngredient: "beef" },
+    { eatFormat: "wrap_bread", mainIngredient: "poultry" },
+    { eatFormat: "soup_stew_bowl", mainIngredient: "fish" },
+  ];
+  const HUNGRY_COOK_LIMIT_MIN = 45; // 02 / 12 cook-time limit for Hungry
+  const collided = (n: number): Dish[] =>
+    Array.from({ length: n }, (_, i) =>
+      withTaste(
+        makeDish({
+          dishId: `F-${String(i).padStart(3, "0")}/ref`,
+          conceptId: `F-${String(i).padStart(3, "0")}`,
+          canonicalName: `F-${i}`,
+          countryCode: "NL",
+          region: "Testregion",
+          makeTimeMin: i % 2 === 0 ? 10 : 200,
+        }),
+        FAMILIES[i % FAMILIES.length],
+      ),
+    );
+
+  function checkBoard(r: Awaited<ReturnType<typeof buildTodayPicks>>, dishes: readonly Dish[], label: string) {
+    const cook = r.picks.filter((p) => p.segment === "cook");
+    expect(cook.length, `${label}: Cook at home picks`).toBeLessThanOrEqual(3);
+    // At most six (with only 4 families the first board may hold fewer: no two picks share a family, AC-12-16).
+    expect(r.picks.length, `${label}: picks`).toBeLessThanOrEqual(6);
+    expect(r.picks.length, `${label}: picks`).toBeGreaterThan(0);
+    for (const id of pickIds(r)) expect(dishes.some((d) => d.dishId === id), `${label}: ${id} from the catalog`).toBe(true);
+    expect(new Set(pickIds(r)).size, `${label}: distinct dishes`).toBe(r.picks.length);
+    for (const p of cook) {
+      expect(p.dish.makeTimeMin ?? Infinity, `${label}: ${p.dish.dishId} cookable`).toBeLessThanOrEqual(HUNGRY_COOK_LIMIT_MIN);
+    }
+  }
+
+  it("holds over many seed pairs and catalog sizes (first visit with one seed, refresh with another)", async () => {
+    let boards = 0;
+    for (let n = 6; n <= 11; n += 1) {
+      const dishes = collided(n);
+      for (let s = 0; s < 60; s += 1) {
+        const seeds = [s, s + 1000];
+        let call = 0;
+        const { deps } = fakeDeps(dishes);
+        const seeded: TodayPicksDeps = { ...deps, seed: () => seeds[Math.min(call++, 1)]! };
+        const first = await buildTodayPicks(USER, request(), seeded);
+        checkBoard(first, dishes, `n=${n} seed=${s} first`);
+        const refresh = await buildTodayPicks(USER, request({ isRefresh: true }), seeded);
+        checkBoard(refresh, dishes, `n=${n} seeds=${s}/${s + 1000} refresh`);
+        boards += 2;
+      }
+    }
+    expect(boards).toBe(6 * 60 * 2);
+  });
+});
+
 describe("buildTodayPicks: picks_shown event and budget (AC-02-03)", () => {
   it("logs picks_shown with the PRD props", async () => {
     const home = dish("HOME-1", { countryCode: "JP", region: "East Asia" });

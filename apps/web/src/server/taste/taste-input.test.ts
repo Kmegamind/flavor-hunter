@@ -12,11 +12,20 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { dishRow } from "../../../tests/taste/route-fixtures";
+import {
+  NO_ROWS,
+  dishRow,
+  feedbackRow,
+  signalRow,
+  snapshotFromRows,
+  type DishListRow,
+  type TasteRows,
+} from "../../../tests/taste/route-fixtures";
 import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
-import { createProfile, pEaten } from "../../engine/taste";
+import { createProfile, pEaten, replay } from "../../engine/taste";
 import { dishFromRow, type DishRow } from "../catalog/snapshot";
-import { engineRowOf } from "./taste-input";
+import { feedbackSignals, listMoveFor, type FeedbackAnswerKind, type FeedbackReason } from "../feedback/answer";
+import { engineCatalog, engineRowOf, tasteEvents } from "./taste-input";
 
 const china = dishRow({
   id: "cnrow/common",
@@ -112,5 +121,104 @@ describe("engineRowOf: catalog row -> engine row (coordinator ruling B1)", () =>
     const row = { ...china } as Record<string, unknown>;
     delete row[column];
     expect(engineRowOf(dishFromRow(row as DishRow))).toBeNull();
+  });
+});
+
+/**
+ * #266 round 5, review-correctness.md finding 1: one "How was it?" answer counts once (AC-12-07 one eaten signal per
+ * answer, AC-12-08 the profile is the replay of the answers, AC-11-48 rule (b) each answer counts once). The rows are
+ * built with #252's own writer helpers (src/server/feedback/answer.ts): one feedback row, its signals (the answer's
+ * kind, plus one per chip with Wouldn't order) and the list move. The meal log of the answer is left out on purpose:
+ * Eat this is its own eaten signal (AC-12-06), so the test isolates the answer.
+ */
+describe("one How was it? answer, as #252 writes it, counts once (AC-12-07, AC-12-08, AC-11-48 rule b)", () => {
+  const AT = "2026-11-01T12:00:00.000Z";
+  // A non-home dish of FR (pop_global 0.4) and a second FR dish of another family.
+  const eaten = dishRow({ id: "fra/common", country: "FR", format: "plate", main: "beef", popGlobal: 0.4 });
+  const sibling = dishRow({ id: "frb/common", country: "FR", format: "salad", main: "vegetable", popGlobal: 0.5 });
+  const snapshot = snapshotFromRows([eaten, sibling]);
+  const catalog = engineCatalog(snapshot).rows;
+  const eatenRow = engineRowOf(dishFromRow(eaten))!;
+  const siblingRow = engineRowOf(dishFromRow(sibling))!;
+
+  /** The rows #252 writes for one answer on `fra/common`. */
+  function answerRows(answer: FeedbackAnswerKind, reasons: readonly FeedbackReason[]): TasteRows {
+    const version = eaten.dish_id;
+    const signals = feedbackSignals(version, version, answer, reasons).map((s, i) =>
+      signalRow(version, s.kind, "feedback", { id: `sig-${i}`, version_id: version, chip: s.chip, created_at: AT }),
+    );
+    const feedback = feedbackRow(version, {
+      id: "fb-1",
+      version_id: version,
+      answer,
+      reasons: [...reasons],
+      signal_ids: signals.map((s) => s.id),
+      answered_at: AT,
+    });
+    const move = listMoveFor(answer, reasons);
+    const lists: DishListRow[] = move
+      ? [
+          {
+            id: "list-1",
+            list: move.list,
+            dish_id: version,
+            version_id: version,
+            crave: move.crave,
+            source: "feedback",
+            created_at: AT,
+            removed_at: null,
+          },
+        ]
+      : [];
+    return { ...NO_ROWS, feedback: [feedback], signals, lists };
+  }
+
+  const profileOf = (rows: TasteRows) =>
+    replay(
+      createProfile({ home_countries: [] }),
+      tasteEvents(rows, snapshot).map((e) => e.event),
+      catalog,
+    );
+
+  it("reference: the feedback row alone is one answer event with one eaten boost (1.3 family, 1.1 other)", () => {
+    for (const [answer, reasons] of [
+      ["crave", []],
+      ["wouldnt_order", ["too_spicy", "too_sweet", "dont_show"]],
+    ] as const) {
+      const single = { ...NO_ROWS, feedback: answerRows(answer, reasons).feedback };
+      expect(tasteEvents(single, snapshot).filter((e) => e.event.kind === "answer")).toHaveLength(1);
+      const adj = profileOf(single).p_eaten_adj.FR!;
+      expect(adj.families[eatenRow.family]).toBeCloseTo(K.EATEN_FAMILY_MULT, 9);
+      expect(adj.other_families).toBeCloseTo(K.EATEN_COUNTRY_MULT, 9);
+    }
+  });
+
+  it.each([
+    ["Crave", "crave", []],
+    ["Wouldn't order with 2 chips and Don't show again", "wouldnt_order", ["too_spicy", "too_sweet", "dont_show"]],
+  ] as const)("%s: one taste event, one eaten boost, P(eaten) of a single answer", (_, answer, reasons) => {
+    const all = answerRows(answer, reasons);
+    // The rows really are #252's shape: for Wouldn't order, 1 + 3 chip signals and a Not for me row.
+    if (answer === "wouldnt_order") {
+      expect(all.signals).toHaveLength(1 + reasons.length);
+      expect(all.lists.map((l) => l.list)).toEqual(["not_for_me"]);
+    }
+
+    const events = tasteEvents(all, snapshot).filter((e) => e.event.version_id === eaten.dish_id);
+    expect(events.filter((e) => e.event.kind === "answer")).toHaveLength(1);
+
+    // The same profile as the feedback row alone (the single answer, with its chips).
+    const single = profileOf({ ...NO_ROWS, feedback: all.feedback });
+    const profile = profileOf(all);
+    expect(profile).toEqual(single);
+
+    // One eaten() boost: family x EATEN_FAMILY_MULT once (1.3, not 1.3^n), other families x EATEN_COUNTRY_MULT once.
+    const adj = profile.p_eaten_adj.FR!;
+    expect(adj.families[eatenRow.family]).toBeCloseTo(K.EATEN_FAMILY_MULT, 9);
+    expect(adj.other_families).toBeCloseTo(K.EATEN_COUNTRY_MULT, 9);
+    // P(eaten) = P_GLOBAL_WEIGHT x pop_global x EATEN_FAMILY_MULT = 0.7 x 0.4 x 1.3 = 0.364 (below P_CAP 0.95).
+    expect(pEaten(eatenRow, profile)).toBeCloseTo(Math.min(K.P_CAP, K.P_GLOBAL_WEIGHT * 0.4 * K.EATEN_FAMILY_MULT), 9);
+    // The sibling family: 0.7 x 0.5 x 1.1 = 0.385.
+    expect(pEaten(siblingRow, profile)).toBeCloseTo(Math.min(K.P_CAP, K.P_GLOBAL_WEIGHT * 0.5 * K.EATEN_COUNTRY_MULT), 9);
   });
 });
