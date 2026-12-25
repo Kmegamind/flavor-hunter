@@ -155,7 +155,7 @@ Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sar
   | `swipe_actions.action` `nope`, with the `negative` signal (source `swipe`) it wrote | Wouldn't order | down-rank only (AC-12-05) | none; never Not for me (AC-05-30) |
   | `swipe_actions.action` `want`, with its `positive` signal (source `swipe`) | Want to eat entry | none | Want to eat |
   | `swipe_actions.action` `curious` (already undone) | nothing | none | none |
-  | `swipe_actions.action` `eat`, with its `positive` signal (source `card`) | Eat this from Swipe (unchanged meaning) | as Eat this (AC-12-06) | none |
+  | `swipe_actions.action` `eat`, with its `positive` signal (source `card`) | Eat this from Swipe (unchanged meaning) | as Eat this (AC-12-07) | none |
   | `feedback.rating` `loved`, with its `positive` signal (source `feedback`) | Crave | anchor (AC-12-04) | Liked, marked ★ |
   | `feedback.rating` `fine`, with its `neutral` signal | no answer | none | none |
   | `feedback.rating` `not_for_me`, with its `negative` signal | Wouldn't order | down-rank only | none; never Not for me |
@@ -166,7 +166,7 @@ Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sar
   | `user_signals` source `card`, `too_much` `chili_heat` (old card "Too spicy") | Wouldn't order + reason chip Too spicy | down-rank + heat ceiling | none |
   | old card or feedback chip `too_sweet` (no old row carries it; kept for completeness) | Wouldn't order + reason chip Too sweet | down-rank + sweet ceiling (AC-12-05) | none |
   | old card or feedback chip `has_avoided` (no old row carries it; kept for completeness) | Wouldn't order + reason chip Has something I don't eat | down-rank + avoid ingredient (AC-12-05) | none |
-  | old card or feedback chip `other_version` (no old row carries it; kept for completeness) | Wouldn't order + reason chip Not the version I know | down-rank + version switch (AC-12-05) | none |
+  | old card or feedback chip `other_version` (no old row carries it; kept for completeness) | Not the version I know (the answer is undone and re-asked with the picked version; revised 2026-12-25, owner decision) | version switch only, no down-rank (AC-12-05) | none |
   | `user_signals` source `card`, `too_little` `chili_heat` (old "Too mild") or `too_much` `richness` (old "Too heavy") | nothing (row kept) | none | none |
   | `user_signals` source `card`, kind `positive` (old Today ⋯ "Save", not written by a swipe `eat`) | Want to eat entry | none | Want to eat |
 
@@ -219,4 +219,4 @@ Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sar
 4. With 20–30 raters the CI on NDCG differences will be wide (likely ± 0.05–0.10). *Default: report as a pilot; do not extend recruitment beyond 30 in v1.*
 5. Legacy `fish_status` covers shellfish (Q11). *Default: keep for the fish rule until relabelled.*
 6. **Implied statuses** (Q26). *Default: apply, recorded as `implied` (see the dietary completeness criteria).*
-7. Who annotates the 40 dishes, and are raters paid? *Default: friends and willing interviewees, unpaid, recruited by the owner; nobody's identity leaves the study tables.*
+7. Who annotates the 20 dishes (AC-11-21), and are raters paid? *Default: friends and willing interviewees, unpaid, recruited by the owner; nobody's identity leaves the study tables.*
