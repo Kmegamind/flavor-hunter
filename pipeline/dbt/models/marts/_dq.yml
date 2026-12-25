@@ -8,10 +8,12 @@ version: 2
 models:
   - name: dq_summary
     description: >
-      One long table, three sections. dietary_coverage: per rule, meal role and status the count of dishes (n),
+      One long table, four sections. dietary_coverage: per rule, meal role and status the count of dishes (n),
       the dishes of that meal role (n_total) and the share; is_highlight marks the `unknown` share for mains.
       warn_check: one row per warn check with the number and sorted list of failing items. row_count: rows per
-      pipeline model now (n) and in the previous run (previous_n), share = relative change.
+      pipeline model now (n) and in the previous run (previous_n), share = relative change. popularity_coverage
+      (#259): dishes per pop_source value (zero counts included) and dishes with pop_home_CN, n of n_total
+      dim_dish rows.
     columns:
       - name: summary_key
         description: section:key of the row (e.g. dietary_coverage:egg_free:main:unknown), unique.
@@ -20,7 +22,7 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [dietary_coverage, warn_check, row_count]}
+              arguments: {values: [dietary_coverage, warn_check, row_count, popularity_coverage]}
       - name: check_name
         description: The warn check (warn_check) or the model name (row_count); null for coverage rows.
       - name: rule

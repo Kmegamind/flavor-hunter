@@ -16,6 +16,10 @@
 -- the load has none (no item), and the relabel's grammar is only in flavour_grammar_relabel, display only
 -- (AC-11-43). variant_label and version_note are the relabel's when delivered (AC-11-44). Such a dish (staging source flavor_hunter_relabel) is published with source `relabel_pending`
 -- (AC-11-49 [safety]): the app never recommends or indexes it until #264 reviews its composition.
+--
+-- #259: popularity and the China home tier (pop_global, pop_source, pop_home_cn, pop_home_cn_source, china_tier,
+-- and the provenance pop_version, pop_computed_at) come from stg_popularity__dishes (AC-11-42, AC-12-09). Ranking
+-- input only: no dietary model reads them.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -28,6 +32,31 @@ with native as (
             order by lang collate "C", native_name collate "C", qid collate "C") as native_name_candidates
     from {{ ref('int_dish_native_name_candidates') }}
     group by dish_id
+),
+
+-- #259 (AC-11-42): the popularity row each dish takes. Its own row when the file lists it; else a row of its
+-- concept (a version row `<concept>/<variant>` inherits its concept's values, owner decision 2026-12-24; the
+-- concept's common version first). No row at all -> the no-data values below.
+popularity_rows as (
+    select p.*, c.concept_id, c.is_common_version
+    from {{ ref('stg_popularity__dishes') }} as p
+    join {{ ref('stg_catalog__dishes') }} as c on c.dish_id = p.dish_id
+),
+
+popularity as (
+    select distinct on (c.dish_id)
+        c.dish_id,
+        p.pop_global,
+        p.pop_source,
+        p.pop_home_cn,
+        p.pop_home_cn_source,
+        p.china_tier,
+        p.version,
+        p.computed_at
+    from {{ ref('stg_catalog__dishes') }} as c
+    join popularity_rows as p on p.dish_id = c.dish_id or p.concept_id = c.concept_id
+    order by c.dish_id, (p.dish_id = c.dish_id) desc, p.is_common_version desc, p.dish_id collate "C",
+             p.loaded_at desc
 )
 
 select
@@ -110,8 +139,18 @@ select
     c.eaten_with::jsonb        as eaten_with,
     c.flavour_sources::jsonb   as flavour_sources,
     c.flavour_grammar_relabel::jsonb as flavour_grammar_relabel,
-    c.version_note::text       as version_note
+    c.version_note::text       as version_note,
+    -- #259 (AC-11-42, AC-12-09): no row -> 0.05 / none; the home fields only for a dish of China by its own region
+    -- (Hong Kong and Taiwan subregions count), null elsewhere and never filled with 0
+    case when p.dish_id is null then 0.05 else p.pop_global end::float8 as pop_global,
+    case when p.dish_id is null then 'none' else p.pop_source end::text as pop_source,
+    case when c.region = 'China' then p.pop_home_cn end::float8 as pop_home_cn,
+    case when c.region = 'China' then p.pop_home_cn_source end::text as pop_home_cn_source,
+    case when c.region = 'China' then p.china_tier end::text as china_tier,
+    p.version::text            as pop_version,
+    p.computed_at::date        as pop_computed_at
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id
 left join {{ ref('int_dish_origins') }} as o on o.dish_id = c.dish_id
+left join popularity as p on p.dish_id = c.dish_id

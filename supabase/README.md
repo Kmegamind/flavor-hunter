@@ -50,13 +50,15 @@ schema and roles; on Supabase it does nothing.
 | `20261220120000_study_band_rank.sql` | band-and-order annotation tables `study_band_rank_dishes`, `study_band_rank_answers`, `study_band_rank_dimensions` (`fh:study`, service role only) (#211, AC-11-34) |
 | `20261220130000_dish_origins.sql` | `raw.dish_origins` (curated seed and spot-checked LLM drafts) and `dishes.origin_kind`, `inspired_by`, `origin_story`, `origin_blurb` (#210, PR #217) |
 | `20261224100000_answer_scale.sql` | shared answer scale and `version_id` on `swipe_actions`, `feedback` and `user_signals` (old values kept, AC-11-48); tables `user_dish_lists`, `user_hidden_tags`, `my_versions` (#247, PR #263) |
+| `20261224200000_relabel_catalog.sql` | `raw.relabel_dishes`, `raw.relabel_flavour_sources`; relabelled dims with `<dim>_v1` rollback columns, layer-3 fields, `rubric_version` and `source = relabel_pending` on `public.dishes` (#258, PR #276) |
+| `20261225100000_popularity.sql` | `raw.dish_popularity` and `pop_global`, `pop_source`, `pop_home_CN`, `pop_home_CN_source`, `china_tier` on `public.dishes` (no data = 0.05, `pop_source = none`) (#259) |
 
-**Live status (2026-12-24):** the repo has 30 migrations (counted as the `.sql` files in `supabase/migrations/`,
+**Live status (2026-12-25):** the repo has 32 migrations (counted as the `.sql` files in `supabase/migrations/`,
 `ls supabase/migrations/*.sql | wc -l`). The first 27 were applied to the live Supabase project by 2026-12-20, each
 through an owner-approved manual run (dates and order in `docs/sprints/sprint-5-retro.md`). `study_band_rank` (PR #211)
 and `dish_origins` (PR #217) were live-database PRs the owner merged on 2026-12-21 after applying them (exact dates
 not recorded). `answer_scale` (PR #263) was applied on live by the owner on 2026-12-24 before the merge: that run
-reported 1 migration applied (`20261224100000`) and 29 already applied, so all 30 are live. Since Sprint 5, a PR whose code
+reported 1 migration applied (`20261224100000`) and 29 already applied, so all 30 are live. `relabel_catalog` (PR #276) was applied on live by the owner on 2026-12-25 before the merge (1 applied, 30 already applied), so 31 are live; `popularity` (#259) is applied by the owner before its PR merges. Since Sprint 5, a PR whose code
 needs a migration merges only after the migration is applied on live, and a migration that would sort before one
 already applied is renumbered first (`flavor-pipeline migrate` refuses it). The weekly pipeline run never applies
 migrations (`all --no-migrate`) and stops while any is pending.

@@ -1,4 +1,4 @@
-{#- Data-quality summary of every run (#26, AC-11-10, AC-11-12). One long table with three sections:
+{#- Data-quality summary of every run (#26, AC-11-10, AC-11-12). One long table with four sections:
 
     dietary_coverage  one row per rule x meal role x status (zero counts included): n dishes with that status,
                       n_total dishes of that meal role, share = n / n_total. is_highlight marks the `unknown` share
@@ -9,6 +9,8 @@
     row_count         one row per pipeline model: n rows now, previous_n rows in the previous run (read from this
                       table before it is replaced; null on the first run), share = relative change. A change of
                       more than 10 % is the warn check row_count_drift.
+    popularity_coverage  #259: one row per pop_source value (zero counts included) and one for the dishes with
+                      pop_home_CN: n dishes of n_total dim_dish rows, share = n / n_total.
 
 The chili and Sichuan-pepper checks use the same patterns as the 17-dimension audit (analysis/dim_audit/audit.py,
 CHILI_RX and MILD_PEPPER_RX), so the counts are comparable with docs/research/2026-12-17-17-dim-audit.md §5.
@@ -218,6 +220,16 @@ warn_checks as (
     ) as t
 ),
 
+-- ------------------------------------------------------------------ popularity coverage (#259)
+popularity_coverage as (
+    select 'pop_source:' || s.pop_source as coverage_key, count(d.dish_id) as n
+    from (values ('wikimedia'), ('wikimedia_parent_x0.8'), ('none')) as s (pop_source)
+    left join dishes as d on d.pop_source = s.pop_source
+    group by s.pop_source
+    union all
+    select 'pop_home_cn', count(*) filter (where pop_home_cn is not null) from dishes
+),
+
 warn_summary as (
     select
         w.check_name,
@@ -280,3 +292,22 @@ select
     '{}'::text[],
     null
 from row_count_changes
+
+union all
+select
+    'popularity_coverage:' || c.coverage_key,
+    'popularity_coverage',
+    c.coverage_key,
+    null,
+    null,
+    null,
+    c.n,
+    n_dishes.n,
+    case when n_dishes.n > 0 then c.n::float8 / n_dishes.n else 0 end,
+    false,
+    null,
+    '{}'::text[],
+    case when c.coverage_key = 'pop_home_cn' then 'dishes with pop_home_CN (dishes of China with a home score)'
+         else 'dishes with this pop_source (none = no data, pop_global 0.05)' end
+from popularity_coverage as c
+cross join n_dishes

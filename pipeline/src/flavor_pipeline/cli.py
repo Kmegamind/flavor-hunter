@@ -1,6 +1,7 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, dbt, publish, all,
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, load-popularity, dbt,
+publish, all,
 export-catalog, export-study.
 """
 
@@ -42,6 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_relabel.add_argument("--dishes", required=True, help="staged_dishes_v2.4.csv of the delivery")
     p_relabel.add_argument("--sources", required=True, help="staged_flavour_sources_v2.4.csv of the delivery")
     p_relabel.add_argument("--manifest", required=True, help="MANIFEST_outputs_v2.4.sha256 of the delivery")
+    p_pop = sub.add_parser(
+        "load-popularity",
+        help="check the popularity delivery pop-v1 (outside the repo, sha256 manifest, scores in [0, 1], one row per "
+             "dish id) and upsert it into raw.dish_popularity (one transaction)")
+    p_pop.add_argument("--file", required=True, help="dish_popularity.csv of the delivery")
+    p_pop.add_argument("--manifest", required=True,
+                       help="MANIFEST_pop-v1.sha256 of the delivery (paths relative to its own folder)")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
     p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
                                            "catalog tables (one transaction; nothing written if a test fails)")
@@ -69,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_relabel, p_dbt, p_pub, p_all, p_exp, p_study):
+    for p in (p_mig, p_load, p_relabel, p_pop, p_dbt, p_pub, p_all, p_exp, p_study):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -158,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     from flavor_pipeline.database import resolve_database_url
     from flavor_pipeline.load import LoadError
     from flavor_pipeline.migrate import MigrationError
+    from flavor_pipeline.popularity import PopularityError
     from flavor_pipeline.publish import PublishError
     from flavor_pipeline.relabel import RelabelError
 
@@ -196,6 +205,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"dishes to publish as relabel_pending (new after this load, hidden from every user until their "
                   f"composition is reviewed, AC-11-49): {relabel.new_dish_count(url):,}")
             print("next: `flavor-pipeline dbt build` (relabel gates), then `flavor-pipeline publish`")
+            return 0
+        if args.cmd == "load-popularity":
+            from flavor_pipeline import popularity
+
+            counts = popularity.load_popularity(url, args.file, args.manifest)
+            print("load-popularity: file matches the manifest; rows in the raw table after the upsert:")
+            for table, n in counts.items():
+                print(f"  {table:<28} {n:>8,}")
+            print("next: `flavor-pipeline dbt build` (popularity gates), then `flavor-pipeline publish`")
             return 0
         if args.cmd == "export-catalog":
             from flavor_pipeline.export_catalog import export_catalog
@@ -257,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         print("all steps passed")
         return 0
     except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError,
-            RelabelError) as e:
+            RelabelError, PopularityError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # e.g. database unreachable: one readable line, not a traceback
