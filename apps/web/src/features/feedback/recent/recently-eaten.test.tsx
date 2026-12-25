@@ -14,7 +14,7 @@ const id = (n: number) => `00000000-0000-4000-b000-${String(n).padStart(12, "0")
 
 const MEALS: RecentMealView[] = [
   { mealLogId: id(1), dishId: "D1", dishName: "Test noodles", eatenAt: at(19), answer: null },
-  { mealLogId: id(2), dishId: "D2", dishName: "Test stew", eatenAt: at(18), answer: { rating: "loved", feedbackId: "fb-2" } },
+  { mealLogId: id(2), dishId: "D2", dishName: "Test stew", eatenAt: at(18), answer: { answer: "crave", feedbackId: "fb-2" } },
 ];
 
 function setup(meals = MEALS) {
@@ -49,8 +49,22 @@ describe("RecentlyEaten", () => {
     expect(within(row("Test noodles")).getByText("Today")).toBeTruthy();
     expect(within(row("Test noodles")).getByRole("button", { name: "How was it?" })).toBeTruthy();
     expect(within(row("Test stew")).getByText("Yesterday")).toBeTruthy();
-    expect(within(row("Test stew")).getByText("Loved it")).toBeTruthy();
+    expect(within(row("Test stew")).getByText("Crave")).toBeTruthy();
     expect(within(row("Test stew")).queryByRole("button", { name: "How was it?" })).toBeNull();
+  });
+
+  it("a row shows Crave, Would order or Wouldn't order for the answer given; never a retired label (AC-04-03, #252)", () => {
+    setup([
+      { mealLogId: id(3), dishId: "D3", dishName: "Dish C", eatenAt: at(19), answer: { answer: "crave", feedbackId: "fb-3" } },
+      { mealLogId: id(4), dishId: "D4", dishName: "Dish W", eatenAt: at(18), answer: { answer: "would_order", feedbackId: "fb-4" } },
+      { mealLogId: id(5), dishId: "D5", dishName: "Dish N", eatenAt: at(17), answer: { answer: "wouldnt_order", feedbackId: "fb-5" } },
+    ]);
+    expect(within(row("Dish C")).getByText("Crave")).toBeTruthy();
+    expect(within(row("Dish W")).getByText("Would order")).toBeTruthy();
+    expect(within(row("Dish N")).getByText("Wouldn't order")).toBeTruthy();
+    const text = screen.getByRole("list").textContent ?? "";
+    expect(text).not.toMatch(/Loved it|It was fine|Not for me/);
+    expect(screen.queryByRole("button", { name: "How was it?" })).toBeNull();
   });
 
   it("shows nothing when nothing was eaten this week", () => {
@@ -75,15 +89,92 @@ describe("RecentlyEaten", () => {
     expect(within(row("Test noodles")).getByRole("button", { name: "How was it?" })).toBeTruthy();
   });
 
-  it("an answer closes the sheet and shows on the row; Undo brings the button back (AC-04-09)", async () => {
+  it("the sheet offers Crave, Would order and Wouldn't order (AC-04-01, #252)", async () => {
+    setup();
+    await act(async () => fireEvent.click(within(row("Test noodles")).getByRole("button", { name: "How was it?" })));
+    const sheet = screen.getByRole("dialog", { name: "How was the Test noodles?" });
+    for (const name of ["Crave", "Would order", "Wouldn't order"]) {
+      expect(within(sheet).getByRole("button", { name })).toBeTruthy();
+    }
+    expect(within(sheet).queryByRole("button", { name: "Loved it" })).toBeNull();
+  });
+
+  it("an answer closes the sheet and shows on the row; Undo brings the button back (AC-04-03, AC-04-09)", async () => {
     const { api } = setup();
     await act(async () => fireEvent.click(within(row("Test noodles")).getByRole("button", { name: "How was it?" })));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "It was fine" })));
-    expect(api.answer).toHaveBeenCalledWith(id(1), "fine", []);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Would order" })));
+    expect(api.answer).toHaveBeenCalledWith(id(1), "would_order", []);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(row("Test noodles")).getByText("It was fine")).toBeTruthy();
+    expect(within(row("Test noodles")).getByText("Would order")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
     expect(api.undo).toHaveBeenCalledWith("fb-1");
     expect(within(row("Test noodles")).getByRole("button", { name: "How was it?" })).toBeTruthy();
+  });
+
+  it("Wouldn't order, Done with zero chips: the row shows Wouldn't order (AC-04-03, AC-04-07)", async () => {
+    const { api } = setup();
+    await act(async () => fireEvent.click(within(row("Test noodles")).getByRole("button", { name: "How was it?" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Wouldn't order" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    expect(api.answer).toHaveBeenCalledWith(id(1), "wouldnt_order", []);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(row("Test noodles")).getByText("Wouldn't order")).toBeTruthy();
+  });
+
+  it("two answers on the same dish, two quick Undos: the second Undo reaches the server only after the first is done; both rows end unanswered (#252 R2-1, AC-04-09)", async () => {
+    const two: RecentMealView[] = [
+      { mealLogId: id(1), dishId: "D1", dishName: "Test noodles", eatenAt: at(19), answer: null },
+      { mealLogId: id(2), dishId: "D1", dishName: "Test noodles again", eatenAt: at(18), answer: null },
+    ];
+    const log: string[] = [];
+    const pending: (() => void)[] = [];
+    let n = 0;
+    const api = {
+      opened: vi.fn(async () => {}),
+      answer: vi.fn(async () => ({ feedbackId: `fb-${++n}` })),
+      undo: vi.fn(
+        (feedbackId: string) =>
+          new Promise<void>((resolve) => {
+            log.push(`start ${feedbackId}`);
+            pending.push(() => {
+              log.push(`end ${feedbackId}`);
+              resolve();
+            });
+          }),
+      ),
+    } satisfies FeedbackApi;
+    render(
+      <ToastProvider>
+        <RecentlyEaten meals={two} api={api} now={() => NOW} />
+      </ToastProvider>,
+    );
+    const answer = async (name: string, choice: string) => {
+      await act(async () => fireEvent.click(within(row(name)).getByRole("button", { name: "How was it?" })));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: choice })));
+    };
+    // "Test noodles" also matches "Test noodles again": answer the longer name first.
+    await answer("Test noodles again", "Would order");
+    await answer("Test noodles", "Crave");
+    expect(api.answer).toHaveBeenCalledTimes(2);
+
+    // Undo the first toast, then tap Undo again at once if the screen offers one.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    const again = screen.queryByRole("button", { name: "Undo" });
+    if (again) await act(async () => fireEvent.click(again));
+    expect(log).toEqual(["start fb-1"]);
+
+    // The first Undo finishes; only then may the second start.
+    await act(async () => pending[0]());
+    const next = screen.queryByRole("button", { name: "Undo" });
+    if (next) await act(async () => fireEvent.click(next));
+    expect(log.slice(0, 3)).toEqual(["start fb-1", "end fb-1", "start fb-2"]);
+    await act(async () => pending[1]());
+
+    expect(log).toEqual(["start fb-1", "end fb-1", "start fb-2", "end fb-2"]);
+    expect(within(row("Test noodles again")).getByRole("button", { name: "How was it?" })).toBeTruthy();
+    const firstRow = screen
+      .getAllByRole("listitem")
+      .find((li) => li.textContent?.includes("Test noodles") && !li.textContent.includes("again"))!;
+    expect(within(firstRow).getByRole("button", { name: "How was it?" })).toBeTruthy();
   });
 });

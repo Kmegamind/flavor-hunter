@@ -48,7 +48,7 @@ const PENDING_NAME = "Relabel lookup pending dish";
 const CATALOG_REGION = "Relabel lookup catalog region";
 const PENDING_REGION = "Relabel lookup pending region";
 const VERSION = "fh-relabel-lookups-test-v1";
-const USER_TABLES = ["user_favourites", "user_signals", "feedback", "meal_logs", "app_events"];
+const USER_TABLES = ["user_favourites", "user_signals", "user_dish_lists", "feedback", "meal_logs", "app_events"];
 
 async function seedDish(
   db: pg.ClientBase,
@@ -275,12 +275,13 @@ describe("relabel_pending dishes in by-id lookups (AC-11-49)", () => {
       const id = await meal(PENDING);
       const r = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, {
         mealLogId: id,
-        rating: "not_for_me",
-        reasons: ["too_spicy"],
+        answer: "wouldnt_order",
+        reasons: ["too_spicy", "dont_show"],
       });
       expect(r).toEqual({ ok: false, error: "not_found" });
       expect(await count(`select count(*)::int as n from public.feedback where user_id = $1`, [A])).toBe(0);
       expect(await count(`select count(*)::int as n from public.user_signals where user_id = $1`, [A])).toBe(0);
+      expect(await count(`select count(*)::int as n from public.user_dish_lists where user_id = $1`, [A])).toBe(0);
       expect((await db.query(`select feedback_state from public.meal_logs where id = $1`, [id])).rows[0].feedback_state).toBe(
         "pending",
       );
@@ -288,7 +289,7 @@ describe("relabel_pending dishes in by-id lookups (AC-11-49)", () => {
 
     it("guard: answering feedback on a meal of a catalog dish still works", async () => {
       const id = await meal(CATALOG);
-      const r = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, { mealLogId: id, rating: "loved", reasons: [] });
+      const r = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, { mealLogId: id, answer: "crave", reasons: [] });
       expect(r.ok).toBe(true);
     });
   });

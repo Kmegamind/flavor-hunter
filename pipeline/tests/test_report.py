@@ -9,7 +9,6 @@ The singular tests in dbt/tests/warn/ read the warn_check rows with severity war
 """
 
 import json
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -99,7 +98,7 @@ def _rows(url: str, q: str, params: tuple = ()) -> list[tuple]:
 
 def _build(url: str) -> dict[str, str]:
     assert run_dbt(["build", *SELECT], url) == 0, "dbt build failed (warn checks never block: an error test did)"
-    results = json.loads((Path(dbt_mod.DBT_DIR) / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((dbt_mod.target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]}
 
 

@@ -4,10 +4,10 @@ import { useState, useSyncExternalStore } from "react";
 
 import { Button, ListRow, ListSection, Sheet } from "../../../ui";
 import { FeedbackAnswers } from "../answers/feedback-answers";
-import { feedbackApi, type FeedbackApi, type FeedbackRating, type RecentMealView } from "../api";
+import { feedbackApi, type FeedbackAnswerKind, type FeedbackApi, type RecentMealView } from "../api";
 
 /**
- * Recently eaten (issue #85, rewritten on 2026-12-19 by owner decision; docs/features/04-feedback.md AC-04-01 to
+ * Recently eaten (issue #85, rewritten on 2026-12-19 by owner decision; shared scale issue 252; docs/features/04-feedback.md AC-04-01 to
  * AC-04-04, AC-04-09). A self-contained group for the Passport section of My Taste (issue #91's Passport can take it
  * over): the meals of the last 7 days from the server (src/server/feedback/recent.ts), each with its day and a "How
  * was it?" button, or the answer already given. The button opens the feedback sheet with the shared answers; the app
@@ -15,11 +15,14 @@ import { feedbackApi, type FeedbackApi, type FeedbackRating, type RecentMealView
  * and its toast's Undo brings the button back. Needs a `ToastProvider` above (My Taste has one).
  */
 
-const ANSWER_LABEL: Readonly<Record<FeedbackRating, string>> = {
-  loved: "Loved it",
-  fine: "It was fine",
-  not_for_me: "Not for me",
+const ANSWER_LABEL: Readonly<Record<FeedbackAnswerKind, string>> = {
+  crave: "Crave",
+  would_order: "Would order",
+  wouldnt_order: "Wouldn't order",
 };
+
+/** A row's answer: none yet (the button), or given; `null` inside is an old "It was fine", shown as nothing. */
+type RowAnswer = { readonly answer: FeedbackAnswerKind | null } | null;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -47,8 +50,8 @@ export function RecentlyEaten({
 }) {
   // The day depends on the browser's time zone, so it is shown only in the browser (no hydration mismatch).
   const inBrowser = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const [answers, setAnswers] = useState<Readonly<Record<string, FeedbackRating | null>>>(() =>
-    Object.fromEntries(meals.map((m) => [m.mealLogId, m.answer?.rating ?? null])),
+  const [answers, setAnswers] = useState<Readonly<Record<string, RowAnswer>>>(() =>
+    Object.fromEntries(meals.map((m) => [m.mealLogId, m.answer ? { answer: m.answer.answer } : null])),
   );
   const [open, setOpen] = useState<RecentMealView | null>(null);
 
@@ -72,7 +75,7 @@ export function RecentlyEaten({
               subtitle={inBrowser ? dayLabel(meal.eatenAt, today) : undefined}
               trailing={
                 answer ? (
-                  { value: ANSWER_LABEL[answer] }
+                  answer.answer ? { value: ANSWER_LABEL[answer.answer] } : undefined
                 ) : (
                   <Button variant="bordered-small" onClick={() => ask(meal)}>
                     How was it?
@@ -88,9 +91,9 @@ export function RecentlyEaten({
           <FeedbackAnswers
             mealLogId={open.mealLogId}
             api={api}
-            onAnswered={({ rating }) => {
+            onAnswered={({ answer }) => {
               const id = open.mealLogId;
-              setAnswers((a) => ({ ...a, [id]: rating }));
+              setAnswers((a) => ({ ...a, [id]: { answer } }));
               setOpen(null);
             }}
             onUndone={() => {

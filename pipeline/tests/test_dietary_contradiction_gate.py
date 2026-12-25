@@ -7,7 +7,6 @@ that fails). That the real seed catalog has none is checked in test_dietary_deri
 """
 
 import json
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -25,7 +24,7 @@ SELECT = ["--select", f"+{GATE}", "--indirect-selection", "cautious"]
 
 def _gate_status() -> str | None:
     """Status of the gate test in the last dbt invocation (target/run_results.json)."""
-    results = json.loads((Path(dbt_mod.DBT_DIR) / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((dbt_mod.target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return next((r["status"] for r in results["results"] if r["unique_id"].split(".")[-1] == GATE), None)
 
 

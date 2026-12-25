@@ -22,7 +22,7 @@ import pytest
 from psycopg import sql
 
 from flavor_pipeline import cli
-from flavor_pipeline.dbt import DBT_DIR, run_dbt
+from flavor_pipeline.dbt import DBT_DIR, run_dbt, target_dir
 from flavor_pipeline.load import load
 from flavor_pipeline.migrate import migrate
 
@@ -52,7 +52,7 @@ def _statements(path: Path) -> list[str]:
 
 def _results() -> dict[str, str]:
     """Test name -> status in the last dbt invocation (target/run_results.json)."""
-    results = json.loads((DBT_DIR / "target" / "run_results.json").read_text(encoding="utf-8"))
+    results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))
     return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]}
 
 
@@ -125,7 +125,7 @@ def test_clean_fixture_passes_every_gate(built):
 
 def test_every_gate_is_error_severity_and_has_a_broken_fixture(built):
     """AC-11-08: a gate that only warns would not stop the run, and a gate no fixture breaks is unproven."""
-    manifest = json.loads((DBT_DIR / "target" / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((target_dir() / "manifest.json").read_text(encoding="utf-8"))
     gate_tests = [n for n in manifest["nodes"].values() if n["resource_type"] == "test" and (
         n["original_file_path"].startswith(("tests/gates/", "tests/marts/"))
         or n["original_file_path"] == "models/marts/_dish_marts.yml")]

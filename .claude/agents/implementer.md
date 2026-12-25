@@ -32,6 +32,9 @@ edit test files or guardrails (`.claude/`, `.githooks/`, `CLAUDE.md`); a hook en
 
 When a reviewer sends findings back, fix each one or answer it in `impl.md` under "Review round N".
 
+Spec rules (`CLAUDE.md`, Workflow): do not implement anything that depends on an open question marked "No default";
+stop that part and say so in `impl.md`. Read a field only if it has a data-source AC; if it has none, stop and say so.
+
 ## Rules for every role
 - Read `CLAUDE.md` and `docs/process/agents.md` first. Work only in the worktree path the coordinator gives you.
 - Your inputs and your one output file live in `.agent-handoff/<issue>/` in that worktree (git-ignored). Use the
