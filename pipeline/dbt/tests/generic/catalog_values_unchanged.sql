@@ -22,22 +22,12 @@
     {%- endfor -%}
 {%- endif -%}
 {%- if shared %}
-{#- The catalog view merges the relabel and is heavy: evaluate it (and the model) once, joined once, and let every
-    per-column branch read that result (Postgres 12+ `as materialized`). Same rows as one left join per column. #}
-with joined as materialized (
-    select m.dish_id,
-        {%- for col in shared %}
-        m.{{ adapter.quote(col) }} as {{ adapter.quote('m__' ~ col) }},
-        c.{{ adapter.quote(col) }} as {{ adapter.quote('c__' ~ col) }}{{ ',' if not loop.last }}
-        {%- endfor %}
-    from {{ model }} as m
-    left join {{ catalog }} as c on c.dish_id = m.dish_id
-)
 {%- for col in shared %}
-select j.dish_id, '{{ col }}' as column_name, j.{{ adapter.quote('m__' ~ col) }}::text as model_value,
-       j.{{ adapter.quote('c__' ~ col) }}::text as catalog_value
-from joined as j
-where j.{{ adapter.quote('m__' ~ col) }} is distinct from j.{{ adapter.quote('c__' ~ col) }}
+select m.dish_id, '{{ col }}' as column_name, m.{{ adapter.quote(col) }}::text as model_value,
+       c.{{ adapter.quote(col) }}::text as catalog_value
+from {{ model }} as m
+left join {{ catalog }} as c on c.dish_id = m.dish_id
+where m.{{ adapter.quote(col) }} is distinct from c.{{ adapter.quote(col) }}
 {% if not loop.last %}union all{% endif %}
 {%- endfor %}
 {%- else %}
