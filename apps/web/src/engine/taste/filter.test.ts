@@ -130,7 +130,7 @@ describe("filters before scoring (AC-12-12)", () => {
 
   it("drops an excluded dish and its twins (sim >= TWIN_SIM), keeps a non-twin", () => {
     const p = applyAnswer(fresh(), answer(N1, "wouldnt_order", [{ kind: "dont_show_again" }]), catalog);
-    expect(filterCandidate(X4, p, allEligible)).toEqual({ keep: false, reason: "excluded" }); // sim 0.958...
+    expect(filterCandidate(X4, p, allEligible)).toEqual({ keep: false, reason: "excluded" }); // sim 7544/8400 = 0.898... (#268)
     expect(filterCandidate(X1, p, allEligible)).toEqual({ keep: true }); // sim 0.4229...
   });
 

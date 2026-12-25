@@ -1,5 +1,6 @@
 // The aroma slot (AC-12-13 as rewritten 2026-12-24): the strongest aroma families among a dish's flavour sources.
-import { TASTE_CONSTANTS as K } from "../config/taste-constants";
+import { TASTE_CONSTANTS as K, type SlotName } from "../config/taste-constants";
+import type { TasteDish } from "./types";
 
 /**
  * The 11 aroma families (AC-12-13; owner answer 2026-12-24: pickled and pungent_funk are not aromas). The other
@@ -35,4 +36,12 @@ export function aromaOf(flavourSources: Readonly<Record<string, number>>): strin
     .sort(([fa, a], [fb, b]) => b - a || (fa < fb ? -1 : fa > fb ? 1 : 0))
     .slice(0, K.AROMA_SOURCES_MAX)
     .map(([family]) => family);
+}
+
+/**
+ * The values a dish has on a slot (AC-12-13). The aroma slot is a set: aromaOf(flavour_sources), possibly empty (the
+ * stored `slots.aroma` string is not read). Every other slot has exactly one value.
+ */
+export function slotValues(d: TasteDish, s: SlotName): readonly string[] {
+  return s === "aroma" ? aromaOf(d.flavour_sources ?? {}) : [d.slots[s]];
 }
