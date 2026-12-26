@@ -76,6 +76,9 @@ function tasteColumns(i: number, mealRole: string): Record<string, unknown> {
   sources.herbal = 0.6;
   return {
     is_common_version: true,
+    // Each added dish is its own single-row concept and a catalog row, so the pipeline derives it as the shown
+    // common version (AC-11-53); with the column default (false) Today and Swipe would find no dish.
+    shown_common_version: true,
     meal_eligible: mealRole === "main",
     pattern: PATTERNS[i % PATTERNS.length],
     carrier: CARRIERS[i % CARRIERS.length],

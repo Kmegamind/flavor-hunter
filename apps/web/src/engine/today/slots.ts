@@ -42,8 +42,10 @@ export interface TodayRow extends TasteDish, PopularityRow {
   readonly meal_eligible: boolean;
   /** Catalog meal role (AC-02-05). */
   readonly meal_role: MealRole;
-  /** The global common version of the concept (AC-12-24). */
+  /** The delivered common version (AC-11-44): kept as data, not read for the shown version (AC-11-53). */
   readonly is_common_version: boolean;
+  /** The version the concept shows without a version_choice (AC-12-24, AC-11-53). */
+  readonly shown_common_version: boolean;
   /** `china_tier`: chooses the China home slot pool only (AC-12-27); null outside the China region. */
   readonly home_tier: HomeTier | null;
   /** Cuisine region (the home fallback of AC-12-27 / AC-02-11). */
@@ -156,7 +158,10 @@ interface Candidate {
 
 const byId = (a: TodayRow, b: TodayRow): number => (a.version_id < b.version_id ? -1 : a.version_id > b.version_id ? 1 : 0);
 
-/** The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the common one. */
+/**
+ * The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the
+ * concept's shown_common_version row (AC-11-53), never a row picked by the delivered is_common_version.
+ */
 export function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TasteProfile): TodayRow[] {
   const byConcept = new Map<string, TodayRow>();
   for (const row of [...catalog.values()].sort(byId)) {
@@ -164,7 +169,7 @@ export function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TastePr
     const chosen =
       choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id
         ? row.version_id === choice
-        : row.is_common_version;
+        : row.shown_common_version;
     if (chosen && !byConcept.has(row.concept_id)) byConcept.set(row.concept_id, row);
   }
   return [...byConcept.values()];

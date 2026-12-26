@@ -62,7 +62,10 @@ export interface SyntheticDish {
   readonly concept_id: string;
   readonly variant_label: string;
   readonly version_note: string;
+  /** As delivered (AC-11-44); kept as data, not read by the engine (AC-11-53). */
   readonly is_common_version: boolean;
+  /** The version shown without a version_choice (AC-11-53, AC-12-24); default: the delivered flag (catalog rows). */
+  readonly shown_common_version: boolean;
   readonly country: string;
   readonly family: string;
   readonly meal_eligible: boolean;
@@ -163,6 +166,8 @@ interface DishArgs {
   format: string;
   ingredients?: { name: string; optional: boolean }[];
   is_common_version?: boolean;
+  /** Default: `is_common_version` (every synthetic row is a catalog row). */
+  shown_common_version?: boolean;
   home_tier?: HomeTier | null;
   pop_global?: number;
   pop_source?: PopSource;
@@ -197,6 +202,7 @@ export function dish(a: DishArgs): SyntheticDish {
     variant_label,
     version_note: "",
     is_common_version: a.is_common_version ?? true,
+    shown_common_version: a.shown_common_version ?? a.is_common_version ?? true,
     country: a.country,
     family: a.family,
     meal_eligible: a.meal_eligible ?? true,
