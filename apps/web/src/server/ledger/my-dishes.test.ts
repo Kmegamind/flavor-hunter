@@ -396,3 +396,72 @@ describe("two How was it? answers on a dish, both undone, keep an older Swipe Cr
     expect(myDishes(r, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[13], crave: true })]);
   });
 });
+
+/**
+ * Round 5, correctness review 3 (AC-04-09, AC-12-08, PRD rule 4). Dish D[12]: a Swipe Crave (T1), "How was it?"
+ * Would order A1 (T2, Liked row T2), Crave A2 (T3: the move removes row T2 at T3 and inserts a Crave row T3), then
+ * Undo of A2 (T4: row T3 removed; syncList puts a Liked row back, dated T2 now and at the Undo time T4 in rows
+ * stored before the fix). The result must be the state before A2: the Swipe Crave and A1 replayed, the dish on Liked
+ * as Would order. A user Remove on the put-back row (A1 still live) withdraws everything up to it.
+ */
+describe("Undo of the second of two answers, and Remove on the put-back row (round 5, correctness 3)", () => {
+  const fb = (answer: "would_order" | "crave", at: string, undoneAt: string | null) =>
+    feedbackRow(D[12]!, { version_id: D[12]!, answer, answered_at: at, undone_at: undoneAt });
+  const answersOf = (r: TasteRows) =>
+    tasteEvents(r, SNAPSHOT)
+      .filter((e) => e.event.kind === "answer" || e.event.kind === "list_move")
+      .map((e) => (e.event as { answer?: string; to?: string }).answer ?? (e.event as { to?: string }).to);
+  const history = (putBackAt: string, putBackRemovedAt: string | null): TasteRows =>
+    rows({
+      swipeActions: [swipeRow(D[12]!, "crave", T(1))],
+      feedback: [fb("would_order", T(2), null), fb("crave", T(3), T(4))],
+      lists: [
+        listRow(D[12]!, "liked", T(2), { source: "feedback", removed_at: T(3) }),
+        listRow(D[12]!, "liked", T(3), { source: "feedback", crave: true, removed_at: T(4) }),
+        listRow(D[12]!, "liked", putBackAt, { source: "feedback", removed_at: putBackRemovedAt }),
+      ],
+    });
+
+  it("reference (R4-base): before A2 the replay is Crave then Would order, and the dish is on Liked as Would order", () => {
+    const base = rows({
+      swipeActions: [swipeRow(D[12]!, "crave", T(1))],
+      feedback: [fb("would_order", T(2), null)],
+      lists: [listRow(D[12]!, "liked", T(2), { source: "feedback" })],
+    });
+    expect(answersOf(base)).toEqual(["crave", "would_order"]);
+    expect(myDishes(base, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[12], crave: false })]);
+  });
+
+  it.each([
+    ["put-back row dated at A1's answered_at (T2)", T(2)],
+    ["put-back row dated at the Undo time (T4, rows stored before the fix)", T(4)],
+  ])("R4-mid, %s: the state before A2 comes back", (_name, putBackAt) => {
+    const r = history(putBackAt, null);
+    expect(answersOf(r)).toEqual(["crave", "would_order"]);
+    expect(myDishes(r, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[12], crave: false })]);
+  });
+
+  it.each([
+    ["R4-remove: put-back row dated T2", T(2)],
+    ["R4-remove-legacy: put-back row dated at the Undo time T4", T(4)],
+  ])("%s, removed by the user at T5 with A1 live: everything up to it is withdrawn", (_name, putBackAt) => {
+    const r = history(putBackAt, T(5));
+    expect(answersOf(r)).toEqual([]);
+    expect(all(myDishes(r, SNAPSHOT))).toEqual([]);
+  });
+
+  /**
+   * Known issue (review-correctness-3 minor 2; to be listed in docs/known-issues.md): the user Removes an answered dish,
+   * then undoes that same answer from its toast (a second tab, or a toast still open). The Remove row then reads as
+   * an Undo row, so older saves come back: the dish is on Want to eat again. Defensible as "Undo restores the state
+   * before the answer". This test documents today's behaviour; change it only with an owner decision.
+   */
+  it("R4-edge (known issue, documented behaviour): Remove, then Undo of that same answer brings an older save back", () => {
+    const save = [swipeRow(D[12]!, "want", T(1), { version_id: D[12]! })];
+    const removedRow = listRow(D[12]!, "liked", T(2), { source: "feedback", removed_at: T(3) });
+    const afterRemove = rows({ swipeActions: save, feedback: [fb("would_order", T(2), null)], lists: [removedRow] });
+    expect(all(myDishes(afterRemove, SNAPSHOT))).toEqual([]);
+    const afterUndo = rows({ swipeActions: save, feedback: [fb("would_order", T(2), T(4))], lists: [removedRow] });
+    expect(ids(myDishes(afterUndo, SNAPSHOT).want_to_try)).toEqual([D[12]]);
+  });
+});
