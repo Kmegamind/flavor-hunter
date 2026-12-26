@@ -1,0 +1,22 @@
+version: 2
+
+# #264 (AC-11-55 [safety], AC-11-56): the draft composition of the relabel_pending dishes, built from the delivered
+# relabel grammar, in the `intermediate` schema only (never published while a dish is pending). Error-severity
+# checks: tests/draft/assert_composition_draft_complete.sql and tests/draft/assert_dietary_draft_never_permissive.sql.
+# The spot-check sheet and gate: flavor_pipeline/composition_draft.py.
+
+models:
+  - name: int_composition_draft
+    description: >
+      One row per relabel_pending dish: flavour_grammar_draft (the relabel grammar, unchanged), rating_source
+      `llm_draft`, label_version `relabel-<rubric_version>`, draft_sha256 (sha256 of the grammar's canonical
+      jsonb text) and is_structure_known (structure test plus a body item). Null rate 0 on every column.
+  - name: int_dish_ingredients_draft
+    description: >
+      The draft ingredient rows: the dish_ingredients columns and derivation (macro grammar_ingredient_rows) on
+      flavour_grammar_draft.
+  - name: int_dietary_derived_draft
+    description: >
+      The draft dietary rows, 13 per draft dish: the int_dietary_derived columns and steps (macros
+      dietary_ingredient_hits and dietary_derived) on flavour_grammar_draft and the fixed hidden-ingredient note.
+      Only `unknown` or `not_compatible`.

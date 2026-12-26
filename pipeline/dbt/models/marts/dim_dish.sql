@@ -33,6 +33,11 @@
 -- common row when that row is a catalog row; else on the concept's catalog `<concept>/ref` row; false elsewhere and
 -- on every row of a concept with no catalog row. It is what the app shows without a version_choice (AC-12-24) and
 -- what the version_id insert trigger stores (AC-11-48). No dietary model reads it.
+--
+-- #264 (AC-11-56 [safety]): a relabel row whose draft composition passed the owner's spot check (staging
+-- is_draft_approved) is published as `catalog` with its approved grammar; catalog_source stays
+-- flavor_hunter_relabel, so tests/marts/assert_catalog_dish_has_country.sql can find it. It counts as a catalog row
+-- for shown_common_version (AC-11-53). country_source is published next to country_code.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -76,7 +81,7 @@ popularity as (
 concept_common as (
     select
         concept_id,
-        bool_or(is_common_version and source <> 'flavor_hunter_relabel') as has_catalog_common
+        bool_or(is_common_version and (source <> 'flavor_hunter_relabel' or is_draft_approved)) as has_catalog_common
     from {{ ref('stg_catalog__dishes') }}
     group by concept_id
 )
@@ -84,8 +89,10 @@ concept_common as (
 select
     c.dish_id,
     c.concept_id,
-    -- AC-11-49 [safety]: a dish new after the relabel load is published as relabel_pending (never recommended)
-    case when c.source = 'flavor_hunter_relabel' then 'relabel_pending' else 'catalog' end::text as source,
+    -- AC-11-49 [safety]: a dish new after the relabel load is published as relabel_pending (never recommended),
+    -- until its draft composition passes the owner's spot check (#264, AC-11-56: is_draft_approved)
+    case when c.source = 'flavor_hunter_relabel' and not coalesce(c.is_draft_approved, false) then 'relabel_pending'
+         else 'catalog' end::text as source,
     c.source        as catalog_source,
     c.batch,
     c.canonical_name,
@@ -185,12 +192,15 @@ select
     end::text                  as family,
     -- #284 round 2 (AC-11-53): the delivered common row when it is a catalog row, else the catalog /ref row
     coalesce(
-        c.source <> 'flavor_hunter_relabel'
+        (c.source <> 'flavor_hunter_relabel' or c.is_draft_approved)
         and case
             when cc.has_catalog_common then c.is_common_version
             else c.dish_id = c.concept_id || '/ref'
         end,
-        false)::boolean        as shown_common_version
+        false)::boolean        as shown_common_version,
+    -- #264 (AC-11-56): how country_code was set (stg_catalog__dishes: catalog rule, dish origins, concept, region,
+    -- or the side file's source; `shared` = no single country). Display and audit only.
+    c.country_source::text     as country_source
 from {{ ref('stg_catalog__dishes') }} as c
 left join concept_common as cc on cc.concept_id = c.concept_id
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id

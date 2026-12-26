@@ -22,6 +22,15 @@
 --     (the risk-note gate, AC-11-09); <dim>_v1 null (no pre-relabel value). Its place: the country of a catalog dish
 --     of the same concept, else the loader's code (subregion or region as a country), kept only when the country
 --     list (raw.countries) has it.
+-- #264 (AC-11-56 [safety]): the switch to catalog. A new dish whose approval (raw.composition_draft_approvals,
+-- written by the spot-check gate) has the label_version `relabel-<rubric_version>` and the draft_sha256 of its
+-- current relabel grammar, and whose grammar has a known structure with a body item, gets that grammar as its
+-- flavour_grammar (is_draft_approved true); dim_dish then publishes it as `catalog`, and the catalog models derive
+-- its ingredient and dietary rows from that grammar (the same macros as the draft models, so they equal its draft
+-- rows). Everything else about it stays as above (the fixed note too). Without a matching approval nothing changes.
+-- Country (AC-11-56): a reviewed dish-origins row (applied in the Python catalog staging), then a non-blank
+-- catalog code (the dish's own, or for a new dish its concept's), then the research side file
+-- (raw.relabel_country_codes, which may set a `shared` row with no code), then the loader's rule.
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
                 'fracturability', 'adhesiveness_viscosity', 'serving_temp', 'funky_ferment', 'bitter'] %}
@@ -56,9 +65,22 @@ relabel as (
     left join {{ ref('stg_relabel__flavour_sources') }} as s on s.dish_id = r.dish_id
 ),
 
+-- #264: the side file's country codes (AC-11-56); a blank code is stored as null (only with `shared`)
+side_countries as (
+    select s.dish_id, s.country_code, s.country_source, k.display_name as country_name
+    from {{ source('raw', 'relabel_country_codes') }} as s
+    left join {{ source('raw', 'countries') }} as k on k.iso2 = s.country_code
+),
+
 new_dishes as (
     select
         r.*,
+        exists (
+            select 1 from {{ source('raw', 'composition_draft_approvals') }} as a
+            where a.dish_id = r.dish_id
+              and a.label_version = 'relabel-' || r.rubric_version
+              and a.draft_sha256 = {{ draft_sha256('r.flavour_grammar') }})
+        and {{ draft_structure_known('r.flavour_grammar::jsonb') }} as is_draft_approved,
         coalesce(
             (select min(c.country_code) from catalog as c where c.concept_id = r.concept_id),
             r.country_code) as place_code,
@@ -80,9 +102,13 @@ select
     c.name_key,
     c.region,
     c.subregion,
-    c.country_code,
-    c.country_name,
-    c.country_source,
+    -- #264 (AC-11-56): a non-blank catalog code wins; else the side file's row (code or `shared`)
+    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+         then sc.country_code else c.country_code end as country_code,
+    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+         then sc.country_name else c.country_name end as country_name,
+    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+         then sc.country_source else c.country_source end as country_source,
     c.meal_role,
     c.gated                    as is_gated,
     c.eligible_after_consensus as is_eligible_after_consensus,
@@ -107,9 +133,11 @@ select
     {%- endfor %}
     r.flavour_sources,
     {{ blank_to_null('r.version_note') }} as version_note,
-    c._loaded_at as loaded_at
+    c._loaded_at as loaded_at,
+    false as is_draft_approved
 from catalog as c
 left join relabel as r on r.dish_id = c.dish_id
+left join side_countries as sc on sc.dish_id = c.dish_id
 
 union all
 
@@ -124,10 +152,15 @@ select
     n.name_key,
     n.region,
     n.subregion,
-    k.iso2 as country_code,
-    k.display_name as country_name,
-    case when k.iso2 is null then null when n.place_from_concept then 'concept' else 'region' end
-        as country_source,
+    -- #264 (AC-11-56): the concept's catalog code wins; else the side file's row; else the loader's rule
+    case when n.place_from_concept or sc.dish_id is null then k.iso2 else sc.country_code end as country_code,
+    case when n.place_from_concept or sc.dish_id is null then k.display_name else sc.country_name end
+        as country_name,
+    case
+        when n.place_from_concept then 'concept'
+        when sc.dish_id is not null then sc.country_source
+        when k.iso2 is not null then 'region'
+    end as country_source,
     n.meal_role,
     false as is_gated,
     false as is_eligible_after_consensus,
@@ -137,7 +170,9 @@ select
     n.{{ d }}::float8 as {{ d }},
     {%- endfor %}
     '{{ new_dish_risk_note }}' as hidden_ingredient_risks,
-    '{"base": [], "body": [], "accent": []}'::jsonb as flavour_grammar,
+    -- AC-11-49: no catalog grammar until the spot check passes; AC-11-56: then the approved draft grammar
+    case when n.is_draft_approved then n.flavour_grammar::jsonb
+         else '{"base": [], "body": [], "accent": []}'::jsonb end as flavour_grammar,
     n.flavour_grammar as flavour_grammar_relabel,
     n.is_common_version,
     n.rubric_version,
@@ -149,7 +184,9 @@ select
     {%- endfor %}
     n.flavour_sources,
     {{ blank_to_null('n.version_note') }} as version_note,
-    n.loaded_at
+    n.loaded_at,
+    n.is_draft_approved
 from new_dishes as n
 -- the raw country list (what stg_countries reads), so this model adds no dependency on another staging model
 left join {{ source('raw', 'countries') }} as k on k.iso2 = n.place_code
+left join side_countries as sc on sc.dish_id = n.dish_id

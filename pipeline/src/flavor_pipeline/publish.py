@@ -127,6 +127,20 @@ def publish(url: str, gates_exit_code: int) -> dict[str, int]:
             pending = conn.execute("select count(*) from public.dishes where source = 'relabel_pending'").fetchone()[0]
             log.info("dishes published as relabel_pending (hidden from every user until their composition is "
                      "reviewed, AC-11-49): %s", f"{pending:,}")
+            # #264 (AC-11-56): dishes switched to catalog after a passed spot check of their draft composition, and
+            # per rule how many of them a user with only that rule can see (counts only, never dish rows)
+            switched = conn.execute("select count(*) from public.dishes where source = 'catalog' "
+                                    "and catalog_source = 'flavor_hunter_relabel'").fetchone()[0]
+            if switched:
+                visible = conn.execute(
+                    """select x.rule, count(*) filter (where x.status::text in
+                              ('compatible', 'omit_on_request', 'variant_only'))
+                         from public.dishes d join public.dish_dietary x on x.dish_id = d.dish_id
+                        where d.source = 'catalog' and d.catalog_source = 'flavor_hunter_relabel'
+                        group by x.rule order by x.rule""").fetchall()
+                log.info("dishes switched from relabel_pending to catalog (AC-11-56): %s; still relabel_pending: %s; "
+                         "visible to a user with only this rule: %s", f"{switched:,}", f"{pending:,}",
+                         ", ".join(f"{r} {n:,}" for r, n in visible))
     except (psycopg.Error, EngineConfigError) as e:
         raise PublishError(f"publish rolled back, the app tables keep their previous rows: {e}") from e
     return counts

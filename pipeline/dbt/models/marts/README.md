@@ -82,6 +82,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `special_equipment` | jsonb | yes | #281 (AC-11-52): JSON array of equipment needed at home, as delivered by the relabel row (a one-item `["none"]` stays as is); null without one |
 | `family` | text | yes | #284 (AC-12-23): `eat_format` + "·" (U+00B7) + `main_ingredient`, or `eat_format` alone when `main_ingredient` is `varies` (`mixed` keeps the suffix); null when `eat_format` is null (no relabel row). Ranking input only, not a dietary field |
 | `shown_common_version` | boolean | no | #284 (AC-11-53): derived on every build; true on the concept's delivered `is_common_version` row when it is a catalog row, else on the concept's catalog `<concept>/ref` row; false elsewhere and for a concept with no catalog row. The version Today and Swipe show without a `version_choice` (AC-12-24) and the `version_id` fill (AC-11-48); `is_common_version` stays as delivered |
+| `country_source` | text | yes | #264 (AC-11-56): how `country_code` was set: the catalog staging rule, `dish_origins`, `concept`, `region`, or the side file's `concept`, `version`, `curated`, `subregion`, `shared` (`shared`: no single country, code null); null when the dish has neither a code nor a side-file row |
 
 ## `dish_dietary`
 
