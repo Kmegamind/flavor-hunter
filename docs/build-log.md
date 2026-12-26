@@ -1806,7 +1806,43 @@ remaining gaps (My Taste lists, unpaged Not for me read) written down.
 **Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
 `docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.
 
-## 54 · 2026-12-26 · Dish-form icons, the wide Today tile and answer icons (#285, covers #233)
+## 54 · 2026-12-26 · Do Today's swaps follow the same rules as Today's picks? (#286)
+Area: product
+
+**Q: What was the situation?**
+After #266, Today ranked its picks with the taste model but the swap chips (Spicier, Milder and so on) still chose
+the other dish with the old fit.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A swap could offer a dish that the picks would never show, so one screen had two rankings and two sets of filters.
+The correctness review then found that on a Cook at home card a dish with no make time counted as within the time
+limit: in its probe, a Peckish Spicier swap chose a dish with no make time (score 0.9) over a 10-minute one (0.5).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Swaps now use the same filter step and score as Today (AC-12-12, AC-12-13, AC-12-15), keep families distinct and
+apply P_FLOOR (AC-12-16, AC-12-23), and never offer again the dish just swapped out (AC-02-21). On Cook at home a
+dish with no make time or over the limit is dropped, not ranked last, and the chip hides when nothing is left
+(AC-12-17, AC-02-06, AC-02-20). These are coordinator defaults of 2026-12-26. The onboarding replacements moved to
+#250, so this change has no migration.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Swap ranking | old fit | the taste-model score and filters used by Today |
+| Failing tests for the swap slot rules (test round 2) | 3 failed, 5,080 passed, 8 skipped | 0 failed |
+| Failing tests for the Cook time rule (test round 3) | 3 failed | 0 failed, after `da6da36` |
+| Web unit tests (without DB tests) | | 5,091 passed |
+| Migrations | | none |
+| Findings | | correctness 1 blocking (fixed in `da6da36`), 3 minor; safety 0 blocking, 1 minor (test added) |
+
+**Q: How would I describe it in one line?**
+Put Today's swaps behind the same ranking, safety filters and cook-time limit as its picks.
+
+**Evidence:** `apps/web/src/engine/today/swaps.ts`, `apps/web/src/server/swaps/swaps-taste.test.ts`,
+`apps/web/src/engine/today/swaps.test.ts`, `docs/decisions.md` rows for 2026-12-26 (#286), commits `648b58b` to
+`7801f01`.
+
+## 56 · 2026-12-26 · Dish-form icons, the wide Today tile and answer icons (#285, covers #233)
 Area: product
 
 **Q: What was the situation?**

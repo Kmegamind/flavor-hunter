@@ -390,3 +390,23 @@ describe("undo restores Today exactly (PRD rule 4, AC-12-08)", () => {
     expect(board(undone)).toEqual(board(baseline));
   });
 });
+
+// Issue #286: the swap chips on each pick come from the same filters as the picks (AC-02-20: a chip shows only if an
+// eligible, clearly different dish exists for it; AC-12-12: the learned ceiling drops a dish on Today).
+describe("swap chips use the taste-model filters (AC-02-20, AC-12-12; issue #286)", () => {
+  it("no Spicier or Milder chip when the only hotter dishes are above the learned heat ceiling", async () => {
+    // Ceiling = 0.8 - CEIL_MARGIN (0.05) = 0.75 (no anchor that hot): HOT (0.8) and HOTTER (0.9) are dropped, so the
+    // six base dishes (chili_heat 0.2) are the board and none of them has a dish at least 0.15 hotter or milder.
+    const hot = mains("H", 1, 6, { dims: { chili_heat: 0.8 } });
+    const hotter = mains("X", 1, 7, { dims: { chili_heat: 0.9 } });
+    const rest = mains("M", 6, 0);
+    const signals = [signalRow(hot[0]!.dish_id, "too_much", "card", { dimension: "chili_heat", created_at: LONG_AGO })];
+    const r = await today({ dishes: [...hot, ...hotter, ...rest], taste: { signals } });
+    expect(sorted(ids(r))).toEqual(sorted(idsOf(rest)));
+    for (const p of r.picks) {
+      const kinds = (p.swaps ?? []).map((c) => c.kind);
+      expect(kinds, p.dish.dishId).not.toContain("spicier");
+      expect(kinds, p.dish.dishId).not.toContain("milder");
+    }
+  });
+});
