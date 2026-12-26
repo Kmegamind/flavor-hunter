@@ -335,28 +335,46 @@ describe("starting a batch (AC-03-01, AC-03-02)", () => {
   });
 });
 
-describe("the first-visit tip (AC-03-21)", () => {
-  it("marks the first batch as a first visit until its first swipe, and never again after", async () => {
+// Issue #248: AC-03-21 (the one-time tip) is retired; AC-03-35 shows faint edge labels for the user's whole first batch
+// ever, then never again. The server says which batch that is with `firstBatch` (it replaces `firstVisit`).
+describe("the first batch ever: edge labels (AC-03-35; issue #248)", () => {
+  type Batch = Extract<Awaited<ReturnType<typeof getSwipeState>>, { kind: "batch" }>;
+  const firstBatchOf = (s: Awaited<ReturnType<typeof getSwipeState>>) =>
+    s.kind === "batch" ? (s as Batch & { firstBatch?: unknown }).firstBatch : `not a batch: ${s.kind}`;
+
+  it("marks the user's first batch as the first batch for the whole batch: before, between and after swipes, and on resume", async () => {
     const { deps } = setup();
     const first = await getSwipeState(deps);
     if (first.kind !== "batch") throw new Error("expected a batch");
-    expect(first.firstVisit).toBe(true);
-    // Resumed before any swipe: still the first visit.
-    const again = await getSwipeState(deps);
-    expect(again.kind === "batch" && again.firstVisit).toBe(true);
+    expect(firstBatchOf(first)).toBe(true);
+    expect(firstBatchOf(await getSwipeState(deps))).toBe(true);
 
-    const swiped = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "nope", input: "button" });
-    expect(swiped.kind === "batch" && swiped.firstVisit).toBe(false);
+    const s1 = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "crave", input: "button" });
+    expect(firstBatchOf(s1)).toBe(true);
+    const s2 = await recordSwipe(deps, { batchId: first.batchId, position: 2, action: "no_impression", input: "keyboard" });
+    expect(firstBatchOf(s2)).toBe(true);
+    // Resumed mid-batch (AC-03-05): still the first batch.
+    expect(firstBatchOf(await getSwipeState(deps))).toBe(true);
+    // An undo keeps it too.
+    expect(firstBatchOf(await undoLastSwipe(deps, { batchId: first.batchId }))).toBe(true);
   });
 
-  it("is not a first visit from the second batch on", async () => {
+  it("is not the first batch from the second batch on", async () => {
     const extra = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((i) => dish(i));
     const { deps } = setup({ dishes: fullCatalog(extra) });
-    await swipeAll(deps, ["nope"]);
+    await swipeAll(deps, ["would_order"]);
     const second = await getSwipeState(deps);
     if (second.kind !== "batch") throw new Error(`expected a second batch, got ${second.kind}`);
     expect(second.swiped).toBe(0);
-    expect(second.firstVisit).toBe(false);
+    expect(firstBatchOf(second)).toBe(false);
+    const s1 = await recordSwipe(deps, { batchId: second.batchId, position: 1, action: "crave", input: "button" });
+    expect(firstBatchOf(s1)).toBe(false);
+  });
+
+  it("no longer sends the retired tip flag `firstVisit` (AC-03-21 retired)", async () => {
+    const { deps } = setup();
+    const first = await getSwipeState(deps);
+    expect(first).not.toHaveProperty("firstVisit");
   });
 });
 

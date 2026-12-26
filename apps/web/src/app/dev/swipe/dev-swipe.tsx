@@ -12,11 +12,13 @@ import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swi
 /**
  * Made-up cards and an in-memory Swipe API for /dev/swipe (issue #73). Place names and flags stand in for places-table
  * rows (JP and NL as in the e2e places seed, and the made-up "Testland" with no flag). Every action the API receives
- * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. The detail sheet
+ * is listed under the deck ("1 wouldnt_order button"), so the e2e tests can compare buttons, keys and drags. The detail sheet
  * (issue #81) adds "detail 1" when it opens, and an in-memory Eat this API lists "meal DEV-1 swipe" and "undo meal". Each card's diet
  * input stands in for the eligibility result for a made-up user with No pork and No dairy (AC-07-14, AC-07-15).
  *
- * `?state=` picks a state for the e2e state tests (issue #74): `first-visit` (the one-time tip), `save-fails` (the
+ * `?state=` picks a state for the e2e state tests (issue #74): `first-batch` (the user's first batch ever, with the
+ * edge labels of AC-03-35, issue 248), `long-place` (the first batch with a long place name on the first card, for
+ * the no-truncation check of DESIGN principle 7), `save-fails` (the
  * first save fails, AC-03-23), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
  * Refreshed with the steady line; otherwise the last card brings Picks Refreshed with two change lines and the Heat
  * band moving, issue #82, which lists "refreshed {choice}"). It is read in the browser, so
@@ -92,6 +94,10 @@ const CARDS: readonly DishCardModel[] = [
   card({ name: "Test pie", description: "A dessert from Testland.", tileHue: 300 }),
 ];
 
+/** A long, made-up place name as long as the longest in the places table (DESIGN principle 7: never truncated inside
+ * a card). Not a real place: real names come only from the places table (AC-06-12). */
+const LONG_PLACE: DishCardModel["place"] = { name: "Federal Republic of Long Testland", flag: null };
+
 const RULES: DietDisplayInput["rules"] = ["pork_free", "dairy_free"];
 
 const item = (name: string, optional = false) => ({ name, optional });
@@ -121,7 +127,10 @@ export function DevSwipe() {
   const saveFails = scenario === "save-fails";
   const steadyRefresh = scenario === "steady-refresh";
   // The view the scenario starts from; the plain batch keeps one `initial` object from the server render on.
-  const view = scenario === "out-of-cards" || scenario === "rules-empty" || scenario === "first-visit" ? scenario : "batch";
+  const view =
+    scenario === "out-of-cards" || scenario === "rules-empty" || scenario === "first-batch" || scenario === "long-place"
+      ? scenario
+      : "batch";
   const [log, setLog] = useState<string[]>([]);
   const api = useMemo<SwipeApi>(() => {
     const actions: (string | null)[] = CARDS.map(() => null);
@@ -193,14 +202,15 @@ export function DevSwipe() {
   const initial = useMemo((): SwipeView => {
     if (view === "out-of-cards") return { kind: "out_of_cards" };
     if (view === "rules-empty") return { kind: "rules_empty" };
+    const cards = view === "long-place" ? [{ ...CARDS[0]!, place: LONG_PLACE }, ...CARDS.slice(1)] : CARDS;
     return {
       kind: "batch",
       batchId: "dev",
-      cards: CARDS.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i]!, whatGoesIn: GOES_IN[i]! })),
+      cards: cards.map((c, i) => ({ position: i + 1, dishId: `DEV-${i + 1}`, action: null, card: c, diet: DIETS[i]!, whatGoesIn: GOES_IN[i]! })),
       total: CARDS.length,
       swiped: 0,
       canUndo: false,
-      firstVisit: view === "first-visit",
+      firstBatch: view === "first-batch" || view === "long-place",
     };
   }, [view]);
 
