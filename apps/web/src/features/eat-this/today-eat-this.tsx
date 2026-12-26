@@ -4,31 +4,66 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { TodayPickView } from "../../server/today/picks";
-import { buttonClasses } from "../../ui";
+import { buttonClasses, PlaceMark } from "../../ui";
 import { recipeHref } from "../recipe/api";
 import { isSwappedPick } from "../swaps/today-swaps";
 
+import type { EatThisSource, TodayCardContext } from "./api";
 import { EatThisButton } from "./eat-this-button";
+import { useEatThis } from "./eat-this-state";
+
+/** The card's place as the places table gives it (AC-06-12), or the cuisine region with no flag (AC-06-11). */
+export interface StampedPlace {
+  readonly name: string;
+  readonly flag: string | null;
+}
 
 /**
  * The Today card's actions row (issue #70; AC-02-14, AC-02-23 to AC-02-25): Eat this (prominent, flexible width),
  * Recipe (bordered) and the ⋯ menu (DESIGN 5.7 item 8). Eat this is the real button; the Today screen provides the
  * Eat this state and the toasts. Recipe pushes the Recipe screen for the dish (issue 101, AC-02-29).
+ *
+ * Under the row, once the meal is saved and for the rest of the local day (also after a reload), the Stamped line
+ * (issue 226, AC-02-35, DESIGN 5.7 item 8). Undo of the meal removes it (AC-02-24).
  */
-export function TodayEatThis({ pick, menu }: { pick: TodayPickView; menu: ReactNode }) {
+export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu: ReactNode; place?: StampedPlace }) {
+  const dish = { dishId: pick.dish.dishId, name: pick.dish.name };
+  const source: EatThisSource = "today";
+  // `swapped`: the card shows a swapped-in dish (issue #84).
+  const today: TodayCardContext = {
+    segment: pick.segment,
+    slot: pick.slot,
+    isHomePick: pick.isHomePick,
+    tag: pick.tag,
+    swapped: isSwappedPick(pick),
+  };
+  const { done } = useEatThis(dish, source, today);
   return (
-    <div data-dish-id={pick.dish.dishId} className="flex items-center gap-2">
-      <EatThisButton
-        className="flex-1"
-        dish={{ dishId: pick.dish.dishId, name: pick.dish.name }}
-        source="today"
-        // `swapped`: the card shows a swapped-in dish (issue #84).
-        today={{ segment: pick.segment, slot: pick.slot, isHomePick: pick.isHomePick, tag: pick.tag, swapped: isSwappedPick(pick) }}
-      />
-      <Link href={recipeHref(pick.dish.dishId)} className={buttonClasses("bordered")}>
-        Recipe
-      </Link>
-      {menu}
+    <div data-dish-id={pick.dish.dishId} className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <EatThisButton className="flex-1" dish={dish} source={source} today={today} />
+        <Link href={recipeHref(pick.dish.dishId)} className={buttonClasses("bordered")}>
+          Recipe
+        </Link>
+        {menu}
+      </div>
+      {done && place && <StampedLine place={place} />}
     </div>
+  );
+}
+
+/**
+ * "{stamp mark} Stamped · {place mark} {place}" in footnote secondary (DESIGN 5.7 item 8): the stamp mark is a 16 px
+ * circle with a 2 px Mango ring, the place mark the table's flag or the map pin (both decorative), so a screen reader
+ * reads "Stamped · {place}". It appears with the card cross-fade (motion 5; instant under Reduce Motion).
+ */
+function StampedLine({ place }: { place: StampedPlace }) {
+  return (
+    <p className="flex items-center gap-1 text-footnote text-label-secondary transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
+      <span aria-hidden="true" className="size-4 shrink-0 rounded-capsule border-2 border-mango" />
+      {"Stamped \u00b7 "}
+      <PlaceMark flag={place.flag} />{" "}
+      <span>{place.name}</span>
+    </p>
   );
 }
