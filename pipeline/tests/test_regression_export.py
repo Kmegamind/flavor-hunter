@@ -286,7 +286,7 @@ def test_export_writes_every_published_version_row(catalog_db, tmp_path, recorde
         ids = [r[0] for r in c.execute("select dish_id from public.dishes order by dish_id").fetchall()]
     rows = _rows(doc)
     assert len(doc["rows"]) == len(rows), "two rows share a version_id"
-    # Compare as sets of ids in one order: Postgres's `order by` follows the database collation, Python's sorted() does not.
+    # Postgres's `order by` follows the database collation; Python's sorted() does not.
     assert sorted(rows) == sorted(ids)
     # the summary carries counts, never dish rows
     assert summary["n_rows"] == len(ids) and summary["n_benchmarks"] == 7
