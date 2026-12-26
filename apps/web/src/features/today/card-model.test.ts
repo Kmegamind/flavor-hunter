@@ -74,6 +74,13 @@ describe("Today card model", () => {
     expect(model.originBlurb).toBe("A blurb.");
   });
 
+  it("carries the dish's eat_format for the tile's dish-form icon, null until it is published (#285, AC-02-38)", () => {
+    expect(todayCardModel(pick({}, { eatFormat: "noodle_soup" }), PLACES).eatFormat).toBe("noodle_soup");
+    expect(todayCardModel(pick({}, { eatFormat: null }), PLACES).eatFormat).toBeNull();
+    // A view built elsewhere without the field (a Not for me replacement) still gives the tile a defined null.
+    expect(todayCardModel(pick(), PLACES).eatFormat ?? null).toBeNull();
+  });
+
   it("gives a stable tile hue per place", () => {
     const a = todayCardModel(pick(), PLACES).tileHue;
     expect(todayCardModel(pick({}, { dishId: "d2", name: "Katsudon" }), PLACES).tileHue).toBe(a);

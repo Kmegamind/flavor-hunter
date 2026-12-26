@@ -179,6 +179,40 @@ test.describe("How was it? answers", () => {
     expect(((await sheet.textContent()) ?? "").split(name).join("")).not.toMatch(/%|\bscore\b|\d/i);
   });
 
+  test("each answer shows its DESIGN 6.7 icon; the buttons stay at least 44 x 44 and never overlap (#285, DESIGN 6.7, 5)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    const boxes = [];
+    for (const answer of ["Crave", "Would order", "Wouldn't order"]) {
+      const button = sheet.getByRole("button", { name: answer, exact: true });
+      // One decorative icon inside the button (star, heart, hand.thumbsdown; the drawing is checked in Vitest).
+      await expect(button.locator('svg[aria-hidden="true"]'), `no icon on ${answer}`).toHaveCount(1);
+      await expect(button.locator("svg")).toBeVisible();
+      const box = await button.boundingBox();
+      expect(box, `${answer} has no box`).not.toBeNull();
+      expect(box!.width, `${answer} width`).toBeGreaterThanOrEqual(44);
+      expect(box!.height, `${answer} height`).toBeGreaterThanOrEqual(44);
+      // The icon sits inside its button's box.
+      const icon = (await button.locator("svg").boundingBox())!;
+      expect(icon.x).toBeGreaterThanOrEqual(box!.x);
+      expect(icon.y).toBeGreaterThanOrEqual(box!.y);
+      expect(icon.x + icon.width).toBeLessThanOrEqual(box!.x + box!.width);
+      expect(icon.y + icon.height).toBeLessThanOrEqual(box!.y + box!.height);
+      boxes.push({ answer, ...box! });
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        expect(apart, `${a.answer} overlaps ${b.answer}`).toBe(true);
+      }
+    }
+  });
+
   test("Crave: Added to Liked. with Undo; the row shows Crave; Liked with the star; Undo brings the button back (AC-04-16, AC-04-03, AC-04-09)", async ({
     page,
   }) => {
