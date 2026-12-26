@@ -96,3 +96,25 @@ test("meta lines: key-ingredient fallback, findability, and none when the field 
   await expect(page.getByTestId("eat-no-meta").locator('[data-part="origin"] svg')).toHaveCount(1);
   await expect(page.locator("main")).not.toContainText(/find a spot|open now|miles|\$/i);
 });
+
+test("dish-form icons on /dev/card: Fluent images from /dish-forms/, 55 % of the tile's shorter side, decorative (#285, DESIGN 4.6)", async ({
+  page,
+}) => {
+  await page.goto("/dev/card");
+  await expect(page.getByRole("heading", { name: "Dish card", level: 1 })).toBeVisible();
+  const images = page.locator('[data-part="tile"] img');
+  // The fixture page shows at least one dish with an eat_format (implementer: give a fixture an `eatFormat`).
+  expect(await images.count(), "no dish-form icon on /dev/card").toBeGreaterThan(0);
+  for (const img of await images.all()) {
+    const src = decodeURIComponent((await img.getAttribute("src")) ?? "");
+    expect(src).toMatch(/\/dish-forms\/[a-z_]+_flat\.svg/);
+    expect(await img.getAttribute("alt")).toBe("");
+    // The file loads (it is vendored and served), not a broken image.
+    expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    const tile = img.locator('xpath=ancestor::*[@data-part="tile"][1]');
+    const [t, i] = [(await tile.boundingBox())!, (await img.boundingBox())!];
+    const side = Math.min(t.width, t.height) * 0.55;
+    expect(Math.abs(i.width - side), `icon width ${i.width} vs 55 % of ${Math.min(t.width, t.height)}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(i.height - side), `icon height ${i.height} vs 55 % of ${Math.min(t.width, t.height)}`).toBeLessThanOrEqual(1);
+  }
+});

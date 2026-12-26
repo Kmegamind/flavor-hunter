@@ -6,7 +6,12 @@
  * shared picker's API (src/features/picker/api.ts) to `FeedbackAnswers` as `versionId` and `pickerApi`.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { Heart } from "@phosphor-icons/react/dist/ssr/Heart";
+import { Star } from "@phosphor-icons/react/dist/ssr/Star";
+import { ThumbsDown } from "@phosphor-icons/react/dist/ssr/ThumbsDown";
 
 import { ToastProvider } from "../../../ui";
 import type { PickerApi } from "../../picker/api";
@@ -566,5 +571,69 @@ describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-
       expect(onUndone).toHaveBeenCalledTimes(1);
       expect(screen.queryByText("Couldn't undo. Try again."), "the failure toast clears").toBeNull();
     });
+  });
+});
+
+/**
+ * The answer-button icons (issue #285; DESIGN 6.7; related #233 design review): "Crave" (star), "Would order" (heart),
+ * "Wouldn't order" (hand.thumbsdown, destructive text colour), from the UI kit's Icon (Phosphor, regular weight). The
+ * icon is decorative: each button keeps its text as its accessible name, and the icon sits inside the button, so the
+ * tap target stays the full-width Bordered button (`--spacing-button` high, at least `--spacing-touch`). Real layout
+ * (44 x 44, no overlap) is checked in e2e/feedback-answers.spec.ts.
+ */
+describe("answer-button icons (#285, DESIGN 6.7)", () => {
+  const ANSWER_ICONS: readonly [label: string, icon: typeof Star][] = [
+    ["Crave", Star],
+    ["Would order", Heart],
+    ["Wouldn't order", ThumbsDown],
+  ];
+
+  /** The `d` of every path an svg draws: the drawing, independent of how the markup is serialised. */
+  const drawing = (svg: Element) => [...svg.querySelectorAll("path")].map((p) => p.getAttribute("d"));
+  const referenceDrawing = (Phosphor: typeof Star) => {
+    const box = document.createElement("div");
+    box.innerHTML = renderToStaticMarkup(<Phosphor weight="regular" />);
+    return drawing(box.querySelector("svg")!);
+  };
+
+  it.each(ANSWER_ICONS)("%s draws its DESIGN 6.7 icon, decorative, and keeps its text as its name", (label, Phosphor) => {
+    setup();
+    const button = screen.getByRole("button", { name: label });
+    const svgs = button.querySelectorAll("svg");
+    expect(svgs, `no icon in "${label}"`).toHaveLength(1);
+    expect(drawing(svgs[0])).toEqual(referenceDrawing(Phosphor));
+    expect(svgs[0].getAttribute("aria-hidden")).toBe("true");
+    expect(svgs[0].getAttribute("fill")).toBe("currentColor");
+  });
+
+  it("the three icons are different, so the answers are told apart by shape as well as by word", () => {
+    setup();
+    const drawings = ANSWER_ICONS.map(([label]) => {
+      const svg = screen.getByRole("button", { name: label }).querySelector("svg");
+      expect(svg, `no icon in "${label}"`).not.toBeNull();
+      return JSON.stringify(drawing(svg!));
+    });
+    expect(new Set(drawings).size).toBe(3);
+  });
+
+  it("Wouldn't order's icon takes the destructive text colour of its button (currentColor)", () => {
+    setup();
+    const button = screen.getByRole("button", { name: "Wouldn't order" });
+    expect(button.className).toContain("text-destructive");
+    const svg = button.querySelector("svg");
+    expect(svg, "no icon in Wouldn't order").not.toBeNull();
+    expect(svg!.getAttribute("fill")).toBe("currentColor");
+    expect(svg!.getAttribute("class") ?? "").not.toMatch(/\btext-/);
+  });
+
+  it("the icons add no tap target: still exactly three full-width Bordered buttons, one per answer", () => {
+    setup();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Crave", "Would order", "Wouldn't order"]);
+    for (const b of buttons) {
+      expect(b.className).toContain("h-button");
+      expect(b.className).toContain("w-full");
+      expect(b.querySelectorAll("button, a, [role=button]")).toHaveLength(0);
+    }
   });
 });

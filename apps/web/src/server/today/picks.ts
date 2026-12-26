@@ -117,6 +117,11 @@ export interface TodayDishView {
    * Optional so views built elsewhere keep working; dishView always sets it.
    */
   readonly origin?: DishOrigin | null;
+  /**
+   * The catalog `eat_format` (AC-11-42, from the taste fields) for the tile's dish-form icon (AC-02-38, DESIGN 4.6);
+   * null for a dish without the taste fields. Optional so views built elsewhere keep working; dishView always sets it.
+   */
+  readonly eatFormat?: string | null;
 }
 
 export interface TodayPickView {
@@ -196,6 +201,7 @@ export function dishView(d: Dish): TodayDishView {
     eatOutUs: d.eatOutUs,
     hiddenIngredientRisks: d.hiddenIngredientRisks,
     origin: d.origin ?? null,
+    eatFormat: d.taste?.eatFormat ?? null,
   };
 }
 

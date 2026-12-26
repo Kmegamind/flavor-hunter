@@ -261,6 +261,94 @@ test.describe("Today screen", () => {
     expect(bodies[1]).toMatchObject({ hunger: "starving", isRefresh: true });
   });
 
+  // Issue #285 (takes over #233's icon half): the wide Today tile, AC-02-38, DESIGN 4.6 (tile sizes, step 1), 5.7 item 1.
+  test.describe("wide tile with the dish-form icon (#285, AC-02-38)", () => {
+    test.use({ deviceScaleFactor: 1 });
+    const FORMATS = ["noodle_soup", "skewer_handheld", null] as const;
+
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`${colorScheme}: full card width, tile-lg high, icon 55 % and centred, origin 12 below, region tint from tokens`, async ({
+        page,
+      }, testInfo) => {
+        await newUser(page);
+        await page.clock.setFixedTime(new Date(2026, 11, 18, 18, 30));
+        await page.emulateMedia({ colorScheme });
+        const picks = SIX("Wide").map((p, i) => ({ ...p, dish: { ...p.dish, eatFormat: FORMATS[i % 3] } }));
+        const { release } = await holdPicks(page, [answer(picks as ReturnType<typeof pick>[])]);
+        await page.goto("/today");
+        await page.getByRole("button", { name: "Show my picks" }).click();
+        await release();
+        await expect(cards(page)).toHaveCount(3);
+        await page.waitForTimeout(400); // let the cards finish fading in
+
+        const tokens = await page.evaluate(() => {
+          const root = getComputedStyle(document.documentElement);
+          const px = (name: string) => {
+            const probe = document.createElement("div");
+            probe.style.width = `var(${name})`;
+            document.body.append(probe);
+            const w = probe.getBoundingClientRect().width;
+            probe.remove();
+            return w;
+          };
+          return {
+            tileLg: px("--spacing-tile-lg"),
+            saturation: root.getPropertyValue("--tile-saturation").trim(),
+            lightness: root.getPropertyValue("--tile-lightness").trim(),
+          };
+        });
+        // DESIGN 4.6 token table: light 92 % / 95 %, dark 24 % / 17 %.
+        expect([tokens.saturation, tokens.lightness]).toEqual(colorScheme === "light" ? ["92%", "95%"] : ["24%", "17%"]);
+
+        for (const [i, file] of ["steaming_bowl_flat.svg", "oden_flat.svg", "fork_and_knife_with_plate_flat.svg"].entries()) {
+          const card = cards(page).nth(i);
+          const tile = card.locator('[data-part="tile"]');
+          const img = tile.locator("img");
+          await expect(tile).toHaveAttribute("aria-hidden", "true");
+          await expect(img, `no icon on card ${i + 1}`).toHaveCount(1);
+          expect(decodeURIComponent((await img.getAttribute("src")) ?? "")).toContain(`/dish-forms/${file}`);
+          expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), `${file} did not load`).toBe(true);
+
+          const [c, t, p, o] = await Promise.all([
+            card.boundingBox(),
+            tile.boundingBox(),
+            img.boundingBox(),
+            card.locator('[data-part="origin"]').boundingBox(),
+          ]);
+          // Full card width inside the card's 16 padding (DESIGN 5.7), --spacing-tile-lg high.
+          expect(Math.abs(t!.width - (c!.width - 32)), "tile width = card width - padding").toBeLessThanOrEqual(1);
+          expect(Math.abs(t!.height - tokens.tileLg), "tile height = --spacing-tile-lg").toBeLessThanOrEqual(1);
+          // Picture: 55 % of the tile's shorter side, centred, upright.
+          const side = Math.min(t!.width, t!.height) * 0.55;
+          expect(Math.abs(p!.width - side), `icon width ${p!.width} vs ${side}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(p!.height - side), `icon height ${p!.height} vs ${side}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(p!.x + p!.width / 2 - (t!.x + t!.width / 2)), "icon centred across").toBeLessThanOrEqual(1);
+          expect(Math.abs(p!.y + p!.height / 2 - (t!.y + t!.height / 2)), "icon centred down").toBeLessThanOrEqual(1);
+          // The origin line sits under the tile, 12 below (DESIGN 5.7 item 1).
+          expect(Math.abs(o!.y - (t!.y + t!.height) - 12), "origin line 12 below the tile").toBeLessThanOrEqual(1);
+
+          // The tile's colour is the softened region hue from the theme's tokens, never a fixed colour.
+          const [actual, expected] = await tile.evaluate((el) => {
+            const hue = getComputedStyle(el).getPropertyValue("--tile-hue").trim();
+            const probe = document.createElement("div");
+            probe.style.background = `hsl(${hue} var(--tile-saturation) var(--tile-lightness))`;
+            document.body.append(probe);
+            const want = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return [getComputedStyle(el).backgroundColor, want];
+          });
+          expect(actual).toBe(expected);
+        }
+
+        // Screen readers: the tile adds nothing; the first card reads its name and the origin line.
+        await expect(cards(page).first().getByRole("img")).toHaveCount(0);
+        await expect(cards(page).first().getByRole("heading")).toHaveText("Wide 1");
+        const shot = await page.screenshot({ path: testInfo.outputPath(`today-wide-tile-${colorScheme}.png`) });
+        await testInfo.attach(`today-wide-tile-${colorScheme}`, { body: shot, contentType: "image/png" });
+      });
+    }
+  });
+
   test.describe("light and dark", () => {
     // Reference screenshots are 390 x 844 at 1x (DESIGN 10); a fixed Friday evening for the day/time line.
     test.use({ deviceScaleFactor: 1 });

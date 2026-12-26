@@ -2,6 +2,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { decodedSrc, DESIGN_EAT_FORMAT_ICONS, DESIGN_PLATE_ICON, DISH_FORMS_URL } from "../../../tests/dish-forms/design-table";
+
 import { DishCard, type DishCardModel } from "./dish-card";
 
 afterEach(cleanup);
@@ -259,3 +261,65 @@ describe("dish card origin kinds (owner decision 2026-12-20, option B)", () => {
   });
 });
 
+
+/**
+ * The tile's picture (issue #285; AC-02-38; DESIGN 4.6 step 1 and fallback order). The model carries the dish's
+ * `eatFormat` (catalog `eat_format`, AC-11-42; null until it is published); the tile draws the mapped Fluent Flat icon
+ * from /dish-forms/, else (no eat_format yet) the food emoji, else the plate icon. The picture is decorative: the dish
+ * name says what it is (`aria-hidden`, empty alt), so the card's accessible name and reading order do not change.
+ */
+describe("tile picture: dish-form icon from eat_format (#285, AC-02-38, DESIGN 4.6)", () => {
+  const tile = () => screen.getByRole("article").querySelector('[data-part="tile"]') as HTMLElement;
+  const tileImages = () => [...tile().querySelectorAll("img")];
+  const PLATE = `${DISH_FORMS_URL}/${DESIGN_PLATE_ICON}`;
+
+  it.each(Object.entries(DESIGN_EAT_FORMAT_ICONS))("eat_format %s draws %s on the tile", (eatFormat, file) => {
+    render(<DishCard card={card({ eatFormat })} />);
+    const images = tileImages();
+    expect(images, `no <img> in the tile for ${eatFormat}`).toHaveLength(1);
+    expect(decodedSrc(images[0])).toContain(`${DISH_FORMS_URL}/${file}`);
+  });
+
+  it("the icon wins over the food emoji once eat_format is known", () => {
+    render(<DishCard card={card({ eatFormat: "skewer_handheld", emoji: "\u{1F362}" })} />);
+    expect(tileImages()).toHaveLength(1);
+    expect(decodedSrc(tileImages()[0])).toContain(`${DISH_FORMS_URL}/oden_flat.svg`);
+    expect(tile().textContent).not.toContain("\u{1F362}");
+  });
+
+  it("keeps the food emoji while eat_format is not published (null), with no icon image", () => {
+    render(<DishCard card={card({ eatFormat: null, emoji: "\u{1F35A}" })} />);
+    expect(tile().textContent).toContain("\u{1F35A}");
+    expect(tileImages()).toHaveLength(0);
+  });
+
+  it("falls back to the Fluent plate icon (not a line icon) with neither eat_format nor emoji", () => {
+    render(<DishCard card={card({ eatFormat: null, emoji: null })} />);
+    expect(tileImages()).toHaveLength(1);
+    expect(decodedSrc(tileImages()[0])).toContain(PLATE);
+    expect(tile().querySelector("svg")).toBeNull();
+  });
+
+  it("a value outside the 14 (e.g. a dessert) takes the plate icon and does not throw", () => {
+    for (const eatFormat of ["dessert", "bread_pastry", "__proto__"]) {
+      expect(() => render(<DishCard card={card({ eatFormat, emoji: null })} />), eatFormat).not.toThrow();
+      expect(tileImages(), eatFormat).toHaveLength(1);
+      expect(decodedSrc(tileImages()[0]), eatFormat).toContain(PLATE);
+      cleanup();
+    }
+  });
+
+  it("is decorative: empty alt, hidden from screen readers, and the card is still named by the dish", () => {
+    render(<DishCard card={card({ eatFormat: "noodle_soup" })} />);
+    const [img] = tileImages();
+    expect(img.getAttribute("alt")).toBe("");
+    expect(img.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(screen.getByRole("article", { name: "Oyakodon" })).toBeTruthy();
+  });
+
+  it("keeps the tile first and the parts unchanged", () => {
+    render(<DishCard card={card({ eatFormat: "rice_plate" })} />);
+    expect(partsOf(screen.getByRole("article"))[0]).toBe("tile");
+  });
+});

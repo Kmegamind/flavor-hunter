@@ -29,6 +29,8 @@ export function todayCardModel(pick: TodayPickView, places: readonly TodayPlace[
     nativeName: null,
     description: "",
     emoji: null,
+    // The tile's dish-form icon (AC-02-38); null (plate icon) when the pick does not carry it.
+    eatFormat: dish.eatFormat ?? null,
     tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
     place: place ? { name: place.displayName, flag: place.flag } : { name: dish.region, flag: null },
     tag: pick.tag,
