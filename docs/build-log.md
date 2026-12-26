@@ -1805,3 +1805,41 @@ remaining gaps (My Taste lists, unpaged Not for me read) written down.
 
 **Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
 `docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.
+
+## 54 · 2026-12-26 · Dish-form icons, the wide Today tile and answer icons (#285, covers #233)
+Area: product
+
+**Q: What was the situation?**
+The signed-off 14-row `eat_format` to icon table (DESIGN 4.6) was not built: tiles showed a food emoji or a line
+fork-and-knife, the Today card still used the small square tile, and the three How was it? buttons had no icons
+(DESIGN 6.7).
+
+**Q: What problems did it raise?**
+The icons are third-party files, so their origin and safety had to be checkable. A value outside the 14, including a
+key such as `__proto__`, must still draw a picture. One new end-to-end test failed because it measured the buttons
+while the sheet was still sliding up, so it reported an overlap that was not there.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Vendor the Microsoft Fluent Emoji "Flat" SVGs (MIT) pinned to a commit, with a licence and a sha256 per file, and no
+npm package (decision 2026-12-21). A non-null `eat_format` outside the 14 draws the plate. The wide tile is opt-in from
+the Today card only; other surfaces keep the small square. #233 was closed as a duplicate and built here. The test
+writer changed the test to measure the settled sheet and kept every assertion.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Dish-form icon files in the app | 0 | 14 (sha256 of all 14 matched upstream in review) |
+| Today card tile | 64 px square (`--spacing-tile-md`), origin beside it | full card width, 120 px high (`--spacing-tile-lg`), icon 66 px, origin under it |
+| Answer buttons with an icon | 0 of 3 | 3 of 3 |
+| Web unit tests (without DB tests) | | 5,144 passed, 8 skipped, 214 files (`25db970`) |
+| Design token check | | 0 problems (97 tokens, 60 contrast pairs, 380 files) |
+| "DESIGN 6.7 icon" end-to-end test | 3 of 3 runs failed (measured mid-animation) | 3 of 3 passed |
+| Review | | correctness PASS and design PASS in round 1; 0 blocking findings |
+
+**Q: How would I describe it in one line?**
+Added pinned, checksummed dish-form icons with a safe fallback and a full-width Today tile, passing correctness and
+design review in one round.
+
+**Evidence:** `apps/web/public/dish-forms/SOURCE.md`, `apps/web/src/features/dish-card/dish-form-icon.ts`,
+`docs/DESIGN.md` 4.6 and 6.7, `docs/decisions.md` rows for 2026-12-24 and 2026-12-26 (#285), commits `5d76be6` to
+`ffc1170`.
