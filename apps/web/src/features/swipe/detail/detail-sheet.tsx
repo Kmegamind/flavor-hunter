@@ -120,18 +120,23 @@ function DetailBody({ card, onAction }: { card: SwipeDeckCard; onAction: (action
       <WhatGoesInSection groups={card.whatGoesIn} />
       {/* The actions stay in reach at the sheet's bottom edge (over its padding) while the card scrolls behind them. */}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col items-center border-t-(length:--spacing-hairline) border-separator bg-surface px-4 pb-4">
-        {/* The four answers (AC-03-15): Crave first, as on the card's top corner, then the row (issue 248). */}
-        <button
-          type="button"
-          onClick={() => void onAction(ACTION_OF.up)}
-          className="mt-2 flex min-h-touch min-w-touch items-center justify-center"
-        >
-          <CraveCapsule />
-        </button>
+        {/*
+         * The four answers (AC-03-15; issue 248): the row, then Crave on one line with "I'm eating this now", so the
+         * footer stays short and more of the card shows at the first detent.
+         */}
         <SwipeButtons onChoose={(direction) => void onAction(ACTION_OF[direction])} />
-        <Button variant="plain" disabled={eating} done={done} onClick={() => void eatNow()}>
-          {eating ? "Eating this" : "I'm eating this now"}
-        </Button>
+        <div className="flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => void onAction(ACTION_OF.up)}
+            className="flex min-h-touch min-w-touch items-center justify-center"
+          >
+            <CraveCapsule />
+          </button>
+          <Button variant="plain" disabled={eating} done={done} onClick={() => void eatNow()}>
+            {eating ? "Eating this" : "I'm eating this now"}
+          </Button>
+        </div>
       </div>
     </div>
   );

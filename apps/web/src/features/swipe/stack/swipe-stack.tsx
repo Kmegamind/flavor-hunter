@@ -54,6 +54,9 @@ const DRAG_LABEL_LOOK: Readonly<Record<SwipeDirection, string>> = {
   down: "top-4 left-1/2 -translate-x-1/2 text-label-secondary",
 };
 
+/** Below 700 px viewport height (43.75rem) the card's description shows 2 lines, not 3 (DESIGN 5.8). */
+const SHORT_VIEWPORT = "[@media(max-height:43.75rem)]:[&_[data-part=description]]:line-clamp-2";
+
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
 
 function subscribeReduce(onChange: () => void) {
@@ -344,9 +347,9 @@ export function SwipeStack({
             aria-hidden="true"
             inert
             data-part="peek"
-            className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden [&_[data-part=origin]]:pe-20"
+            className={`pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden ${SHORT_VIEWPORT}`}
           >
-            <DishCard card={next.card} slots={swipeCardSlots(next)} />
+            <DishCard card={next.card} slots={swipeCardSlots(next)} centredTile />
             {/* Drawn but not focusable until this card is on top (DESIGN 5.8 Next card peek). */}
             <span className="absolute top-2 right-2">
               <CraveCapsule />
@@ -366,9 +369,9 @@ export function SwipeStack({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           style={style}
-          className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden [&_[data-part=origin]]:pe-20"
+          className={`absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden ${SHORT_VIEWPORT}`}
         >
-          <DishCard card={top.card} slots={swipeCardSlots(top)} />
+          <DishCard card={top.card} slots={swipeCardSlots(top)} centredTile />
           {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
           <button
             type="button"
