@@ -417,4 +417,61 @@ describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-
     expect(pickerApi.undoVersion).not.toHaveBeenCalled();
     expect(pickerApi.pickVersion).toHaveBeenCalledTimes(1);
   });
+
+  // Round 3 (coordinator default 2026-12-26; AC-04-17, S3): Wouldn't order is allowed on the re-ask and is recorded on
+  // the chosen version; its reason chips are those of AC-04-07 except "Not the version I know" (no picker loop).
+  describe("Wouldn't order on the re-ask (AC-04-17, S3)", () => {
+    const reasonsGroup = () => screen.getByRole("group", { name: "What didn't work?" });
+    const reask = async () => {
+      const ctx = await pickChicken();
+      await act(async () => fireEvent.click(answerControl("Wouldn't order")));
+      return ctx;
+    };
+
+    it("selecting Wouldn't order stores nothing yet, enables Done and shows the reason chips without Not the version I know", async () => {
+      const { api } = await reask();
+      expect(api.answer).not.toHaveBeenCalled();
+      expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done after Wouldn't order").toBe(false);
+      const labels = within(reasonsGroup()).getAllByRole("button").map((b) => b.textContent?.trim());
+      expect(labels).toEqual(ALL_CHIPS.map(([l]) => l).filter((l) => l !== VERSION_CHIP));
+      expect(within(reasonsGroup()).queryByRole("button", { name: VERSION_CHIP })).toBeNull();
+      for (const label of labels) {
+        expect(within(reasonsGroup()).getByRole("button", { name: label! }).getAttribute("aria-pressed"), label).toBe("false");
+      }
+    });
+
+    it("Done with no chip records wouldnt_order on the chosen version; the version choice stays", async () => {
+      const { api, pickerApi, onAnswered } = await reask();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", [], "pho/chicken");
+      expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ answer: "wouldnt_order", feedbackId: "fb-1" }));
+      expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+      expect(pickerApi.pickVersion).toHaveBeenCalledTimes(1);
+    });
+
+    it("Done records the chosen chips in screen order on the chosen version, with the Got it. toast (AC-04-08)", async () => {
+      const { api } = await reask();
+      for (const label of ["Don't show again", "Too spicy"]) {
+        await act(async () => fireEvent.click(within(reasonsGroup()).getByRole("button", { name: label })));
+      }
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", ["too_spicy", "dont_show"], "pho/chicken");
+      expect(toast().textContent).toContain("Got it. We'll show fewer dishes like this.");
+    });
+
+    it("no Done on the re-ask ever sends other_version", async () => {
+      const { api } = await reask();
+      for (const label of CHIPS.map(([l]) => l)) {
+        await act(async () => fireEvent.click(within(reasonsGroup()).getByRole("button", { name: label })));
+      }
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      const [, answer, reasons, versionId] = api.answer.mock.calls[0] as unknown as [string, string, string[], string];
+      expect(answer).toBe("wouldnt_order");
+      expect(reasons).not.toContain("other_version");
+      expect(versionId).toBe("pho/chicken");
+    });
+  });
 });

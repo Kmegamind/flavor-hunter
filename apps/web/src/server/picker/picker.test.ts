@@ -228,6 +228,61 @@ describe("[safety] a picked ingredient, once a skip term, excludes the dish and 
   });
 });
 
+// S4 (coordinator default 2026-12-26, AC-12-32): an ingredient whose `ingredient_norm` holds terms of two lexicon
+// skip-synonym groups ("lamb liver": `lamb` and `offal`) writes each group's canonical term. Interface expected (test
+// writer's proposal, round 3; a rename goes through a TCR): every option carries `terms`, all the terms confirming
+// that row writes to `user_skip_terms` (one term for an ingredient in one group or none; `term` stays the first).
+describe("[S4, safety] an ingredient in two skip-synonym groups writes both group terms (AC-12-32, AC-07-12, AC-07-26)", () => {
+  const liverDish = dishWith("kebab/common", { body: [{ ingredient: "Lamb liver" }, { ingredient: "onion" }] }, { country: "TR", main: "lamb_goat" });
+  // A dish for each group alone, under a synonym: only the lamb group, only the offal group.
+  const mutton = dishWith("stew/common", { body: [{ ingredient: "mutton" }, { ingredient: "potato" }] }, { country: "GB", format: "rice_plate", main: "lamb_goat" });
+  const tripe = dishWith("soup/common", { body: [{ ingredient: "beef tripe" }, { ingredient: "garlic" }] }, { country: "MX", main: "beef" });
+  // The fixture mains carry their main ingredient as an ingredient; "lamb_goat" would rightly match lamb, so leave it out.
+  const without = mains("M", 6, 0).filter((d) => d.main_ingredient !== "lamb_goat");
+  const dishes = [liverDish, mutton, tripe, ...without];
+
+  const liverOption = () => {
+    const option = ingredientOptions(ingredientRows(liverDish)).find((o) => o.ingredient === "Lamb liver");
+    expect(option, "the picker offers the dish's lamb liver").toBeTruthy();
+    return option!;
+  };
+
+  it("the lexicon really puts lamb liver in two groups (the premise of this test)", () => {
+    expect(skipGroup("lamb")).toContain("mutton");
+    expect(skipGroup("offal")).toContain("liver");
+    expect(skipGroup("offal")).toContain("tripe");
+    expect(matchesSkip("mutton", "offal")).toBe(false);
+    expect(matchesSkip("beef tripe", "lamb")).toBe(false);
+  });
+
+  it("the lamb liver option stores both group terms, lamb and offal; a one-group ingredient stores one term", () => {
+    const option = liverOption();
+    expect([...option.terms].sort()).toEqual(["lamb", "offal"]);
+    expect(option.terms).toContain(option.term);
+    const onion = ingredientOptions(ingredientRows(liverDish)).find((o) => o.ingredient === "onion")!;
+    expect(onion.terms).toEqual(["onion"]);
+  });
+
+  it("every option's terms are stored the way user_skip_terms requires", () => {
+    for (const o of ingredientOptions(ingredientRows(liverDish))) {
+      expect(o.terms.length, o.ingredient).toBeGreaterThanOrEqual(1);
+      for (const t of o.terms) expect(t, o.ingredient).toBe(t.trim().toLowerCase().replace(/\s+/g, " "));
+    }
+  });
+
+  it.each(["today", "swap", "swipe", "eat_this", "home_fallback"] as const)(
+    "%s: with the stored terms, the lamb liver dish, a mutton dish (lamb group) and a tripe dish (offal group) are all gone",
+    async (surface) => {
+      const before = idsOf(await eligibleFor(dishes, makeRules(), surface));
+      expect(before).toEqual(expect.arrayContaining([liverDish.dish_id, mutton.dish_id, tripe.dish_id]));
+
+      const after = idsOf(await eligibleFor(dishes, { ...makeRules(), skipTerms: [...liverOption().terms] }, surface));
+      for (const gone of [liverDish, mutton, tripe]) expect(after, gone.dish_id).not.toContain(gone.dish_id);
+      for (const kept of without) expect(after).toContain(kept.dish_id);
+    },
+  );
+});
+
 // ---------------------------------------------------------------------------------------------- version picker
 
 describe("[safety] the version picker lists only other versions that pass the user's rules (AC-12-30, AC-12-05, AC-11-49)", () => {

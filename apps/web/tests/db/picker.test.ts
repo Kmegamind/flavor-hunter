@@ -43,6 +43,7 @@ import {
 } from "../../src/server/picker/picker";
 import { supabasePickerDeps } from "../../src/server/picker/supabase-deps";
 import { getSkipTerms, saveRules, saveSkipTerms } from "../../src/server/repos/onboarding";
+import { summarizeRules } from "../../src/features/my-rules/summary";
 import { supabaseTasteRows } from "../../src/server/taste/taste-input";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
@@ -89,6 +90,11 @@ const PLAIN = `${PREFIX}PLAIN/ref`;
 // Q3 (coordinator default 2026-12-26): a modified phrase ("fresh cilantro") and the lexicon synonym "coriander leaves".
 const BANHMI = `${PREFIX}BANHMI/ref`;
 const ALOO = `${PREFIX}ALOO/ref`;
+// S4 (coordinator default 2026-12-26, AC-12-32): "lamb liver" holds terms of two lexicon groups (lamb, offal); one dish
+// for each group alone, under a synonym.
+const LIVER = `${PREFIX}LIVER/ref`;
+const MUTTON = `${PREFIX}MUTTON/ref`;
+const TRIPE = `${PREFIX}TRIPE/ref`;
 const CREPE = `${PREFIX}CREPE`;
 const C_COMMON = `${CREPE}/common`;
 const C_SAVOURY = `${CREPE}/savoury`;
@@ -105,6 +111,9 @@ const DISHES: readonly SeedDish[] = [
   { id: PLAIN, concept: PLAIN, body: [{ ingredient: "rice" }] },
   { id: BANHMI, concept: BANHMI, body: [{ ingredient: "fresh cilantro" }, { ingredient: "Thai basil" }] },
   { id: ALOO, concept: ALOO, body: [{ ingredient: "coriander leaves" }, { ingredient: "potato" }] },
+  { id: LIVER, concept: LIVER, body: [{ ingredient: "lamb liver" }, { ingredient: "onion" }] },
+  { id: MUTTON, concept: MUTTON, body: [{ ingredient: "mutton" }, { ingredient: "potato" }] },
+  { id: TRIPE, concept: TRIPE, body: [{ ingredient: "beef tripe" }, { ingredient: "garlic" }] },
   { id: C_COMMON, concept: CREPE, common: true, body: [{ ingredient: "wheat flour" }] },
   { id: C_SAVOURY, concept: CREPE, body: [{ ingredient: "buckwheat flour" }] },
   { id: C_SWEET, concept: CREPE, body: [{ ingredient: "sugar" }] },
@@ -305,6 +314,44 @@ describe("the shared picker on the local stack (#282)", () => {
       expect(ids).toContain(ALOO);
     });
 
+    // S4 (coordinator default 2026-12-26, AC-12-32): confirming a row in two lexicon groups writes each group's term,
+    // Food rules shows both, and a dish with either term leaves every surface. Options carry `terms` (round 3 proposal).
+    it("[S4, safety] lamb liver writes both group terms lamb and offal; Food rules shows both; a dish with either term leaves every surface (AC-12-32, AC-07-12, AC-05-29)", async () => {
+      const listed = await listIngredients(pickerA(), A, LIVER);
+      if (!listed.ok) throw new Error("ingredients not listed");
+      const liver = listed.result.options.find((o) => o.ingredient === "lamb liver");
+      expect(liver, "the picker offers lamb liver").toBeTruthy();
+      expect([...liver!.terms].sort()).toEqual(["lamb", "offal"]);
+      for (const surface of ["today", "swipe"] as const) {
+        expect(await eligibleIds(surface), `${surface} before`).toEqual(expect.arrayContaining([LIVER, MUTTON, TRIPE, PLAIN]));
+      }
+
+      expect((await pickIngredient(pickerA(), A, { versionId: LIVER, term: liver!.term })).ok).toBe(true);
+      expect(await skipRows()).toEqual(["lamb", "offal"]);
+      const shown = await getSkipTerms(clientA, A); // Food rules and My rules read this list (AC-05-29)
+      expect([...shown].sort()).toEqual(["lamb", "offal"]);
+      const summary = summarizeRules({ rules: ["pork_free"], skipTerms: shown, heat: "medium", numbing: "a_little" });
+      expect(summary).toContain("Skip lamb");
+      expect(summary).toContain("Skip offal");
+
+      for (const surface of ["today", "swipe", "swap", "eat_this", "home_fallback"] as const) {
+        const ids = await eligibleIds(surface);
+        for (const gone of [LIVER, MUTTON, TRIPE]) expect(ids, `${surface}: ${gone}`).not.toContain(gone);
+        expect(ids, `${surface}: ${PLAIN}`).toContain(PLAIN);
+      }
+    });
+
+    it("[S4, safety] the server writes both group terms even when the request carries the raw phrase or the other group's term", async () => {
+      for (const term of ["lamb liver", "offal"]) {
+        await db.query(`delete from public.user_skip_terms where user_id = $1`, [A]);
+        const outcome = await pickIngredient(pickerA(), A, { versionId: LIVER, term });
+        expect(outcome.ok, term).toBe(true);
+        expect(await skipRows(), term).toEqual(["lamb", "offal"]);
+        const ids = await eligibleIds("today");
+        for (const gone of [LIVER, MUTTON, TRIPE]) expect(ids, `${term}: ${gone}`).not.toContain(gone);
+      }
+    });
+
     it("picking keeps the skip terms the user set before in My rules", async () => {
       await saveSkipTerms(clientA, A, ["peanut"]);
       const outcome = await pickIngredient(pickerA(), A, { versionId: PHO, term: "rice noodles" });
@@ -460,6 +507,48 @@ describe("the shared picker on the local stack (#282)", () => {
         // No other_version answer is stored: the first Wouldn't order never reached the server.
         expect(rows.some((r) => (r.reasons as string[]).includes("other_version"))).toBe(false);
         expect((await choiceRows()).map((r) => [r.version_id, r.undone_at])).toEqual([[C_SAVOURY, null]]);
+      });
+
+      // Round 3 (coordinator default 2026-12-26; AC-04-17, S3): Wouldn't order is allowed on the re-ask and is recorded
+      // on the chosen version, with its chips (no "Not the version I know").
+      it("Done records a re-asked Wouldn't order with its chips on the chosen version; the choice stays live (AC-04-17, AC-11-54)", async () => {
+        const meal = await mealOn(C_COMMON);
+        const picked = await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SAVOURY });
+        expect(picked.ok).toBe(true);
+
+        const input: ReAsk = { mealLogId: meal, answer: "wouldnt_order", reasons: ["too_spicy", "dont_show"], versionId: C_SAVOURY };
+        const outcome = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, input);
+        expect(outcome.ok).toBe(true);
+
+        const rows = await feedbackRows(meal);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ answer: "wouldnt_order", version_id: C_SAVOURY, undone_at: null });
+        expect([...(rows[0].reasons as string[])].sort()).toEqual(["dont_show", "too_spicy"]);
+        expect(rows[0].reasons as string[]).not.toContain("other_version");
+        const signals = (
+          await db.query(`select version_id, kind from public.user_signals where id = any($1::uuid[])`, [rows[0].signal_ids])
+        ).rows;
+        expect(signals.length).toBeGreaterThan(0);
+        for (const s of signals) expect(s.version_id, `signal ${s.kind}`).toBe(C_SAVOURY);
+        const lists = (
+          await db.query(`select list, version_id from public.user_dish_lists where user_id = $1 and removed_at is null`, [A])
+        ).rows;
+        expect(lists).toEqual([{ list: "not_for_me", version_id: C_SAVOURY }]);
+        expect(await mealState(meal)).toBe("answered");
+        expect((await choiceRows()).map((r) => [r.version_id, r.undone_at])).toEqual([[C_SAVOURY, null]]);
+      });
+
+      it("Done records a re-asked Wouldn't order with no chip on the chosen version and moves no list (AC-04-17)", async () => {
+        const meal = await mealOn(C_COMMON);
+        expect((await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SWEET })).ok).toBe(true);
+        const input: ReAsk = { mealLogId: meal, answer: "wouldnt_order", reasons: [], versionId: C_SWEET };
+        expect((await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, input)).ok).toBe(true);
+        const rows = await feedbackRows(meal);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ answer: "wouldnt_order", reasons: [], version_id: C_SWEET, undone_at: null });
+        const lists = (await db.query(`select count(*)::int as n from public.user_dish_lists where user_id = $1`, [A])).rows[0].n;
+        expect(lists).toBe(0);
+        expect((await choiceRows()).map((r) => [r.version_id, r.undone_at])).toEqual([[C_SWEET, null]]);
       });
 
       it("a re-ask version of another concept is refused and nothing is stored", async () => {
