@@ -50,7 +50,9 @@ test("I'm eating this now fills the progress segment, stamps and offers Undo (AC
 
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.locator('[data-segment="done"]')).toHaveCount(1);
-  await expect(page.getByText("1 of 4 · Your picks refresh at 4")).toBeVisible();
+  // AC-03-12 (revised 2026-12-23; #266 round 8): value "{n} of {N}", no visible caption.
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1 of 4");
+  await expect(page.getByText(/Your picks refresh at/)).toHaveCount(0);
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   // The card's action is `eat` from the sheet, then the shared Eat this flow logs the meal with source swipe.
   await expect(log(page)).toHaveText(["detail 1", "1 eat sheet", "meal DEV-1 swipe"]);

@@ -86,7 +86,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 - Reads: profile state and tags (12), `taste_profile_snapshots` (previous tag set for change lines), list tables, `stamps`, `profiles`, `user_rules`, `user_heat`, `user_skip_terms`.
 - The engine exposes tags with example dish ids only; the UI never receives raw model parameters or layer-1 values.
 - Writes: list moves and removals (answer changes, `user_signals.undone_at`), hidden tags, rules (07), display name.
-- Old rows from before the shared answer scale (Loved it feedback, Want to try, old Today "Not for me" and "Save") fill Liked (★), Want to eat and Not for me at read time through the legacy table in 11 (AC-11-48, added 2026-12-24, owner decision); no list row is written for them.
+- Old rows from before the shared answer scale (Loved it feedback, Want to try, old Today "Not for me" and "Save", old Swipe "Nope") fill Liked (★), Want to eat and Not for me at read time through the legacy table in 11 (AC-11-48, added 2026-12-24, owner decision; old Swipe "Nope" added 2026-12-25, owner decision); no list row is written for them.
 
 ## Analytics events
 

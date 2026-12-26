@@ -139,6 +139,30 @@ export interface Dish {
   readonly eatOutUs: 1 | 2 | 3 | 4 | 5 | null;
   /** Origin labels; absent until the catalog has the origin columns (see src/server/catalog/snapshot.ts). */
   readonly origin?: DishOrigin;
+  /**
+   * The taste-model fields (12; layer 3 from issue 258, popularity from issue 259, `meal_eligible` from issue 281). Absent when the
+   * row lacks any field the model needs: such a dish is hidden on Swipe and Today (issue 266, owner answer 3).
+   */
+  readonly taste?: DishTaste;
+}
+
+/** The catalog fields the taste model (12) reads besides the 17 dims and the flavour grammar. */
+export interface DishTaste {
+  readonly mealEligible: boolean;
+  readonly isCommonVersion: boolean;
+  readonly pattern: string;
+  readonly carrier: string;
+  readonly crispElement: string;
+  readonly mainIngredient: string;
+  readonly mainSeasoned: string;
+  readonly eatFormat: string;
+  /** Layer-3 numbing column, 0 / 1 / 2. */
+  readonly numbing: number;
+  /** Flavour-source strength (0-1) by source family. */
+  readonly flavourSources: Readonly<Record<string, number>>;
+  readonly popGlobal: number;
+  readonly popHomeCn: number | null;
+  readonly chinaTier: "everyday" | "well_known" | "regional" | "rare" | null;
 }
 
 export const HEAT_LEVELS = ["not_spicy", "mild", "medium", "hot", "extra_hot"] as const;

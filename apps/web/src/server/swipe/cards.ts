@@ -9,7 +9,22 @@ import type { EligibleDishes } from "../eligibility/service";
 import { FLAVOUR_WORDS, flavourWords } from "../favourites/flavour-words";
 import { placeName, type PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
-import type { SwipeCard, SwipeState } from "./swipe";
+import type { SwipeAnswerKind, SwipeCard, SwipeState } from "./swipe";
+
+/**
+ * A stored answer as the current card UI shows it. The UI still has the old buttons until issue 248; a shared-scale answer
+ * shows as the button that maps onto it (owner answer 4, issue 266; the inverse of storedKindOf in ./swipe.ts).
+ */
+const BUTTON_OF_ANSWER: Readonly<Record<SwipeAnswerKind, SwipeDeckCard["action"]>> = {
+  nope: "nope",
+  curious: "curious",
+  want: "want",
+  eat: "eat",
+  wouldnt_order: "nope",
+  no_impression: "curious",
+  would_order: "want",
+  crave: "eat",
+};
 
 /**
  * The Swipe deck's card models (issue #73; docs/features/03-swipe.md AC-03-06; DESIGN 5.8): for each batch card, in
@@ -115,7 +130,7 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
       {
         position: c.position,
         dishId: c.dishId,
-        action: c.action,
+        action: c.action === null ? null : BUTTON_OF_ANSWER[c.action],
         card: {
           name: dish.variantLabel ? `${dish.canonicalName} (${dish.variantLabel})` : dish.canonicalName,
           nativeName: null,

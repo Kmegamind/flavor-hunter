@@ -1,8 +1,9 @@
 import "server-only";
 
-import { SWIPE_ACTION_KINDS, type SwipeActionKind } from "../../engine/swipe/apply";
+import { SWIPE_ACTION_KINDS } from "../../engine/swipe/apply";
 import { BATCH_SIZE } from "../../engine/swipe/batch";
 import { PICKS_REFRESHED_CHOICES, type PicksRefreshedChoice } from "../../features/swipe/refreshed/model";
+import { SHARED_ANSWERS } from "../taste/taste-input";
 import {
   getSwipeState,
   recordDetailOpened,
@@ -11,6 +12,7 @@ import {
   SWIPE_INPUTS,
   SwipeError,
   undoLastSwipe,
+  type SwipeAnswerKind,
   type SwipeDeps,
   type SwipeInput,
   type SwipeState,
@@ -71,12 +73,14 @@ export async function swipeActionResponse(request: Request, deps: SwipeDeps): Pr
   if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
     return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);
   }
-  if (!(SWIPE_ACTION_KINDS as readonly unknown[]).includes(action)) {
-    return badRequest(`action must be one of ${SWIPE_ACTION_KINDS.join(", ")}`);
+  // The shared scale (AC-03-31) and, until issue 248 ships the new card, the old buttons (mapped onto it, owner answer 4).
+  const actions: readonly string[] = [...SHARED_ANSWERS, ...SWIPE_ACTION_KINDS];
+  if (typeof action !== "string" || !actions.includes(action)) {
+    return badRequest(`action must be one of ${actions.join(", ")}`);
   }
   if (!(SWIPE_INPUTS as readonly unknown[]).includes(input)) return badRequest(`input must be one of ${SWIPE_INPUTS.join(", ")}`);
   return respond(() =>
-    recordSwipe(deps, { batchId, position, action: action as SwipeActionKind, input: input as SwipeInput }),
+    recordSwipe(deps, { batchId, position, action: action as SwipeAnswerKind, input: input as SwipeInput }),
   );
 }
 

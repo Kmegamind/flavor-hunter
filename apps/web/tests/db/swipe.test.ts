@@ -20,21 +20,27 @@ import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-d
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
 import { getSwipeState, recordSwipe, undoLastSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
+import { supabaseTasteRows } from "../../src/server/taste/taste-input";
+import { withTaste } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
 const B = TEST_USERS.B.id;
 const TABLES = ["swipe_batches", "user_signals", "taste_profile_snapshots", "app_events"];
 
-const ROLES: MealRole[] = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert"];
+// Issue #266: the card stack shows meal-eligible mains with the taste-model fields (AC-12-11; a dish without them is
+// hidden, owner answer 3), 10 cards for a user with no answer yet (AC-03-30). 12 such mains and three non-mains.
+const ROLES: MealRole[] = [...Array<MealRole>(12).fill("main"), "snack", "side", "dessert"];
 // Made-up two-letter codes, one per dish, so the spacing rule never drops a card.
-const DISHES: Dish[] = ([...ROLES, "main", "main"] as MealRole[]).map((mealRole, i) =>
-  makeDish({
-    dishId: `FHTEST-SWIPE-${i}/ref`,
-    conceptId: `FHTEST-SWIPE-${i}`,
-    countryCode: `X${String.fromCharCode(65 + i)}`,
-    mealRole,
-  }),
+const DISHES: Dish[] = ROLES.map((mealRole, i) =>
+  withTaste(
+    makeDish({
+      dishId: `FHTEST-SWIPE-${i}/ref`,
+      conceptId: `FHTEST-SWIPE-${i}`,
+      countryCode: `X${String.fromCharCode(65 + i)}`,
+      mealRole,
+    }),
+  ),
 );
 const CATALOG: CatalogSnapshot = {
   engineVersion: "fh-swipe-test-v1",
@@ -52,6 +58,7 @@ function depsFor(client: SupabaseClient): SwipeDeps {
     catalog,
     store: (userId) => supabaseSwipeStore(client, userId),
     profileStore: (userId) => supabaseProfileStore(client, userId),
+    tasteRows: supabaseTasteRows(client),
     warn: () => {},
   };
 }
@@ -78,7 +85,8 @@ describe("swipe batch service", () => {
 
     async function swipeAllButLast(batchId: string, total: number) {
       for (let p = 1; p < total; p += 1) {
-        await recordSwipe(depsFor(asA), { batchId, position: p, action: p % 2 ? "want" : "nope", input: "button" });
+        // Issue #266: answers on the shared scale (AC-11-48); the old buttons have their own tests in swipe.test.ts.
+        await recordSwipe(depsFor(asA), { batchId, position: p, action: p % 2 ? "crave" : "wouldnt_order", input: "button" });
       }
     }
 
@@ -95,8 +103,8 @@ describe("swipe batch service", () => {
     it("resumes the batch at the same card with earlier swipes kept (AC-03-05, AC-03-11)", async () => {
       const first = await startedBatch();
       expect(first.total).toBe(10);
-      await recordSwipe(depsFor(asA), { batchId: first.batchId, position: 1, action: "want", input: "gesture" });
-      await recordSwipe(depsFor(asA), { batchId: first.batchId, position: 2, action: "curious", input: "button" });
+      await recordSwipe(depsFor(asA), { batchId: first.batchId, position: 1, action: "crave", input: "gesture" });
+      await recordSwipe(depsFor(asA), { batchId: first.batchId, position: 2, action: "no_impression", input: "button" });
 
       // A new request (the user came back): same batch, same order, two cards done.
       const resumed = await getSwipeState(depsFor(await signedInClient("A")));
@@ -117,7 +125,7 @@ describe("swipe batch service", () => {
 
     it("undoes the last swipe of the batch in progress, keeping the row (AC-03-13)", async () => {
       const batch = await startedBatch();
-      await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 1, action: "nope", input: "button" });
+      await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 1, action: "wouldnt_order", input: "button" });
       const after = await undoLastSwipe(depsFor(asA), { batchId: batch.batchId });
       expect(after.kind === "batch" && after.swiped).toBe(0);
       const { rows } = await db.query<{ undone: boolean }>(
@@ -130,17 +138,24 @@ describe("swipe batch service", () => {
     it("applies at the last card in one update, and undo cannot reach into it afterwards (AC-03-14, AC-03-17)", async () => {
       const batch = await startedBatch();
       await swipeAllButLast(batch.batchId, batch.total);
-      const done = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "curious", input: "keyboard" });
+      const done = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "no_impression", input: "keyboard" });
       expect(done.kind).toBe("applied");
       if (done.kind !== "applied") return;
 
+      // Issue #266: positions 1..9 alternate Crave / Wouldn't order and card 10 is No impression. Every answer stays in
+      // swipe_actions as the record the profile replays (AC-12-08); the snapshot names whatever signals apply wrote.
+      const answers = await db.query<{ action: string }>(
+        "select action from public.swipe_actions where batch_id = $1 and undone_at is null order by position",
+        [batch.batchId],
+      );
+      expect(answers.rows.map((r) => r.action)).toEqual([
+        ...Array.from({ length: 9 }, (_, i) => ((i + 1) % 2 ? "crave" : "wouldnt_order")),
+        "no_impression",
+      ]);
       const signals = await db.query<{ id: string; kind: string; source: string }>(
         "select id, kind, source from public.user_signals where user_id = $1",
         [A],
       );
-      // Positions 1..9 alternate want / nope; card 10 is Curious (no signal).
-      expect(signals.rows).toHaveLength(9);
-      expect(signals.rows.filter((s) => s.kind === "positive")).toHaveLength(5);
       const snap = await db.query<{ id: string; trigger: string; applied: string[] }>(
         `select id, trigger, array(select jsonb_array_elements_text(snapshot -> 'appliedSignalIds')) as applied
            from public.taste_profile_snapshots where user_id = $1`,
@@ -202,7 +217,7 @@ describe("swipe batch service", () => {
 
       await asA
         .from("swipe_actions")
-        .insert({ user_id: A, batch_id: batch.batchId, position: 10, dish_id: batch.cards[9]!.dishId, action: "nope", input: "button" });
+        .insert({ user_id: A, batch_id: batch.batchId, position: 10, dish_id: batch.cards[9]!.dishId, action: "wouldnt_order", input: "button" });
 
       // The last signal breaks a table check (bad dish id) after the batch row and the first signal were written.
       const bad = { ...good, id: crypto.randomUUID(), dish_id: "not a dish id!" };
@@ -236,7 +251,7 @@ describe("swipe batch service", () => {
       await swipeAllButLast(batch.batchId, batch.total);
       const res = await asB.rpc("apply_swipe_batch", { p_batch_id: batch.batchId, p_signals: [], p_snapshot: {}, p_engine_version: "x" });
       expect(res.data).toBeNull();
-      await expect(recordSwipe(depsFor(asB), { batchId: batch.batchId, position: 10, action: "nope", input: "button" })).rejects.toMatchObject({
+      await expect(recordSwipe(depsFor(asB), { batchId: batch.batchId, position: 10, action: "wouldnt_order", input: "button" })).rejects.toMatchObject({
         code: "stale",
       });
       await expect(undoLastSwipe(depsFor(asB), { batchId: batch.batchId })).rejects.toMatchObject({ code: "stale" });

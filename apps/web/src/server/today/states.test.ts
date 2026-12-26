@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { withTaste } from "../../../tests/taste/route-fixtures";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import { DIETARY_RULES, type Dish, type UserRules } from "../../engine/types";
@@ -20,8 +21,9 @@ import { countRules } from "./states";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 
+// Issue #266: Today runs on the taste model, so every fixture dish carries the taste-model fields (owner answer 3).
 const dish = (id: string, extra: Parameters<typeof makeDish>[0] = {}): Dish =>
-  makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", ...extra });
+  withTaste(makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", ...extra }));
 
 function memoryEvents(): EventStore & { rows: AppEventRow[] } {
   const rows: AppEventRow[] = [];
