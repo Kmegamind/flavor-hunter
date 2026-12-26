@@ -263,7 +263,7 @@ describe("the two picker chips in How was it? (#282; AC-04-07, AC-12-05, AC-02-3
     await tapChip(INGREDIENT_CHIP);
     const cilantro = await within(await picker()).findByRole("button", { name: "Cilantro" });
     await act(async () => fireEvent.click(cilantro));
-    expect(pickerApi.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro");
+    expect(pickerApi.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro", "Cilantro");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("true");
     await click("Done");
@@ -472,6 +472,66 @@ describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-
       expect(answer).toBe("wouldnt_order");
       expect(reasons).not.toContain("other_version");
       expect(versionId).toBe("pho/chicken");
+    });
+  });
+
+  // Review finding F7 (review-correctness.md #7; AC-04-17 last bullet, AC-04-09, AC-02-36, PRD rule 4): Undo after a
+  // re-asked answer reverts both the answer and the version choice, or leaves the user a retry that finishes the job.
+  // Form chosen (tests.md): the version choice is undone first and the answer only after that succeeded, so a failed
+  // version undo never leaves the answer reverted; the failure toast offers a retry, and the retry repeats only the steps
+  // that did not succeed (a second undo of the same choice is refused by the server, tests/db/picker.test.ts).
+  describe("[F7] Undo after a re-ask is all-or-nothing, with a retry (AC-04-17, AC-04-09, AC-02-36)", () => {
+    const answerCrave = async () => {
+      const ctx = await pickChicken();
+      await act(async () => fireEvent.click(answerControl("Crave")));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(ctx.api.answer).toHaveBeenCalledWith(MEAL, "crave", [], "pho/chicken");
+      return ctx;
+    };
+    const retryButton = async () => {
+      const message = await screen.findByText("Couldn't undo. Try again.");
+      const box = message.closest("[role=status]") as HTMLElement | null;
+      expect(box, "the failure toast").toBeTruthy();
+      return within(box!).getByRole("button", { name: /^(Undo|Try again|Retry)$/ });
+    };
+
+    it("Undo reverts both the answer and the version choice made in this sheet", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      await undo();
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(pickerApi.undoVersion).toHaveBeenCalledWith("choice-1");
+      expect(api.undo).toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+
+    it("when undoing the version choice fails, the answer is not reverted, and a retry reverts both", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      pickerApi.undoVersion.mockRejectedValueOnce(new Error("offline"));
+      await undo();
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(api.undo, "the answer stays while the version choice is live").not.toHaveBeenCalled();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(2);
+      expect(pickerApi.undoVersion).toHaveBeenLastCalledWith("choice-1");
+      expect(api.undo).toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+
+    it("when undoing the answer fails after the version choice was undone, a retry reverts the answer and never undoes the choice twice", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      api.undo.mockRejectedValueOnce(new Error("offline"));
+      await undo();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(api.undo).toHaveBeenCalledTimes(2);
+      expect(api.undo).toHaveBeenLastCalledWith("fb-1");
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(onUndone).toHaveBeenCalledTimes(1);
     });
   });
 });

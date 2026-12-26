@@ -30,7 +30,8 @@ import type { UserRules } from "../../engine/types";
 import type { DishRow } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps, type EligibilitySurface } from "../eligibility/service";
 import type { AppEventRow, EventStore } from "../events/log-event";
-import { ingredientOptions, versionOptions, type DishIngredientRow } from "./picker";
+import { pickIngredientResponse } from "./http";
+import { ingredientOptions, pickIngredient, versionOptions, type DishIngredientRow, type PickerDeps } from "./picker";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 
@@ -281,6 +282,89 @@ describe("[S4, safety] an ingredient in two skip-synonym groups writes both grou
       for (const kept of without) expect(after).toContain(kept.dish_id);
     },
   );
+});
+
+// Review finding F3 (review-correctness.md #3, AC-12-32 "the term written is the row's", AC-07-26): two rows of one dish
+// can share their first term ("Lamb liver": lamb + offal; "Lamb shoulder": lamb). The request then names the row by its
+// ingredient, and the server writes that row's terms only. Interface expected (test writer's proposal, round 4; a rename
+// goes through a TCR): `pickIngredient(deps, userId, { versionId, term, ingredient })` and the route body
+// `{ versionId, term, ingredient }`, where `ingredient` is the option's `ingredient` as `listIngredients` returned it.
+describe("[F3] a pick writes the terms of the row the user tapped, never another row's (AC-12-32, AC-07-26)", () => {
+  const kebab = dishWith("kebab2/common", { body: [{ ingredient: "Lamb liver" }, { ingredient: "Lamb shoulder" }, { ingredient: "onion" }] }, { country: "TR", main: "lamb_goat" });
+  const rows = ingredientRows(kebab);
+
+  function fakeDeps() {
+    const catalog = snapshotFromRows([kebab]);
+    const added: string[][] = [];
+    const deps: PickerDeps = {
+      eligibility: {
+        sessionUserId: async () => USER,
+        userRules: async () => makeRules(),
+        catalog: async () => catalog,
+        events: memoryEvents(),
+        warn: () => {},
+      },
+      catalog: async () => catalog,
+      ingredients: async (dishId) => (dishId === kebab.dish_id ? rows : []),
+      addSkipTerms: async (_user, terms) => void added.push([...terms]),
+      insertVersionChoice: async () => {
+        throw new Error("not used");
+      },
+      undoVersionChoice: async () => false,
+    };
+    return { deps, written: () => added.flat().sort() };
+  }
+
+  it("the premise: both rows are offered, as two options, and both have lamb as their first term", () => {
+    const options = ingredientOptions(rows);
+    const liver = options.find((o) => o.ingredient === "Lamb liver");
+    const shoulder = options.find((o) => o.ingredient === "Lamb shoulder");
+    expect(liver, "Lamb liver offered").toBeTruthy();
+    expect(shoulder, "Lamb shoulder offered").toBeTruthy();
+    expect([...liver!.terms].sort()).toEqual(["lamb", "offal"]);
+    expect(shoulder!.terms).toEqual(["lamb"]);
+    expect(liver!.term).toBe("lamb");
+    expect(shoulder!.term).toBe("lamb");
+  });
+
+  it("picking Lamb shoulder writes only lamb, never offal", async () => {
+    const { deps, written } = fakeDeps();
+    const outcome = await pickIngredient(deps, USER, { versionId: kebab.dish_id, term: "lamb", ingredient: "Lamb shoulder" } as never);
+    expect(outcome.ok).toBe(true);
+    expect(written()).toEqual(["lamb"]);
+    if (outcome.ok) expect([...outcome.result.terms]).toEqual(["lamb"]);
+  });
+
+  it("picking Lamb liver writes both lamb and offal", async () => {
+    const { deps, written } = fakeDeps();
+    const outcome = await pickIngredient(deps, USER, { versionId: kebab.dish_id, term: "lamb", ingredient: "Lamb liver" } as never);
+    expect(outcome.ok).toBe(true);
+    expect(written()).toEqual(["lamb", "offal"]);
+  });
+
+  it("a request with only the shared first term never writes the other row's offal", async () => {
+    const { deps, written } = fakeDeps();
+    await pickIngredient(deps, USER, { versionId: kebab.dish_id, term: "lamb" });
+    expect(written()).not.toContain("offal");
+  });
+
+  it("an ingredient that is not a row of the dish is refused and nothing is written", async () => {
+    const { deps, written } = fakeDeps();
+    const outcome = await pickIngredient(deps, USER, { versionId: kebab.dish_id, term: "lamb", ingredient: "Pork belly" } as never);
+    expect(outcome.ok).toBe(false);
+    expect(written()).toEqual([]);
+  });
+
+  it("POST /api/picker/ingredient passes the row's ingredient through: Lamb shoulder writes only lamb", async () => {
+    const { deps, written } = fakeDeps();
+    const request = new Request("http://localhost/api/picker/ingredient", {
+      method: "POST",
+      body: JSON.stringify({ versionId: kebab.dish_id, term: "lamb", ingredient: "Lamb shoulder" }),
+    });
+    const response = await pickIngredientResponse(request, deps);
+    expect(response.status).toBe(200);
+    expect(written()).toEqual(["lamb"]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------- version picker

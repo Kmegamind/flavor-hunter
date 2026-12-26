@@ -95,6 +95,9 @@ const ALOO = `${PREFIX}ALOO/ref`;
 const LIVER = `${PREFIX}LIVER/ref`;
 const MUTTON = `${PREFIX}MUTTON/ref`;
 const TRIPE = `${PREFIX}TRIPE/ref`;
+// F3 (review-correctness.md #3, AC-12-32): two rows of one dish share their first term (lamb liver: lamb + offal;
+// lamb shoulder: lamb).
+const KEBAB = `${PREFIX}KEBAB/ref`;
 const CREPE = `${PREFIX}CREPE`;
 const C_COMMON = `${CREPE}/common`;
 const C_SAVOURY = `${CREPE}/savoury`;
@@ -114,6 +117,7 @@ const DISHES: readonly SeedDish[] = [
   { id: LIVER, concept: LIVER, body: [{ ingredient: "lamb liver" }, { ingredient: "onion" }] },
   { id: MUTTON, concept: MUTTON, body: [{ ingredient: "mutton" }, { ingredient: "potato" }] },
   { id: TRIPE, concept: TRIPE, body: [{ ingredient: "beef tripe" }, { ingredient: "garlic" }] },
+  { id: KEBAB, concept: KEBAB, body: [{ ingredient: "lamb liver" }, { ingredient: "lamb shoulder" }, { ingredient: "onion" }] },
   { id: C_COMMON, concept: CREPE, common: true, body: [{ ingredient: "wheat flour" }] },
   { id: C_SAVOURY, concept: CREPE, body: [{ ingredient: "buckwheat flour" }] },
   { id: C_SWEET, concept: CREPE, body: [{ ingredient: "sugar" }] },
@@ -352,6 +356,27 @@ describe("the shared picker on the local stack (#282)", () => {
       }
     });
 
+    // F3: the request names the tapped row by its ingredient (round 4 proposal: `{ versionId, term, ingredient }`).
+    it("[F3] picking lamb shoulder writes only lamb, never offal; picking lamb liver writes both (AC-12-32, AC-07-26)", async () => {
+      const listed = await listIngredients(pickerA(), A, KEBAB);
+      if (!listed.ok) throw new Error("ingredients not listed");
+      const shoulder = listed.result.options.find((o) => o.ingredient === "lamb shoulder");
+      const liver = listed.result.options.find((o) => o.ingredient === "lamb liver");
+      expect(shoulder, "lamb shoulder offered").toBeTruthy();
+      expect(liver, "lamb liver offered").toBeTruthy();
+
+      const pick = (o: { term: string; ingredient: string }) =>
+        pickIngredient(pickerA(), A, { versionId: KEBAB, term: o.term, ingredient: o.ingredient } as never);
+      expect((await pick(shoulder!)).ok).toBe(true);
+      expect(await skipRows()).toEqual(["lamb"]);
+      expect(await eligibleIds("today"), "a tripe dish stays: offal was not picked").toContain(TRIPE);
+
+      await db.query(`delete from public.user_skip_terms where user_id = $1`, [A]);
+      expect((await pick(liver!)).ok).toBe(true);
+      expect(await skipRows()).toEqual(["lamb", "offal"]);
+      expect(await eligibleIds("today")).not.toContain(TRIPE);
+    });
+
     it("picking keeps the skip terms the user set before in My rules", async () => {
       await saveSkipTerms(clientA, A, ["peanut"]);
       const outcome = await pickIngredient(pickerA(), A, { versionId: PHO, term: "rice noodles" });
@@ -551,6 +576,21 @@ describe("the shared picker on the local stack (#282)", () => {
         expect((await choiceRows()).map((r) => [r.version_id, r.undone_at])).toEqual([[C_SWEET, null]]);
       });
 
+      // Review-safety minor 2 (AC-04-08, AC-04-17): the re-ask never stores "Not the version I know".
+      it("[safety minor 2] a re-ask with other_version and a versionId is refused and writes nothing", async () => {
+        const meal = await mealOn(C_COMMON);
+        expect((await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SAVOURY })).ok).toBe(true);
+        const input: ReAsk = { mealLogId: meal, answer: "wouldnt_order", reasons: ["other_version"], versionId: C_SAVOURY };
+        const outcome = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, input);
+        expect(outcome.ok).toBe(false);
+        expect(await feedbackRows(meal)).toEqual([]);
+        expect(await mealState(meal)).toBe("pending");
+        const signals = (await db.query(`select count(*)::int as n from public.user_signals where user_id = $1`, [A])).rows[0].n;
+        expect(signals).toBe(0);
+        const lists = (await db.query(`select count(*)::int as n from public.user_dish_lists where user_id = $1`, [A])).rows[0].n;
+        expect(lists).toBe(0);
+      });
+
       it("a re-ask version of another concept is refused and nothing is stored", async () => {
         const meal = await mealOn(C_COMMON);
         const input: ReAsk = { mealLogId: meal, answer: "crave", reasons: [], versionId: SALSA };
@@ -572,6 +612,41 @@ describe("the shared picker on the local stack (#282)", () => {
         const live = (await supabaseTasteRows(clientA)(A)).versionChoices.filter((c) => c.undone_at === null);
         expect(live.map((c) => [c.concept_id, c.version_id])).toEqual([[CREPE, C_SAVOURY]]);
       });
+    });
+
+    // F1 (review-correctness.md #1, AC-11-54 "a user may update undone_at only"), as user_signals already does
+    // (answer-scale.test.ts): a signed-in user may set undone_at on their own row and change no other column.
+    it("[F1] a signed-in user may update undone_at alone on user_version_choices, not version_id, concept_id or created_at (AC-11-54)", async () => {
+      const { rows } = await db.query<{ col: string; ok: boolean }>(
+        `select c as col, has_column_privilege('authenticated', 'public.user_version_choices', c, 'update') as ok
+           from unnest(array['concept_id', 'created_at', 'id', 'undone_at', 'user_id', 'version_id']) as c order by c`,
+      );
+      expect(rows).toEqual([
+        { col: "concept_id", ok: false },
+        { col: "created_at", ok: false },
+        { col: "id", ok: false },
+        { col: "undone_at", ok: true },
+        { col: "user_id", ok: false },
+        { col: "version_id", ok: false },
+      ]);
+    });
+
+    it("[F1] through the API, user A's update of version_id, concept_id or created_at on their own choice is refused and the row is unchanged; undone_at is allowed (AC-11-54)", async () => {
+      const outcome = await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SAVOURY });
+      if (!outcome.ok) throw new Error("pick not stored");
+      const id = outcome.result.choiceId;
+      const before = await choiceRows();
+      expect(before).toHaveLength(1);
+
+      for (const patch of [{ version_id: C_SWEET }, { concept_id: SALSA }, { created_at: "2100-01-01T00:00:00Z" }]) {
+        const { error } = await clientA.from("user_version_choices").update(patch).eq("id", id);
+        expect(error, JSON.stringify(patch)).not.toBeNull();
+        expect(await choiceRows(), JSON.stringify(patch)).toEqual(before);
+      }
+
+      const { error } = await clientA.from("user_version_choices").update({ undone_at: new Date().toISOString() }).eq("id", id);
+      expect(error).toBeNull();
+      expect((await choiceRows())[0].undone_at).not.toBeNull();
     });
 
     it("row level security: user B neither reads nor undoes A's version choices", async () => {

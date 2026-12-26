@@ -12,7 +12,8 @@
  * Interface these tests expect (proposed by the test writer; a rename goes through a test change request):
  *   src/features/picker/dish-picker.tsx  `DishPicker({ mode, versionId, api, onPicked, onCancel })`
  *   src/features/picker/api.ts           `PickerApi`: `ingredients(versionId)`, `versions(versionId)`,
- *                                        `pickIngredient(versionId, term)`, `pickVersion(versionId, pickedVersionId)`,
+ *                                        `pickIngredient(versionId, term, ingredient)` (round 4, F3: the row's
+ *                                        ingredient names the row), `pickVersion(versionId, pickedVersionId)`,
  *                                        `undoVersion(choiceId)`
  * The picker is a dialog. Tapping an option row is the confirmation (iOS list selection); a "Cancel" button, Escape
  * or the scrim close it without a pick. The pick is written by the picker itself (the same on every surface), and
@@ -22,7 +23,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { PickerApi } from "./api";
+import type { IngredientOptionView, PickerApi } from "./api";
 import { DishPicker } from "./dish-picker";
 
 afterEach(cleanup);
@@ -41,10 +42,10 @@ const VERSIONS = [
 
 function setup(
   mode: "ingredient" | "version",
-  options: { versions?: typeof VERSIONS; failWrite?: boolean } = {},
+  options: { versions?: typeof VERSIONS; failWrite?: boolean; ingredients?: readonly IngredientOptionView[] } = {},
 ) {
   const api = {
-    ingredients: vi.fn(async () => INGREDIENTS),
+    ingredients: vi.fn(async (): Promise<readonly IngredientOptionView[]> => options.ingredients ?? INGREDIENTS),
     versions: vi.fn(async () => options.versions ?? VERSIONS),
     pickIngredient: vi.fn(async (_v: string, term: string) => {
       if (options.failWrite) throw new Error("offline");
@@ -69,6 +70,39 @@ const tap = async (el: HTMLElement) => {
   await act(async () => fireEvent.click(el));
 };
 
+// Review finding F3 (review-correctness.md #3, AC-12-32): two rows may share their first term. Each row has its own key
+// and each tap sends its own row (the third argument, the row's ingredient), so the server writes that row's terms only.
+describe("[F3] rows that share a first term stay distinct (AC-12-32)", () => {
+  const LAMB: readonly IngredientOptionView[] = [
+    { ingredient: "Lamb liver", term: "lamb", terms: ["lamb", "offal"], optional: false },
+    { ingredient: "Lamb shoulder", term: "lamb", terms: ["lamb"], optional: false },
+  ];
+
+  it("both rows render with distinct React keys (no duplicate-key warning)", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      setup("ingredient", { ingredients: LAMB });
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByRole("button", { name: "Lamb liver" })).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Lamb shoulder" })).toBeTruthy();
+      const keyWarnings = errors.mock.calls.filter((c) => c.some((a) => typeof a === "string" && /same key/i.test(a)));
+      expect(keyWarnings, "duplicate key warnings").toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it.each([
+    ["Lamb shoulder"],
+    ["Lamb liver"],
+  ])("tapping %s sends that row: its term and its own ingredient", async (name) => {
+    const { api } = setup("ingredient", { ingredients: LAMB });
+    await tap(await screen.findByRole("button", { name }));
+    expect(api.pickIngredient).toHaveBeenCalledTimes(1);
+    expect(api.pickIngredient).toHaveBeenCalledWith(DISH, "lamb", name);
+  });
+});
+
 describe("ingredient mode: Has something I don't eat (AC-12-05, AC-04-07)", () => {
   it("is a dialog that lists the dish's ingredients, one option each, in the order the server gave", async () => {
     const { api } = setup("ingredient");
@@ -89,7 +123,7 @@ describe("ingredient mode: Has something I don't eat (AC-12-05, AC-04-07)", () =
     const { api, onPicked, onCancel } = setup("ingredient");
     await tap(await screen.findByRole("button", { name: "Cilantro" }));
     expect(api.pickIngredient).toHaveBeenCalledTimes(1);
-    expect(api.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro");
+    expect(api.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro", "Cilantro");
     expect(onPicked).toHaveBeenCalledWith(expect.objectContaining({ kind: "ingredient", term: "cilantro" }));
     expect(onCancel).not.toHaveBeenCalled();
     expect(api.pickVersion).not.toHaveBeenCalled();

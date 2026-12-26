@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 import {
   FEEDBACK_ANSWERS,
   FEEDBACK_REASONS,
+  answerFeedback,
   answerFeedbackResponse,
   parseFeedbackAnswer,
   undoFeedbackResponse,
@@ -137,5 +138,20 @@ describe("POST /api/feedback/answer and /undo: refusals (#252)", () => {
     ]) {
       expect((await answerFeedbackResponse(post(bad), refusingDeps())).status, JSON.stringify(bad)).toBe(400);
     }
+  });
+
+  // Review-safety minor 2 (#282; AC-04-08, AC-04-17): the re-ask never carries "Not the version I know". Both refusals
+  // (the body parser and answerFeedback itself) are checked here; refusingDeps fails the test on any store call.
+  it("[#282] other_version together with a re-ask versionId is refused before anything is read or written (AC-04-08, AC-04-17)", async () => {
+    const body = { mealLogId: MEAL, answer: "wouldnt_order", reasons: ["too_spicy", "other_version"], versionId: "crepe/savoury" };
+    expect(parseFeedbackAnswer(body)).toBeNull();
+    expect((await answerFeedbackResponse(post(body), refusingDeps())).status).toBe(400);
+    const direct = await answerFeedback(refusingDeps(), USER, {
+      mealLogId: MEAL,
+      answer: "wouldnt_order",
+      reasons: ["other_version"],
+      versionId: "crepe/savoury",
+    });
+    expect(direct.ok).toBe(false);
   });
 });
