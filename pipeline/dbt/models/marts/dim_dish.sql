@@ -24,6 +24,9 @@
 -- #281: meal_eligible comes from stg_catalog__dishes (the relabel row's value; null for a dish it does not deliver)
 -- and the practicality fields (make_time_min, home_make_difficulty, eat_out_us, each with source `relabel` and the
 -- row's rubric_version) from int_dish_derived_attributes (AC-11-42, AC-12-17). Ranking and split inputs only.
+--
+-- #284: family (AC-12-23) is derived here from eat_format and main_ingredient; it feeds P(eaten), Today's
+-- one-pick-per-family rule and the card-stack order, and reaches no dietary model.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -157,7 +160,14 @@ select
     c.meal_eligible::boolean   as meal_eligible,
     -- #281 round 2 (AC-11-42): as delivered by the relabel row; null without a row (no source / version columns)
     c.needs_advance_prep::boolean as needs_advance_prep,
-    c.special_equipment::jsonb as special_equipment
+    c.special_equipment::jsonb as special_equipment,
+    -- #284 (AC-12-23): eat_format || U+00B7 || main_ingredient, or eat_format alone when main_ingredient is
+    -- `varies` (`mixed` is not special); null when eat_format is null (no relabel row). Ranking input only.
+    case
+        when c.eat_format is null then null
+        when c.main_ingredient::text = 'varies' then c.eat_format::text
+        else c.eat_format::text || U&'\00B7' || c.main_ingredient::text
+    end::text                  as family
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

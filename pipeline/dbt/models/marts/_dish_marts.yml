@@ -266,6 +266,12 @@ models:
         description: >
           #281 (AC-11-42): jsonb array of equipment needed at home, as delivered by the relabel row (a one-item
           `["none"]` stays as is); null without one.
+      - name: family
+        description: >
+          #284 (AC-12-23): `eat_format` + "·" (U+00B7) + `main_ingredient` (e.g. `noodle_soup·beef`), or
+          `eat_format` alone when `main_ingredient` is `varies` (`mixed` keeps the suffix); null when `eat_format`
+          is null (no relabel row). Feeds P(eaten), Today's one-pick-per-family rule and the card-stack order; not a
+          dietary field. Non-null for every relabelled dish: tests/marts/assert_dim_dish_family_not_null.sql.
 
   - name: dish_dietary
     description: >
