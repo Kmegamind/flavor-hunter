@@ -16,6 +16,7 @@
 // Issue 286: the app passes `scores` (./slots.ts `swapScores`): only the dishes the taste model lets Today show
 // (the same versions, roles and filters as buildToday, AC-12-12, AC-12-15, AC-12-24) are alternatives, ranked by
 // the AC-12-13 score; on a Cook at home card a dish within the hunger level's time limit (AC-12-17) ranks first.
+// With `familyOf` an alternative never repeats the family of a pick in another slot (AC-12-16, AC-12-23; Q4).
 // Without `scores` the old taste fit ranks (kept for the old ranker's tests and the safety fixtures).
 import { eligible, type EligibilityNote } from "../eligibility/eligibility";
 import type { EngineConfig } from "../profile/config";
@@ -76,6 +77,11 @@ export interface SwapContext {
    * alternatives and they rank by this score; `profile` and `config` are then not read.
    */
   readonly scores?: ReadonlyMap<string, number>;
+  /**
+   * Issue 286 (Q4, AC-12-16, AC-12-23): dish id -> family as buildToday reads it (./slots.ts `familyLookup`). When
+   * given, an alternative never has the family of a pick shown in another slot.
+   */
+  readonly familyOf?: (dishId: string) => string | undefined;
 }
 
 export interface CardRef {
@@ -169,6 +175,17 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
   const hasHome = history.homes.length > 0;
   const isHome = hasHome ? homeMatcher(history.homes, catalog) : () => false;
   const onBoard = new Set([...today.cook, ...today.eat].map((p) => p.dish.conceptId));
+  // Families of the picks in the other slots (Q4): a swap keeps the board's families distinct, as buildToday does.
+  const familyOf = ctx.familyOf;
+  const otherFamilies = new Set<string>();
+  if (familyOf) {
+    for (const segment of ["cook", "eat"] as const) {
+      today[segment].forEach((p, index) => {
+        const family = segment === card.segment && index === card.index ? undefined : familyOf(p.dish.dishId);
+        if (family !== undefined) otherFamilies.add(family);
+      });
+    }
+  }
 
   const slot = today.homeSlot;
   const holdsGuarantee = slot !== null && slot.segment === card.segment && slot.index === card.index;
@@ -181,6 +198,8 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
   let best: { dish: Dish; notes: readonly EligibilityNote[]; inTime: boolean; score: number } | null = null;
   for (const alt of catalog) {
     if (onBoard.has(alt.conceptId) || !roles.has(alt.mealRole)) continue;
+    const altFamily = familyOf?.(alt.dishId);
+    if (altFamily !== undefined && otherFamilies.has(altFamily)) continue;
     if (!differs(kind, pick.dish, alt, history)) continue;
     if (mustBeHome && !isHome(alt)) continue;
     const modelScore = scores?.get(alt.dishId);

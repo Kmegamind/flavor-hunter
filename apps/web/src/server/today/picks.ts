@@ -11,7 +11,7 @@ import {
   type TodayPick,
   type TodayResult,
 } from "../../engine/today/rank-today";
-import { buildToday, swapScores, type TodaySlotPick, type TodaySlots } from "../../engine/today/slots";
+import { buildToday, familyLookup, swapScores, type TodaySlotPick, type TodaySlots } from "../../engine/today/slots";
 import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
@@ -282,7 +282,11 @@ async function rankWithTasteModel(
   eligible: EligibleDishes,
   context: TodayUserContext,
   deps: TodayPicksDeps,
-): Promise<{ ranked: TodayResult; scores: ReadonlyMap<string, number> }> {
+): Promise<{
+  ranked: TodayResult;
+  scores: ReadonlyMap<string, number>;
+  familyOf: (dishId: string) => string | undefined;
+}> {
   const [catalog, rows] = await Promise.all([
     deps.eligibility.catalog(),
     (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(req.userId),
@@ -334,7 +338,7 @@ async function rankWithTasteModel(
     nEligible,
     engineVersion: eligible.engineVersion,
   };
-  return { ranked, scores };
+  return { ranked, scores, familyOf: familyLookup(engine.rows) };
 }
 
 /** Build, store and log the user's Today picks. Throws when the picks cannot be built or stored. */
@@ -356,7 +360,7 @@ export async function buildTodayPicks(
   ]);
 
   const seed = (deps.seed ?? randomSeed)();
-  const { ranked, scores } = await rankWithTasteModel(
+  const { ranked, scores, familyOf } = await rankWithTasteModel(
     { userId, hunger: request.hunger, seed, now, previousPicks: previous ? previous.picks.map((p) => p.dishId) : [] },
     eligible,
     context,
@@ -373,6 +377,7 @@ export async function buildTodayPicks(
     today: ranked,
     history: context.history,
     scores,
+    familyOf,
   };
   const chips = (segment: Segment, index: number): SwapChipView[] =>
     swapChips({ segment, index }, chipContext).map((o) => ({ kind: o.kind, label: o.label }));

@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { homeMatcher, type Segment, type TodayPick, type TodayResult } from "../../engine/today/rank-today";
-import { swapScores } from "../../engine/today/slots";
+import { familyLookup, swapScores } from "../../engine/today/slots";
 import { SWAP_KINDS, swapOptions, type CardRef, type SwapKind } from "../../engine/today/swaps";
 import { contextTag } from "../../engine/today/tags";
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
@@ -28,7 +28,9 @@ import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today
  * Ranking (issue 286): the alternatives and their order come from the taste model, as on Today: `swapScores`
  * (src/engine/today/slots.ts) replays the user's rows (`tasteRows`) and applies the same versions, roles and filters
  * as buildToday (AC-12-12, AC-12-15, AC-12-24, AC-02-05) with the eligibility verdict above as the dietary floor,
- * and ranks by the AC-12-13 score.
+ * and ranks by the AC-12-13 score. As on Today, a swap keeps P(eaten) >= P_FLOOR and the families of the other
+ * shown picks distinct (AC-12-16, AC-12-23), and it never re-offers a dish swapped out of another slot in the same
+ * session (AC-02-21; Q4, coordinator default 2026-12-26).
  *
  * Safety (AC-07-18, AC-05-15): every read of `public.swaps` goes through `recheckSwaps`, so a swapped-in dish that
  * the user's current rules no longer allow is dropped on every read, and the slot falls back to its re-checked pick.
@@ -216,13 +218,16 @@ export async function applySwap(userId: string, request: SwapRequest, deps: Swap
   ]);
   const board = storedBoard(session.picks, active, request.slot, eligible, context);
   if (!board) throw new SwapUnavailableError("the slot's pick is not eligible");
+  const engine = engineCatalog(catalog).rows;
   const scores = swapScores({
     hunger: session.hunger,
     homes: context.homes.map((h) => ({ country: h.countryCode, cuisine_region: h.cuisineRegion })),
     events: tasteEvents(rows, catalog),
-    catalog: engineCatalog(catalog).rows,
+    catalog: engine,
     isEligible: (row) => eligible.dishById.has(row.version_id),
   });
+  // Q4 (AC-02-21): a dish swapped out of another slot in this session is never offered again.
+  for (const swap of active) if (swap.slot !== request.slot) scores.delete(swap.fromDishId);
   const option = swapOptions(board.card, request.kind, {
     catalog: eligible.dishes.map((d) => d.dish),
     rules: eligible.rules,
@@ -232,6 +237,7 @@ export async function applySwap(userId: string, request: SwapRequest, deps: Swap
     today: board.today,
     history: context.history,
     scores,
+    familyOf: familyLookup(engine),
   });
   if (!option) throw new SwapUnavailableError(`no ${request.kind} swap`);
   const pick = pickView(original.slot, original.segment, option.dish.dishId, eligible, context);

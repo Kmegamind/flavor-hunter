@@ -211,8 +211,9 @@ export type SwapScoresInput = Omit<BuildTodayInput, "seed" | "now">;
 
 /**
  * The dishes a Today swap may offer, with their score (issue 286; AC-02-20, AC-12-12, AC-12-13, AC-12-15,
- * AC-12-24): the profile replayed from the same events as buildToday, the same version, role and shared filters
- * (including the shared eligibility function passed as `isEligible`), and the same score. A dish absent from the map
+ * AC-12-16, AC-12-24): the profile replayed from the same events as buildToday, the same version, role and shared
+ * filters (including the shared eligibility function passed as `isEligible`), P(eaten) >= P_FLOOR, and the same
+ * score. A dish absent from the map
  * is never a swap.
  */
 export function swapScores(input: SwapScoresInput): Map<string, number> {
@@ -221,7 +222,24 @@ export function swapScores(input: SwapScoresInput): Map<string, number> {
     input.events.map((e) => e.event),
     input.catalog,
   );
-  return new Map(shownAndKept(input, p).map((row) => [row.version_id, scoreDish(row, p, input.catalog).score]));
+  return new Map(
+    shownAndKept(input, p)
+      .filter((row) => clearsFloor(pEaten(row, p)))
+      .map((row) => [row.version_id, scoreDish(row, p, input.catalog).score]),
+  );
+}
+
+/**
+ * A dish's family (AC-12-23) as buildToday reads it (`TodayRow.family`), for the swaps' "no family twice" rule
+ * (issue 286, Q4): undefined for a dish the catalog lacks.
+ */
+export function familyLookup(catalog: ReadonlyMap<string, TodayRow>): (versionId: string) => string | undefined {
+  return (versionId) => catalog.get(versionId)?.family;
+}
+
+/** P(eaten) at or above P_FLOOR (AC-12-16): best match, explore and every swap (issue 286, Q4). */
+function clearsFloor(p: number): boolean {
+  return p >= K.P_FLOOR;
 }
 
 /** The Cook at home time limit of a hunger level (AC-12-17, AC-02-40), for swaps on a Cook at home card. */
@@ -448,7 +466,7 @@ export function buildToday(input: BuildTodayInput): TodaySlots {
 
   // Best match: highest score, not answered, P(eaten) >= P_FLOOR; a skipped or empty home slot becomes one more.
   const bestPool = rank(
-    pool.filter((c) => !answered.has(c.row.concept_id) && c.p >= K.P_FLOOR),
+    pool.filter((c) => !answered.has(c.row.concept_id) && clearsFloor(c.p)),
     byScore,
   );
   take(bestPool, "best_match", BEST_MATCH_PICKS + (homeGot === 0 ? 1 : 0));
@@ -460,7 +478,7 @@ export function buildToday(input: BuildTodayInput): TodaySlots {
   };
   take(
     rank(
-      pool.filter((c) => isNew(c) && c.p >= K.P_FLOOR),
+      pool.filter((c) => isNew(c) && clearsFloor(c.p)),
       byScore,
       byP,
     ),
