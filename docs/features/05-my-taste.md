@@ -53,7 +53,7 @@ Users never edit the model directly: they steer with food (the answer scale in 1
 
 **My dishes (revised 2026-12-23; was the ledger)**
 
-- AC-05-17 (revised 2026-12-23): Given My Taste, then a "My dishes" section shows three rows with counts: Liked (Crave and Would order answers, Crave marked ★ and listed first), Want to eat, Not for me; each pushes a list screen sorted newest first. There is no No impression list.
+- AC-05-17 (revised 2026-12-23): Given My Taste, then a "My dishes" section shows three rows with counts: Liked (Crave and Would order answers, Crave marked ★ and listed first; plus the onboarding favourites (AC-01), display only: no ★, a caption-1 secondary "Favourite" caption in place of the date, sorted by their onboarding date with the other non-Crave rows; they stay non-answers for the replay and scoring (AC-12), and Remove on one does what removing that starting dish does, or the row has no Remove action when no such path exists; coordinator default 2026-12-26), Want to eat, Not for me; each pushes a list screen sorted newest first. There is no No impression list.
 - AC-05-18: Given a list row, then it shows image tile, dish name, flag + place, and the date or source ("from Swipe", "from Today", "from feedback").
 - AC-05-19 (revised 2026-12-23): Given a Liked row (tapping ★ toggles Crave and Would order), then tapping it opens the dish detail; a "Cook" action opens the Recipe screen (08); Remove is available by swipe action and in Edit mode.
 - AC-05-20 (revised 2026-12-23): Given a Want to eat row (optional filter chips Cook · Eat out), then Remove is available, and an **Eat this** button logs the meal and stamps the Passport exactly as in 02 (Q18).
