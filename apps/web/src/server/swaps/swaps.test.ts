@@ -47,6 +47,8 @@ function dish(id: string, extra: Parameters<typeof makeDish>[0] = {}): Dish {
     region: "Testregion",
     flavour: flavour({ chili_heat: 0.4 }),
     dietary: { vegetarian: "not_compatible", vegan: "not_compatible" },
+    // A make time within every hunger level's limit: a dish with no make time is never a Cook swap (AC-12-17, AC-02-06).
+    makeTimeMin: 10,
     ...extra,
   });
   return withTaste({ ...d, flavour: { ...d.flavour, bitter: 0 } });
