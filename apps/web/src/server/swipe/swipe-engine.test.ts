@@ -415,6 +415,38 @@ describe("[safety] Swipe never shows a dish that breaks a rule, has unknown comp
   });
 });
 
+// AC-11-42 (owner answer 3, 2026-12-25; #292 coordinator default): a catalog dish without one of its taste-model
+// fields is hidden on Swipe. taste-input.test.ts checks that such a row has no engine row; this checks the surface.
+describe("Swipe never shows a dish whose taste-model fields are incomplete (AC-11-42, owner answer 3)", () => {
+  const REQUIRED = [
+    "pattern",
+    "carrier",
+    "main_ingredient",
+    "main_seasoned",
+    "eat_format",
+    "crisp_element",
+    "flavour_sources",
+    "meal_eligible",
+  ] as const;
+  const safe = mains("M", 6, 0);
+  const prior = priorAnswers(6);
+  const incomplete = mains("I", REQUIRED.length, 9).map((d, i) => ({ ...d, [REQUIRED[i]!]: null }) as DishRow);
+
+  it("across every batch until out of cards, only the complete dishes show", async () => {
+    const { deps } = setup({ dishes: [...safe, ...incomplete, ...prior.dishes], swipes: prior.swipes });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    for (const d of incomplete) expect(shown).not.toContain(d.dish_id);
+    expect([...shown].sort()).toEqual(safe.map((d) => d.dish_id).sort());
+  });
+
+  it("a new user's starter cards never hold one either (AC-12-11)", async () => {
+    const { deps } = setup({ dishes: [...safe, ...incomplete] });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    for (const d of incomplete) expect(shown).not.toContain(d.dish_id);
+    expect(shown.length).toBeGreaterThan(0);
+  });
+});
+
 describe("old rows through the legacy reader (AC-11-48, AC-03-36; issue #266 wiring notes)", () => {
   const prior = priorAnswers(0);
   const D = mains("L", 1, 5)[0]!;

@@ -285,6 +285,34 @@ describe("[safety] Today never shows a dish that breaks a rule, has unknown comp
   });
 });
 
+// AC-11-42 (owner answer 3, 2026-12-25; #292 coordinator default): a catalog dish without one of its taste-model
+// fields is hidden on Today. taste-input.test.ts checks that such a row has no engine row; this checks the surface.
+describe("Today never shows a dish whose taste-model fields are incomplete (AC-11-42, owner answer 3)", () => {
+  const REQUIRED = [
+    "pattern",
+    "carrier",
+    "main_ingredient",
+    "main_seasoned",
+    "eat_format",
+    "crisp_element",
+    "flavour_sources",
+    "meal_eligible",
+  ] as const;
+  const safe = mains("M", 6, 0);
+  // Each incomplete dish is as tempting as it gets: a twin of the loved dish, or an everyday China home dish.
+  const incomplete = REQUIRED.map((column, i) => {
+    const d = i % 2 === 0 ? lovedTwin(`twin_${column}/common`, "NO") : plain(`cn_${column}/common`, "CN", "porridge", "tofu_soy", { chinaTier: "everyday", popHomeCn: 0.95 });
+    return { ...d, [column]: null } as DishRow;
+  });
+  const homes = [{ code: "CN", region: "East Asia" }];
+
+  it.each(["peckish", "hungry", "starving"] as const)("%s: no incomplete dish, not even as the home pick", async (hunger) => {
+    const r = await today({ dishes: [LOVED, ...safe, ...incomplete], homes, taste: lovedFavourite }, hunger);
+    for (const d of incomplete) expect(ids(r)).not.toContain(d.dish_id);
+    expect(ids(r).length).toBeGreaterThan(0);
+  });
+});
+
 // #266 round 5 (owner answer Q1, 2026-12-25; AC-11-48 as updated): an old Swipe Nope is no longer "down-rank only".
 // It reads as Wouldn't order + Don't show again (the #247 mapping) and is tested in "undo restores Today exactly"
 // below. An old Not for me feedback answer still down-ranks only.
