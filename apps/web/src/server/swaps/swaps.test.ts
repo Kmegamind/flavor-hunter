@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { withTaste } from "../../../tests/taste/route-fixtures";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import { flavour } from "../../engine/profile/test-fixtures";
@@ -32,8 +33,13 @@ import {
 const USER = "11111111-1111-4111-8111-111111111111";
 const SESSION = "22222222-2222-4222-8222-222222222222";
 
+/**
+ * A catalog dish with the taste-model fields (withTaste) and bitter 0, so Today's taste-model filters keep it: a dish
+ * without those fields is hidden (AC-11-42, owner answer 3) and a bitter-led dish is gated until the user answers one
+ * (AC-12-15). Issue #286 (swaps rank with the taste model), test change request in .agent-handoff/286/impl.md.
+ */
 function dish(id: string, extra: Parameters<typeof makeDish>[0] = {}): Dish {
-  return makeDish({
+  const d = makeDish({
     dishId: `${id}/ref`,
     conceptId: id,
     canonicalName: id,
@@ -43,6 +49,7 @@ function dish(id: string, extra: Parameters<typeof makeDish>[0] = {}): Dish {
     dietary: { vegetarian: "not_compatible", vegan: "not_compatible" },
     ...extra,
   });
+  return withTaste({ ...d, flavour: { ...d.flavour, bitter: 0 } });
 }
 
 function snapshotOf(dishes: readonly Dish[]): CatalogSnapshot {
