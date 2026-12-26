@@ -17,7 +17,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  EAT_FORMATS,
   NO_ROWS,
+  PATTERNS,
   addDays,
   dishRow,
   feedbackRow,
@@ -868,5 +870,187 @@ describe("undo restores the batch and the next batch exactly (PRD rule 4, AC-03-
       await answer(detour.deps, d1.batchId, p, kindAt(p));
     }
     expect(cardsOf(await getSwipeState(detour.deps))).toEqual(straightNext);
+  });
+});
+
+// ---- Issue #286: onboarding No impression replacements ----
+// docs/features/12-taste-model.md AC-12-11 (a No impression answer in the onboarding stack does not count toward the
+// ONBOARDING_CARDS and draws a replacement card, at most ONBOARDING_REPLACEMENTS_MAX; at most HOME_CARD_MAX home
+// cards), AC-12-10 steps 0 and 7, AC-12-26; docs/features/01-onboarding.md AC-01-24; docs/features/03-swipe.md
+// AC-03-02, AC-03-13, AC-03-32; PRD rule 4. The engine (card-stack.ts `continueBatch`, #243) already draws the
+// replacement from `inBatch`; these tests ask the Swipe service to show it: the stored batch grows by one card per
+// replacement. Where it is stored is open question Q2 in .agent-handoff/286/tests.md (default: the batch's own card
+// list, widened by a migration; tests/db/onboarding-replacements.test.ts).
+
+/** The cards of a batch state, in order, and its size. */
+function batchOf(state: SwipeState): { batchId: string; cards: string[]; total: number; swiped: number } {
+  if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+  return { batchId: state.batchId, cards: state.cards.map((c) => c.dishId), total: state.total, swiped: state.swiped };
+}
+
+/** Answers the next card of the open batch; returns the new state. */
+async function next(deps: SwipeDeps, state: SwipeState, kind: Answer): Promise<SwipeState> {
+  const b = batchOf(state);
+  return answer(deps, b.batchId, b.swiped + 1, kind);
+}
+
+const MAX_SHOWN = K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX;
+
+describe("onboarding: a No impression draws a replacement card, at most ONBOARDING_REPLACEMENTS_MAX (AC-12-11, AC-01-24; #286)", () => {
+  // A new user (no live answer, AC-12-11) and 20 meal-eligible mains of distinct countries and families, all above
+  // the onboarding gate (P = P_GLOBAL_WEIGHT x 0.9 = 0.63 >= P_GATE_ONBOARDING 0.6): enough for 10 + 3 cards and more.
+  const pool = mains("M", 20, 0);
+  // No impression on cards 1, 3, 5 and 7, Would order on the rest: never NOIMP_STREAK in a row, so staple mode
+  // (AC-12-10 step 7) never starts here.
+  const kindAt = (p: number): Answer => (p <= 7 && p % 2 === 1 ? "no_impression" : "would_order");
+
+  it("three No impression answers draw three replacements: the stack grows to ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX", async () => {
+    expect(K.ONBOARDING_REPLACEMENTS_MAX).toBeGreaterThanOrEqual(3);
+    const { deps } = setup({ dishes: pool, now: T0 });
+    let state = await getSwipeState(deps);
+    const first = batchOf(state);
+    expect(first.total).toBe(K.ONBOARDING_CARDS);
+    let replacements = 0;
+    while (replacements < 3) {
+      const before = batchOf(state);
+      const kind = kindAt(before.swiped + 1);
+      state = await next(deps, state, kind);
+      const after = batchOf(state);
+      if (kind !== "no_impression") {
+        expect(after.cards).toEqual(before.cards);
+        continue;
+      }
+      replacements += 1;
+      // One new card, not shown before in this batch; the answered cards keep their places.
+      expect(after.total, `after No impression ${replacements}`).toBe(before.total + 1);
+      const added = after.cards.filter((id) => !before.cards.includes(id));
+      expect(added).toHaveLength(1);
+      expect(after.cards.slice(0, after.swiped)).toEqual(before.cards.slice(0, after.swiped));
+      expect(new Set(after.cards).size).toBe(after.cards.length);
+    }
+    expect(batchOf(state).total).toBe(K.ONBOARDING_CARDS + 3);
+    // The stack survives a new request (the replacement is stored, not only returned).
+    expect(cardsOf(await getSwipeState(deps))).toEqual(batchOf(state).cards);
+  });
+
+  it("the fourth No impression draws none; the batch applies after ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX answers", async () => {
+    const { deps } = setup({ dishes: pool, now: T0 });
+    let state = await getSwipeState(deps);
+    // Cards 1-7 (No impression on 1, 3, 5, 7): ONBOARDING_REPLACEMENTS_MAX replacements are drawn, then no more.
+    for (let p = 1; p <= 7; p += 1) state = await next(deps, state, kindAt(p));
+    expect(batchOf(state).total).toBe(MAX_SHOWN);
+    let answered = 7;
+    while (state.kind === "batch") {
+      state = await next(deps, state, "would_order");
+      answered += 1;
+      if (state.kind === "batch") expect(state.total).toBe(MAX_SHOWN);
+    }
+    expect(state.kind).toBe("applied");
+    expect(answered).toBe(MAX_SHOWN);
+  });
+
+  it("a No impression on the 10th card does not end onboarding: its replacement shows next", async () => {
+    const { deps } = setup({ dishes: pool, now: T0 });
+    let state = await getSwipeState(deps);
+    for (let p = 1; p < K.ONBOARDING_CARDS; p += 1) state = await next(deps, state, "would_order");
+    state = await next(deps, state, "no_impression");
+    expect(state.kind).toBe("batch");
+    const b = batchOf(state);
+    expect(b.total).toBe(K.ONBOARDING_CARDS + 1);
+    expect(b.swiped).toBe(K.ONBOARDING_CARDS);
+    state = await next(deps, state, "would_order");
+    expect(state.kind).toBe("applied");
+  });
+
+  it("undoing a No impression takes its replacement back out: the same cards in the same order (PRD rule 4, AC-03-13)", async () => {
+    const { deps } = setup({ dishes: pool, now: T0 });
+    const before = batchOf(await getSwipeState(deps));
+    const ni = await answer(deps, before.batchId, 1, "no_impression");
+    expect(batchOf(ni).total).toBe(K.ONBOARDING_CARDS + 1);
+    const undone = await undoLastSwipe(deps, { batchId: before.batchId });
+    expect(batchOf(undone).cards).toEqual(before.cards);
+    expect(cardsOf(await getSwipeState(deps))).toEqual(before.cards);
+  });
+
+  it("control: in a later batch a No impression counts as one of the SWIPE_BATCH_SIZE cards and draws no replacement", async () => {
+    const prior = priorAnswers(14);
+    const { deps } = setup({ dishes: [...mains("M", 14, 0), ...prior.dishes], swipes: prior.swipes, now: T0 });
+    const first = batchOf(await getSwipeState(deps));
+    expect(first.total).toBe(K.SWIPE_BATCH_SIZE);
+    const after = await answer(deps, first.batchId, 1, "no_impression");
+    expect(batchOf(after).cards).toEqual(first.cards);
+  });
+});
+
+describe("[safety] onboarding replacements pass the same filters as every card (AC-12-10 step 0, AC-12-12, AC-03-02; #286)", () => {
+  // 16 safe mains and four bad rows, each as popular as the safe ones: one breaks pork_free, one is unknown for it,
+  // one is relabel_pending (hidden from every user, AC-11-49), one is not meal-eligible.
+  const safe = mains("M", 16, 0);
+  const bad = [
+    ...mains("B", 1, 16, { dietary: { pork_free: "not_compatible" } }),
+    ...mains("U", 1, 17, { dietary: { pork_free: "unknown" } }),
+    ...mains("R", 1, 18, { source: "relabel_pending" }),
+    ...mains("N", 1, 19, { mealEligible: false }),
+  ];
+
+  it("pork_free: after three No impressions none of the ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX cards is a bad dish", async () => {
+    const { deps } = setup({ dishes: [...safe, ...bad], rules: makeRules(["pork_free"]), now: T0 });
+    let state = await getSwipeState(deps);
+    for (const kind of ["no_impression", "would_order", "no_impression", "would_order", "no_impression"] as const) {
+      state = await next(deps, state, kind);
+    }
+    const b = batchOf(state);
+    expect(b.total).toBe(MAX_SHOWN);
+    for (const d of bad) expect(b.cards).not.toContain(d.dish_id);
+    for (const id of b.cards) expect(safe.map((d) => d.dish_id)).toContain(id);
+  });
+});
+
+describe("onboarding replacements follow the home rules (AC-12-11 HOME_CARD_MAX, AC-12-10 step 7, AC-12-26; #286)", () => {
+  // A CN home. CN rows are home dishes (AC-12-09: P = P_HOME_WEIGHT x pop_home_CN). Staples: pop_home_CN 0.95, so
+  // P = 0.9 x 0.95 = 0.855 >= STAPLE_P 0.8. Non-staples: pop_home_CN 0.75, P = 0.675: above P_GATE_ONBOARDING 0.6,
+  // below STAPLE_P. Families distinct: format i with main shellfish (no `mains()` row below index 10 has it).
+  const cn = (prefix: string, n: number, start: number, popHomeCn: number) =>
+    Array.from({ length: n }, (_, i) =>
+      dishRow({
+        id: `${prefix}${start + i}/common`,
+        country: "CN",
+        format: EAT_FORMATS[start + i]!,
+        main: "shellfish",
+        pattern: PATTERNS[(start + i) % PATTERNS.length],
+        popHomeCn,
+        chinaTier: "everyday",
+      }),
+    );
+  const isCn = (dishes: readonly DishRow[]) => (id: string) => dishes.some((d) => d.dish_id === id && d.country_code === "CN");
+
+  it("at most HOME_CARD_MAX home cards in the whole stack, replacements included (No impressions not in a row)", async () => {
+    // 10 home staples and 10 non-home mains: the home pool alone could fill the stack.
+    const home = cn("ST", 10, 0, 0.95);
+    const dishes = [...home, ...mains("M", 10, 0)];
+    const { deps } = setup({ dishes, taste: { homes: ["CN"] }, now: T0 });
+    let state = await getSwipeState(deps);
+    for (const kind of ["no_impression", "would_order", "no_impression", "would_order", "no_impression"] as const) {
+      state = await next(deps, state, kind);
+    }
+    const b = batchOf(state);
+    expect(b.total).toBe(MAX_SHOWN);
+    expect(b.cards.filter(isCn(dishes)).length).toBeLessThanOrEqual(K.HOME_CARD_MAX);
+  });
+
+  it("after NOIMP_STREAK No impressions in a row, the next card is a home staple (AC-12-10 step 7, AC-12-26)", async () => {
+    expect(K.P_HOME_WEIGHT * 0.95).toBeGreaterThanOrEqual(K.STAPLE_P);
+    expect(K.P_HOME_WEIGHT * 0.75).toBeLessThan(K.STAPLE_P);
+    // 4 staples (more than the NOIMP_STREAK cards answered first), 6 home non-staples, 10 non-home mains.
+    const staples = cn("ST", 4, 0, 0.95);
+    const dishes = [...staples, ...cn("NS", 6, 4, 0.75), ...mains("M", 10, 0)];
+    const { deps } = setup({ dishes, taste: { homes: ["CN"] }, now: T0 });
+    let state = await getSwipeState(deps);
+    for (let i = 0; i < K.NOIMP_STREAK; i += 1) state = await next(deps, state, "no_impression");
+    const b = batchOf(state);
+    const shownSoFar = b.cards.slice(0, b.swiped);
+    // A staple is still unshown (4 > NOIMP_STREAK), so the next card is one.
+    expect(staples.some((d) => !shownSoFar.includes(d.dish_id))).toBe(true);
+    expect(staples.map((d) => d.dish_id)).toContain(b.cards[b.swiped]);
   });
 });
