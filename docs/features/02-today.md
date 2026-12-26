@@ -108,7 +108,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 ## Data dependencies
 
-- Catalog: `dish_id`, concept and link ids, name, native name + language, description, country code, region, meal role, 17-dim vector (only dims that passed the gate carry weight, 11), dietary statuses, flavour grammar (ingredients, optional flags), hidden-ingredient risks, practicality fields `make_time_min`, `home_make_difficulty` (0–3), `eat_out_us` (1–5) once labelled (11), origin fields `origin_kind`, `inspired_by`, `origin_story`, `origin_blurb` (11, AC-11-35).
+- Catalog: `dish_id`, concept and link ids, name, native name + language, description, country code, region, meal role, 17-dim vector (only dims that passed the gate carry weight, 11), dietary statuses, flavour grammar (ingredients, optional flags), hidden-ingredient risks, practicality fields `make_time_min`, `home_make_difficulty` (0–3), `eat_out_us` (1–5) and `meal_eligible` from the relabel (11, AC-11-52), origin fields `origin_kind`, `inspired_by`, `origin_story`, `origin_blurb` (11, AC-11-35).
 - User: homes, rules, heat/numbing, skips, taste profile snapshot, My dishes lists (Liked, Want to eat, Not for me; 05), today's meal logs, last picks.
 - Writes: `today_sessions` (hunger, mode, picks shown with slot and tag), `meal_logs`, `stamps`, `user_signals` (card feedback), `swaps`.
 - Engine: `rankToday(user, hunger) → {cook[], eat[], homeSlot}` (at most 3 in `cook`, 6 in all, AC-02-04) and `swapOptions(dish, kind)`; deterministic given a seed for tests.
@@ -133,7 +133,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 ## Open questions
 
-1. **"Easy to find" line** (Q4): keep it? *Default: keep; omitted until the `eat_out_us` field is labelled (it is empty in today's catalog).*
+1. **"Easy to find" line** (Q4): keep it? *Default: keep; omitted when a dish has no `eat_out_us` (AC-02-16); the field comes from the relabel (11, AC-11-52).*
 2. **Seasonal dishes** (Q21): eligible on Today? *Default: no.*
 3. Between 16:00 and 19:00 on weekdays, design.md left the default open; the prototype uses Cook at home. *Default: Cook at home.*
 4. Should a Taste of home dish be allowed to be the same concept as one of the user's three favourites? *Default: allowed, but ranked lower (as in the prototype), so the first session mostly shows dishes the user did not name.*

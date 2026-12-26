@@ -282,5 +282,5 @@ None: all 252 criteria (235 v1 + 17 for feature 10) map to at least one issue. C
 - **AC-11-15** (LLM labelling, then a fish relabel): the shellfish/egg/soy part is in Sprint 5 (B-087); the fish relabel is in Later (B-108). Both need the owner's 100-main spot-check per rule.
 - **AC-11-20/21/22, AC-11-25–28** (studies and model comparison): code is scheduled, but the results depend on rater recruitment (B-070, B-099). If fewer than the planned raters take part by the end of Sprint 6, B-100 reports a pilot and the decision rule's 'inconclusive' path applies.
 - **AC-11-05** names Dagster as the default for open decision 3; B-050 assumes Dagster unless the owner switches.
-- **AC-02-06 / AC-02-15 / AC-02-16 / AC-02-20 (Quicker)** depend on practicality fields that are empty today (AC-11-16). The behaviour is built and tested with fixtures; it becomes visible once labelling fills the fields (not scheduled in v1).
+- **AC-02-06 / AC-02-15 / AC-02-16 / AC-02-20 (Quicker)** depend on the practicality fields (AC-11-16). The behaviour is built and tested with fixtures; it becomes visible once the v2.4 relabel values are published (AC-11-52, #281, after the owner's live reload).
 - **AC-10-01 … AC-10-17**: placed in the Later epic B-106 by design (feature 10 is specify-only in v1).

@@ -118,14 +118,17 @@ models:
       - name: numbing_level_version
         data_tests: [not_null]
       - name: make_time_min
+        description: "#281: Minutes to make at home, from the relabel row (source `relabel`, version = its rubric_version); null and `unlabelled` without one."
         data_tests: [{in_range: {arguments: {min_value: 1, max_value: 1440}}}]
       - name: make_time_min_source
         data_tests: [not_null]
       - name: home_make_difficulty
+        description: "#281: 0 (easy) to 3 (a project), from the relabel row (source `relabel`, version = its rubric_version); null and `unlabelled` without one."
         data_tests: [{in_range: {arguments: {min_value: 0, max_value: 3}}}]
       - name: home_make_difficulty_source
         data_tests: [not_null]
       - name: eat_out_us
+        description: "#281: 1 (hard to find in the US) to 5 (everywhere), from the relabel row (source `relabel`, version = its rubric_version); null and `unlabelled` without one."
         data_tests: [{in_range: {arguments: {min_value: 1, max_value: 5}}}]
       - name: eat_out_us_source
         data_tests: [not_null]
@@ -252,6 +255,17 @@ models:
         description: "#259: version of the popularity delivery the row's values come from (e.g. pop-v1); null without."
       - name: pop_computed_at
         description: "#259: date the popularity values were computed; null without a popularity row."
+      - name: meal_eligible
+        description: >
+          #281 (AC-11-42, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric
+          version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for
+          Today, not a dietary field.
+      - name: needs_advance_prep
+        description: "#281 (AC-11-42): needs prep ahead of the cooking day, as delivered by the relabel row; null without one."
+      - name: special_equipment
+        description: >
+          #281 (AC-11-42): jsonb array of equipment needed at home, as delivered by the relabel row (a one-item
+          `["none"]` stays as is); null without one.
 
   - name: dish_dietary
     description: >
