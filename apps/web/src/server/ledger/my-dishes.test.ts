@@ -269,6 +269,8 @@ describe("moves replace answers; a dish is on one list at most (AC-05-30, AC-12-
  */
 describe("onboarding favourites on Liked, display only (AC-05-17 revised 2026-12-26)", () => {
   const fav = (dish_id: string, created_at: string) => ({ dish_id, created_at });
+  // Read through a cast so the suite type-checks before the field exists (the build must stay green for e2e).
+  const isFav = (e: object) => Boolean((e as { favourite?: boolean }).favourite);
 
   it("lists each onboarding favourite on Liked with favourite: true, no star, dated by its onboarding date", () => {
     const lists = myDishes(rows({ favourites: [fav(D[10]!, T(1)), fav(D[11]!, T(1))] }), SNAPSHOT);
@@ -288,7 +290,7 @@ describe("onboarding favourites on Liked, display only (AC-05-17 revised 2026-12
     );
     expect(ids(lists.loved)).toEqual([D[2], D[1], D[10], D[0]]);
     expect(lists.loved.map((e) => e.crave)).toEqual([true, false, false, false]);
-    expect(lists.loved.map((e) => Boolean(e.favourite))).toEqual([false, false, true, false]);
+    expect(lists.loved.map(isFav)).toEqual([false, false, true, false]);
   });
 
   it("answered rows are never marked favourite", () => {
@@ -297,13 +299,13 @@ describe("onboarding favourites on Liked, display only (AC-05-17 revised 2026-12
       rows({ swipeActions: [swipeRow(D[0]!, "crave", T(1))], feedback: fb.feedback, lists: fb.lists }),
       SNAPSHOT,
     );
-    for (const e of all(lists)) expect(Boolean(e.favourite)).toBe(false);
+    for (const e of all(lists)) expect(isFav(e)).toBe(false);
   });
 
   it("a later Crave answer on a favourite dish gives one Liked entry, the answer (star), not the favourite (AC-12-08)", () => {
     const lists = myDishes(rows({ favourites: [fav(D[10]!, T(1))], swipeActions: [swipeRow(D[10]!, "crave", T(5))] }), SNAPSHOT);
     expect(lists.loved).toEqual([expect.objectContaining({ dishId: D[10], crave: true, at: T(5) })]);
-    expect(Boolean(lists.loved[0]!.favourite)).toBe(false);
+    expect(isFav(lists.loved[0]!)).toBe(false);
   });
 
   it("a later Wouldn't order + Don't show again on a favourite dish puts it on Not for me only", () => {
