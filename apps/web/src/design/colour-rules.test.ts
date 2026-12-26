@@ -61,6 +61,8 @@ const ALLOWED: Record<string, string> = {
   "ui/segmented-control.tsx|bg-mango": "Taste of home segment dot",
   "app/(tabs)/tab-bar.tsx|bg-mango": "tab badge",
   "features/passport/stamps.tsx|border-mango": "stamp ring and outline-stamp ring",
+  "features/passport/stamps.tsx|text-mango": "stamp-in ring drawn in currentColor (stamp ring, 4.2)",
+  "features/eat-this/today-eat-this.tsx|border-mango": "Stamped line stamp mark: 16 px Mango ring (DESIGN 5.7 item 8)",
   // Part 2 of #231 (hero band on Picks Refreshed, after #249/#250) moves this icon onto the band in --color-on-mango.
   "features/swipe/refreshed/picks-refreshed-sheet.tsx|text-mango": "Picks Refreshed icon (part 2 of #231)",
 };
