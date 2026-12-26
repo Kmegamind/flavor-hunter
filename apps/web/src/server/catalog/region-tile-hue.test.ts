@@ -34,10 +34,10 @@ import { buildDishIndex } from "../../server/search/dishes";
 import { dishSearchResponse, type SearchDeps } from "../../server/search/handlers";
 import { swipeDeck, type SwipeEligibility } from "../../server/swipe/cards";
 import { dishView, type TodayPickView } from "../../server/today/picks";
-import { suggestionCard, type Suggestion } from "../onboarding/favourites/api";
-import * as card from "../onboarding/favourites/card";
-import { tileHue, tileSeed } from "../onboarding/favourites/card";
-import { todayCardModel } from "../today/card-model";
+import { suggestionCard, type Suggestion } from "../../features/onboarding/favourites/api";
+import * as card from "../../features/onboarding/favourites/card";
+import { tileHue, tileSeed } from "../../features/onboarding/favourites/card";
+import { todayCardModel } from "../../features/today/card-model";
 
 /** The per-place hash used before AC-11-41 (the fallback). */
 const hashed = (countryCode: string | null, name: string) => tileHue(tileSeed(countryCode, name));

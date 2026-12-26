@@ -168,11 +168,14 @@ def test_dbt_seed_region_hues_loads_the_file(built):
 
 
 def test_clean_build_passes_and_runs_the_region_hue_tests(built):
-    """AC-11-41: the fixture catalog (with relabel_pending dishes) builds and every test reading the seed passed."""
+    """AC-11-41: the fixture catalog (with relabel_pending dishes) builds; every error-severity test reading the seed
+    passed. The fixture catalog uses only a few of the seed's regions, so the warn-only 'seed region with no dish'
+    check warns there, and the build still passes (test change request 1, accepted 2026-12-26)."""
     _, _, code, results, nodes = built
     tests = _seed_tests(nodes)
     assert tests, "no dbt test reads the region_hues seed"
-    assert {uid: results.get(uid, {}).get("status", "did not run") for uid in tests} == {uid: "pass" for uid in tests}
+    expected = {uid: "warn" if n["config"]["severity"].lower() == "warn" else "pass" for uid, n in tests.items()}
+    assert {uid: results.get(uid, {}).get("status", "did not run") for uid in tests} == expected
     assert code == 0
 
 
