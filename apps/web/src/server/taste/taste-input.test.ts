@@ -18,6 +18,7 @@ import {
   feedbackRow,
   signalRow,
   snapshotFromRows,
+  swipeRow,
   type DishListRow,
   type TasteRows,
 } from "../../../tests/taste/route-fixtures";
@@ -222,5 +223,76 @@ describe("one How was it? answer, as #252 writes it, counts once (AC-12-07, AC-1
     expect(pEaten(eatenRow, profile)).toBeCloseTo(Math.min(K.P_CAP, K.P_GLOBAL_WEIGHT * 0.4 * K.EATEN_FAMILY_MULT), 9);
     // The sibling family: 0.7 x 0.5 x 1.1 = 0.385.
     expect(pEaten(siblingRow, profile)).toBeCloseTo(Math.min(K.P_CAP, K.P_GLOBAL_WEIGHT * 0.5 * K.EATEN_COUNTRY_MULT), 9);
+  });
+});
+
+/**
+ * #266 safety review of bbe0901 (.agent-handoff/266/review-safety-delta.md, finding 1): an old pre-#266 Swipe Nope and
+ * a new Swipe Nope (Wouldn't order + Don't show again, AC-11-48) on the same dish. Each answer is paired with its own
+ * `negative` swipe signal: the old row with the signal the old app wrote, the new row with the signal apply wrote for it
+ * (src/server/swipe/swipe.ts: created_at = the action's createdAt). Undo on My Taste's Not for me undoes that signal
+ * (AC-05-21), and the dish is hidden only until the user undoes it (AC-07-13, PRD rule 4, AC-11-48 rule b). When both
+ * are undone, nothing on any list can undo an exclusion, so the taste model must not exclude the dish either.
+ */
+describe("an old and a new Swipe Nope on one dish, each undone on its own (AC-05-21, AC-07-13, AC-11-48 rule b; #266)", () => {
+  const T_OLD = "2026-11-01T12:00:00.000Z";
+  const T_OLD_UNDO = "2026-11-02T12:00:00.000Z";
+  const T_NEW = "2026-12-20T12:00:00.000Z";
+  const T_NEW_UNDO = "2026-12-21T12:00:00.000Z";
+  const dish = dishRow({ id: "nopa/common", country: "FR", format: "plate", main: "beef", popGlobal: 0.4 });
+  const snapshot = snapshotFromRows([dish]);
+  const catalog = engineCatalog(snapshot).rows;
+  const D = dish.dish_id;
+
+  /** The old app's Nope: a swipe row with no version_id and its `negative` swipe signal (no version_id either). */
+  const oldNope = (undone: boolean) => ({
+    row: swipeRow(D, "nope", T_OLD),
+    signal: signalRow(D, "negative", "swipe", { created_at: T_OLD, undone_at: undone ? T_OLD_UNDO : null }),
+  });
+  /** A Nope since #266: Wouldn't order + Don't show again, and the signal apply wrote at the action's createdAt. */
+  const newNope = (undone: boolean) => ({
+    row: swipeRow(D, "wouldnt_order", T_NEW, { reasons: ["dont_show"] }),
+    signal: signalRow(D, "negative", "swipe", { version_id: D, created_at: T_NEW, undone_at: undone ? T_NEW_UNDO : null }),
+  });
+  const rowsOf = (...nopes: { row: ReturnType<typeof swipeRow>; signal: ReturnType<typeof signalRow> }[]): TasteRows => ({
+    ...NO_ROWS,
+    swipeActions: nopes.map((n) => n.row),
+    signals: nopes.map((n) => n.signal),
+  });
+  const eventsOf = (rows: TasteRows) => tasteEvents(rows, snapshot).filter((e) => e.event.version_id === D);
+  const dontShows = (rows: TasteRows) =>
+    eventsOf(rows).filter((e) => e.event.kind === "answer" && (e.event.chips ?? []).some((c) => c.kind === "dont_show_again"));
+  const excludedOf = (rows: TasteRows) =>
+    replay(
+      createProfile({ home_countries: [] }),
+      tasteEvents(rows, snapshot).map((e) => e.event),
+      catalog,
+    ).excluded;
+
+  it("reference: the old Nope alone, undone, reads as nothing (rule b)", () => {
+    const rows = rowsOf(oldNope(true));
+    expect(eventsOf(rows)).toEqual([]);
+    expect(excludedOf(rows)).not.toContain(D);
+  });
+
+  it("old Nope undone, then a new Nope undone: no event for the dish, so no Don't show again and the dish is not excluded", () => {
+    const rows = rowsOf(oldNope(true), newNope(true));
+    expect(dontShows(rows)).toEqual([]);
+    expect(eventsOf(rows)).toEqual([]);
+    expect(excludedOf(rows)).not.toContain(D);
+  });
+
+  it("old Nope live, new Nope undone: the old Nope still stands, so the dish stays excluded", () => {
+    const rows = rowsOf(oldNope(false), newNope(true));
+    expect(dontShows(rows).length).toBeGreaterThan(0);
+    expect(excludedOf(rows)).toContain(D);
+  });
+
+  it("old Nope undone, new Nope live: excluded, and the new Nope counts once (one answer event)", () => {
+    const rows = rowsOf(oldNope(true), newNope(false));
+    const answers = eventsOf(rows).filter((e) => e.event.kind === "answer");
+    expect(answers).toHaveLength(1);
+    expect(dontShows(rows)).toHaveLength(1);
+    expect(excludedOf(rows).filter((x) => x === D)).toHaveLength(1);
   });
 });

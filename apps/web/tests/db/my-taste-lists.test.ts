@@ -27,19 +27,20 @@ vi.mock("server-only", () => ({}));
 
 import { makeDish } from "../../src/engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../src/engine/profile/config";
+import { createProfile, replay } from "../../src/engine/taste";
 import { FLAVOUR_DIMENSIONS, type Dish } from "../../src/engine/types";
 import type { CatalogSnapshot } from "../../src/server/catalog/snapshot";
 import { getEligibleDishes } from "../../src/server/eligibility/service";
 import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-deps";
 import { answerFeedback } from "../../src/server/feedback/answer";
 import { supabaseFeedbackAnswerDeps } from "../../src/server/feedback/supabase-deps";
-import { ledgerRemoveResponse } from "../../src/server/ledger/actions";
+import { ledgerRemoveResponse, ledgerRestoreResponse } from "../../src/server/ledger/actions";
 import { loadLedgerCounts, loadLedgerList } from "../../src/server/ledger/ledger";
 import { supabaseLedgerActionDeps, supabaseLedgerDeps } from "../../src/server/ledger/supabase-deps";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
 import { getSwipeState, recordSwipe, type SwipeDeps, type SwipeState } from "../../src/server/swipe/swipe";
-import { supabaseTasteRows } from "../../src/server/taste/taste-input";
+import { engineCatalog, supabaseTasteRows, tasteEvents } from "../../src/server/taste/taste-input";
 import { withTaste } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
@@ -224,6 +225,134 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       expect(c.loved).toBe(0);
       expect(c.not_for_me).toBe(3);
       expect(await listIds("loved")).toEqual([]);
+    });
+
+    /**
+     * #266 safety review of bbe0901 (.agent-handoff/266/review-safety-delta.md, finding 1). A user Noped dish X in the
+     * old app (a `nope` swipe row and its `negative` swipe signal, both with no version_id) and undid it on Not for
+     * me; then Nopes X again on Swipe now, and taps Undo on Not for me again. Each Undo is one tap (PRD rule 4), so X is
+     * back everywhere: eligible, off Not for me, and not excluded by the taste filter Swipe and Today run (the taste
+     * profile is the replay of tasteEvents over the same stored rows, src/server/swipe/swipe.ts and
+     * src/server/today/picks.ts). The old rows are seeded as the old app wrote them (version_id null, written as in
+     * tests/db/version-id-trigger.test.ts), dated before the new Nope; the old Undo is stored on the signal.
+     */
+    it("an old Nope undone, then a new Swipe Nope undone on Not for me: the dish is eligible, off Not for me and not excluded on Swipe or Today (AC-05-21, AC-07-13, AC-11-48 rule b, PRD rule 4)", async () => {
+      const ids = await swipeStarterBatch((p) => (p === 1 ? "nope" : "curious"));
+      const x = ids[0]!;
+
+      // The old app's Nope on x, a month ago, undone the next day.
+      const oldBatch = (
+        await db.query<{ id: string }>(
+          `insert into public.swipe_batches (user_id, dish_ids, started_at)
+           values ($1, array[$2]::text[], now() - interval '30 days') returning id`,
+          [A, x],
+        )
+      ).rows[0]!.id;
+      await db.query(
+        `insert into public.swipe_actions (user_id, batch_id, position, dish_id, action, input, created_at)
+         values ($1, $2, 1, $3, 'nope', 'button', now() - interval '30 days')`,
+        [A, oldBatch, x],
+      );
+      await db.query(`update public.swipe_actions set version_id = null where batch_id = $1`, [oldBatch]);
+      await db.query(`update public.swipe_batches set completed_at = now() - interval '30 days' where id = $1`, [oldBatch]);
+      const oldSignal = (
+        await db.query<{ id: string }>(
+          `insert into public.user_signals (user_id, kind, dish_id, source, created_at, undone_at)
+           values ($1, 'negative', $2, 'swipe', now() - interval '30 days', now() - interval '29 days') returning id`,
+          [A, x],
+        )
+      ).rows[0]!.id;
+      await db.query(`update public.user_signals set version_id = null where id = $1`, [oldSignal]);
+
+      // The new Nope is on Not for me, and hides x.
+      expect(await listIds("not_for_me")).toEqual([x]);
+      expect((await eligibleIds()).has(x)).toBe(false);
+
+      // Undo on Not for me, one tap.
+      const response = await ledgerRemoveResponse(
+        new Request("http://localhost/api/ledger/remove", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ list: "not_for_me", dishId: x }),
+        }),
+        supabaseLedgerActionDeps(asA),
+      );
+      expect(response.status).toBe(200);
+
+      expect(await listIds("not_for_me")).toEqual([]);
+      expect((await eligibleIds()).has(x)).toBe(true);
+      const rows = await supabaseTasteRows(asA)(A);
+      // The seeded old rows are really read (an old Nope with no version_id, its undone signal).
+      expect(rows.swipeActions.some((r) => r.dish_id === x && r.action === "nope" && r.version_id === null)).toBe(true);
+      expect(rows.signals.some((s) => s.id === oldSignal && s.undone_at !== null)).toBe(true);
+      const events = tasteEvents(rows, CATALOG);
+      const profile = replay(
+        createProfile({ home_countries: [] }),
+        events.map((e) => e.event),
+        engineCatalog(CATALOG).rows,
+      );
+      expect(profile.excluded, `${x} was undone twice; nothing on any list could undo an exclusion`).not.toContain(x);
+    });
+
+    // #266 safety review (coverage gap): a Not for me entry held in both tables, a Swipe Nope's `negative` signal and a
+    // Not for me list row (How was it? Wouldn't order + Don't show again, AC-04-08). Undo on Not for me takes out both;
+    // the toast's Undo (POST /api/ledger/restore with the ids it got) puts both back, so the dish is hidden again.
+    it("the toast's Undo after Undo on Not for me restores both the swipe signal and the list row (AC-05-21, AC-07-13, PRD rule 4)", async () => {
+      const ids = await swipeStarterBatch((p) => (p === 1 ? "nope" : "curious"));
+      const x = ids[0]!;
+      const meal = await db.query<{ id: string }>(
+        `insert into public.meal_logs (user_id, dish_id, source, eaten_at, feedback_state)
+         values ($1, $2, 'today', now() - interval '2 hours', 'pending') returning id`,
+        [A, x],
+      );
+      const answered = await answerFeedback(supabaseFeedbackAnswerDeps(asA), A, {
+        mealLogId: meal.rows[0]!.id,
+        answer: "wouldnt_order",
+        reasons: ["dont_show"],
+      });
+      expect(answered.ok).toBe(true);
+
+      const liveSwipeSignals = async () =>
+        (
+          await db.query<{ id: string }>(
+            `select id from public.user_signals
+              where user_id = $1 and dish_id = $2 and kind = 'negative' and source = 'swipe' and undone_at is null`,
+            [A, x],
+          )
+        ).rows.map((r) => r.id);
+      const liveListRows = async () =>
+        (
+          await db.query<{ id: string }>(
+            `select id from public.user_dish_lists
+              where user_id = $1 and dish_id = $2 and list = 'not_for_me' and removed_at is null`,
+            [A, x],
+          )
+        ).rows.map((r) => r.id);
+      const signalsBefore = await liveSwipeSignals();
+      const listBefore = await liveListRows();
+      expect(signalsBefore).toHaveLength(1);
+      expect(listBefore).toHaveLength(1);
+
+      const post = (path: string, body: unknown) =>
+        new Request(`http://localhost${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const removed = await ledgerRemoveResponse(post("/api/ledger/remove", { list: "not_for_me", dishId: x }), supabaseLedgerActionDeps(asA));
+      expect(removed.status).toBe(200);
+      const { signalIds } = (await removed.json()) as { signalIds: string[] };
+      expect(signalIds).toEqual(expect.arrayContaining([...signalsBefore, ...listBefore]));
+      expect(await liveSwipeSignals()).toEqual([]);
+      expect(await liveListRows()).toEqual([]);
+      expect((await eligibleIds()).has(x)).toBe(true);
+
+      const restored = await ledgerRestoreResponse(post("/api/ledger/restore", { signalIds }), supabaseLedgerActionDeps(asA));
+      expect(restored.status).toBe(200);
+      expect(await liveSwipeSignals()).toEqual(signalsBefore);
+      expect(await liveListRows()).toEqual(listBefore);
+      expect(await listIds("not_for_me")).toEqual([x]);
+      expect((await eligibleIds()).has(x)).toBe(false);
     });
 
     // fixme(#253): the Want to try half of the test above. Deferred by the owner to #253 (coordinator default
