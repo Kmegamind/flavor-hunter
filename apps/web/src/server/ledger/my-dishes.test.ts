@@ -362,3 +362,37 @@ describe("the How was it? Undo withdraws only its own answer (round 3, correctne
     expect(myDishes(undone, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[1], crave: true })]);
   });
 });
+
+/**
+ * Round 4, correctness review 2 (AC-12-08, PRD rule 4): an older Swipe Crave, then two "How was it?" answers on the
+ * same dish (Would order, then Crave, which moves the row), then both undone. Undoing them must give the profile of a
+ * user who never gave them: the Swipe Crave is still replayed and the dish is on Liked with the star.
+ * The rows are the ones syncList writes: today the row it re-inserts on the first Undo is dated at the Undo time (T4);
+ * dated at the deciding answer's answered_at (T2) is the other form. Both must keep the Crave, because rows already
+ * stored in the first form stay in the database.
+ */
+describe("two How was it? answers on a dish, both undone, keep an older Swipe Crave (round 4, correctness 2)", () => {
+  const fb = (answer: "would_order" | "crave", at: string, undoneAt: string) =>
+    feedbackRow(D[13]!, { version_id: D[13]!, answer, answered_at: at, undone_at: undoneAt });
+  const answersOf = (r: TasteRows) =>
+    tasteEvents(r, SNAPSHOT)
+      .filter((e) => e.event.kind === "answer" || e.event.kind === "list_move")
+      .map((e) => (e.event as { answer?: string; to?: string }).answer ?? (e.event as { to?: string }).to);
+
+  it.each([
+    ["re-inserted row dated at the Undo time (as syncList writes it today)", T(4)],
+    ["re-inserted row dated at the deciding answer's answered_at", T(2)],
+  ])("%s", (_name, reinsertedAt) => {
+    const r = rows({
+      swipeActions: [swipeRow(D[13]!, "crave", T(1))],
+      feedback: [fb("would_order", T(2), T(5)), fb("crave", T(3), T(4))],
+      lists: [
+        listRow(D[13]!, "liked", T(2), { source: "feedback", removed_at: T(3) }),
+        listRow(D[13]!, "liked", T(3), { source: "feedback", crave: true, removed_at: T(4) }),
+        listRow(D[13]!, "liked", reinsertedAt, { source: "feedback", removed_at: T(5) }),
+      ],
+    });
+    expect(answersOf(r)).toEqual(["crave"]);
+    expect(myDishes(r, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[13], crave: true })]);
+  });
+});
