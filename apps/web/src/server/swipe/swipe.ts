@@ -12,6 +12,7 @@ import { logEvent } from "../events/log-event";
 import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
 import { tasteRefreshOf } from "./taste-refresh";
+import type { SharedChip } from "../legacy/legacy-answers";
 import type { SignalInput } from "../signals/signals";
 import {
   EMPTY_TASTE_ROWS,
@@ -39,10 +40,10 @@ import {
  *
  * Answers (issue 266, AC-03-31): every swipe is stored on the shared scale (Crave, Would order, Wouldn't order, No
  * impression), or as `want` / `eat`. Until the new card UI ships (issue 248) the old buttons follow the AC-11-48 table
- * (owner answer 4, 2026-12-25): Nope -> Wouldn't order, Curious -> No impression, Want to try -> `want` (a Want to eat
+ * (owner answer 4, 2026-12-25): Nope -> Wouldn't order + Don't show again (Not for me, AC-11-48), Curious -> No impression, Want to try -> `want` (a Want to eat
  * entry with no taste weight, AC-03-36), I'm eating this -> `eat` (Eat this, AC-03-16, AC-12-06). Every row written
  * now carries a `version_id`. The stored `swipe_actions` rows are the record the taste model replays; apply writes no
- * signal. Old rows written before the shared scale (null `version_id`) are read through the legacy reader (AC-11-48).
+ * signal except a Nope's Don't show again (the `negative` swipe signal an old Nope wrote; see REASONS_OF_OLD). Old rows written before the shared scale (null `version_id`) are read through the legacy reader (AC-11-48).
  *
  * Every read of a batch goes through `readOpenBatch` below, which re-checks the remaining cards against the user's
  * current rules and removes any that now break one (AC-03-24, issue #75; src/server/eligibility/recheck.ts).
@@ -69,6 +70,8 @@ export interface StoredAction {
   /** Shared scale; old kinds only on rows written before issue 266. */
   readonly action: SwipeAnswerKind;
   readonly input: SwipeInput;
+  /** Reason chips on a Wouldn't order (empty or absent: none). */
+  readonly reasons?: readonly string[];
   /** ISO 8601. */
   readonly createdAt: string;
 }
@@ -90,6 +93,18 @@ const STORED_OF_OLD: Readonly<Record<SwipeActionKind, StoredSwipeKind>> = {
   want: "want",
   eat: "eat",
 };
+
+/**
+ * The old Nope button is Wouldn't order + Don't show again, the same meaning as an old stored `nope` (AC-11-48 as
+ * rewritten 2026-12-25, AC-07-13): the dish goes on Not for me. Apply writes its Don't show again as the `negative`
+ * swipe signal an old Nope wrote, so eligibility (getUserRules), the My Taste lists and their Undo read old and new
+ * Nopes from the same rows; the taste model pairs the signal with the row (one answer, AC-11-48 rule b).
+ */
+const REASONS_OF_OLD: Partial<Record<SwipeActionKind, readonly SharedChip[]>> = { nope: ["dont_show"] };
+
+/** True when a stored swipe carries Don't show again (Not for me). */
+export const isDontShow = (a: Pick<StoredAction, "action" | "reasons">): boolean =>
+  a.action === "wouldnt_order" && (a.reasons ?? []).includes("dont_show");
 
 /** The kind a swipe is stored as. */
 export function storedKindOf(action: SwipeAnswerKind): StoredSwipeKind {
@@ -123,7 +138,15 @@ export interface SwipeStore {
   /** Null when the position already has a live action or the batch is applied. */
   insertAction(
     batchId: string,
-    action: { position: number; dishId: string; versionId: string; action: StoredSwipeKind; input: SwipeInput },
+    action: {
+      position: number;
+      dishId: string;
+      versionId: string;
+      action: StoredSwipeKind;
+      input: SwipeInput;
+      /** Reason chips on a Wouldn't order (AC-03-34); the old Nope button sends Don't show again. */
+      reasons?: readonly SharedChip[];
+    },
   ): Promise<StoredAction | null>;
   /** False when the action is already undone or its batch is applied. */
   undoAction(actionId: string): Promise<boolean>;
@@ -318,7 +341,7 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     deps.profileStore(ctx.userId).loadUserData({ includeUndone: false }),
     ctx.store.history(),
   ]);
-  // Apply writes no signal (issue 266 round 2): the taste model replays the swipe_actions rows themselves (AC-12-08),
+  // Apply writes no taste signal (issue 266 round 2; a Nope's Don't show again below is the one exception): the taste model replays the swipe_actions rows themselves (AC-12-08),
   // and a row in a batch opened before issue 266 that wrote no signal is read by the AC-11-48 table on its own
   // `undone_at` (rule b). The old profile snapshot is still stored, unchanged, for the readers that use it.
   const engineActions: SwipeAction[] = [];
@@ -344,10 +367,19 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     source: s.source,
     createdAt: s.createdAt,
   }));
+  // A Nope's Don't show again (REASONS_OF_OLD): the `negative` swipe signal, as an old Nope wrote, in the same transaction.
+  const dontShow: ApplySignal[] = open.actions.filter(isDontShow).map((a) => ({
+    id: crypto.randomUUID(),
+    kind: "negative",
+    dishId: a.dishId,
+    source: "swipe",
+    createdAt: a.createdAt,
+  }));
+  signals.push(...dontShow);
   const rename = (id: string) => storedId.get(id) ?? id;
   const snapshot: ProfileSnapshot = {
     ...result.profile,
-    appliedSignalIds: result.profile.appliedSignalIds.map(rename),
+    appliedSignalIds: [...result.profile.appliedSignalIds.map(rename), ...dontShow.map((s) => s.id)],
     skipped: result.profile.skipped.map((s) => ({ ...s, id: rename(s.id) })),
   };
 
@@ -528,6 +560,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
   }
   const dishId = open.batch.dishIds[input.position - 1]!;
   const action = storedKindOf(input.action);
+  const reasons = isSharedAnswer(input.action) ? undefined : REASONS_OF_OLD[input.action];
   // A card is the version the stack showed, so the answer is filed under it (AC-12-02, issue 265 note 1).
   const stored = await ctx.store.insertAction(open.batch.id, {
     position: input.position,
@@ -535,6 +568,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
     versionId: dishId,
     action,
     input: input.input,
+    ...(reasons ? { reasons } : {}),
   });
   if (stored === null) throw new SwipeError("stale", `card ${input.position} is already swiped`);
 

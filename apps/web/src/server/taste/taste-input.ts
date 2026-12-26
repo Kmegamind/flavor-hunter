@@ -247,9 +247,18 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
 
   // Swipe `want` and `eat` rows written since issue 266 carry a version_id (old ones never do, AC-11-48): `want` is a
   // Want to eat entry with no taste weight (AC-03-36), `eat` is Eat this from Swipe (AC-03-16, AC-12-06).
+  // A Nope (Wouldn't order + Don't show again) and the `negative` swipe signal apply wrote for its dish are one answer
+  // (AC-11-48 rule b, src/server/swipe/swipe.ts REASONS_OF_OLD): once that signal is undone (Undo on My Taste's Not
+  // for me, AC-05-21) the answer reads as nothing, as an old Nope does; the signal is not read again below.
+  const nopeSignals = new Set<string>();
   const swipeEats: SwipeActionRow[] = [];
   for (const r of rows.swipeActions) {
     if (r.undone_at !== null || r.batch_completed_at === null) continue;
+    if (r.action === "wouldnt_order" && r.version_id !== null && r.reasons.includes("dont_show")) {
+      const own = rows.signals.filter((s) => s.source === "swipe" && s.kind === "negative" && s.dish_id === r.dish_id);
+      for (const s of own) nopeSignals.add(s.id);
+      if (own.length > 0 && own.every((s) => s.undone_at !== null)) continue;
+    }
     if (isSharedAnswer(r.action)) {
       shared(r.created_at, answerEvent(resolve(r.dish_id, r.version_id), r.action, r.reasons));
     } else if (r.version_id !== null && r.action === "want") {
@@ -264,10 +273,18 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   // move (source `feedback`, created at the row's `answered_at`). The feedback row is the one answer, with its chips as
   // attributes; its signals and its list move add no event of their own.
   const answerSignalIds = new Set(rows.feedback.flatMap((r) => r.signal_ids));
-  const answerMoves = new Set(rows.feedback.map((r) => `${resolve(r.dish_id, r.version_id)}|${Date.parse(r.answered_at)}`));
+  const moveKey = (v: string, at: string) => `${v}|${Date.parse(at)}`;
+  const answerMoves = new Set(rows.feedback.map((r) => moveKey(resolve(r.dish_id, r.version_id), r.answered_at)));
+  // Don't show again stands while its Not for me list row does: Undo there (AC-05-21) leaves a plain Wouldn't order.
+  const feedbackMoves = rows.lists.filter((l) => l.source === "feedback");
+  const liveMoves = new Set(feedbackMoves.filter((l) => l.removed_at === null).map((l) => moveKey(l.version_id, l.created_at)));
+  const removedMoves = new Set(feedbackMoves.filter((l) => l.removed_at !== null).map((l) => moveKey(l.version_id, l.created_at)));
   for (const r of rows.feedback) {
     if (r.undone_at !== null || r.answer === null || !isSharedAnswer(r.answer)) continue;
-    shared(r.answered_at, answerEvent(resolve(r.dish_id, r.version_id), r.answer, r.reasons));
+    const v = resolve(r.dish_id, r.version_id);
+    const key = moveKey(v, r.answered_at);
+    const reasons = removedMoves.has(key) && !liveMoves.has(key) ? r.reasons.filter((c) => c !== "dont_show") : r.reasons;
+    shared(r.answered_at, answerEvent(v, r.answer, reasons));
   }
   for (const s of rows.signals) {
     if (s.undone_at !== null || !SIGNAL_ANSWERS.has(s.kind) || answerSignalIds.has(s.id)) continue;
@@ -276,7 +293,7 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   for (const l of rows.lists) {
     if (l.removed_at !== null) continue;
     const v = resolve(l.dish_id, l.version_id);
-    if (l.source === "feedback" && answerMoves.has(`${v}|${Date.parse(l.created_at)}`)) continue;
+    if (l.source === "feedback" && answerMoves.has(moveKey(v, l.created_at))) continue;
     if (l.list === "liked") shared(l.created_at, { kind: "list_move", version_id: v, to: l.crave ? "crave" : "would_order" });
     else if (l.list === "want_to_eat") shared(l.created_at, { kind: "saved", version_id: v });
     else shared(l.created_at, { kind: "answer", version_id: v, answer: "wouldnt_order", chips: [{ kind: "dont_show_again" }] });
@@ -312,7 +329,7 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   const readings = readLegacyAnswers({
     swipeActions: rows.swipeActions,
     feedback: rows.feedback,
-    signals: rows.signals,
+    signals: rows.signals.filter((s) => !nopeSignals.has(s.id)),
     current: [...current].map((version_id) => ({ version_id })),
     catalog: versions,
   });

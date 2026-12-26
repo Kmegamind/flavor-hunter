@@ -36,6 +36,7 @@ interface ActionRow {
   dish_id: string;
   action: SwipeAnswerKind;
   input: SwipeInput;
+  reasons: string[] | null;
   created_at: string;
 }
 
@@ -55,11 +56,12 @@ const toAction = (r: ActionRow): StoredAction => ({
   dishId: r.dish_id,
   action: r.action,
   input: r.input,
+  ...(r.reasons && r.reasons.length > 0 ? { reasons: r.reasons } : {}),
   createdAt: iso(r.created_at),
 });
 
 const BATCH_COLUMNS = "id, dish_ids, started_at, completed_at";
-const ACTION_COLUMNS = "id, batch_id, position, dish_id, action, input, created_at";
+const ACTION_COLUMNS = "id, batch_id, position, dish_id, action, input, reasons, created_at";
 
 export function supabaseSwipeStore(client: SupabaseClient, userId: string): SwipeStore {
   return {
@@ -142,6 +144,7 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
           version_id: a.versionId,
           action: a.action,
           input: a.input,
+          reasons: [...(a.reasons ?? [])],
         })
         .select(ACTION_COLUMNS)
         .single();
