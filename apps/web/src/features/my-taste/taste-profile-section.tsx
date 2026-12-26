@@ -46,15 +46,25 @@ export function TasteProfileSection({
   view,
   rulesRow,
   api = tagActionsApi,
+  hidden: hiddenProp,
+  onHiddenChange,
 }: {
   view: TasteProfileView;
   /** The Food rules row (src/features/my-rules/summary-row.tsx). */
   rulesRow?: ReactNode;
   /** Stand-in for the tag routes in tests. */
   api?: TagActionsApi;
+  /**
+   * The tags hidden on this screen, when the parent holds them (My Taste: the identity card and the share text follow
+   * them, round 4; AC-05-01, AC-05-03). Without it the section keeps its own set.
+   */
+  hidden?: ReadonlySet<string>;
+  onHiddenChange?: (update: (prev: ReadonlySet<string>) => ReadonlySet<string>) => void;
 }) {
   const toast = useToast();
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [ownHidden, setOwnHidden] = useState<ReadonlySet<string>>(new Set());
+  const hidden = hiddenProp ?? ownHidden;
+  const setHidden = onHiddenChange ?? setOwnHidden;
   const setTag = (tagId: string, off: boolean) =>
     setHidden((prev) => {
       const next = new Set(prev);

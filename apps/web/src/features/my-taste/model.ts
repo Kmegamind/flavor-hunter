@@ -48,6 +48,9 @@ export interface TasteProfileView {
 
 export const EMPTY_TASTE_PROFILE: TasteProfileView = { tags: [], startingDishes: [] };
 
+/** Tags on the identity card and in the share text (AC-05-01, AC-05-04): the first visible Taste profile tags. */
+export const CARD_TAGS = 2;
+
 export interface MyTasteView {
   readonly displayName: string | null;
   readonly level: { readonly level: number; readonly name: string };

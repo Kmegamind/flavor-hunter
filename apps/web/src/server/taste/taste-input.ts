@@ -264,19 +264,28 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   // had replaced), so the dish leaves every list and the profile is the one without that answer (AC-12-08, PRD rule
   // 4). Live list rows, favourites and meals are never withdrawn. A move writes its new row after removing the old
   // one, so only what came before the move is withdrawn.
-  // Only the user's Remove withdraws (round 3): a `feedback` row taken off by the "How was it?" Undo (`syncList` from
-  // `undoFeedback`, AC-04-09) is the list move of an undone answer, created at that answer's `answered_at`. It
-  // withdraws nothing older, so the Undo gives back exactly the state before that answer (the undone answer itself
-  // is already skipped below). Told apart from existing columns; no removal-reason column is needed.
+  // Only the user's Remove withdraws (rounds 3 and 4): a `feedback` row stands for the newest "How was it?" answer on
+  // its version answered at or before the row's creation (the answer that moved it, or, for a row `syncList` put
+  // back during an Undo, the answer still deciding then; such a row may be dated at its answer or, as stored before
+  // round 4, at the Undo). When that answer is undone, the row went with the "How was it?" Undo (AC-04-09): it
+  // withdraws nothing older, so the Undo gives back exactly the state before the answer (the undone answer itself is
+  // skipped below). A user Remove leaves the answer live. Told apart from existing columns; no migration.
   const moveKey = (v: string, at: string) => `${v}|${Date.parse(at)}`;
-  const undoneAnswers = new Set(
-    rows.feedback.filter((r) => r.undone_at !== null).map((r) => moveKey(resolve(r.dish_id, r.version_id), r.answered_at)),
-  );
+  const answersOf = new Map<string, { at: number; undone: boolean }[]>();
+  for (const r of rows.feedback) {
+    const v = resolve(r.dish_id, r.version_id);
+    answersOf.set(v, [...(answersOf.get(v) ?? []), { at: Date.parse(r.answered_at), undone: r.undone_at !== null }]);
+  }
+  const undoRow = (v: string, createdAt: string): boolean => {
+    const t = Date.parse(createdAt);
+    const standing = (answersOf.get(v) ?? []).filter((a) => a.at <= t).sort((a, b) => b.at - a.at)[0];
+    return standing !== undefined && standing.undone;
+  };
   const withdrawnUntil = new Map<string, number>();
   for (const l of rows.lists) {
     if (l.removed_at === null || l.list === "not_for_me") continue;
     const v = resolve(l.dish_id, l.version_id);
-    if (l.source === "feedback" && undoneAnswers.has(moveKey(v, l.created_at))) continue;
+    if (l.source === "feedback" && undoRow(v, l.created_at)) continue;
     const t = Date.parse(l.created_at);
     if (!(t <= (withdrawnUntil.get(v) ?? Number.NEGATIVE_INFINITY))) withdrawnUntil.set(v, t);
   }

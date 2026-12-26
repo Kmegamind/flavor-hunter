@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { MyTasteView, TasteProfileView } from "../../features/my-taste/model";
+import { CARD_TAGS, type MyTasteView, type TasteProfileView } from "../../features/my-taste/model";
 import type { PassportSummary } from "../passport/passport";
 import { LEVELS } from "../passport/passport";
 import type { PlaceIndex } from "../places/places";
@@ -13,9 +13,6 @@ import { placeHitOf } from "../search/places";
  * issue 253; AC-05-01, AC-05-28; never a profile snapshot's layer-1 phrases, AC-05-02 retired), home names and flags
  * from the places table (AC-06-12). The result carries no email, user id or rules (AC-09-10).
  */
-
-/** Tags on the identity card (AC-05-01). */
-const CARD_TAGS = 2;
 
 /** The view the screen renders (src/features/my-taste/model.ts). */
 export type MyTasteData = MyTasteView;

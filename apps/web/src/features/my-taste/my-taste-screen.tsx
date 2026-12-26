@@ -13,7 +13,7 @@ import { LEDGER_LIST_META, LEDGER_LISTS } from "../ledger/model";
 
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
 import { IdentityCard } from "./identity-card";
-import { EMPTY_TASTE_PROFILE, type MyTasteResult, type MyTasteView } from "./model";
+import { CARD_TAGS, EMPTY_TASTE_PROFILE, type MyTasteResult, type MyTasteView } from "./model";
 import { IDENTITY_SHARE_TITLE, identityShareText } from "./share";
 import { TasteProfileSection, type TagActionsApi } from "./taste-profile-section";
 
@@ -68,6 +68,9 @@ function Screen({
   const router = useRouter();
   const toast = useToast();
   const [cached, setCached] = useState<MyTasteView | null>(null);
+  // Tags hidden with "Not right" on this screen: the Taste profile, the identity card and the share text all leave
+  // them out at once, and Undo brings them back (round 4; AC-05-01, AC-05-03, AC-05-04, AC-12-20).
+  const [hiddenTags, setHiddenTags] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (result.ok) {
@@ -96,8 +99,18 @@ function Screen({
     );
   }
 
-  const view = result.ok ? result.data : cached!;
+  const loaded = result.ok ? result.data : cached!;
   const live = result.ok;
+  // The card names the first CARD_TAGS tags still visible in the Taste profile, in its order.
+  const view: MyTasteView = loaded.tasteProfile
+    ? {
+        ...loaded,
+        tags: loaded.tasteProfile.tags
+          .filter((t) => !hiddenTags.has(t.tagId))
+          .slice(0, CARD_TAGS)
+          .map((t) => t.name),
+      }
+    : loaded;
 
   async function share() {
     const outcome = await shareDish({ title: IDENTITY_SHARE_TITLE, text: identityShareText(view) });
@@ -123,7 +136,13 @@ function Screen({
         <IdentityCard view={view} onShare={live ? () => void share() : undefined} />
 
         {view.onboarded && (
-          <TasteProfileSection view={view.tasteProfile ?? EMPTY_TASTE_PROFILE} rulesRow={rulesRow} api={tagApi} />
+          <TasteProfileSection
+            view={view.tasteProfile ?? EMPTY_TASTE_PROFILE}
+            rulesRow={rulesRow}
+            api={tagApi}
+            hidden={hiddenTags}
+            onHiddenChange={setHiddenTags}
+          />
         )}
 
         {lists ?? (
