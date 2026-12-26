@@ -8,8 +8,8 @@ import { countsLine, levelCaption, progressCaption, type MyTasteView } from "./m
 
 /**
  * The identity card (DESIGN 6.8 row 1; AC-05-01, AC-05-26): the one loud thing on My Taste. `--color-tint` card with
- * `--color-on-tint` text; a Mango level capsule; the name (absent without one); 2–3 tag capsules; dishes and places
- * from the Passport; home place(s) with PlaceMark; a Mango progress bar with "{k} more places to {next}" (none at the
+ * `--color-on-tint` text; an on-tint 24 % level capsule; the name (absent without one); 2–3 tag capsules; dishes and places
+ * from the Passport; home place(s) with PlaceMark; an on-tint progress bar with "{k} more places to {next}" (none at the
  * top level). Semantic colour tokens only, so dark mode follows the theme.
  *
  * With `onShare` the whole card is a button "Share your taste" (AC-05-04); without it (the cached, read-only copy) it
@@ -19,7 +19,7 @@ export function IdentityCard({ view, onShare }: { view: MyTasteView; onShare?: (
   const caption = progressCaption(view.next);
   const body: ReactNode = (
     <>
-      <span className="inline-flex h-6 items-center rounded-capsule bg-mango px-2.5 text-caption-1 font-semibold text-on-mango">
+      <span className="inline-flex h-6 items-center rounded-capsule bg-on-tint/24 px-2.5 text-caption-1 font-semibold text-on-tint">
         {levelCaption(view.level)}
       </span>
       {view.displayName && <span className="mt-2 block text-title-1 text-on-tint">{view.displayName}</span>}
@@ -57,7 +57,7 @@ export function IdentityCard({ view, onShare }: { view: MyTasteView; onShare?: (
             aria-valuenow={Math.round(view.progress * 100)}
             className="mt-4 block h-track overflow-hidden rounded-capsule bg-on-tint/24"
           >
-            <span className="block h-full rounded-capsule bg-mango" style={{ width: `${view.progress * 100}%` }} />
+            <span className="block h-full rounded-capsule bg-on-tint" style={{ width: `${view.progress * 100}%` }} />
           </span>
           <span className="mt-1.5 block text-footnote text-on-tint">{caption}</span>
         </>

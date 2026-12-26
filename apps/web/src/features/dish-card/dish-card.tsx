@@ -132,7 +132,7 @@ function FlavourRows({ rows }: { rows: readonly FlavourRowModel[] }) {
             <span className="w-28 shrink-0 text-subheadline text-label">{row.label}</span>
             <span aria-hidden="true" className="flex gap-1">
               {[1, 2, 3, 4, 5].map((i) => (
-                <span key={i} className={`size-2 rounded-capsule ${i <= row.level ? "bg-tint" : "bg-fill"}`} />
+                <span key={i} className={`size-2 rounded-capsule ${i <= row.level ? "bg-label" : "bg-fill"}`} />
               ))}
             </span>
             {row.note && (
