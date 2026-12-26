@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { ProfileSignal, SignalSource } from "../../engine/profile/types";
 import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
@@ -13,6 +14,58 @@ import { createServerSupabaseClient } from "../supabase/server";
 import type { LedgerActionDeps } from "./actions";
 import type { LedgerDeps, LedgerDish } from "./ledger";
 
+const SOURCE_OF_LIST_ROW: Readonly<Record<string, SignalSource>> = { swipe: "swipe", feedback: "feedback", card: "card", my_taste: "card" };
+
+/**
+ * The user's standing ledger entries: the old-scale signals, plus each live Not for me list row (`user_dish_lists`,
+ * Don't show again since the shared scale, AC-04-08, AC-05-30) as a `negative` entry under the row's id. Not for me
+ * is therefore read from the same rows the shared eligibility function reads (getUserRules: live `negative` card or
+ * swipe signals, an old or new Swipe Nope included, and live Not for me list rows; AC-11-48, AC-07-13), so a dish
+ * hidden for Not for me is always on the list and its Undo finds the row (AC-05-21).
+ */
+async function ledgerSignals(client: SupabaseClient, userId: string): Promise<ProfileSignal[]> {
+  const [signals, { data, error }] = await Promise.all([
+    listSignals(client, userId, { kinds: ["positive", "negative"] }),
+    client
+      .from("user_dish_lists")
+      .select("id, dish_id, source, created_at")
+      .eq("user_id", userId)
+      .eq("list", "not_for_me")
+      .is("removed_at", null),
+  ]);
+  if (error) throw new Error(`reading the Not for me list failed: ${error.message}`);
+  const listed = ((data ?? []) as { id: string; dish_id: string; source: string; created_at: string }[]).map(
+    (r): ProfileSignal => ({
+      id: r.id,
+      kind: "negative",
+      dishId: r.dish_id,
+      source: SOURCE_OF_LIST_ROW[r.source] ?? "card",
+      createdAt: new Date(r.created_at).toISOString(),
+      undoneAt: null,
+    }),
+  );
+  return [...signals, ...listed];
+}
+
+/** Sets or clears a timestamp column on rows of one of the user's tables; the ids it changed. */
+async function stamp(
+  client: SupabaseClient,
+  table: "user_signals" | "user_dish_lists",
+  userId: string,
+  ids: readonly string[],
+  restoreSince: Date | null,
+): Promise<string[]> {
+  const column = table === "user_signals" ? "undone_at" : "removed_at";
+  const base = client
+    .from(table)
+    .update({ [column]: restoreSince ? null : new Date().toISOString() })
+    .eq("user_id", userId)
+    .in("id", [...ids]);
+  const { data, error } = await (restoreSince ? base.gte(column, restoreSince.toISOString()) : base.is(column, null)).select("id");
+  if (error) throw new Error(`${restoreSince ? "restoring" : "undoing"} ${table} rows failed: ${error.message}`);
+  return ((data ?? []) as { id: string }[]).map((r) => r.id);
+}
+
 /**
  * Ledger dependencies on a Supabase client acting as the signed-in user: row level security limits signals and events
  * to the caller's own rows; the catalog and places tables are readable by every signed-in user. Signals come from the
@@ -22,7 +75,7 @@ import type { LedgerDeps, LedgerDish } from "./ledger";
 export function supabaseLedgerDeps(client: SupabaseClient): LedgerDeps {
   const events = supabaseEventStore(client);
   return {
-    signals: (userId) => listSignals(client, userId),
+    signals: (userId) => ledgerSignals(client, userId),
     async dishes(ids) {
       const { data, error } = await client
         .from("dishes")
@@ -54,29 +107,16 @@ export function supabaseLedgerActionDeps(client: SupabaseClient): LedgerActionDe
   const events = supabaseEventStore(client);
   return {
     sessionUserId: () => sessionUserId(client),
-    signals: (userId) => listSignals(client, userId, { kinds: ["positive", "negative"] }),
+    signals: (userId) => ledgerSignals(client, userId),
+    // An entry's id is a user_signals id or, for a Not for me list row, a user_dish_lists id (see ledgerSignals).
     async undoSignals(userId, ids) {
       if (ids.length === 0) return [];
-      const { data, error } = await client
-        .from("user_signals")
-        .update({ undone_at: new Date().toISOString() })
-        .eq("user_id", userId)
-        .in("id", [...ids])
-        .is("undone_at", null)
-        .select("id");
-      if (error) throw new Error(`undoing signals failed: ${error.message}`);
-      return ((data ?? []) as { id: string }[]).map((r) => r.id);
+      const done = await Promise.all([stamp(client, "user_signals", userId, ids, null), stamp(client, "user_dish_lists", userId, ids, null)]);
+      return done.flat();
     },
     async restoreSignals(userId, ids, since) {
-      const { data, error } = await client
-        .from("user_signals")
-        .update({ undone_at: null })
-        .eq("user_id", userId)
-        .in("id", [...ids])
-        .gte("undone_at", since.toISOString())
-        .select("id");
-      if (error) throw new Error(`restoring signals failed: ${error.message}`);
-      return ((data ?? []) as { id: string }[]).map((r) => r.id);
+      const done = await Promise.all([stamp(client, "user_signals", userId, ids, since), stamp(client, "user_dish_lists", userId, ids, since)]);
+      return done.flat();
     },
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });

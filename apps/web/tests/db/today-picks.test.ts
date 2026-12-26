@@ -20,7 +20,40 @@ import { createCatalogCache, supabaseCatalogSource } from "../../src/server/cata
 import { saveRules } from "../../src/server/repos/onboarding";
 import { buildTodayPicks, TODAY_PICKS_BUDGET_MS, type TodayPicksRequest } from "../../src/server/today/picks";
 import { supabaseTodayPicksDeps } from "../../src/server/today/supabase-deps";
+import { tasteColumns } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+
+/**
+ * Issue #266: the catalog snapshot reads `public.dishes.meal_eligible`, which the #281 migration adds. On a stack
+ * without it these tests are skipped (they cannot load the catalog); with FH_REQUIRE_SUPABASE_TESTS=1 the missing
+ * column is a failure, so CI goes red until #281 is merged first.
+ */
+async function hasMealEligibleColumn(): Promise<boolean> {
+  if (!hasStack) return false;
+  const db = await connectDb();
+  try {
+    const { rows } = await db.query(
+      `select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'dishes' and column_name = 'meal_eligible'`,
+    );
+    return rows.length === 1;
+  } finally {
+    await db.end();
+  }
+}
+const mealEligibleReady = await hasMealEligibleColumn();
+
+/** Sets the taste-model columns (#258 layer 3, #259 popularity, #281 meal_eligible) on a seeded row, as the owner. */
+async function seedTaste(db: pg.ClientBase, id: string, index: number): Promise<void> {
+  const columns = Object.entries(tasteColumns(index, "main"));
+  const assignments = columns.map(([column, value], i) =>
+    typeof value === "object" && value !== null ? `${column} = $${i + 2}::jsonb` : `${column} = $${i + 2}`,
+  );
+  await db.query(`update public.dishes set ${assignments.join(", ")} where dish_id = $1`, [
+    id,
+    ...columns.map(([, value]) => (typeof value === "object" && value !== null ? JSON.stringify(value) : value)),
+  ]);
+}
 
 const PREFIX = "FHTEST-TODAY-";
 const VERSION = "fh-today-picks-test-v1";
@@ -45,7 +78,8 @@ async function seedDish(db: pg.ClientBase, id: string, peanut: string): Promise<
              'today test dish ' || $1, 'Test', null, null, 'main', 'main', false, true, 'llm_draft', 'test',
              ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 3}`).join(", ")}, null, $2::jsonb, 0, false, array[]::text[],
              'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null, 'unlabelled', '[]'::jsonb)`,
-    [id, JSON.stringify(RICE), ...FLAVOUR_DIMENSIONS.map((dim) => (dim === "chili_heat" ? 0 : 0.5))],
+    // Issue #266: bitter 0, since a dish at bitter >= BITTER_LED_MIN is bitter-led and gated (AC-12-15).
+    [id, JSON.stringify(RICE), ...FLAVOUR_DIMENSIONS.map((dim) => (dim === "chili_heat" || dim === "bitter" ? 0 : 0.5))],
   );
   for (const rule of DIETARY_RULES) {
     const status = rule === "peanut_free" ? peanut : "compatible";
@@ -68,7 +102,11 @@ describe("Today picks on the local stack", () => {
     expect(hasStack, "NEXT_PUBLIC_SUPABASE_URL / _PUBLISHABLE_KEY unset or not local").toBe(true);
   });
 
-  describe.runIf(hasStack)("with seeded catalog rows and user A's rules", () => {
+  it.runIf(required)("the local stack has public.dishes.meal_eligible (needs #281) when FH_REQUIRE_SUPABASE_TESTS=1", () => {
+    expect(mealEligibleReady, "public.dishes.meal_eligible missing: apply the #281 migration").toBe(true);
+  });
+
+  describe.runIf(hasStack && mealEligibleReady)("with seeded catalog rows and user A's rules", () => {
     let db: pg.Client;
     let clientA: SupabaseClient;
     let clientB: SupabaseClient;
@@ -92,6 +130,8 @@ describe("Today picks on the local stack", () => {
       ]);
       for (const id of SAFE) await seedDish(db, id, "compatible");
       for (const id of PEANUT) await seedDish(db, id, "not_compatible");
+      // One distinct family per dish, so the no-shared-family rule never shortens the six (AC-12-17).
+      for (const [i, id] of [...SAFE, ...PEANUT].entries()) await seedTaste(db, id, i);
       clientA = await signedInClient("A");
       clientB = await signedInClient("B");
       await saveRules(clientA, A, ["peanut_free"]);

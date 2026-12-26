@@ -34,6 +34,7 @@ import { getSwipeState, type StoredAction, type SwipeDeps, type SwipeStore } fro
 import { buildTodayPicks, type TodayPicksDeps, type TodayUserContext } from "../today/picks";
 import type { NewTodaySession, TodaySession, TodaySessionStore } from "../today/sessions";
 import { buildCatalogSnapshot, type CatalogRows, type CatalogSnapshot, type DishRow } from "./snapshot";
+import { tasteColumns } from "../../../tests/taste/route-fixtures";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const PENDING = "relabel_pending";
@@ -60,6 +61,8 @@ function row(i: number, overrides: Partial<DishRow> = {}): DishRow {
     rating_source: "llm_draft",
     label_version: "v2.4",
     ...(Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, 0.5])) as Record<string, number>),
+    // Issue #266: below BITTER_LED_MIN, so no dish is held back by the bitter gate (AC-12-15, AC-03-03).
+    bitter: 0,
     hidden_ingredient_risks: null,
     flavour_grammar: { base: [{ ingredient: "rice", prominence: 0.8, drives: [] }], body: [], accent: [] },
     numbing_level: 0,
@@ -67,6 +70,9 @@ function row(i: number, overrides: Partial<DishRow> = {}): DishRow {
     home_make_difficulty: 1,
     eat_out_us: 3,
     dish_dietary: DIETARY_RULES.map((rule) => ({ rule, status: "compatible" })),
+    // Issue #266: the taste-model columns (layer 3, popularity, is_common_version, meal_eligible), so Swipe and Today
+    // can show the dish at all (owner answer 3). A pending row gets them too: the worst case, only `source` keeps it out.
+    ...tasteColumns(i + (overrides.source === PENDING ? 100 : 0), (overrides.meal_role as string | undefined) ?? "main"),
     ...overrides,
   } as DishRow;
 }
@@ -89,9 +95,12 @@ function pendingRow(i: number, mealRole = "main"): DishRow {
   });
 }
 
-/** 6 mains, 2 small plates, 2 desserts and spares (a full Swipe batch), from catalog dishes only. */
+/**
+ * 10 mains (a full first Swipe stack: 10 meal-eligible cards, AC-03-30, AC-12-11; issue #266), a snack, a side and
+ * a dessert, from catalog dishes only.
+ */
 function catalogRows(): DishRow[] {
-  const roles = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert", "main", "main"];
+  const roles = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "main", "main", "main", "main"];
   return roles.map((r, i) => row(i, { meal_role: r, country_code: `X${String.fromCharCode(65 + i)}` }));
 }
 

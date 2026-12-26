@@ -1764,3 +1764,44 @@ changed, and kept the open gaps (Don't show again before #266, a cross-tab Undo 
 
 **Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-08, AC-04-09, AC-04-16), `docs/design/app/feedback-*.png`,
 `docs/known-issues.md` rows dated 2026-12-25, commits `2fbb2a4` to `db5aea7`.
+
+## 53 · 2026-12-25 · The taste-model engine wired into Swipe and Today (#266)
+Area: product, safety, data science
+
+**Q: What was the situation?**
+The taste model (AC-12-xx) existed as pure engine code, but Swipe and Today still ranked with the old rules and wrote the
+old signal kinds. #266 puts the engine behind both screens: Swipe builds its stacks from the model and stores answers on
+the shared scale, Today builds its six slots with it, and "Picks refreshed" names what changed.
+
+**Q: What problems did it raise?**
+Review round 1 found two blocking bugs. One "How was it?" answer from #252 was replayed up to 5 times (the feedback row,
+one signal per chip, and the list row), which multiplied P(eaten) each time. And a same-day refresh could put 4 dishes
+in Cook at home, where the limit is 3. The safety reviewer found that Picks Refreshed now names dishes and had no test
+that a refused dish never appears. Fixtures without the taste-model fields produced no batch at all, because a dish
+without them is hidden (owner answer 3), so 62 old tests needed changes.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One answer counts once: the feedback row is the answer and its chips are attributes (owner). Cook at home is capped at 3
+in every fill pass and an overflow dish goes to Eat out. Old Swipe Nope rows are Not for me, like their twins (owner).
+Swipe "Want to try" on My Taste's Want to eat list waits for #253, with the data kept (owner). A user with no scale
+answers gets the 10 starter cards in normal Swipe (owner). Picks Refreshed wording approved as written (owner). The new
+`meal_eligible` column comes from #281, so #266 merges after it.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Tests failing on the old fixtures (implementer round 1) | | 62 in 5 files, fixed through 8 test change requests |
+| One answer with 2 chips and Don't show again | up to 5 events, family boost 1.3 to the 4th = 2.856 | 1 event, family boost 1.3 |
+| Cook at home on same-day refresh | 451 boards with 4 picks in the probe | property test over 1,000 seed pairs: never more than 3 |
+| Web unit tests, full run | 4,983 passed, 5 intended failures (test round 2) | 5,053 passed, 0 failed (test round 6) |
+| DB tests after `db:reset` (swipe, recheck, not-for-me-rules) | | 14 passed, 3 skipped (CI-only guards) |
+| Review rounds | | correctness 2 (CHANGES, PASS), safety 2 (CHANGES, PASS) |
+| Findings | | 3 blocking (all fixed), 8 minor counted per review round; 5 minor written to known issues |
+| Test change requests | | 2 (8 requests plus 1 new test in round 1; 1 in round 3) |
+
+**Q: How would I describe it in one line?**
+Swipe and Today now run on the taste model, with each answer counted once, Cook at home capped at 3, and the
+remaining gaps (My Taste lists, unpaged Not for me read) written down.
+
+**Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
+`docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.

@@ -23,6 +23,92 @@ export const annotationTestName = (i: number) => `Annotation test dish ${String(
 const COUNTRIES = ["JP", "NL", "IT", "MX", "KR"] as const;
 const RICE = { base: [], body: [{ ingredient: "rice", prominence: 0.9, drives: [] }], accent: [] };
 
+/**
+ * Sets the taste-model columns (#258 layer 3, #259 popularity, #281 meal_eligible) on an added row. Since #266 a dish
+ * without them has no taste row and is hidden on Swipe and Today (owner answer 3, AC-11-42), so without this the
+ * flows that sign up and open Today or Swipe would find no dish at all. Distinct (eat_format, main_ingredient) per
+ * index, so no two added dishes share a family (AC-12-23); mains are meal-eligible, desserts are not (AC-02-05).
+ * Values come from the allowed lists of supabase/migrations/20261224200000_relabel_catalog.sql, as in
+ * tests/taste/route-fixtures.ts `tasteColumns` (not imported: that file loads server-only modules). Main ingredients
+ * are plant-based so no layer-3 value hints at a dietary rule; the rules themselves come from `dish_dietary` below.
+ */
+const EAT_FORMATS = [
+  "rice_plate",
+  "rice_cooked_in",
+  "noodle_soup",
+  "noodles_tossed",
+  "soup_stew_bowl",
+  "wrap_bread",
+  "dumpling_bun",
+  "shared_pot",
+  "pancake",
+  "rice_roll",
+  "skewer_handheld",
+  "salad",
+  "plate",
+  "porridge",
+] as const;
+const MAINS = ["vegetable", "legume", "grain_noodle", "mixed"] as const;
+const PATTERNS = ["clean_savoury", "rich_savoury", "herb_fresh", "sour_savoury", "spicy_savoury"] as const;
+const CARRIERS = ["light_sauce", "broth", "thick_sauce", "dry_stirfry", "plain"] as const;
+const SOURCE_FAMILIES = [
+  "citrusy",
+  "fruity",
+  "herbal",
+  "roasted_smoky",
+  "spicy_warm",
+  "nutty",
+  "mushroom",
+  "caramel",
+  "cheesy",
+  "dairy_cream",
+  "coconut",
+  "numbing",
+  "marine",
+  "fermented_bean",
+  "pickled",
+  "pungent_funk",
+] as const;
+
+function tasteColumns(i: number, mealRole: string): Record<string, unknown> {
+  const sources: Record<string, number> = Object.fromEntries(SOURCE_FAMILIES.map((f) => [f, 0]));
+  sources.citrusy = 0.8;
+  sources.herbal = 0.6;
+  return {
+    is_common_version: true,
+    meal_eligible: mealRole === "main",
+    pattern: PATTERNS[i % PATTERNS.length],
+    carrier: CARRIERS[i % CARRIERS.length],
+    sauce_amount: 0.5,
+    sauce_thickness: 0.5,
+    crisp_element: "none",
+    crisp_strength: 0,
+    main_ingredient: MAINS[Math.floor(i / EAT_FORMATS.length) % MAINS.length],
+    main_seasoned: "carried",
+    eat_format: EAT_FORMATS[i % EAT_FORMATS.length],
+    numbing: 0,
+    funk_type: "none",
+    eaten_with: [],
+    flavour_sources: sources,
+    pop_global: 0.9,
+    pop_source: "wikimedia",
+    pop_home_cn: null,
+    pop_home_cn_source: null,
+    china_tier: null,
+  };
+}
+
+async function seedTaste(db: pg.Client, dishId: string, index: number, mealRole: string): Promise<void> {
+  const columns = Object.entries(tasteColumns(index, mealRole));
+  const assignments = columns.map(([column, value], k) =>
+    typeof value === "object" && value !== null ? `${column} = $${k + 2}::jsonb` : `${column} = $${k + 2}`,
+  );
+  await db.query(`update public.dishes set ${assignments.join(", ")} where dish_id = $1`, [
+    dishId,
+    ...columns.map(([, value]) => (typeof value === "object" && value !== null ? JSON.stringify(value) : value)),
+  ]);
+}
+
 /** Adds the annotation dishes the catalog lacks; returns the ids added. */
 export async function seedAnnotationDishes(db: pg.Client): Promise<string[]> {
   const added: string[] = [];
@@ -52,6 +138,7 @@ export async function seedAnnotationDishes(db: pg.Client): Promise<string[]> {
     );
     if (!rowCount) continue;
     added.push(dishId);
+    await seedTaste(db, dishId, i, i % 4 === 3 ? "dessert" : "main");
     for (const rule of DIETARY_RULES) {
       const status = (FALLBACK_INCOMPLETE_RULES as readonly string[]).includes(rule) ? "unknown" : "compatible";
       await db.query(

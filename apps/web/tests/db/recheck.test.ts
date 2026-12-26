@@ -21,28 +21,37 @@ import { saveRules } from "../../src/server/repos/onboarding";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
 import { getSwipeState, recordSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
 import { supabaseTodayPicksDeps } from "../../src/server/today/supabase-deps";
+import { supabaseTasteRows } from "../../src/server/taste/taste-input";
+import { withTaste } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
 const TABLES = ["today_sessions", "swipe_batches", "user_signals", "taste_profile_snapshots", "app_events", "user_rules"];
 const PEANUT = { dietary: { peanut_free: "not_compatible" as const } };
 
+// Issue #266: every fixture dish carries the taste-model fields (a dish without them is hidden, owner answer 3), and
+// Today dishes cook in 10 minutes so the cook slots can use them at every hunger level.
 // Today: 12 safe mains and 6 peanut mains.
 const todayDish = (id: string, extra: Parameters<typeof makeDish>[0] = {}) =>
-  makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", ...extra });
+  withTaste(
+    makeDish({ dishId: `${id}/ref`, conceptId: id, canonicalName: id, countryCode: "NL", region: "Testregion", makeTimeMin: 10, ...extra }),
+  );
 const SAFE = Array.from({ length: 12 }, (_, i) => todayDish(`FHTEST-RECHECK-SAFE-${i}`));
 const PEANUT_MAINS = Array.from({ length: 6 }, (_, i) => todayDish(`FHTEST-RECHECK-PEANUT-${i}`, PEANUT));
 
-// Swipe: one full batch (6 mains, 2 small, 2 desserts), every odd card with peanuts; one made-up code per dish.
-const ROLES: MealRole[] = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert"];
+// Swipe: one onboarding batch of 10 meal-eligible mains (AC-03-30, AC-12-11), every odd card with peanuts; one
+// made-up code per dish.
+const ROLES: MealRole[] = Array<MealRole>(10).fill("main");
 const SWIPE: Dish[] = ROLES.map((mealRole, i) =>
-  makeDish({
-    dishId: `FHTEST-RECHECK-SWIPE-${i}/ref`,
-    conceptId: `FHTEST-RECHECK-SWIPE-${i}`,
-    countryCode: `X${String.fromCharCode(65 + i)}`,
-    mealRole,
-    ...(i % 2 === 1 ? PEANUT : {}),
-  }),
+  withTaste(
+    makeDish({
+      dishId: `FHTEST-RECHECK-SWIPE-${i}/ref`,
+      conceptId: `FHTEST-RECHECK-SWIPE-${i}`,
+      countryCode: `X${String.fromCharCode(65 + i)}`,
+      mealRole,
+      ...(i % 2 === 1 ? PEANUT : {}),
+    }),
+  ),
 );
 const SWIPE_PEANUT = new Set(SWIPE.filter((_, i) => i % 2 === 1).map((d) => d.dishId));
 
@@ -66,6 +75,7 @@ function swipeDeps(client: SupabaseClient): SwipeDeps {
     catalog,
     store: (userId) => supabaseSwipeStore(client, userId),
     profileStore: (userId) => supabaseProfileStore(client, userId),
+    tasteRows: supabaseTasteRows(client),
     warn: () => {},
   };
 }
@@ -135,8 +145,8 @@ describe("re-check of stored picks and cards on the local stack", () => {
       const first = await getSwipeState(swipeDeps(asA));
       if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
       expect(first.total).toBe(10);
-      await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: 1, action: "want", input: "button" });
-      await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: 2, action: "nope", input: "button" });
+      await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: 1, action: "crave", input: "button" });
+      await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: 2, action: "wouldnt_order", input: "button" });
 
       await saveRules(asA, A, ["peanut_free"]);
       const next = await getSwipeState(swipeDeps(asA));
@@ -155,7 +165,7 @@ describe("re-check of stored picks and cards on the local stack", () => {
       // The shorter batch applies once the cards that are left are swiped (apply_swipe_batch counts the stored cards).
       let state = next;
       for (let p = 3; p <= next.total; p += 1) {
-        const s = await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: p, action: "curious", input: "button" });
+        const s = await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: p, action: "no_impression", input: "button" });
         if (s.kind !== "batch") {
           expect(s.kind).toBe("applied");
           expect(p).toBe(next.total);

@@ -118,7 +118,9 @@ test("the three buttons do exactly what the matching swipe does, with 44 px targ
   await actions.getByRole("button", { name: "Want to try" }).click();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
   await expect(log(page)).toHaveText(["1 nope button", "2 curious button", "3 want button"]);
-  await expect(page.getByText("3 of 4 · Your picks refresh at 4")).toBeVisible();
+  // AC-03-12 (revised 2026-12-23; #266 round 8): value "{n} of {N}", no visible caption.
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "3 of 4");
+  await expect(page.getByText(/Your picks refresh at/)).toHaveCount(0);
 });
 
 test("a fly-off never widens the page", async ({ page }) => {

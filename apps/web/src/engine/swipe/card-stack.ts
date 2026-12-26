@@ -686,7 +686,8 @@ function keepsOrder(seq: readonly Pick[], after: StackRow | null): boolean {
  * default (c): when staples run out, the rest from the normal stack. The family rule (step 6) holds across the whole
  * sequence, counted from the last answered card: no card follows a card of its family. When every staple left shares
  * the family of the card just shown, a normal-stack card goes in between; a normal card that cannot be placed is left
- * out (a short batch rather than two of one family in a row).
+ * out (a short batch rather than two of one family in a row). Null when no eligible home staple is left: the caller
+ * then builds a normal batch (owner answer 2026-12-25, issue 266).
  */
 function stapleModeCards(
   x: ComposeContext,
@@ -694,13 +695,15 @@ function stapleModeCards(
   remaining: number,
   shown: ReadonlySet<string>,
   last: StackRow | null,
-): Pick[] {
+): Pick[] | null {
   const probe = new Composer(x);
   const staples = x.pool.main
     .filter((c) => probe.isStaple(c) && !shown.has(c.row.concept_id))
     .sort((a, b) => a.order - b.order)
     .slice(0, remaining)
     .map((c): Pick => ({ c, slot: "easy_yes" }));
+  // No eligible home staple: a normal batch, never an empty one, with no hint or message (owner answer, 2026-12-25).
+  if (staples.length === 0) return null;
   const stapleIds = new Set(staples.map((k) => k.c.row.version_id));
   const left = normal.filter((k) => !stapleIds.has(k.c.row.version_id));
   const out: Pick[] = [];
@@ -813,9 +816,7 @@ export function buildBatch(input: BuildBatchInput): CardStack {
     const again = arrange(tail, true, lastAnswered);
     if (keepsOrder(again, lastAnswered)) normal = again;
   }
-  const picks = inStapleMode(answerSequence(input))
-    ? stapleModeCards(x, queue, remaining, shown, lastAnswered)
-    : normal;
+  const picks = (inStapleMode(answerSequence(input)) ? stapleModeCards(x, queue, remaining, shown, lastAnswered) : null) ?? normal;
 
   const fresh = (c: Candidate): boolean => !shown.has(c.row.concept_id);
   return {
