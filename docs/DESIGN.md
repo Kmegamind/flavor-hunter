@@ -271,13 +271,16 @@ inside a card, 4 between a title and its subtitle.
 | `--duration-sheet` | `350ms` | Sheet present/dismiss |
 | `--duration-band` | `600ms` | Unused: tolerance bands retired 2026-12-23; token kept until removed |
 | `--duration-toast` | `5000ms` | Toast visible time (Undo window, AC-02-23) |
+| `--ease-emphasized` | `cubic-bezier(0.2, 0, 0, 1)` | Fast start, soft landing: Eat this check draw-on, new stamp ring, stamp press |
+| `--duration-confirm` | `300ms` | Eat this checkmark draw-on (motion 9 `confirm`) |
+| `--duration-stamp` | `450ms` | New stamp ring draw-on (motion 10 `stamp-in`) |
 
 `--shadow-float` (light / dark values in the row) is the only shadow, used only by floating things: the top swipe card, the
 toast, menus and a lifted recap row (5.8a). Cards, buttons and list groups have no border and no shadow. Sheets have no shadow (the scrim separates them).
 
-The motion tokens the 2026-12-21 decisions add (`--ease-emphasized`, `--duration-confirm`,
-`--duration-stamp`, `--duration-press`; `--duration-refresh` is dropped with the band move) are listed in section 7 with their values. Each gets a row in this table in the
-PR that adds it to `tokens.css` and `token-map.json`.
+Of the motion tokens the 2026-12-21 decisions add (section 7; `--duration-refresh` is dropped with the band move),
+only `--duration-press` is still to come: it gets a row in this table in the PR that adds it to `tokens.css` and
+`token-map.json` (issue 230).
 
 ### 4.6 Image tile, dish visuals and heat
 
@@ -494,7 +497,10 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    rest of the local day (also after a reload), in `--color-label-secondary`. The stamp mark is a 16 px circle with a
    2 px `--color-mango` ring; place mark and name come from the places table (AC-06-12), or the region name for a dish
    without a place (AC-06-11). It appears with the card cross-fade (motion 5); on the first stamp from a new place or a
-   level-up the mark plays `stamp-press` once (AC-06-18). Undo of the meal removes the line.
+   level-up the mark plays `stamp-press` once (AC-06-18). Undo of the meal removes the line. Screen readers (coordinator
+   default 2026-12-26): the line is plain text read in order as "Stamped · {place}"; the stamp mark and the place mark
+   (flag or pin) are hidden; the line is not a live region, because the "Stamped!" toast (AC-06-04) already announces
+   the stamp, so the stamp is announced once.
 9. **Swaps** (C19–C21, AC-02-20–22): footnote secondary "Swap for something" (swap icon), then a horizontally scrolling
    row of up to 4 action chips (gap 8, bleeds to the screen edge, no scrollbar). Swapped state: the line becomes
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
@@ -705,8 +711,8 @@ Custom (K13, K14, AC-06-07–AC-06-10). Grid of 4 columns, gap 12 horizontal / 1
 - Outline stamp (Want to eat): same circle with a 2 px dashed `--color-mango` border, transparent fill, flag at 50 % opacity.
 - Empty slot: circle with a 1 px dashed `--color-separator` border, nothing inside, `aria-hidden`. At most one row.
 - New stamp (AC-06-05, rewritten 2026-12-21): on the first My Taste or Passport visit after it, motion `stamp-in` plays
-  once: the flag fades in while the Mango ring draws around it (section 7). The fade part is built (issue 219); the ring
-  draw is not yet. A light haptic where supported.
+  once: the flag fades in while the Mango ring draws around it (section 7). The fade (issue 219) and the ring (issue 226)
+  are built; when a new stamp counts as seen, and Reduce Motion, follow AC-06-05. A light haptic where supported.
 - Milestone press (AC-06-18): only for the first stamp from a new place and for a level-up, the small stamp mark on the
   Today card's Stamped line plays `stamp-press` once (section 7). No other stamp moment moves.
 
@@ -959,7 +965,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | 7 | `toast`: in / out, 8 px rise + fade | each toast | `--duration-base` | Fade only | A18 |
 | 8 | `push` / `pop`: slide 100 % / 30 % parallax, tab bar still (built, issue 220) | in-app navigation one level deeper or back | `--duration-sheet` `--ease-sheet` | No transition (instant) | §7 system-style, G18 |
 | 9 | `confirm`: Eat this checkmark draws on (stroke) as the button turns Matcha | a saved Eat this | `--duration-confirm` (300 ms) `--ease-emphasized` | Matcha and check appear complete | C15, AC-02-23, AC-02-35 |
-| 10 | `stamp-in`: flag fades in while the Mango ring draws around it, once per stamp | first My Taste / Passport visit after a new stamp | `--duration-stamp` (450 ms) `--ease-emphasized` | Fade only (`--duration-base`), ring complete | A16 (reversed in part), AC-06-05 |
+| 10 | `stamp-in`: flag fades in while the Mango ring draws around it, once per stamp | first My Taste / Passport visit after a new stamp | `--duration-stamp` (450 ms) `--ease-emphasized` | Flag and ring appear complete, no animation | A16 (reversed in part), AC-06-05 |
 | 11 | `stamp-press`: the small stamp mark on the card's Stamped line scales 1.15 → 1 while its ring draws, once | first stamp from a new place; level-up | `--duration-press` (400 ms) `--ease-emphasized` | Mark appears still | A16, design §11 (reversed in part), AC-06-18 |
 | 12 | `badge-in`: tab dot scales 0 → 1.25 → 1 (default, owner 2026-12-21) | My Taste dot appears | `--duration-base` `--ease-standard` | Dot appears | N2, AC-03-19, AC-06-05 |
 | 13 | ~~`card-turn`~~ retired 2026-12-24: the Had it action no longer exists (Stream 1 answer scale) | — | — | — | — |
