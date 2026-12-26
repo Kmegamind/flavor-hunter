@@ -3,7 +3,7 @@
 // Before a change to a constant, a rule or catalog data merges:
 //   (a) every Crave label ranks in the top REGRESSION_TOP_N of the reachable pool;
 //   (b) median rank among unanswered mains: Crave < Would order < Wouldn't order (strict);
-//   (c) the benchmark dishes keep their layer-3 slot values.
+//   (c) the REGRESSION_BENCHMARK_COUNT benchmark dishes keep their layer-3 slot values (fewer recorded fails, issue 280).
 // CI runs these on the synthetic fixture (tests/taste/regression-fixtures.ts); the coordinator runs them locally on
 // the owner's private labels with `npm run eval:regression` (scripts/taste-regression.ts).
 //
@@ -12,6 +12,11 @@
 //     isEligible, AC-12-12), one shown version per concept (AC-12-24), with no P(eaten) floor;
 //   - a Crave label outside the pool fails check (a) (rank null); labels outside the pool are left out of the medians;
 //   - the benchmark slots are the 8 layer-3 slot values as the engine reads them (aroma strongest first).
+// Coordinator default 2026-12-25 (issue 280, AC-12-31):
+//   - a label on a version that is not its concept's shown version (version_choice, else the shown common version,
+//     AC-12-24) counts for the shown version (remappedLabels);
+//   - two labels that map to one shown version count once: the label on the shown version wins, else the first in
+//     file order; the others are duplicates, not counted (duplicateLabels).
 // Every model constant comes from ../config/taste-constants through the engine; REGRESSION_TOP_N is a check
 // threshold, not a model constant.
 import { SLOT_NAMES, type SlotName } from "../config/taste-constants";
@@ -21,6 +26,8 @@ import { shownVersions, type TodayRow } from "../today/slots";
 
 /** AC-12-21: "the owner's round-2 craves rank in the top 30 of the reachable pool". */
 export const REGRESSION_TOP_N = 30;
+/** AC-12-21 (c): "the 7 benchmark dishes keep their slots"; fewer recorded benchmarks fail the check (AC-12-31). */
+export const REGRESSION_BENCHMARK_COUNT = 7;
 
 export type RegressionLabel = "crave" | "would_order" | "wouldnt_order";
 export type BenchmarkSlots = Readonly<Record<SlotName, readonly string[]>>;
@@ -65,14 +72,31 @@ export interface RegressionResult {
     }[];
     readonly missing: readonly string[];
   };
+  /** Counted labels that sat on a version that is not shown, moved to the shown version (file order). */
+  readonly remappedLabels: readonly LabelMove[];
+  /** Labels dropped because another label already counts for the same shown version (file order). */
+  readonly duplicateLabels: readonly LabelMove[];
+}
+
+/** A label's version id and the shown version id it maps to. Dish ids only, never the label value. */
+export interface LabelMove {
+  readonly labelled: string;
+  readonly shown: string;
 }
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The reachable pool, ranked by scoreDish high to low; equal scores by version_id. */
 export function reachablePool(input: RegressionInput): PoolEntry[] {
+  return poolFor(input, profileOf(input));
+}
+
+function profileOf(input: RegressionInput) {
+  return replay(createProfile({ home_countries: input.homes }), input.events, input.catalog);
+}
+
+function poolFor(input: RegressionInput, profile: ReturnType<typeof profileOf>): PoolEntry[] {
   const { catalog } = input;
-  const profile = replay(createProfile({ home_countries: input.homes }), input.events, catalog);
   // AC-12-25: an answer on any version counts as answering the dish.
   const answered = new Set<string>();
   for (const id of Object.keys(profile.answers)) {
@@ -113,10 +137,43 @@ function median(xs: readonly number[]): number | null {
 const sameValues = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
+/**
+ * The labels that count, each on its concept's shown version (AC-12-24), plus the moves and the dropped duplicates.
+ * A label on a version id that is not in the catalog keeps its id (it is then not in the pool).
+ */
+function countedLabels(
+  input: RegressionInput,
+  profile: ReturnType<typeof profileOf>,
+): { counted: [string, RegressionLabel][]; remapped: LabelMove[]; duplicates: LabelMove[] } {
+  const shownOf = new Map(shownVersions(input.catalog, profile).map((row) => [row.concept_id, row.version_id]));
+  const entries = Object.entries(input.labels).map(([labelled, label]) => {
+    const concept = input.catalog.get(labelled)?.concept_id;
+    const shown = (concept !== undefined ? shownOf.get(concept) : undefined) ?? labelled;
+    return { labelled, shown, label };
+  });
+  // Per shown version: the label on the shown version itself, else the first in file order.
+  const winner = new Map<string, (typeof entries)[number]>();
+  for (const e of entries) if (e.labelled === e.shown) winner.set(e.shown, e);
+  for (const e of entries) if (!winner.has(e.shown)) winner.set(e.shown, e);
+  const counted: [string, RegressionLabel][] = [];
+  const remapped: LabelMove[] = [];
+  const duplicates: LabelMove[] = [];
+  for (const e of entries) {
+    if (winner.get(e.shown) !== e) {
+      duplicates.push({ labelled: e.labelled, shown: e.shown });
+      continue;
+    }
+    counted.push([e.shown, e.label]);
+    if (e.labelled !== e.shown) remapped.push({ labelled: e.labelled, shown: e.shown });
+  }
+  return { counted, remapped, duplicates };
+}
+
 export function runRegressionChecks(input: RegressionInput): RegressionResult {
-  const pool = reachablePool(input);
+  const profile = profileOf(input);
+  const pool = poolFor(input, profile);
   const rankOf = new Map(pool.map((e) => [e.version_id, e.rank]));
-  const labelled = Object.entries(input.labels);
+  const { counted: labelled, remapped, duplicates } = countedLabels(input, profile);
 
   // (a) Every Crave label in the top N; a Crave outside the pool fails (rank null, listed last).
   const craveRanks = labelled.filter(([, l]) => l === "crave").map(([id]) => rankOf.get(id) ?? null);
@@ -159,7 +216,12 @@ export function runRegressionChecks(input: RegressionInput): RegressionResult {
       if (!sameValues(want, actual[s])) changed.push({ version_id: id, slot: s, expected: want, actual: actual[s] });
     }
   }
-  const benchmarkSlots = { pass: changed.length === 0 && missing.length === 0, checked, changed, missing };
+  const benchmarkSlots = {
+    pass: checked >= REGRESSION_BENCHMARK_COUNT && changed.length === 0 && missing.length === 0,
+    checked,
+    changed,
+    missing,
+  };
 
   return {
     pass: topCraves.pass && medianOrder.pass && benchmarkSlots.pass,
@@ -167,17 +229,33 @@ export function runRegressionChecks(input: RegressionInput): RegressionResult {
     topCraves,
     medianOrder,
     benchmarkSlots,
+    remappedLabels: remapped,
+    duplicateLabels: duplicates,
   };
+}
+
+export interface RegressionReportOptions {
+  /**
+   * Local console only (runner flag `--show-remapped`, AC-12-31): one line per remapped or duplicate label,
+   * `<labelled> -> <shown>` (catalog dish ids, never a label value). Never in CI logs or a committed file.
+   */
+  readonly showRemapped?: boolean;
 }
 
 const verdict = (pass: boolean): string => (pass ? "PASS" : "FAIL");
 const num = (n: number | null): string => (n === null ? "none" : String(n));
 
 /**
- * The text the local runner prints: pass / fail and ranks only. It never names a labelled dish; a benchmark is named
- * by its position in the recorded benchmark list (a benchmark may also be labelled).
+ * The text the local runner prints: pass / fail, ranks and the count of labels not on the shown version. Without
+ * `showRemapped` it never names a labelled dish; with it, the remapped and duplicate labels are listed by dish id only
+ * (no label value). A benchmark is named by its position in the recorded benchmark list (a benchmark may also be
+ * labelled).
  */
-export function formatRegressionReport(result: RegressionResult, benchmarkOrder?: readonly string[]): string {
+export function formatRegressionReport(
+  result: RegressionResult,
+  benchmarkOrder?: readonly string[],
+  options: RegressionReportOptions = {},
+): string {
   const { topCraves: a, medianOrder: b, benchmarkSlots: c } = result;
   const position = (id: string): string => {
     const i = benchmarkOrder?.indexOf(id) ?? -1;
@@ -190,11 +268,22 @@ export function formatRegressionReport(result: RegressionResult, benchmarkOrder?
     `(b) median rank Crave < Would order < Wouldn't order: ${verdict(b.pass)}; ` +
       `${num(b.medians.crave)} / ${num(b.medians.would_order)} / ${num(b.medians.wouldnt_order)}`,
     `(c) benchmark slots unchanged: ${verdict(c.pass)}; ${c.checked} checked, ${c.changed.length} slot(s) changed, ` +
-      `${c.missing.length} missing`,
+      `${c.missing.length} missing` +
+      (c.checked < REGRESSION_BENCHMARK_COUNT ? ` (needs ${REGRESSION_BENCHMARK_COUNT} benchmarks)` : ""),
   ];
   if (benchmarkOrder) {
     for (const ch of c.changed) lines.push(`    benchmark ${position(ch.version_id)}: ${ch.slot} changed`);
     for (const id of c.missing) lines.push(`    benchmark ${position(id)}: not in the catalog`);
+  }
+  // Last section: no label value on these lines (AC-12-31).
+  lines.push(
+    `labels on a version that is not the shown version, counted for the shown version: ` +
+      `${result.remappedLabels.length}; ` +
+      `duplicates, not counted: ${result.duplicateLabels.length}`,
+  );
+  if (options.showRemapped) {
+    for (const m of result.remappedLabels) lines.push(`    ${m.labelled} -> ${m.shown}`);
+    for (const m of result.duplicateLabels) lines.push(`    ${m.labelled} -> ${m.shown} (duplicate, not counted)`);
   }
   return `${lines.join("\n")}\n`;
 }
