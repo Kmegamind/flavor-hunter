@@ -291,14 +291,38 @@ def country_clone(placed):
             c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
 
 
-def test_country_check_fails_on_a_catalog_dish_without_a_code(country_clone):
-    """AC-11-56: a catalog dish with a null code that is not shared fails the check."""
+def test_country_check_fails_on_a_listed_catalog_dish_without_a_code(country_clone):
+    """AC-11-56: a catalog dish the side file lists (T-1/ref) with a null code that is not shared fails the check."""
     with psycopg.connect(country_clone, autocommit=True) as c:
         assert c.execute("update marts.dim_dish set country_code = null, country_source = 'concept' "
-                         "where dish_id = 'T-10/ref'").rowcount == 1
+                         "where dish_id = 'T-1/ref'").rowcount == 1
     code = run_dbt(["test", "--select", CHECK], country_clone)
     assert _results().get(CHECK) == "fail"
     assert code != 0
+
+
+def test_country_check_fails_on_a_switched_dish_without_a_code(country_clone):
+    """AC-11-56 (coordinator 2026-12-26): a dish that was relabel_pending and is now `source = catalog` (switched),
+    not listed in the side file, with no code and a non-shared source fails the check."""
+    with psycopg.connect(country_clone, autocommit=True) as c:
+        c.execute("delete from raw.relabel_country_codes where dish_id = 'T-7/egg'")
+        assert c.execute("update marts.dim_dish set source = 'catalog', country_code = null, "
+                         "country_source = 'region' where dish_id = 'T-7/egg'").rowcount == 1
+    code = run_dbt(["test", "--select", CHECK], country_clone)
+    assert _results().get(CHECK) == "fail"
+    assert code != 0
+
+
+def test_country_check_exempts_an_older_catalog_dish_not_in_the_side_file(country_clone):
+    """AC-11-56 (coordinator 2026-12-26): an older catalog dish without a country that the side file does not list
+    (T-6/ref, like the 7 live ones) is out of scope: the check passes, so a build without a side file stays green."""
+    with psycopg.connect(country_clone, autocommit=True) as c:
+        assert c.execute("delete from raw.relabel_country_codes where dish_id = 'T-6/ref'").rowcount == 1
+        assert c.execute("update marts.dim_dish set country_code = null, country_source = null "
+                         "where dish_id = 'T-6/ref'").rowcount == 1
+    code = run_dbt(["test", "--select", CHECK], country_clone)
+    assert _results().get(CHECK) == "pass"
+    assert code == 0
 
 
 def test_country_check_ignores_a_pending_dish_without_a_code(country_clone):

@@ -1,7 +1,7 @@
 """#264: the draft composition of the relabel_pending dishes (AC-11-55 [safety], AC-11-43, AC-11-49).
 
 One throwaway database: the fixture catalog is loaded, built and published (the "before" state); then the synthetic
-delivery of draft_scenario.py (130 relabel_pending dishes) is loaded, `dbt build` runs (the new checks run on their
+delivery of draft_scenario.py (134 relabel_pending dishes) is loaded, `dbt build` runs (the new checks run on their
 own afterwards, so a failing check fails only its test) and the catalog is published again (the "after" state).
 
 - AC-11-55: `intermediate.int_composition_draft` has exactly one row per relabel_pending dish and none for a catalog
@@ -141,8 +141,8 @@ def clone(built):
 
 
 def test_scenario_has_more_than_100_pending_dishes_and_keeps_the_catalog(built):
-    """Guard: the scenario publishes 130 relabel_pending dishes (3 of the fixture, 127 added) and every catalog dish."""
-    assert len(built["pending"]) == 3 + len(sc.NEW_ROWS) == 130
+    """Guard: the scenario publishes 134 relabel_pending dishes (3 of the fixture, 131 added) and every catalog dish."""
+    assert len(built["pending"]) == 3 + len(sc.NEW_ROWS) == 134
     assert not set(built["pending"]) & set(built["ids"])
 
 

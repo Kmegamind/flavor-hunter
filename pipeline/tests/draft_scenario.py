@@ -12,8 +12,9 @@ by `make_relabel_delivery` and edited here so that it holds more than 100 `relab
   names peanut, the draft has none: the version_note part of the check, AC-11-56);
 - `T-S1/ref`: a draft with no body item (`is_structure_known = false`: never switches);
 - `T-C1/ref`: region `Levant`, which is not a country, so it has no country code (the gate never approves it);
-- 120 plain dishes `T-P001/ref` ... `T-P120/ref` over four regions (China 60, Japan 35, Indonesia 20,
-  United States 5) for the region strata; `T-P005/ref` names oyster sauce (a shellfish hidden form).
+- 124 plain dishes `T-P001/ref` ... `T-P124/ref` over five regions (China 60, Japan 35, Indonesia 20,
+  United States 5, Italy 4) for the sample weighting; `T-P005/ref` names oyster sauce (a shellfish hidden form).
+134 relabel_pending dishes in all.
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ SHRIMP_PASTE = "T-N1/ref"
 FISH_SAUCE = "T-N2/ref"
 OYSTER_SAUCE = "T-P005/ref"
 PLAIN = "T-P010/ref"
-BULK_REGIONS = (("China", 60), ("Japan", 35), ("Indonesia", 20), ("United States", 5))
+BULK_REGIONS = (("China", 60), ("Japan", 35), ("Indonesia", 20), ("United States", 5), ("Italy", 4))
+ITALIAN = ("T-P121/ref", "T-P122/ref", "T-P123/ref", "T-P124/ref")  # the Italy rows of BULK (no country in the fixture)
 
 
 def _item(ingredient: str, prominence: float = 0.6, drives: list[str] | None = None, optional: bool = False) -> dict:

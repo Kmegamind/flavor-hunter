@@ -1,7 +1,7 @@
 """#264: the owner's spot check of the draft composition and the switch to `catalog` (AC-11-56 [safety], AC-11-53).
 
-One throwaway database with the synthetic delivery of draft_scenario.py (130 relabel_pending dishes, 4 pending
-commons, two label-check hits, a draft with no body item and a dish with no country), built and published. Then:
+One throwaway database with the synthetic delivery of draft_scenario.py (134 relabel_pending dishes, 4 pending
+commons, four label-check hits, a draft with no body item and a dish with no country), built and published. Then:
 
 - Sheet (`composition_draft.write_sheet(url, draft_dir, seed=...)`, the `sheet` command; owner decision 2026-12-26
   relayed by the coordinator): `spot_check_composition.csv` with about 10 rows (`SAMPLE_SIZE = 10`), one per dish:
@@ -164,7 +164,7 @@ def test_sheet_names_and_location():
 def test_sheet_has_about_10_rows_one_per_pending_dish(base, sheet):
     """AC-11-56 (owner decision 2026-12-26, relayed by the coordinator): about 10 rows (SAMPLE_SIZE = 10): the forced
     rows (4 pending commons + every label-check hit) topped up by a seeded sample to SAMPLE_SIZE; one per dish, only
-    pending dishes (130 here)."""
+    pending dishes (134 here)."""
     cd = _cd()
     assert cd.SAMPLE_SIZE == 10
     _, path = sheet
@@ -261,34 +261,55 @@ ASIAN = ("China", "Japan", "Korea", "Thailand", "Vietnam")
 NON_ASIAN = ("United States", "Italy", "France", "Mexico", "Levant")
 
 
+FAMOUS = "T-B-IT-TOP/ref"  # the Italian candidate with the highest pop_global
+
+
 def _candidates() -> list[dict]:
-    """60 synthetic candidates: 20 Asian, 40 non-Asian (US, Italy, France among them), so a proportional draw
-    would give about one third Asian rows."""
+    """61 synthetic candidates (dish_id, region, pop_global): 20 Asian (10 China, 10 other Asian), 41 non-Asian (US,
+    Italy, France among them), so a proportional draw would give about one third Asian rows. One Italian dish has
+    the highest pop_global of all."""
     out = []
     for i in range(20):
-        out.append({"dish_id": f"T-A{i:02d}/ref", "region": ASIAN[i % len(ASIAN)]})
+        region = "China" if i < 10 else ASIAN[1 + i % (len(ASIAN) - 1)]
+        out.append({"dish_id": f"T-A{i:02d}/ref", "region": region, "pop_global": 0.3})
     for i in range(40):
-        out.append({"dish_id": f"T-B{i:02d}/ref", "region": NON_ASIAN[i % len(NON_ASIAN)]})
+        out.append({"dish_id": f"T-B{i:02d}/ref", "region": NON_ASIAN[i % len(NON_ASIAN)],
+                    "pop_global": round(0.1 + i / 100, 2)})
+    out.append({"dish_id": FAMOUS, "region": "Italy", "pop_global": 0.97})
     return out
 
 
-def test_sample_is_weighted_to_asian_regions():
-    """AC-11-56 (owner decision 2026-12-26): the sampled rows are mostly Chinese and other Asian dishes (plus a few
-    US, French and Italian ones), not region-proportional. Over 30 seeds of `sample_rows(candidates, n=10, seed)`
-    from a pool that is one third Asian, more than half of the sampled rows are Asian, and each sample is mostly
-    Asian."""
+def test_asian_regions_constant():
+    """AC-11-56 (coordinator 2026-12-26): Asian = the module constant ASIAN_REGIONS (East, Southeast and South Asian
+    catalog regions)."""
+    cd = _cd()
+    assert set(ASIAN) <= set(cd.ASIAN_REGIONS)
+    assert {"China", "India", "Malaysia, Singapore, Indonesia"} <= set(cd.ASIAN_REGIONS)
+    assert not set(NON_ASIAN) & set(cd.ASIAN_REGIONS)
+
+
+def test_sample_is_weighted_to_asian_regions_and_china():
+    """AC-11-56 (owner decision 2026-12-26): of 10 sampled rows at least 6 are from ASIAN_REGIONS (the pool is one
+    third Asian), and at least half of those are from China; checked over 30 seeds."""
     cd = _cd()
     cands = _candidates()
-    asian_share = []
     for seed in range(30):
         got = cd.sample_rows(cands, 10, seed)
         ids = [r["dish_id"] for r in got]
         assert len(ids) == 10 and len(set(ids)) == 10
         assert set(ids) <= {c["dish_id"] for c in cands}
-        n_asian = sum(1 for r in got if r["region"] in ASIAN)
-        assert n_asian >= 6, (seed, n_asian)
-        asian_share.append(n_asian / 10)
-    assert sum(asian_share) / len(asian_share) > 0.5
+        asian = [r for r in got if r["region"] in cd.ASIAN_REGIONS]
+        assert len(asian) >= 6, (seed, len(asian))
+        assert 2 * sum(1 for r in asian if r["region"] == "China") >= len(asian), seed
+
+
+def test_sample_includes_the_most_famous_us_french_or_italian_dish():
+    """AC-11-56: up to 2 rows are the pending US, French and Italian dishes with the highest pop_global: the Italian
+    dish with pop_global 0.97 is in every sample."""
+    cd = _cd()
+    cands = _candidates()
+    for seed in range(10):
+        assert FAMOUS in {r["dish_id"] for r in cd.sample_rows(cands, 10, seed)}, seed
 
 
 def test_sample_is_seeded():
@@ -326,6 +347,58 @@ def test_sheet_command_prints_counts_only(base, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "T-" not in out
     assert any(ch.isdigit() for ch in out)
+
+
+def test_sample_fills_from_other_dishes_when_fewer_than_6_asian():
+    """AC-11-56 (coordinator 2026-12-26): with fewer than 6 Asian candidates the sample takes all of them and fills
+    the rest from other dishes, still n rows."""
+    cd = _cd()
+    cands = [c for c in _candidates() if c["region"] not in ASIAN] + \
+        [{"dish_id": f"T-AS{i}/ref", "region": "China", "pop_global": 0.2} for i in range(3)]
+    got = cd.sample_rows(cands, 10, 3)
+    ids = {r["dish_id"] for r in got}
+    assert len(got) == 10 and len(ids) == 10
+    assert {"T-AS0/ref", "T-AS1/ref", "T-AS2/ref"} <= ids
+
+
+def test_sheet_header_says_when_fewer_than_6_asian_dishes(base, tmp_path):
+    """AC-11-56 (coordinator 2026-12-26): when the pending pool has fewer than 6 Asian dishes to sample, the sheet
+    fills the rest from other dishes and its header (the lines before the column header) says so. Here every plain
+    Asian bulk dish is removed, leaving the US and Italian ones."""
+    cd = _cd()
+    asian_bulk = [d for d, region in sc.BULK if region in (*ASIAN, "Indonesia")]
+    name, url = _new_db(base["admin"], "fewasian", template=base["name"])
+    try:
+        with psycopg.connect(url, autocommit=True) as c:
+            for t in ("relabel_dishes", "relabel_flavour_sources"):
+                c.execute(sql.SQL("delete from {} where dish_id = any(%s)").format(sql.Identifier("raw", t)),
+                          (asian_bulk,))
+        _rebuild_and_publish(url)
+        path = Path(cd.write_sheet(url, tmp_path / "fewasian", seed=SEED))
+        pre, _, rows = sc.split_sheet(path)
+        assert len(rows) == cd.SAMPLE_SIZE
+        text = "".join(pre).lower()
+        assert "asian" in text and "fewer" in text
+    finally:
+        _drop(base["admin"], name)
+
+
+def test_sheet_includes_a_famous_pending_italian_dish(base, tmp_path):
+    """AC-11-56 (coordinator 2026-12-26): when a pending Italian dish has the highest pop_global of the pending US,
+    French and Italian dishes, the sheet holds it (pop_global read from the published catalog)."""
+    cd = _cd()
+    top = sc.ITALIAN[2]
+    name, url = _new_db(base["admin"], "famous", template=base["name"])
+    try:
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute("insert into raw.dish_popularity (dish_id, pop_global, pop_source, version, computed_at) "
+                      "values (%s, 0.95, 'wikimedia', 'pop-v1', '2026-12-25')", (top,))
+        _rebuild_and_publish(url)
+        assert _rows(url, "select pop_global from marts.dim_dish where dish_id = %s", (top,)) == [(0.95,)]
+        path = Path(cd.write_sheet(url, tmp_path / "famous", seed=SEED))
+        assert top in {r["dish_id"] for r in sc.split_sheet(path)[2]}
+    finally:
+        _drop(base["admin"], name)
 
 
 def test_sheet_keeps_every_forced_row_when_they_exceed_10(base, tmp_path):
