@@ -65,7 +65,7 @@ const view: SwipeView = {
   total: 2,
   swiped: 0,
   canUndo: false,
-  firstVisit: false,
+  firstBatch: false,
 };
 
 const after = (action: SwipeDeckCard["action"]): SwipeApiResult => ({
@@ -121,7 +121,11 @@ describe("Swipe detail sheet (AC-03-15)", () => {
     expect(within(goesIn).getByRole("list", { name: "Finish" }).textContent).toBe("Parsley (optional)");
 
     expect(s.getByRole("group", { name: "Swipe actions" })).toBeTruthy();
-    for (const name of ["Nope", "Curious", "Want to try", "I'm eating this now"]) expect(s.getByRole("button", { name })).toBeTruthy();
+    // Issue #248 (AC-03-15, AC-03-08 revised 2026-12-23): the four answer buttons, and none of the old ones.
+    for (const name of ["Crave", "Would order", "Wouldn't order", "No impression", "I'm eating this now"]) {
+      expect(s.getByRole("button", { name })).toBeTruthy();
+    }
+    for (const old of ["Nope", "Curious", "Want to try"]) expect(s.queryByRole("button", { name: old })).toBeNull();
     expect(f.swipe.detailOpened).toHaveBeenCalledWith({ batchId: "b", position: 1 });
   });
 
@@ -166,10 +170,17 @@ describe("Swipe detail sheet (AC-03-15)", () => {
     expect(names).toEqual(["Origin", "What goes in"]);
   });
 
-  it("an action button in the sheet is the card's swipe, with input sheet, and closes the sheet", async () => {
+  // Issue #248: each of the four answers in the sheet records the same answer as the matching swipe (AC-03-08, AC-03-31).
+  it.each([
+    ["Crave", "crave"],
+    ["Would order", "would_order"],
+    ["Wouldn't order", "wouldnt_order"],
+    ["No impression", "no_impression"],
+  ] as const)("%s in the sheet is the card's %s, with input sheet, and closes the sheet", async (name, action) => {
     const { f, sheet } = await openSheet();
-    await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "Want to try" })));
-    expect(f.swipe.act).toHaveBeenCalledWith({ batchId: "b", position: 1, action: "want", input: "sheet" });
+    await act(async () => fireEvent.click(within(sheet).getByRole("button", { name })));
+    expect(f.swipe.act).toHaveBeenCalledWith({ batchId: "b", position: 1, action, input: "sheet" });
+    expect(f.swipe.act).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(progressNow()).toBe("1");
     expect(screen.getByTestId("swipe-top-card").getAttribute("data-dish-name")).toBe("Test pie");
