@@ -56,10 +56,6 @@ const ALLOWED: Record<string, string> = {
   "features/feedback/answers/feedback-answers.tsx|bg-tint": "toggle chip on (aria-pressed, 5.6)",
   "features/study/annotation/band-rank-flow.tsx|outline-tint": "focus ring of a radio control (4.2 tint role)",
   "features/my-taste/identity-card.tsx|bg-tint":"identity card fill: the whole card is the Share button (rule 3)",
-  // Ube: progress fills named in the 4.2 tint role.
-  "features/onboarding/flow/onboarding-flow.tsx|bg-tint": "onboarding progress fill (4.2 tint role)",
-  "features/study/rating/rating-flow.tsx|bg-tint": "study progress fill (same pattern as onboarding progress)",
-  "features/study/annotation/band-rank-flow.tsx|bg-tint": "study progress fill (same pattern as onboarding progress)",
   // Mango roles (4.2).
   "features/dish-card/dish-card.tsx|bg-mango": "Taste of home tag",
   "ui/segmented-control.tsx|bg-mango": "Taste of home segment dot",
