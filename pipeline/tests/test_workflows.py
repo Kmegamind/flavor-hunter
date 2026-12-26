@@ -115,12 +115,18 @@ def test_pr_job_names_match_the_required_status_checks():
         "pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)"
 
 
+PIPELINE_JOBS = ("pipeline-tests", "pipeline-fixtures", "pipeline-seed")
+
+
 def test_pipeline_job_has_room_for_the_catalog_eligibility_step():
-    assert _load("ci.yml")["jobs"]["pipeline"]["timeout-minutes"] >= 25  # main runs take 12-13 min
+    """#293: the seed catalog build and the AC-07-22 eligibility step run in pipeline-seed, so the room is there."""
+    job = _load("ci.yml")["jobs"]["pipeline-seed"]
+    _step(job, "Eligibility on the published catalog, all 8,192 rule sets (AC-07-22)")
+    assert job["timeout-minutes"] >= 25  # the seed catalog part of a main run took 12-13 min before the split
 
 
 def test_pr_job_builds_every_dbt_layer_on_the_seed_catalog():
-    job = _load("ci.yml")["jobs"]["pipeline"]
+    job = _load("ci.yml")["jobs"]["pipeline-seed"]
     names = [s.get("name", "") for s in _steps(job)]
     build = names.index(next(n for n in names if n.startswith("dbt build on the seed catalog")))
     check = names.index(next(n for n in names if n.startswith("Every dbt layer built")))
@@ -146,20 +152,102 @@ def test_all_four_required_check_names_are_kept():
 
 def test_docs_only_prs_skip_only_the_web_and_pipeline_jobs():
     """Owner decision 2026-12-19: a docs-only PR runs secrets + docs (about a minute); a skipped job reports success.
-    Owner decision 2026-12-25: the pipeline job has its own flag, so app-only PRs skip it too."""
+    Owner decision 2026-12-25: the pipeline jobs have their own flag, so app-only PRs skip them too.
+    #293: the three pipeline jobs skip on that flag; the required-name summary job always runs and passes when all
+    three were skipped (test_pipeline_summary_passes_only_when_every_pipeline_job_did)."""
     jobs = _load("ci.yml")["jobs"]
     assert jobs["web"]["needs"] == "changes"
     assert jobs["web"]["if"] == "needs.changes.outputs.code == 'true'"
-    assert jobs["pipeline"]["needs"] == "changes"
-    assert jobs["pipeline"]["if"] == "needs.changes.outputs.pipeline == 'true'"
+    for key in PIPELINE_JOBS:
+        assert jobs[key]["needs"] == "changes", key
+        assert jobs[key]["if"] == "needs.changes.outputs.pipeline == 'true'", key
+    assert jobs["pipeline"]["if"] == "always()"
     for key in ("secrets", "docs"):
         assert "if" not in jobs[key] and "needs" not in jobs[key]
 
 
 def test_pipeline_pytest_runs_in_parallel_workers():
-    """Owner decision 2026-12-25: pytest runs with 4 xdist workers (about 20 min serial on PR #277)."""
-    step = _step(_load("ci.yml")["jobs"]["pipeline"], "Tests (pytest")
+    """Owner decision 2026-12-25: pytest runs with 4 xdist workers (about 20 min serial on PR #277).
+    #293: the pytest step lives in pipeline-tests, with the database tests required (not skipped)."""
+    job = _load("ci.yml")["jobs"]["pipeline-tests"]
+    step = _step(job, "Tests (pytest")
     assert step["run"].split()[-2:] == ["-n", "4"]
+    assert job["env"]["FH_REQUIRE_DB_TESTS"] == "1"
+    _step(job, "Lint (ruff)")
+
+
+def test_each_pipeline_job_runs_its_own_checks_on_a_throwaway_postgres_15():
+    """#293: fixtures build (migrate twice, load, dbt build) in pipeline-fixtures; each job has its own database."""
+    jobs = _load("ci.yml")["jobs"]
+    fixtures = jobs["pipeline-fixtures"]
+    assert _step(fixtures, "dbt build on the fixture catalog")["run"].strip() == \
+        "uv run --project pipeline flavor-pipeline dbt build"
+    assert fixtures["env"]["FH_STAGING_DIR"] == "pipeline/tests/fixtures/staging"
+    for key in PIPELINE_JOBS:
+        pg = jobs[key]["services"]["postgres"]
+        assert pg["image"].endswith("-pg15"), key
+        assert "localhost:5432" in jobs[key]["env"]["DATABASE_URL"], key
+        assert "secrets." not in str(jobs[key]["env"]), key
+
+
+PIPELINE_SUMMARY = "pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)"
+
+
+def test_pipeline_summary_job_keeps_the_required_name_and_waits_for_all_three():
+    job = _load("ci.yml")["jobs"]["pipeline"]
+    assert job["name"] == PIPELINE_SUMMARY
+    assert job["if"] == "always()"  # a skipped or failed dependency must not skip the required check
+    assert set(job["needs"]) == {"changes", *PIPELINE_JOBS}
+
+
+def _summary(changes: str, needed: str, tests: str, fixtures: str, seed: str) -> int:
+    import os
+    import subprocess
+
+    step = _steps(_load("ci.yml")["jobs"]["pipeline"])
+    assert len(step) == 1
+    env_map = step[0]["env"]
+    assert env_map == {
+        "CHANGES": "${{ needs.changes.result }}",
+        "NEEDED": "${{ needs.changes.outputs.pipeline }}",
+        "TESTS": "${{ needs.pipeline-tests.result }}",
+        "FIXTURES": "${{ needs.pipeline-fixtures.result }}",
+        "SEED": "${{ needs.pipeline-seed.result }}",
+    }
+    env = {**os.environ, "CHANGES": changes, "NEEDED": needed, "TESTS": tests, "FIXTURES": fixtures, "SEED": seed}
+    return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step[0]["run"]], env=env,
+                          capture_output=True).returncode
+
+
+@pytest.mark.parametrize(
+    ("changes", "needed", "results", "passes"),
+    [
+        ("success", "true", ("success", "success", "success"), True),
+        ("success", "false", ("skipped", "skipped", "skipped"), True),  # docs-only or app-only PR
+        ("success", "true", ("failure", "success", "success"), False),
+        ("success", "true", ("success", "failure", "success"), False),
+        ("success", "true", ("success", "success", "failure"), False),
+        ("success", "true", ("cancelled", "success", "success"), False),
+        ("success", "true", ("success", "success", "cancelled"), False),
+        ("success", "true", ("success", "skipped", "success"), False),  # a skipped job never hides a missing run
+        ("success", "false", ("skipped", "failure", "skipped"), False),
+        ("failure", "", ("skipped", "skipped", "skipped"), False),  # change detection broke: never green
+        ("cancelled", "", ("skipped", "skipped", "skipped"), False),
+    ],
+)
+def test_pipeline_summary_passes_only_when_every_pipeline_job_did(changes, needed, results, passes):
+    assert (_summary(changes, needed, *results) == 0) is passes
+
+
+def test_playwright_runs_only_when_the_changes_job_says_e2e():
+    """#293: Playwright install + e2e are gated on the `e2e` output; lint, unit and build always run in the web job."""
+    jobs = _load("ci.yml")["jobs"]
+    assert jobs["changes"]["outputs"]["e2e"] == "${{ steps.detect.outputs.e2e }}"
+    web = jobs["web"]
+    for name in ("Install Playwright browser", "E2E tests (Playwright)"):
+        assert _step(web, name)["if"] == "needs.changes.outputs.e2e == 'true'"
+    gated = [s.get("name") for s in _steps(web) if "outputs.e2e" in s.get("if", "")]
+    assert gated == ["Install Playwright browser", "E2E tests (Playwright)"]
 
 
 def _detect(tmp_path, event: str, changed: list[str]) -> str:
@@ -183,20 +271,47 @@ def _detect(tmp_path, event: str, changed: list[str]) -> str:
 @pytest.mark.parametrize(
     ("event", "changed", "expected"),
     [
-        ("pull_request", ["docs/decisions.md", "README.md", "docs/features/02-today.md"], "code=false\npipeline=false"),
-        ("pull_request", ["docs/DESIGN.md"], "code=true\npipeline=false"),  # the token check reads DESIGN.md
-        ("pull_request", ["docs/known-issues.md", "apps/web/src/lib/routes.ts"], "code=true\npipeline=false"),
-        ("pull_request", ["apps/web/src/features/feedback/Feedback.tsx"], "code=true\npipeline=false"),
-        # the catalog-wide eligibility and safety tests the pipeline job runs import the engine
-        ("pull_request", ["apps/web/src/engine/eligibility/eligibility.ts"], "code=true\npipeline=true"),
-        ("pull_request", ["apps/web/src/engine/today/slots.ts"], "code=true\npipeline=true"),
-        ("pull_request", ["apps/web/scripts/test-catalog.mts"], "code=true\npipeline=true"),
-        ("pull_request", ["apps/web/package-lock.json"], "code=true\npipeline=true"),
-        ("pull_request", ["apps/web/vitest.config.mts"], "code=true\npipeline=true"),
-        ("pull_request", ["supabase/migrations/20990101000000_x.sql"], "code=true\npipeline=true"),
-        ("pull_request", ["pipeline/src/flavor_pipeline/cli.py"], "code=true\npipeline=true"),
-        ("pull_request", ["docs/sprints/backlog.yaml"], "code=true\npipeline=true"),
-        ("push", ["docs/decisions.md"], "code=true\npipeline=true"),  # main always runs everything
+        ("pull_request", ["docs/decisions.md", "README.md", "docs/features/02-today.md"],
+         "code=false\npipeline=false\ne2e=false"),
+        ("pull_request", ["docs/DESIGN.md"], "code=true\npipeline=false\ne2e=false"),  # the token check reads it
+        ("pull_request", ["docs/known-issues.md", "apps/web/src/lib/routes.ts"], "code=true\npipeline=false\ne2e=true"),
+        ("pull_request", ["apps/web/src/features/feedback/Feedback.tsx"], "code=true\npipeline=false\ne2e=true"),
+        # the catalog-wide eligibility and safety tests the pipeline job runs import the engine; the app uses it too
+        ("pull_request", ["apps/web/src/engine/eligibility/eligibility.ts"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/src/engine/today/slots.ts"], "code=true\npipeline=true\ne2e=true"),
+        # e2e specs import engine test fixtures (not *.test.ts), so they still trigger e2e
+        ("pull_request", ["apps/web/src/engine/bands/test-fixtures.ts"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/src/engine/today/slots.test.ts"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["apps/web/scripts/test-catalog.mts"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["apps/web/scripts/eval-score.ts"], "code=true\npipeline=false\ne2e=false"),
+        ("pull_request", ["apps/web/package-lock.json"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/package.json"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/vitest.config.mts"], "code=true\npipeline=true\ne2e=false"),
+        # unit and component tests only: lint, unit and build run, Playwright does not
+        ("pull_request", ["apps/web/src/features/feedback/Feedback.test.tsx", "apps/web/src/lib/routes.test.ts"],
+         "code=true\npipeline=false\ne2e=false"),
+        # a unit test next to a UI change still runs e2e, in either order
+        ("pull_request", ["apps/web/src/lib/routes.test.ts", "apps/web/src/lib/routes.ts"],
+         "code=true\npipeline=false\ne2e=true"),
+        ("pull_request", ["apps/web/src/lib/routes.ts", "apps/web/src/lib/routes.test.ts"],
+         "code=true\npipeline=false\ne2e=true"),
+        ("pull_request", ["apps/web/e2e/today.spec.ts"], "code=true\npipeline=false\ne2e=true"),
+        ("pull_request", ["apps/web/playwright.config.ts"], "code=true\npipeline=false\ne2e=true"),
+        ("pull_request", ["apps/web/src/app/globals.css"], "code=true\npipeline=false\ne2e=true"),
+        # the stack the e2e tests run against, and CI itself
+        ("pull_request", ["supabase/migrations/20990101000000_x.sql"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["supabase/seed.sql"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", [".github/workflows/ci.yml"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["some-new-top-level-file.json"], "code=true\npipeline=true\ne2e=true"),  # unknown: all
+        # pipeline, analysis, data, scripts, hooks and non-Markdown docs: no browser flow reads them
+        ("pull_request", ["pipeline/src/flavor_pipeline/cli.py"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["analysis/model_eval/evaluate.py"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["data/seed/catalog/dishes.csv"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["scripts/check_migration_versions.mjs"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", [".githooks/pre-commit"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", [".claude/hooks/role-paths.mjs"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["docs/sprints/backlog.yaml"], "code=true\npipeline=true\ne2e=false"),
+        ("push", ["docs/decisions.md"], "code=true\npipeline=true\ne2e=true"),  # main always runs everything
     ],
 )
 def test_change_detection(tmp_path, event, changed, expected):
