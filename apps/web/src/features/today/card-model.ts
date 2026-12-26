@@ -3,7 +3,7 @@ import type { TodayPickView } from "../../server/today/picks";
 import type { DishCardModel } from "../dish-card/dish-card";
 import { metaLine } from "../dish-card/meta";
 import { cardOrigin } from "../dish-card/origin-model";
-import { tileHue, tileSeed } from "../onboarding/favourites/card";
+import { dishTileHue } from "../onboarding/favourites/card";
 
 /**
  * A Today pick as a dish card model (issue #66). The pick comes from POST /api/today/picks (only eligible dishes);
@@ -31,7 +31,8 @@ export function todayCardModel(pick: TodayPickView, places: readonly TodayPlace[
     emoji: null,
     // The tile's dish-form icon (AC-02-38); null (plate icon) when the pick does not carry it.
     eatFormat: dish.eatFormat ?? null,
-    tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
+    // The cuisine region's hue (AC-11-41), else the per-place hash.
+    tileHue: dishTileHue(dish.regionTileHue, dish.countryCode, dish.name),
     place: place ? { name: place.displayName, flag: place.flag } : { name: dish.region, flag: null },
     tag: pick.tag,
     meta: metaLine(pick.segment, {

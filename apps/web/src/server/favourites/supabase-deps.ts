@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { FLAVOUR_DIMENSIONS, type FlavourVector } from "../../engine/types";
-import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
+import { SHOWN_DISH_SOURCE, tileHueFromRow } from "../catalog/snapshot";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
 import { getPlaces } from "../places/places";
@@ -16,11 +16,25 @@ import type { CatalogFavouriteDish, FavouritesDeps } from "./favourites";
  * every signed-in user, and row level security limits custom dishes and events to the caller's own rows.
  */
 
-const DISH_COLUMNS = ["dish_id", "canonical_name", "variant_label", "country_code", "region", ...FLAVOUR_DIMENSIONS].join(
-  ", ",
-);
+// region_tile_hue: the tile hue (AC-11-41, migration 20261226100000_region_tile_hue.sql)
+const DISH_COLUMNS = [
+  "dish_id",
+  "canonical_name",
+  "variant_label",
+  "country_code",
+  "region",
+  "region_tile_hue",
+  ...FLAVOUR_DIMENSIONS,
+].join(", ");
 
-type DishRow = { dish_id: string; canonical_name: string; variant_label: string | null; country_code: string | null; region: string } & Record<
+type DishRow = {
+  dish_id: string;
+  canonical_name: string;
+  variant_label: string | null;
+  country_code: string | null;
+  region: string;
+  region_tile_hue?: number | null;
+} & Record<
   (typeof FLAVOUR_DIMENSIONS)[number],
   number
 >;
@@ -51,6 +65,7 @@ export function supabaseFavouritesDeps(client: SupabaseClient): FavouritesDeps {
           variantLabel: row.variant_label,
           countryCode: row.country_code,
           region: row.region,
+          regionTileHue: tileHueFromRow(row.region_tile_hue),
           flavour: Object.fromEntries(FLAVOUR_DIMENSIONS.map((d) => [d, Number(row[d])])) as FlavourVector,
         }),
       );

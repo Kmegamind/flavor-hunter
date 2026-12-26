@@ -3,6 +3,7 @@ import "server-only";
 import type { FlavourRowModel } from "../../features/dish-card/dish-card";
 import { cardOrigin, type PlaceRef } from "../../features/dish-card/origin-model";
 import type { SwipeDeckCard, SwipeView, WhatGoesIn, WhatGoesInItem } from "../../features/swipe/stack/types";
+import { dishTileHue } from "../../features/onboarding/favourites/card";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourGrammar, GrammarIngredient, MealRole } from "../../engine/types";
 import type { EligibleDishes } from "../eligibility/service";
@@ -92,13 +93,6 @@ function flavourRows(dish: Dish): FlavourRowModel[] {
   });
 }
 
-/** A stable tile hue (0-359) from the place code or, without one, the region (DESIGN 4.6). */
-function tileHue(seed: string): number {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  return hash % 360;
-}
-
 /** One place by code from the places table (name and flag), or null when the table lacks it. */
 function placeRef(places: PlaceIndex, code: string): PlaceRef | null {
   const row = places.byCode.get(code);
@@ -138,7 +132,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           emoji: null,
           // The tile's dish-form icon (AC-02-38); null (plate icon) for a dish without the taste fields.
           eatFormat: dish.taste?.eatFormat ?? null,
-          tileHue: tileHue(dish.countryCode ?? dish.region),
+          // The cuisine region's hue (AC-11-41), else the per-place hash, else the dish-name hash (as every surface).
+          tileHue: dishTileHue(dish.regionTileHue, dish.countryCode, dish.canonicalName),
           place,
           tag: null,
           meta: ingredients ? { icon: "basket", text: ingredients } : null,
