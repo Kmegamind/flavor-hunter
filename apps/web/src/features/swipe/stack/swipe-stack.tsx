@@ -163,6 +163,9 @@ export function SwipeStack({
   // Drag and motion state belong to one card; a new top card starts without them.
   const drag = liveDrag && liveDrag.key === topKey ? liveDrag : null;
   const motion = liveMotion && liveMotion.key === topKey ? liveMotion.kind : null;
+  // Under Reduce Motion: the control whose answer is committing (button or key), held pressed while the card fades.
+  const [liveHeld, setHeld] = useState<{ key: number; direction: SwipeDirection } | null>(null);
+  const held = liveHeld && liveHeld.key === topKey ? liveHeld.direction : null;
   // A pressed star belongs to one showing of a card: any change of top card (an answer, or an Undo that brings the
   // same card back) starts with the outline star again.
   const [starTop, setStarTop] = useState(topKey);
@@ -202,6 +205,7 @@ export function SwipeStack({
       setDrag(null);
       setMotion(null);
       setStarKey(null);
+      setHeld(null);
       await back.finished.catch(() => undefined);
     },
     [reduced],
@@ -216,8 +220,11 @@ export function SwipeStack({
       const current = dragTransform(from.dx, from.dy, rotationDeg(from.dx, width, reduced));
       let out: Animation;
       if (reduced) {
-        // No rotation and no fly (AC-03-10): the card fades out where it is.
+        // No rotation and no fly (AC-03-10): the card fades out where it is. Instead of the scale cue, the matching
+        // control shows its pressed state while the card fades (motion 2 under Reduce Motion; coordinator default
+        // 2026-12-26): a row button its pressed `--color-fill`, the Crave star its filled star.
         setMotion({ key: topKey, kind: "fade" });
+        if (input !== "gesture") setHeld({ key: topKey, direction });
         out = el.animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: tokenMs("--duration-base", 200),
           easing: token("--ease-standard"),
@@ -335,7 +342,7 @@ export function SwipeStack({
   const fade = 1 - feedback.opacity;
   const committing = feedback.opacity >= 1 ? feedback.direction : null;
   const starCue = committing === "up";
-  const starPressed = starKey === top.position || (reduced && starCue);
+  const starPressed = starKey === top.position || (reduced && starCue) || held === "up";
 
   return (
     <>
@@ -419,6 +426,7 @@ export function SwipeStack({
       <SwipeButtons
         onChoose={(direction) => void leave(direction, "button")}
         cue={committing === "up" || reduced ? null : committing}
+        pressed={held}
       />
     </>
   );
@@ -491,12 +499,18 @@ export function SwipeButtons({
   onChoose,
   disabled = false,
   cue = null,
+  pressed = null,
 }: {
   onChoose: (direction: SwipeDirection) => void;
   disabled?: boolean;
   cue?: SwipeDirection | null;
+  /** Under Reduce Motion: the button whose answer is committing shows its pressed fill (as `:active`) while the card fades. */
+  pressed?: SwipeDirection | null;
 }) {
-  const look = "flex flex-col items-center gap-1 text-caption-1 font-semibold text-label aria-disabled:opacity-50";
+  // The pressed state is the `--color-fill` overlay (DESIGN 5 intro), on tap (`:active`) and while held; the negative
+  // margin keeps the row's layout as it was.
+  const look =
+    "-m-1 flex flex-col items-center gap-1 rounded-control p-1 text-caption-1 font-semibold text-label active:bg-fill data-pressed:bg-fill aria-disabled:opacity-50";
   const circle =
     "flex items-center justify-center rounded-capsule transition-transform duration-(--duration-fast) ease-(--ease-standard)";
   return (
@@ -507,6 +521,7 @@ export function SwipeButtons({
           type="button"
           aria-disabled={disabled || undefined}
           onClick={() => !disabled && onChoose(b.direction)}
+          data-pressed={pressed === b.direction || undefined}
           className={look}
         >
           <span aria-hidden="true" className={`${circle} ${b.circle} ${cue === b.direction ? "scale-110" : ""}`}>
