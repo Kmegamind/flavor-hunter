@@ -182,28 +182,57 @@ test.describe("How was it? answers", () => {
   test("each answer shows its DESIGN 6.7 icon; the buttons stay at least 44 x 44 and never overlap (#285, DESIGN 6.7, 5)", async ({
     page,
   }) => {
+    // The sheet slides up on open; measure the layout at rest, not mid-animation.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const userId = await newUser(page);
     await eaten(userId);
     const name = await dishName();
     const sheet = await openSheet(page, name);
-    const boxes = [];
-    for (const answer of ["Crave", "Would order", "Wouldn't order"]) {
-      const button = sheet.getByRole("button", { name: answer, exact: true });
+    const answers = ["Crave", "Would order", "Wouldn't order"];
+    const buttons = answers.map((answer) => sheet.getByRole("button", { name: answer, exact: true }));
+    for (const [i, button] of buttons.entries()) {
       // One decorative icon inside the button (star, heart, hand.thumbsdown; the drawing is checked in Vitest).
-      await expect(button.locator('svg[aria-hidden="true"]'), `no icon on ${answer}`).toHaveCount(1);
+      await expect(button.locator('svg[aria-hidden="true"]'), `no icon on ${answers[i]}`).toHaveCount(1);
       await expect(button.locator("svg")).toBeVisible();
-      const box = await button.boundingBox();
-      expect(box, `${answer} has no box`).not.toBeNull();
-      expect(box!.width, `${answer} width`).toBeGreaterThanOrEqual(44);
-      expect(box!.height, `${answer} height`).toBeGreaterThanOrEqual(44);
-      // The icon sits inside its button's box.
-      const icon = (await button.locator("svg").boundingBox())!;
-      expect(icon.x).toBeGreaterThanOrEqual(box!.x);
-      expect(icon.y).toBeGreaterThanOrEqual(box!.y);
-      expect(icon.x + icon.width).toBeLessThanOrEqual(box!.x + box!.width);
-      expect(icon.y + icon.height).toBeLessThanOrEqual(box!.y + box!.height);
-      boxes.push({ answer, ...box! });
     }
+    type Rect = { x: number; y: number; width: number; height: number };
+    // Read every button and icon box in one browser call, so all of them come from the same frame.
+    const snapshot = async (): Promise<{ button: Rect; icon: Rect }[]> => {
+      const handles = await Promise.all(buttons.map((b) => b.elementHandle()));
+      return page.evaluate((els) => {
+        const rect = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        };
+        return els.map((el) => ({ button: rect(el!), icon: rect(el!.querySelector("svg")!) }));
+      }, handles);
+    };
+    // Wait until the sheet has stopped moving: two snapshots in a row are equal.
+    let previous = "";
+    let settled: { button: Rect; icon: Rect }[] = [];
+    await expect
+      .poll(
+        async () => {
+          settled = await snapshot();
+          const now = JSON.stringify(settled);
+          const still = now === previous;
+          previous = now;
+          return still;
+        },
+        { message: "the sheet never stopped moving", intervals: [100], timeout: 10_000 },
+      )
+      .toBe(true);
+    const boxes = settled.map(({ button: box, icon }, i) => {
+      const answer = answers[i];
+      expect(box.width, `${answer} width`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `${answer} height`).toBeGreaterThanOrEqual(44);
+      // The icon sits inside its button's box.
+      expect(icon.x, `${answer} icon left`).toBeGreaterThanOrEqual(box.x);
+      expect(icon.y, `${answer} icon top`).toBeGreaterThanOrEqual(box.y);
+      expect(icon.x + icon.width, `${answer} icon right`).toBeLessThanOrEqual(box.x + box.width);
+      expect(icon.y + icon.height, `${answer} icon bottom`).toBeLessThanOrEqual(box.y + box.height);
+      return { answer, ...box };
+    });
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const [a, b] = [boxes[i], boxes[j]];
