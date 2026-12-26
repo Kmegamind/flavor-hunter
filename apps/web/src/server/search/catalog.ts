@@ -111,7 +111,7 @@ const loadDishIndex = cached(async () => {
     readAll<DishRow & { source: string }>(
       client,
       "dishes",
-      // region_tile_hue: the suggestion row's tile hue (AC-11-41, migration 20261226100000_region_tile_hue.sql)
+      // region_tile_hue: the suggestion row's tile hue (AC-11-41, migration 20261226235000_region_tile_hue.sql)
       "dish_id, canonical_name, variant_label, country_code, region_tile_hue, source",
       ["dish_id"],
     ),

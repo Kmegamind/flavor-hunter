@@ -73,7 +73,7 @@ export interface DishRow {
   readonly make_time_min: number | null;
   readonly home_make_difficulty: number | null;
   readonly eat_out_us: number | null;
-  /** AC-11-41 (migration 20261226100000_region_tile_hue.sql); absent on a row read before that column. */
+  /** AC-11-41 (migration 20261226235000_region_tile_hue.sql); absent on a row read before that column. */
   readonly region_tile_hue?: number | null;
   readonly dish_dietary: readonly { readonly rule: string; readonly status: string }[];
   readonly [dimension: string]: unknown;
@@ -268,7 +268,7 @@ export function dishFromRow(row: DishRow): Dish {
     makeTimeMin: smallInt<number>(id, "make_time_min", row.make_time_min, 1, 1440),
     homeMakeDifficulty: smallInt<0 | 1 | 2 | 3>(id, "home_make_difficulty", row.home_make_difficulty, 0, 3),
     eatOutUs: smallInt<1 | 2 | 3 | 4 | 5>(id, "eat_out_us", row.eat_out_us, 1, 5),
-    // AC-11-41: absent only on a row shape read before the column (migration 20261226100000)
+    // AC-11-41: absent only on a row shape read before the column (migration 20261226235000)
     ...("region_tile_hue" in row ? { regionTileHue: tileHueFromRow(row.region_tile_hue) } : {}),
   };
 }
@@ -449,7 +449,7 @@ const DISH_COLUMNS = [
   "pop_global",
   "pop_home_cn",
   "china_tier",
-  // issue 235 (AC-11-41, migration 20261226100000_region_tile_hue.sql): the tile hue, display only
+  // issue 235 (AC-11-41, migration 20261226235000_region_tile_hue.sql): the tile hue, display only
   "region_tile_hue",
   "dish_dietary(rule,status)",
 ].join(",");

@@ -16,7 +16,7 @@ import type { CatalogFavouriteDish, FavouritesDeps } from "./favourites";
  * every signed-in user, and row level security limits custom dishes and events to the caller's own rows.
  */
 
-// region_tile_hue: the tile hue (AC-11-41, migration 20261226100000_region_tile_hue.sql)
+// region_tile_hue: the tile hue (AC-11-41, migration 20261226235000_region_tile_hue.sql)
 const DISH_COLUMNS = [
   "dish_id",
   "canonical_name",
