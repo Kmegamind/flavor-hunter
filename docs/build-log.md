@@ -1879,3 +1879,40 @@ design review in one round.
 **Evidence:** `apps/web/public/dish-forms/SOURCE.md`, `apps/web/src/features/dish-card/dish-form-icon.ts`,
 `docs/DESIGN.md` 4.6 and 6.7, `docs/decisions.md` rows for 2026-12-24 and 2026-12-26 (#285), commits `5d76be6` to
 `ffc1170`.
+
+---
+
+## 57 · 2026-12-26 · New Swipe card answers: Crave star, No impression, edge labels (#248)
+Area: product
+
+**Q: What was the situation?**
+The server already stored the shared four-answer scale (#266), but the Swipe screen still offered Nope, Curious and
+Want to try, with an old first-visit tip.
+
+**Q: What problems did it raise?**
+A user's answer must map to one stored value from every input (drag, button, key, sheet), or the taste data mixes
+two scales. The No impression path brings dishes back after a cooldown, so it must not bring back a dish that breaks a
+rule added since. A star in the card's corner also competes for space with the origin line.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The first build kept the small tile and padded the origin line to make room for the star. Design review blocked it:
+"Democratic Republic of the Congo" was cut off. The fix draws the header as DESIGN 5.8 says (large centred tile,
+origin line under it, free to wrap). Under Reduce Motion, the pressed fill replaces the button's scale cue, also during
+a drag.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Swipe answers | 3 (Nope, Curious, Want to try) | 4 (Crave, Would order, Wouldn't order, No impression) |
+| Long origin line on the Swipe card at 390 and 375 wide | cut off in the first build (padded line) | full, on one line |
+| Detail sheet footer height | about 225 px | about 170 px |
+| Swipe unit tests | 32 failed, 154 passed of 186 (test commit) | 188 passed, 13 files |
+| Swipe harness end-to-end tests | not runnable (build failed on the new types) | 33 passed, 8 skipped |
+| Review | | correctness PASS (0 blocking); design CHANGES twice (1 blocking each), both fixed, the last fix not re-reviewed |
+
+**Q: How would I describe it in one line?**
+Replaced a three-answer swipe deck with a four-answer scale across drag, buttons, keyboard and detail sheet, with
+safety tests on the return path and a design review that caught truncated place names.
+
+**Evidence:** `apps/web/src/features/swipe/`, `docs/features/03-swipe.md` AC-03-07, -08, -09, -31, -32, -35,
+`docs/DESIGN.md` 5.8 and 7, commits `fe3ca0d` to `6c084dd`.
