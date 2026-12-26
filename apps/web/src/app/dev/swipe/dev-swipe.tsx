@@ -94,8 +94,9 @@ const CARDS: readonly DishCardModel[] = [
   card({ name: "Test pie", description: "A dessert from Testland.", tileHue: 300 }),
 ];
 
-/** A long place name, as the places table holds it (DESIGN principle 7: never truncated inside a card). */
-const LONG_PLACE: DishCardModel["place"] = { name: "Democratic Republic of the Congo", flag: "\u{1F1E8}\u{1F1E9}" };
+/** A long, made-up place name as long as the longest in the places table (DESIGN principle 7: never truncated inside
+ * a card). Not a real place: real names come only from the places table (AC-06-12). */
+const LONG_PLACE: DishCardModel["place"] = { name: "Federal Republic of Long Testland", flag: null };
 
 const RULES: DietDisplayInput["rules"] = ["pork_free", "dairy_free"];
 
