@@ -376,3 +376,51 @@ describe("Not for me rows (AC-05-21)", () => {
     expect(screen.getByText("Couldn't undo. Try again.")).toBeTruthy();
   });
 });
+
+/**
+ * AC-05-17 (revised 2026-12-26, coordinator default): an onboarding favourite on Liked is display only. Its row
+ * (`LedgerRowView.favourite: true`) has no star, shows a caption-1 secondary "Favourite" caption in place of the date,
+ * and has no Remove action: no path removes a starting dish outside onboarding today (see
+ * .agent-handoff/253/tests.md; if the implementer finds one, Remove must do what that path does and this test changes).
+ */
+describe("onboarding favourite rows on Liked (AC-05-17 revised 2026-12-26)", () => {
+  const favourite = (withCard: boolean) => ({ ...row("F-1", "Test dumpling", withCard, "my_taste"), favourite: true });
+
+  it('shows "Favourite" in place of the date and no star', async () => {
+    await show("loved", [row("L-1", "Test ramen", true, "my_taste"), favourite(true)], fakeApi().api);
+    const [answered, fav] = screen.getAllByRole("listitem");
+    expect(within(answered!).queryByText("Favourite")).toBeNull();
+    expect(answered!.querySelector("time")).not.toBeNull();
+    expect(within(fav!).getByText("Favourite")).toBeTruthy();
+    expect(fav!.querySelector("time")).toBeNull();
+    expect(fav!.textContent).toContain("Testland · Favourite");
+    expect(within(fav!).queryByRole("button", { name: "Crave" })).toBeNull();
+  });
+
+  it("has no Remove action, in Edit mode or by swipe, and calls no list API", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", [row("L-1", "Test ramen", true), favourite(true)], api);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Remove Test ramen" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove Test dumpling" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    const fav = screen.getAllByRole("listitem")[1]!;
+    const surface = fav.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(surface, { clientX: 300, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 240, clientY: 12, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    expect(fav.querySelector("[data-swipe-action]")).toBeNull();
+    await settle();
+    expect(calls).toEqual([]);
+  });
+
+  it("a favourite that no longer fits the user's rules (no card) offers no detail and no Cook", async () => {
+    await show("loved", [favourite(false)], fakeApi().api);
+    const li = screen.getByRole("listitem");
+    expect(within(li).queryByRole("link")).toBeNull();
+    expect(within(li).queryAllByRole("button")).toHaveLength(0);
+    expect(within(li).getByText("Favourite")).toBeTruthy();
+  });
+});

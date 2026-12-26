@@ -251,3 +251,64 @@ describe("openLedgerList", () => {
     await expect(openLedgerList(d, "u1", "loved")).resolves.toBeUndefined();
   });
 });
+
+/**
+ * AC-05-17 (revised 2026-12-26): onboarding favourites on Liked are display only. The row view carries
+ * `favourite: true` (the list screen shows the "Favourite" caption for it in place of the date) and no star; a
+ * favourite gets an action card only through getEligibleDishes, like every Liked row (CLAUDE.md hard rule).
+ */
+describe("loadLedgerList: onboarding favourites on Liked (AC-05-17 revised 2026-12-26)", () => {
+  const lists =
+    (loved: { dishId: string; at: string; crave: boolean; favourite?: boolean }[]) =>
+    async () => ({
+      loved: loved.map((e) => ({ ...e, source: "my_taste" as const })),
+      want_to_try: [],
+      not_for_me: [],
+    });
+
+  it("passes favourite: true through to the row, with no star", async () => {
+    const rows = await loadLedgerList(
+      deps([], {
+        lists: lists([
+          { dishId: "d-jp", at: "2026-12-03T10:00:00.000Z", crave: true },
+          { dishId: "d-xt", at: "2026-12-02T10:00:00.000Z", crave: false, favourite: true },
+          { dishId: "d-nl", at: "2026-12-01T10:00:00.000Z", crave: false },
+        ]),
+      }),
+      "u1",
+      "loved",
+    );
+    expect(rows.map((r) => [r.dishId, r.crave, Boolean((r as { favourite?: boolean }).favourite)])).toEqual([
+      ["d-jp", true, false],
+      ["d-xt", false, true],
+      ["d-nl", false, false],
+    ]);
+  });
+
+  it.each(DIETARY_RULES)("a favourite that breaks %s or is unknown for it gets no card (no Cook, no detail)", async (rule) => {
+    const catalog = [
+      makeDish({ dishId: "SAFE/ref", canonicalName: "Safe" }),
+      makeDish({ dishId: "BREAKS/ref", canonicalName: "Breaks", dietary: { [rule]: "not_compatible" } }),
+      makeDish({ dishId: "UNKNOWN/ref", canonicalName: "Unknown", dietary: { [rule]: "unknown" } }),
+    ];
+    const names = new Map(catalog.map((d): [string, LedgerDish] => [d.dishId, { name: d.canonicalName, countryCode: null, region: "R" }]));
+    const d = deps([], {
+      eligibility: eligibilityOf(catalog, makeRules([rule])),
+      dishes: async () => names,
+      lists: lists(
+        ["UNKNOWN/ref", "BREAKS/ref", "SAFE/ref"].map((dishId, i) => ({
+          dishId,
+          at: `2026-12-0${3 - i}T10:00:00.000Z`,
+          crave: false,
+          favourite: true,
+        })),
+      ),
+    });
+    const rows = await loadLedgerList(d, "u1", "loved");
+    expect(rows.map((r) => [r.dishId, r.card?.dishId ?? null, Boolean((r as { favourite?: boolean }).favourite)])).toEqual([
+      ["UNKNOWN/ref", null, true],
+      ["BREAKS/ref", null, true],
+      ["SAFE/ref", "SAFE/ref", true],
+    ]);
+  });
+});

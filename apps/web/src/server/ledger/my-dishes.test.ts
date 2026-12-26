@@ -35,6 +35,7 @@ import {
   type DishListRow,
   type TasteRows,
 } from "../../../tests/taste/route-fixtures";
+import { tasteEvents } from "../taste/taste-input";
 import { myDishes } from "./my-dishes";
 
 const DISHES = mains("FHT-MD-", 14);
@@ -256,5 +257,71 @@ describe("moves replace answers; a dish is on one list at most (AC-05-30, AC-12-
       expect(Number.isNaN(Date.parse(e.at))).toBe(false);
       expect(e.source).toBeTruthy();
     }
+  });
+});
+
+/**
+ * AC-05-17 (revised 2026-12-26, coordinator default, commit f714d71): the onboarding favourites (AC-01) are listed in
+ * Liked, display only. Interface pinned here: `MyDishEntry.favourite: boolean`, true only for a Liked entry that comes
+ * from an onboarding favourite (no answer on that dish since); `crave` is false on it (no star); `at` is the
+ * favourite's onboarding date, and it sorts by that date among the non-Crave rows. Favourites stay non-answers in the
+ * replay and scoring (AC-12): tasteEvents is unchanged by this list.
+ */
+describe("onboarding favourites on Liked, display only (AC-05-17 revised 2026-12-26)", () => {
+  const fav = (dish_id: string, created_at: string) => ({ dish_id, created_at });
+
+  it("lists each onboarding favourite on Liked with favourite: true, no star, dated by its onboarding date", () => {
+    const lists = myDishes(rows({ favourites: [fav(D[10]!, T(1)), fav(D[11]!, T(1))] }), SNAPSHOT);
+    expect([...ids(lists.loved)].sort()).toEqual([D[10], D[11]].sort());
+    for (const e of lists.loved) expect(e).toMatchObject({ favourite: true, crave: false, at: T(1) });
+    expect(lists.want_to_try).toEqual([]);
+    expect(lists.not_for_me).toEqual([]);
+  });
+
+  it("sorts favourites by their onboarding date with the other non-Crave rows, after every Crave row", () => {
+    const lists = myDishes(
+      rows({
+        favourites: [fav(D[10]!, T(3))],
+        swipeActions: [swipeRow(D[0]!, "would_order", T(2)), swipeRow(D[1]!, "would_order", T(4)), swipeRow(D[2]!, "crave", T(1))],
+      }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.loved)).toEqual([D[2], D[1], D[10], D[0]]);
+    expect(lists.loved.map((e) => e.crave)).toEqual([true, false, false, false]);
+    expect(lists.loved.map((e) => Boolean(e.favourite))).toEqual([false, false, true, false]);
+  });
+
+  it("answered rows are never marked favourite", () => {
+    const fb = howWasIt(D[3]!, "would_order", T(5));
+    const lists = myDishes(
+      rows({ swipeActions: [swipeRow(D[0]!, "crave", T(1))], feedback: fb.feedback, lists: fb.lists }),
+      SNAPSHOT,
+    );
+    for (const e of all(lists)) expect(Boolean(e.favourite)).toBe(false);
+  });
+
+  it("a later Crave answer on a favourite dish gives one Liked entry, the answer (star), not the favourite (AC-12-08)", () => {
+    const lists = myDishes(rows({ favourites: [fav(D[10]!, T(1))], swipeActions: [swipeRow(D[10]!, "crave", T(5))] }), SNAPSHOT);
+    expect(lists.loved).toEqual([expect.objectContaining({ dishId: D[10], crave: true, at: T(5) })]);
+    expect(Boolean(lists.loved[0]!.favourite)).toBe(false);
+  });
+
+  it("a later Wouldn't order + Don't show again on a favourite dish puts it on Not for me only", () => {
+    const fb = howWasIt(D[11]!, "wouldnt_order", T(6), ["dont_show"]);
+    const lists = myDishes(rows({ favourites: [fav(D[11]!, T(1))], feedback: fb.feedback, lists: fb.lists }), SNAPSHOT);
+    expect(ids(lists.loved)).toEqual([]);
+    expect(ids(lists.not_for_me)).toEqual([D[11]]);
+  });
+
+  it("listing favourites adds no answer to the replay: tasteEvents yields only a favourite event for them (AC-12-04, AC-12-08)", () => {
+    const events = tasteEvents(rows({ favourites: [fav(D[10]!, T(1))] }), SNAPSHOT);
+    expect(events.map((e) => e.event.kind)).toEqual(["favourite"]);
+  });
+
+  it("data-source rule (CLAUDE.md spec rule 4): a favourite entry has a dish id, a date and a source", () => {
+    const [e] = myDishes(rows({ favourites: [fav(D[12]!, T(2))] }), SNAPSHOT).loved;
+    expect(e!.dishId).toBe(D[12]);
+    expect(Number.isNaN(Date.parse(e!.at))).toBe(false);
+    expect(e!.source).toBeTruthy();
   });
 });
