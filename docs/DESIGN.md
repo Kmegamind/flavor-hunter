@@ -272,13 +272,16 @@ inside a card, 4 between a title and its subtitle.
 | `--duration-sheet` | `350ms` | Sheet present/dismiss |
 | `--duration-band` | `600ms` | Unused: tolerance bands retired 2026-12-23; token kept until removed |
 | `--duration-toast` | `5000ms` | Toast visible time (Undo window, AC-02-23) |
+| `--ease-emphasized` | `cubic-bezier(0.2, 0, 0, 1)` | Fast start, soft landing: Eat this check draw-on, new stamp ring, stamp press |
+| `--duration-confirm` | `300ms` | Eat this checkmark draw-on (motion 9 `confirm`) |
+| `--duration-stamp` | `450ms` | New stamp ring draw-on (motion 10 `stamp-in`) |
 
 `--shadow-float` (light / dark values in the row) is the only shadow, used only by floating things: the top swipe card, the
 toast, menus and a lifted recap row (5.8a). Cards, buttons and list groups have no border and no shadow. Sheets have no shadow (the scrim separates them).
 
-The motion tokens the 2026-12-21 decisions add (`--ease-emphasized`, `--duration-confirm`,
-`--duration-stamp`, `--duration-press`; `--duration-refresh` is dropped with the band move) are listed in section 7 with their values. Each gets a row in this table in the
-PR that adds it to `tokens.css` and `token-map.json`.
+Of the motion tokens the 2026-12-21 decisions add (section 7; `--duration-refresh` is dropped with the band move),
+only `--duration-press` is still to come: it gets a row in this table in the PR that adds it to `tokens.css` and
+`token-map.json` (issue 230).
 
 ### 4.6 Image tile, dish visuals and heat
 
@@ -496,7 +499,10 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    rest of the local day (also after a reload), in `--color-label-secondary`. The stamp mark is a 16 px circle with a
    2 px `--color-mango` ring; place mark and name come from the places table (AC-06-12), or the region name for a dish
    without a place (AC-06-11). It appears with the card cross-fade (motion 5); on the first stamp from a new place or a
-   level-up the mark plays `stamp-press` once (AC-06-18). Undo of the meal removes the line.
+   level-up the mark plays `stamp-press` once (AC-06-18). Undo of the meal removes the line. Screen readers (coordinator
+   default 2026-12-26): the line is plain text read in order as "Stamped · {place}"; the stamp mark and the place mark
+   (flag or pin) are hidden; the line is not a live region, because the "Stamped!" toast (AC-06-04) already announces
+   the stamp, so the stamp is announced once.
 9. **Swaps** (C19–C21, AC-02-20–22): footnote secondary "Swap for something" (swap icon), then a horizontally scrolling
    row of up to 4 action chips (gap 8, bleeds to the screen edge, no scrollbar). Swapped state: the line becomes
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
@@ -643,6 +649,32 @@ safe area respected. Focus moves into the sheet on open and back to the trigger 
 Buttons below a hairline, side by side (two) or stacked (three), height `--spacing-touch`, body: Cancel (headline weight,
 tint), destructive in `--color-destructive`. `role="alertdialog"`, focus starts on Cancel.
 
+### 5.9a Picker sheet (draft, pending owner UI sign-off; added 2026-12-26, coordinator default, #282)
+
+One shared component for the two picker chips, "Has something I don't eat" (ingredient mode) and "Not the version I
+know" (version mode), on every surface that shows them (Today card menu 5.10, Swipe recap 5.8a, feedback sheet 6.7).
+What each mode lists and stores is set in the PRD; this section only sets the look.
+- Container: a medium-detent sheet (5.9), stacked over whatever opened it (the feedback sheet stays underneath).
+  Header: title-2 left-aligned, a leading "Cancel" plain button (body, tint, 44 × 44 target). No Done button.
+- Ingredient mode: title "What don't you eat?"; one inset grouped list (5.4), one row per option of AC-12-32, row
+  title the ingredient as the catalog writes it (body, `--color-label`); no subtitle, icon or checkmark.
+- Version mode: title "Which version do you know?"; one inset grouped list, one row per version of AC-12-30, row title
+  the dish name with its `variant_label` (as on a card, AC-02-14), subtitle its `version_note` when it has one (footnote,
+  `--color-label-secondary`). Empty state, when no version fits: the footnote line "No other version fits your rules."
+  (`--color-label-secondary`, padding 16) and no list; closing it records nothing (AC-12-30).
+- Tapping a row confirms it: the row is the button. When the pick is recorded is set by the opener's PRD (at once on
+  Today and in the feedback sheet, AC-02-36, AC-04-07, AC-04-17; at the recap's Done in Swipe, AC-03-17). While a
+  write runs, rows ignore further taps; on success the sheet closes and the opener goes on; on failure the sheet stays
+  open, nothing is recorded, and an inline error (5.5) under the list says "Couldn't save. Try again."
+- Cancel, a scrim tap, a drag down or Escape closes it with no pick and nothing recorded (AC-12-05).
+- Sizes and tokens: every row at least `--spacing-touch` high and full-width (44 × 44 targets or larger, DESIGN 8), rows
+  never overlap; only tokens from section 4, no hard-coded colour or size; light and dark.
+- Motion: the system sheet present and dismiss (5.9; fade only under Reduce Motion, section 7). No other motion.
+- Screen reader: `role="dialog"`, `aria-modal`, named by its title; rows are buttons named by their text (version rows:
+  name, then note); the empty state is announced as the dialog's description. Focus moves to the first row (or Cancel
+  when the list is empty) on open and back to the chip that opened it on close.
+- Nothing on the sheet shows a number, score or percentage (AC-04-14).
+
 ### 5.10 Card menu
 
 UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu`, `--color-surface`, `--radius-card`,
@@ -707,8 +739,8 @@ Custom (K13, K14, AC-06-07–AC-06-10). Grid of 4 columns, gap 12 horizontal / 1
 - Outline stamp (Want to eat): same circle with a 2 px dashed `--color-mango` border, transparent fill, flag at 50 % opacity.
 - Empty slot: circle with a 1 px dashed `--color-separator` border, nothing inside, `aria-hidden`. At most one row.
 - New stamp (AC-06-05, rewritten 2026-12-21): on the first My Taste or Passport visit after it, motion `stamp-in` plays
-  once: the flag fades in while the Mango ring draws around it (section 7). The fade part is built (issue 219); the ring
-  draw is not yet. A light haptic where supported.
+  once: the flag fades in while the Mango ring draws around it (section 7). The fade (issue 219) and the ring (issue 226)
+  are built; when a new stamp counts as seen, and Reduce Motion, follow AC-06-05. A light haptic where supported.
 - Milestone press (AC-06-18): only for the first stamp from a new place and for a level-up, the small stamp mark on the
   Today card's Stamped line plays `stamp-press` once (section 7). No other stamp moment moves.
 
@@ -886,10 +918,13 @@ next time." (subheadline secondary, gap 4), then three full-width Bordered butto
 button: the answers carry equal weight. Wouldn't order → the same sheet shows "What didn't work?" (headline), chips
 Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again (wrap, gap 8), and "Done" (Prominent, always enabled).
 Too spicy, Too sweet and Don't show again are toggle chips; "Has something I don't eat" opens the ingredient picker and
-"Not the version I know" opens the version picker (AC-12-05); the chip shows selected only after a pick is confirmed, and
-cancelling a picker records nothing (AC-02-36). Until the shared picker ships (#282; owner decision 2026-12-25), the sheet
-shows only Too spicy, Too sweet and Don't show again; #282 adds the two picker chips back (AC-04-07). Dismissing
-stores nothing (AC-04-03). Toasts per AC-04-16 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
+"Not the version I know" opens the version picker (picker sheet 5.9a; what is recorded: AC-04-07). Re-ask after a
+confirmed version (AC-04-17; draft, pending owner UI sign-off, 2026-12-26): the same sheet cross-fades (`cross-fade`,
+section 7; instant under Reduce Motion) to the title "How was the {chosen version's name}?", the three answer buttons as
+a single choice (the selected one shows a leading checkmark and `aria-pressed="true"`; the others stay Bordered), the
+reason chips under Wouldn't order without "Not the version I know", and a Prominent "Done" that is disabled until an
+answer is selected (the disabled look of section 5: `--color-fill` and `--color-label-secondary`, `aria-disabled`). Focus moves
+to the new title. Dismissing stores no answer (AC-04-03). Toasts per AC-04-16 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
 [reasons](design/reference/light/feedback-not-for-me-reasons.png).
 
 ### 6.8 My Taste (features 05, 06)
@@ -953,7 +988,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | # | Motion | Trigger | Duration / easing | Reduce Motion | Audit / AC |
 |---|---|---|---|---|---|
 | 1 | `swipe`: drag follow + rotation (±12°), fly-off, spring back | every Swipe card | follow live; `--duration-swipe`; `--duration-spring` `--ease-sheet` | No rotation; fade out / fade in | A9, AC-03-10 |
-| 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step; on an up-drag the star does not fade), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); for an up-drag (Crave) the matching control is the Crave star capsule, which grows to 1.1 the same way (owner decision 2026-12-24, 5.8) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale, a button's label turns semibold at once; the star's outline star turns filled at once (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08, AC-03-35 |
+| 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step; on an up-drag the star does not fade), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); for an up-drag (Crave) the matching control is the Crave star capsule, which grows to 1.1 the same way (owner decision 2026-12-24, 5.8) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale: a button shows its pressed state (`--color-fill` fill) at once, also when a row button or arrow key commits while the card fades; the star's outline star turns filled at once (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08, AC-03-35 |
 | 3 | `next-card`: next card moves up | every Swipe card | `--duration-swipe` | Fade in | A11 |
 | 4 | `recap-move`: recap row lift, follow and drop; menu or star move between piles (replaces the retired `band-move`, 2026-12-23) | batch recap (5.8a) | lift `--duration-fast`; follow live; drop and move `--duration-base`, `--ease-standard`; release outside a pile returns in `--duration-spring`, `--ease-sheet` | No transitions: the shadow appears at once, the row follows the pointer (direct manipulation), and drop, return and moves are instant | AC-03-33 |
 | 5 | `cross-fade`: content swap (AI reason, swap, enrichment, Not for me replacement, picks appear, last card → recap, hidden tag row, Stamped line, change captions, "Just now" line) | on change | `--duration-base` | Instant swap | A2, A3, A5, AC-02-35, AC-02-36 |
@@ -961,7 +996,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | 7 | `toast`: in / out, 8 px rise + fade | each toast | `--duration-base` | Fade only | A18 |
 | 8 | `push` / `pop`: slide 100 % / 30 % parallax, tab bar still (built, issue 220) | in-app navigation one level deeper or back | `--duration-sheet` `--ease-sheet` | No transition (instant) | §7 system-style, G18 |
 | 9 | `confirm`: Eat this checkmark draws on (stroke) as the button turns Matcha | a saved Eat this | `--duration-confirm` (300 ms) `--ease-emphasized` | Matcha and check appear complete | C15, AC-02-23, AC-02-35 |
-| 10 | `stamp-in`: flag fades in while the Mango ring draws around it, once per stamp | first My Taste / Passport visit after a new stamp | `--duration-stamp` (450 ms) `--ease-emphasized` | Fade only (`--duration-base`), ring complete | A16 (reversed in part), AC-06-05 |
+| 10 | `stamp-in`: flag fades in while the Mango ring draws around it, once per stamp | first My Taste / Passport visit after a new stamp | `--duration-stamp` (450 ms) `--ease-emphasized` | Flag and ring appear complete, no animation | A16 (reversed in part), AC-06-05 |
 | 11 | `stamp-press`: the small stamp mark on the card's Stamped line scales 1.15 → 1 while its ring draws, once | first stamp from a new place; level-up | `--duration-press` (400 ms) `--ease-emphasized` | Mark appears still | A16, design §11 (reversed in part), AC-06-18 |
 | 12 | `badge-in`: tab dot scales 0 → 1.25 → 1 (not decided: owner UI sign-off batch with screenshots of pop and plain appear, decisions 2026-12-26, #234) | My Taste dot appears | `--duration-base` `--ease-standard` | Dot appears | N2, AC-03-19, AC-06-05 |
 | 13 | ~~`card-turn`~~ retired 2026-12-24: the Had it action no longer exists (Stream 1 answer scale) | — | — | — | — |

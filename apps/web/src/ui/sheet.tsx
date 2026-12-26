@@ -29,6 +29,7 @@ export function Sheet({
   detent: initialDetent = "medium",
   done = false,
   titleHidden = false,
+  labelledBy,
   children,
 }: {
   open: boolean;
@@ -37,6 +38,8 @@ export function Sheet({
   detent?: SheetDetent;
   /** Keep the header title for screen readers only: the content draws its own title (Picks Refreshed, DESIGN 6.6). */
   titleHidden?: boolean;
+  /** The id of a heading in the content that names the dialog instead of the header title (a re-ask, DESIGN 6.7). */
+  labelledBy?: string;
   /** Show a trailing "Done" button in the header. */
   done?: boolean;
   children: ReactNode;
@@ -45,7 +48,7 @@ export function Sheet({
   const inBrowser = useSyncExternalStore(subscribeNothing, () => true, () => false);
   if (!open || !inBrowser) return null;
   return createPortal(
-    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done} titleHidden={titleHidden}>
+    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done} titleHidden={titleHidden} labelledBy={labelledBy}>
       {children}
     </SheetPanel>,
     document.body,
@@ -60,6 +63,7 @@ function SheetPanel({
   initialDetent,
   done,
   titleHidden,
+  labelledBy,
   children,
 }: {
   onClose: () => void;
@@ -67,6 +71,7 @@ function SheetPanel({
   initialDetent: SheetDetent;
   done: boolean;
   titleHidden: boolean;
+  labelledBy?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -148,7 +153,7 @@ function SheetPanel({
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={labelledBy ?? titleId}
         data-detent={detent}
         tabIndex={-1}
         onKeyDown={onKeyDown}

@@ -2,6 +2,8 @@
 /**
  * The "How was it?" answers on the shared scale (issue #252; docs/features/04-feedback.md AC-04-01, AC-04-07,
  * AC-04-08, AC-04-09, AC-04-14, AC-04-16; DESIGN 6.7). Loved it / It was fine / Not for me is retired (2026-12-23).
+ * Issue #282 adds the two picker chips back (AC-04-07, AC-12-05, AC-02-36): the sheet passes the eaten version and the
+ * shared picker's API (src/features/picker/api.ts) to `FeedbackAnswers` as `versionId` and `pickerApi`.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,24 +14,28 @@ import { Star } from "@phosphor-icons/react/dist/ssr/Star";
 import { ThumbsDown } from "@phosphor-icons/react/dist/ssr/ThumbsDown";
 
 import { ToastProvider } from "../../../ui";
+import type { PickerApi } from "../../picker/api";
 import type { FeedbackApi } from "../api";
 import { FeedbackAnswers } from "./feedback-answers";
 
 afterEach(cleanup);
 
 const MEAL = "00000000-0000-4000-b000-000000000001";
+/** The version the meal log holds (the dish eaten, AC-12-02). */
+const DISH = "pho/common";
 
-/**
- * The shared reason chips this sheet shows, in screen order (AC-04-07). Owner decision 2026-12-25 (TCR-1): "Has
- * something I don't eat" and "Not the version I know" need the pickers of AC-12-05 (issue #282) and stay off the sheet
- * until then; the server still accepts all five.
- */
-const CHIPS: readonly [label: string, value: string][] = [
+/** The shared reason chips this sheet shows, in screen order (AC-04-07, DESIGN 6.7; #282 adds the picker chips back). */
+const ALL_CHIPS: readonly [label: string, value: string][] = [
   ["Too spicy", "too_spicy"],
   ["Too sweet", "too_sweet"],
+  ["Has something I don't eat", "has_avoided"],
+  ["Not the version I know", "other_version"],
   ["Don't show again", "dont_show"],
 ];
-const PICKER_CHIPS = ["Has something I don't eat", "Not the version I know"];
+/** The toggle chips (AC-04-07); the other two open their pickers (AC-12-05). */
+const CHIPS = ALL_CHIPS.filter(([, value]) => value !== "has_avoided" && value !== "other_version");
+const INGREDIENT_CHIP = "Has something I don't eat";
+const VERSION_CHIP = "Not the version I know";
 
 function setup(options: { fail?: boolean } = {}) {
   const api = {
@@ -40,15 +46,36 @@ function setup(options: { fail?: boolean } = {}) {
     }),
     undo: vi.fn(async () => {}),
   } satisfies FeedbackApi;
+  const pickerApi = {
+    ingredients: vi.fn(async () => [
+      { ingredient: "Rice noodles", term: "rice noodles", optional: false },
+      { ingredient: "Cilantro", term: "cilantro", optional: false },
+    ]),
+    versions: vi.fn(async () => [{ versionId: "pho/chicken", name: "Pho", variantLabel: "Chicken" }]),
+    pickIngredient: vi.fn(async (_v: string, term: string) => ({ term })),
+    pickVersion: vi.fn(async () => ({ choiceId: "choice-1" })),
+    undoVersion: vi.fn(async () => {}),
+  } satisfies PickerApi;
   const onAnswered = vi.fn();
   const onUndone = vi.fn();
   const view = render(
     <ToastProvider>
-      <FeedbackAnswers mealLogId={MEAL} api={api} onAnswered={onAnswered} onUndone={onUndone} />
+      <FeedbackAnswers
+        mealLogId={MEAL}
+        versionId={DISH}
+        api={api}
+        pickerApi={pickerApi}
+        onAnswered={onAnswered}
+        onUndone={onUndone}
+      />
     </ToastProvider>,
   );
-  return { api, onAnswered, onUndone, view };
+  return { api, pickerApi, onAnswered, onUndone, view };
 }
+
+/** Every write the picker API can make. */
+const pickerWrites = (p: ReturnType<typeof setup>["pickerApi"]) =>
+  p.pickIngredient.mock.calls.length + p.pickVersion.mock.calls.length + p.undoVersion.mock.calls.length;
 
 const click = async (name: string) => {
   await act(async () => fireEvent.click(screen.getByRole("button", { name })));
@@ -92,18 +119,21 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
-  it("Wouldn't order asks What didn't work? with Too spicy, Too sweet and Don't show again, all off, and an enabled Done (AC-04-07, TCR-1)", async () => {
-    const { api, onAnswered } = setup();
+  it("Wouldn't order asks What didn't work? with the five shared chips in order, all off, and an enabled Done (AC-04-07, #282)", async () => {
+    const { api, onAnswered, pickerApi } = setup();
     await click("Wouldn't order");
     expect(api.answer).not.toHaveBeenCalled();
     expect(onAnswered).not.toHaveBeenCalled();
     expect(screen.getByText("What didn't work?")).toBeTruthy();
     const group = screen.getByRole("group", { name: "What didn't work?" });
-    expect(within(group).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(CHIPS.map(([l]) => l));
-    for (const [label] of CHIPS) {
+    expect(within(group).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(ALL_CHIPS.map(([l]) => l));
+    for (const [label] of ALL_CHIPS) {
       expect(within(group).getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe("false");
     }
-    for (const absent of [...PICKER_CHIPS, "Too mild", "Too heavy", "Too sour", "Not my thing"]) {
+    // Opening the reasons step opens no picker and writes nothing.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    for (const absent of ["Too mild", "Too heavy", "Too sour", "Not my thing"]) {
       expect(screen.queryByRole("button", { name: absent }), absent).toBeNull();
     }
     const done = screen.getByRole("button", { name: "Done" });
@@ -193,6 +223,354 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     for (const [label] of CHIPS) await click(label);
     await click("Done");
     expect(toast().textContent).not.toMatch(/\d|%/);
+  });
+});
+
+describe("the two picker chips in How was it? (#282; AC-04-07, AC-12-05, AC-02-36, AC-07-26)", () => {
+  const chip = (name: string) =>
+    within(screen.getByRole("group", { name: "What didn't work?" })).getByRole("button", { name });
+  const tapChip = async (name: string) => {
+    await act(async () => fireEvent.click(chip(name)));
+  };
+  const picker = () => screen.findByRole("dialog");
+
+  it("Has something I don't eat opens the ingredient picker for the eaten version and writes nothing yet", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    const dialog = await picker();
+    expect(pickerApi.ingredients).toHaveBeenCalledWith(DISH);
+    expect(await within(dialog).findByRole("button", { name: "Cilantro" })).toBeTruthy();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("cancelling the ingredient picker records nothing and leaves the chip unselected (AC-02-36, AC-04-07)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    const dialog = await picker();
+    await within(dialog).findByRole("button", { name: "Cilantro" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+    // Done after a cancel stores no has_avoided chip.
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+  });
+
+  it("a confirmed ingredient joins the skip terms, selects the chip, and Done stores has_avoided in screen order (AC-12-05, AC-07-26)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await click("Too spicy");
+    await tapChip(INGREDIENT_CHIP);
+    const cilantro = await within(await picker()).findByRole("button", { name: "Cilantro" });
+    await act(async () => fireEvent.click(cilantro));
+    expect(pickerApi.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro", "Cilantro");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("true");
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", ["too_spicy", "has_avoided"]);
+  });
+
+  it("Undo on the answer's toast reverts the answer but never removes the skip term (AC-04-09, AC-12-08, AC-07-26)", async () => {
+    const { pickerApi, api, onUndone } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: "Cilantro" })));
+    await click("Done");
+    const before = pickerWrites(pickerApi);
+    await undo();
+    expect(api.undo).toHaveBeenCalledWith("fb-1");
+    expect(onUndone).toHaveBeenCalledTimes(1);
+    // The only picker write is the original pick: no call takes the term back.
+    expect(pickerWrites(pickerApi)).toBe(before);
+    expect(pickerApi.pickIngredient).toHaveBeenCalledTimes(1);
+  });
+
+  it("Not the version I know opens the version picker for the eaten version; cancel records nothing and leaves the chip unselected (AC-02-36)", async () => {
+    const { pickerApi } = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    const dialog = await picker();
+    expect(pickerApi.versions).toHaveBeenCalledWith(DISH);
+    await within(dialog).findByRole("button", { name: /Chicken/ });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(chip(VERSION_CHIP).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  // Round 2: the chip no longer stays selected after a version pick; the sheet re-asks with that version instead
+  // (Q1, coordinator default 2026-12-26; see "re-ask" below).
+  it("a confirmed version is stored as the version choice and the picker closes (AC-12-05, AC-04-07)", async () => {
+    const { pickerApi } = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: /Chicken/ })));
+    expect(pickerApi.pickVersion).toHaveBeenCalledWith(DISH, "pho/chicken");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("[Q4] tapping a selected Has something I don't eat chip deselects it and keeps the skip term (AC-12-08)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: "Cilantro" })));
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("true");
+    const writes = pickerWrites(pickerApi);
+
+    await tapChip(INGREDIENT_CHIP);
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+    // No picker opens and nothing takes the term back: the only picker write is still the original pick.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(writes);
+    expect(pickerApi.pickIngredient).toHaveBeenCalledTimes(1);
+    // The deselected chip is not a reason of the answer.
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+    expect(pickerWrites(pickerApi)).toBe(writes);
+  });
+
+  it("the picker chips never record a reason without a pick: Done with only a cancelled picker stores no picker chip", async () => {
+    const { api } = setup();
+    await click("Wouldn't order");
+    for (const name of [INGREDIENT_CHIP, VERSION_CHIP]) {
+      await tapChip(name);
+      const dialog = await picker();
+      await within(dialog).findAllByRole("button");
+      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    }
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+  });
+});
+
+/**
+ * Q1 (coordinator default 2026-12-26, .agent-handoff/282/owner-answers.md; AC-12-05 "re-asks with that version",
+ * AC-04-08): after a version is confirmed, the sheet stays open, shows the chosen version's name and asks the answer
+ * scale again. The answer is a selection; Done is disabled until one is picked and records it on the chosen version.
+ * The first Wouldn't order is never stored. Closing without answering keeps the version choice and records no answer.
+ *
+ * Interface expected (test writer's proposal; a rename goes through a TCR): `FeedbackApi.answer(mealLogId, answer,
+ * reasons, versionId?)`, the fourth argument being the chosen version id.
+ */
+describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-08)", () => {
+  const tapChip = async (name: string) => {
+    await act(async () =>
+      fireEvent.click(within(screen.getByRole("group", { name: "What didn't work?" })).getByRole("button", { name })),
+    );
+  };
+  /** The one control for an answer on the re-ask (a radio or a toggle button). */
+  const answerControl = (name: string) => {
+    const found = [...screen.queryAllByRole("radio", { name }), ...screen.queryAllByRole("button", { name })];
+    expect(found, `exactly one "${name}" control on the re-ask`).toHaveLength(1);
+    return found[0]!;
+  };
+  const isDisabled = (el: HTMLElement) =>
+    (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+
+  async function pickChicken() {
+    const ctx = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    await act(async () => fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /Chicken/ })));
+    expect(ctx.pickerApi.pickVersion).toHaveBeenCalledWith(DISH, "pho/chicken");
+    return ctx;
+  }
+
+  it("after a version is confirmed the sheet stays open, names the chosen version and asks the scale again; nothing is stored yet", async () => {
+    const { api, onAnswered, view } = await pickChicken();
+    expect(screen.queryByRole("dialog")).toBeNull(); // the picker closed
+    expect(onAnswered).not.toHaveBeenCalled(); // the How was it? sheet stays open
+    expect(api.answer).not.toHaveBeenCalled(); // the first Wouldn't order is not stored
+    expect(view.container.textContent ?? "").toMatch(/Chicken/);
+    for (const name of ["Crave", "Would order", "Wouldn't order"]) expect(answerControl(name)).toBeTruthy();
+  });
+
+  it("Done is disabled until an answer is picked; picking one stores nothing until Done", async () => {
+    const { api } = await pickChicken();
+    expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done before an answer").toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    expect(api.answer).not.toHaveBeenCalled();
+
+    await act(async () => fireEvent.click(answerControl("Crave")));
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done after an answer").toBe(false);
+  });
+
+  it.each([
+    ["Crave", "crave"],
+    ["Would order", "would_order"],
+  ] as const)("Done records %s on the chosen version and closes the sheet; the version choice stays", async (label, value) => {
+    const { api, pickerApi, onAnswered } = await pickChicken();
+    await act(async () => fireEvent.click(answerControl(label)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    expect(api.answer).toHaveBeenCalledTimes(1);
+    expect(api.answer).toHaveBeenCalledWith(MEAL, value, [], "pho/chicken");
+    expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ answer: value, feedbackId: "fb-1" }));
+    expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+  });
+
+  it("closing the sheet without answering records no answer and keeps the version choice", async () => {
+    const { api, pickerApi, onAnswered, view } = await pickChicken();
+    view.unmount(); // the sheet unmounts its content when it closes (recently-eaten.tsx)
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(onAnswered).not.toHaveBeenCalled();
+    expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+    expect(pickerApi.pickVersion).toHaveBeenCalledTimes(1);
+  });
+
+  // Round 3 (coordinator default 2026-12-26; AC-04-17, S3): Wouldn't order is allowed on the re-ask and is recorded on
+  // the chosen version; its reason chips are those of AC-04-07 except "Not the version I know" (no picker loop).
+  describe("Wouldn't order on the re-ask (AC-04-17, S3)", () => {
+    const reasonsGroup = () => screen.getByRole("group", { name: "What didn't work?" });
+    const reask = async () => {
+      const ctx = await pickChicken();
+      await act(async () => fireEvent.click(answerControl("Wouldn't order")));
+      return ctx;
+    };
+
+    it("selecting Wouldn't order stores nothing yet, enables Done and shows the reason chips without Not the version I know", async () => {
+      const { api } = await reask();
+      expect(api.answer).not.toHaveBeenCalled();
+      expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done after Wouldn't order").toBe(false);
+      const labels = within(reasonsGroup()).getAllByRole("button").map((b) => b.textContent?.trim());
+      expect(labels).toEqual(ALL_CHIPS.map(([l]) => l).filter((l) => l !== VERSION_CHIP));
+      expect(within(reasonsGroup()).queryByRole("button", { name: VERSION_CHIP })).toBeNull();
+      for (const label of labels) {
+        expect(within(reasonsGroup()).getByRole("button", { name: label! }).getAttribute("aria-pressed"), label).toBe("false");
+      }
+    });
+
+    it("Done with no chip records wouldnt_order on the chosen version; the version choice stays", async () => {
+      const { api, pickerApi, onAnswered } = await reask();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", [], "pho/chicken");
+      expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ answer: "wouldnt_order", feedbackId: "fb-1" }));
+      expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+      expect(pickerApi.pickVersion).toHaveBeenCalledTimes(1);
+    });
+
+    it("Done records the chosen chips in screen order on the chosen version, with the Got it. toast (AC-04-08)", async () => {
+      const { api } = await reask();
+      for (const label of ["Don't show again", "Too spicy"]) {
+        await act(async () => fireEvent.click(within(reasonsGroup()).getByRole("button", { name: label })));
+      }
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", ["too_spicy", "dont_show"], "pho/chicken");
+      expect(toast().textContent).toContain("Got it. We'll show fewer dishes like this.");
+    });
+
+    it("no Done on the re-ask ever sends other_version", async () => {
+      const { api } = await reask();
+      for (const label of CHIPS.map(([l]) => l)) {
+        await act(async () => fireEvent.click(within(reasonsGroup()).getByRole("button", { name: label })));
+      }
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(api.answer).toHaveBeenCalledTimes(1);
+      const [, answer, reasons, versionId] = api.answer.mock.calls[0] as unknown as [string, string, string[], string];
+      expect(answer).toBe("wouldnt_order");
+      expect(reasons).not.toContain("other_version");
+      expect(versionId).toBe("pho/chicken");
+    });
+  });
+
+  // Review finding F7 (review-correctness.md #7; AC-04-17 last bullet, AC-04-09, AC-02-36, PRD rule 4): Undo after a
+  // re-asked answer reverts both the answer and the version choice, or leaves the user a retry that finishes the job.
+  // Form chosen (tests.md): the version choice is undone first and the answer only after that succeeded, so a failed
+  // version undo never leaves the answer reverted; the failure toast offers a retry, and the retry repeats only the steps
+  // that did not succeed (a second undo of the same choice is refused by the server, tests/db/picker.test.ts).
+  describe("[F7] Undo after a re-ask is all-or-nothing, with a retry (AC-04-17, AC-04-09, AC-02-36)", () => {
+    const answerCrave = async () => {
+      const ctx = await pickChicken();
+      await act(async () => fireEvent.click(answerControl("Crave")));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+      expect(ctx.api.answer).toHaveBeenCalledWith(MEAL, "crave", [], "pho/chicken");
+      return ctx;
+    };
+    const retryButton = async () => {
+      const message = await screen.findByText("Couldn't undo. Try again.");
+      const box = message.closest("[role=status]") as HTMLElement | null;
+      expect(box, "the failure toast").toBeTruthy();
+      return within(box!).getByRole("button", { name: /^(Undo|Try again|Retry)$/ });
+    };
+
+    it("Undo reverts both the answer and the version choice made in this sheet", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      await undo();
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(pickerApi.undoVersion).toHaveBeenCalledWith("choice-1");
+      expect(api.undo).toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+
+    it("when undoing the version choice fails, the answer is not reverted, and a retry reverts both", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      pickerApi.undoVersion.mockRejectedValueOnce(new Error("offline"));
+      await undo();
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(api.undo, "the answer stays while the version choice is live").not.toHaveBeenCalled();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(2);
+      expect(pickerApi.undoVersion).toHaveBeenLastCalledWith("choice-1");
+      expect(api.undo).toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+
+    it("when undoing the answer fails after the version choice was undone, a retry reverts the answer and never undoes the choice twice", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      api.undo.mockRejectedValueOnce(new Error("offline"));
+      await undo();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(api.undo).toHaveBeenCalledTimes(2);
+      expect(api.undo).toHaveBeenLastCalledWith("fb-1");
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+
+    // Review finding R2-1 (review-correctness.md Round 2; PRD rule 4, AC-04-09, AC-04-17): a step can commit on the
+    // server while its response is lost. Its retry is then refused with 404 (the choice is already undone, or no live
+    // answer is left). On "Try again", a 404 from a step counts as done, so the flow completes and the toast clears.
+    // The 404 is thrown as the API clients throw it (`<url> answered 404`), with `status: 404` as well.
+    const notFound = (url: string) => Object.assign(new Error(`${url} answered 404`), { status: 404 });
+
+    it("[R2-1] the version undo committed but its response was lost: the retry's 404 counts as done, the answer is reverted and the toast clears", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      pickerApi.undoVersion.mockRejectedValueOnce(new Error("timeout")).mockRejectedValueOnce(notFound("/api/picker/version/undo"));
+      await undo();
+      expect(api.undo).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(2);
+      expect(api.undo, "the retry goes on to revert the answer").toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Couldn't undo. Try again."), "the failure toast clears").toBeNull();
+    });
+
+    it("[R2-1] the answer undo committed but its response failed: the retry's 404 counts as done, the flow completes and the toast clears", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      api.undo.mockRejectedValueOnce(new Error("/api/feedback/undo answered 503")).mockRejectedValueOnce(notFound("/api/feedback/undo"));
+      await undo();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(api.undo).toHaveBeenCalledTimes(2);
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(onUndone).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Couldn't undo. Try again."), "the failure toast clears").toBeNull();
+    });
   });
 });
 

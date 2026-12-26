@@ -114,6 +114,7 @@
   --blur-bar: 20px;
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
 
   /* Motion and image-tile tokens (DESIGN 4.5, 4.6). Not Tailwind utility namespaces: components use them as
      var(--...); they sit in @theme so every token is declared, and emitted, in one place. */
@@ -124,6 +125,8 @@
   --duration-sheet: 350ms;
   --duration-band: 600ms;
   --duration-toast: 5000ms;
+  --duration-confirm: 300ms;
+  --duration-stamp: 450ms;
   --tile-saturation: 92%;
   --tile-lightness: 95%;
 }

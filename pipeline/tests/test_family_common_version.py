@@ -42,6 +42,8 @@ Synthetic fixture data only (fixtures/relabel/README.md, fixtures/staging/).
 import csv
 import json
 import os
+import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -54,7 +56,7 @@ from test_relabel_catalog_safety import _admin_url, _relabel, _safety_snapshot
 from flavor_pipeline import publish as pub
 from flavor_pipeline.dbt import run_dbt, target_dir
 from flavor_pipeline.load import load
-from flavor_pipeline.migrate import migrate
+from flavor_pipeline.migrate import MIGRATIONS_DIR, migrate
 
 LAYERS = (("marts", "dim_dish"), ("public", "dishes"))
 SEP = "\u00b7"  # the middle dot of AC-12-23 (`noodle_soup·beef`)
@@ -588,9 +590,15 @@ def backfilled(loaded):
         with psycopg.connect(url, autocommit=True) as c:
             c.execute("alter table public.dishes drop column if exists family, "
                       "drop column if exists shown_common_version")
-            c.execute("delete from supabase_migrations.schema_migrations where version = %s", (SHOWN_MIGRATION,))
+            # Later migrations stay in place but leave the ledger, so `migrate` (run on a folder that ends at this
+            # migration) is not refused as out of order once newer migrations exist.
+            c.execute("delete from supabase_migrations.schema_migrations where version >= %s", (SHOWN_MIGRATION,))
         before = [r[:4] for r in _app_rows(url)]
-        applied = [m.version for m in migrate(url)]
+        with tempfile.TemporaryDirectory() as folder:
+            for f in sorted(MIGRATIONS_DIR.glob("*.sql")):
+                if f.name[:14] <= SHOWN_MIGRATION:
+                    shutil.copy(f, folder)
+            applied = [m.version for m in migrate(url, Path(folder))]
         after_first = _app_rows(url)
         snap_first = _app_snapshot(url)
         rerun_error = None

@@ -180,12 +180,12 @@ describe("swipeView", () => {
         total: 2,
         swiped: 1,
         canUndo: true,
-        firstVisit: true,
+        firstBatch: true,
       },
       dishes,
       places,
     );
-    expect(view).toMatchObject({ kind: "batch", batchId: "b", total: 2, swiped: 1, canUndo: true, firstVisit: true });
+    expect(view).toMatchObject({ kind: "batch", batchId: "b", total: 2, swiped: 1, canUndo: true, firstBatch: true });
     expect(view.kind === "batch" && view.cards.map((c) => c.card.name)).toEqual(["Test rice", "Test cake"]);
   });
 

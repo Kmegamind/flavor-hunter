@@ -24,6 +24,7 @@ import {
   signalRow,
   snapshotFromRows,
   swipeRow,
+  versionChoiceRow,
   type RowArgs,
   type TasteRows,
 } from "../../../tests/taste/route-fixtures";
@@ -388,6 +389,79 @@ describe("undo restores Today exactly (PRD rule 4, AC-12-08)", () => {
       taste: { swipeActions: [nope], signals: [{ ...signal, undone_at: NOW.toISOString() }] },
     });
     expect(board(undone)).toEqual(board(baseline));
+  });
+});
+
+describe("#282: Today shows the user's version_choice for a concept (AC-12-24, AC-12-05, AC-02-36)", () => {
+  // Versions of one concept in a family of its own, in a catalog small enough that every eligible concept is a pick.
+  const kv = (id: string, extra: Partial<RowArgs> = {}) => plain(id, "FR", "pancake", "egg", { isCommonVersion: false, ...extra });
+  const common = kv("kv/common", { isCommonVersion: true });
+  const other = kv("kv/other");
+  const third = kv("kv/third");
+  const filler = mains("M", 3, 0);
+  const dishes = [LOVED, common, other, third, ...filler];
+  const choose = (v: string, at = LONG_AGO, extra = {}) => versionChoiceRow(v, at, extra);
+
+  it("baseline: without a choice the common version shows", async () => {
+    const r = await today({ dishes, taste: lovedFavourite });
+    expect(ids(r)).toContain(common.dish_id);
+    expect(ids(r)).not.toContain(other.dish_id);
+  });
+
+  it("a stored choice of another version: Today shows that version and never the common one", async () => {
+    const r = await today({ dishes, taste: { ...lovedFavourite, versionChoices: [choose(other.dish_id)] } });
+    expect(ids(r)).toContain(other.dish_id);
+    expect(ids(r)).not.toContain(common.dish_id);
+    expect(ids(r)).not.toContain(third.dish_id);
+  });
+
+  it("the latest live choice of a concept decides", async () => {
+    const versionChoices = [choose(other.dish_id, LONG_AGO), choose(third.dish_id, "2026-10-01T12:00:00.000Z")];
+    const r = await today({ dishes, taste: { ...lovedFavourite, versionChoices } });
+    expect(ids(r)).toContain(third.dish_id);
+    expect(ids(r)).not.toContain(other.dish_id);
+    expect(ids(r)).not.toContain(common.dish_id);
+  });
+
+  it("Undo of the latest choice brings back the version chosen before it (AC-02-36)", async () => {
+    const versionChoices = [
+      choose(other.dish_id, LONG_AGO),
+      choose(third.dish_id, "2026-10-01T12:00:00.000Z", { undone_at: "2026-10-01T12:00:05.000Z" }),
+    ];
+    const r = await today({ dishes, taste: { ...lovedFavourite, versionChoices } });
+    expect(ids(r)).toContain(other.dish_id);
+    expect(ids(r)).not.toContain(third.dish_id);
+  });
+
+  it("an undone only choice is no choice: the common version shows again (AC-02-36, PRD rule 4)", async () => {
+    const versionChoices = [choose(other.dish_id, LONG_AGO, { undone_at: "2026-10-01T12:00:00.000Z" })];
+    const r = await today({ dishes, taste: { ...lovedFavourite, versionChoices } });
+    expect(ids(r)).toContain(common.dish_id);
+    expect(ids(r)).not.toContain(other.dish_id);
+  });
+
+  it("[safety] a chosen version that breaks a rule the user set later never shows (AC-07-17, AC-12-30)", async () => {
+    const ham = kv("kv/ham", { dietary: { pork_free: "not_compatible" } });
+    const r = await today({
+      dishes: [...dishes, ham],
+      rules: makeRules(["pork_free"]),
+      taste: { ...lovedFavourite, versionChoices: [choose(ham.dish_id)] },
+    });
+    expect(ids(r)).not.toContain(ham.dish_id);
+  });
+
+  it("[safety] a chosen version with unknown composition, or now relabel_pending, never shows (AC-07-17, AC-11-49)", async () => {
+    const mystery = kv("kv/mystery", { dietary: { pork_free: "unknown" } });
+    const pending = kv("kv/pending", { source: "relabel_pending" });
+    for (const chosen of [mystery, pending]) {
+      const r = await today({
+        dishes: [...dishes, mystery, pending],
+        rules: makeRules(["pork_free"]),
+        taste: { ...lovedFavourite, versionChoices: [choose(chosen.dish_id)] },
+      });
+      expect(ids(r), chosen.dish_id).not.toContain(mystery.dish_id);
+      expect(ids(r), chosen.dish_id).not.toContain(pending.dish_id);
+    }
   });
 });
 

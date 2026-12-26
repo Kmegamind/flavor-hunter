@@ -17,6 +17,7 @@ import type { SignalInput } from "../signals/signals";
 import {
   EMPTY_TASTE_ROWS,
   engineCatalog,
+  liveVersionChoices,
   isSharedAnswer,
   tasteEvents,
   type SharedAnswer,
@@ -39,7 +40,8 @@ import {
  * fails, the batch stays open with every card swiped, and the next read applies it.
  *
  * Answers (issue 266, AC-03-31): every swipe is stored on the shared scale (Crave, Would order, Wouldn't order, No
- * impression), or as `want` / `eat`. Until the new card UI ships (issue 248) the old buttons follow the AC-11-48 table
+ * impression), or as `want` / `eat`. The card UI sends the shared scale since issue 248; an old kind still posted (an
+ * old open tab) follows the AC-11-48 table
  * (owner answer 4, 2026-12-25): Nope -> Wouldn't order + Don't show again (Not for me, AC-11-48), Curious -> No impression, Want to try -> `want` (a Want to eat
  * entry with no taste weight, AC-03-36), I'm eating this -> `eat` (Eat this, AC-03-16, AC-12-06). Every row written
  * now carries a `version_id`. The stored `swipe_actions` rows are the record the taste model replays; apply writes no
@@ -127,6 +129,11 @@ export type ApplySignal = SignalInput & { readonly id: string; readonly createdA
 export interface SwipeStore {
   openBatch(): Promise<StoredBatch | null>;
   history(): Promise<SwipeHistory>;
+  /**
+   * How many batches the user has stored (open or applied): a head-only count, without reading the rows. Optional for
+   * in-memory stores, which fall back to `history().batchCount`.
+   */
+  batchCount?(): Promise<number>;
   /** Dishes in a ledger list: Loved, Want to try (standing positive signals) and Not for me (standing negative). */
   ledgerDishIds(): Promise<string[]>;
   /** Dishes with a Passport stamp. */
@@ -224,10 +231,10 @@ export type SwipeState =
       readonly swiped: number;
       readonly canUndo: boolean;
       /**
-       * The user's first ever batch with nothing swiped yet: the one-time tip shows (AC-03-21). The client also
-       * remembers a seen tip, so an undo back to card 1 does not bring it back.
+       * The user's first batch ever (their first stored batch), true on every read, answer and undo of that batch and
+       * false from the second batch on: the faint edge labels show on its cards (AC-03-35, issue 248).
        */
-      readonly firstVisit: boolean;
+      readonly firstBatch: boolean;
     }
   /** The batch was just applied: show Picks Refreshed. The next read starts a new batch. */
   | { readonly kind: "applied"; readonly batchId: string; readonly refresh: PicksRefresh }
@@ -311,7 +318,13 @@ async function readOpenBatch(deps: SwipeDeps, ctx: Context, attempt = 0): Promis
   return readOpenBatch(deps, ctx, attempt + 1);
 }
 
-function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstVisit = false): SwipeState {
+/** True when the open batch is the user's first batch ever: it is then their only stored batch (AC-03-35). */
+async function isFirstBatch(ctx: Context): Promise<boolean> {
+  const count = ctx.store.batchCount ? await ctx.store.batchCount() : (await ctx.store.history()).batchCount;
+  return count === 1;
+}
+
+function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstBatch: boolean): SwipeState {
   const byPosition = new Map(open.actions.map((a) => [a.position, a.action]));
   const cards = open.batch.dishIds.map(
     (dishId, i): SwipeCard => ({
@@ -328,7 +341,7 @@ function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstVisit = fals
     total: cards.length,
     swiped: open.actions.length,
     canUndo: open.actions.length > 0,
-    firstVisit: firstVisit && open.actions.length === 0,
+    firstBatch,
   };
 }
 
@@ -470,6 +483,8 @@ async function cardStack(deps: SwipeDeps, userId: string, eligibleDishes: Eligib
     events,
     catalog: engineCatalog(catalog).rows,
     isEligible: (row) => eligibleDishes.dishById.has(row.version_id),
+    // A stored version choice decides the card's version, only while it passes the rules (AC-12-24, AC-11-54).
+    versionChoices: liveVersionChoices(rows, (v) => eligibleDishes.dishById.has(v)),
   });
 }
 
@@ -523,10 +538,8 @@ export async function getSwipeState(deps: SwipeDeps): Promise<SwipeState> {
   const open = await readOpenBatch(deps, ctx);
   if (open === null) return startBatch(deps, ctx);
   if (isComplete(open)) return applyOpenBatch(deps, ctx, open);
-  if (open.actions.length > 0) return batchState(open, await deps.catalog());
-  // Before the first swipe of a batch: the tip shows when this is the user's first batch ever (AC-03-21).
-  const [catalog, history] = await Promise.all([deps.catalog(), ctx.store.history()]);
-  return batchState(open, catalog, history.batchCount === 1);
+  const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
+  return batchState(open, catalog, firstBatch);
 }
 
 async function openBatchFor(deps: SwipeDeps, ctx: Context, batchId: string): Promise<OpenBatch> {
@@ -590,7 +603,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
 
   const updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
   if (isComplete(updated)) return applyOpenBatch(deps, ctx, updated);
-  return batchState(updated, catalog);
+  return batchState(updated, catalog, await isFirstBatch(ctx));
 }
 
 /**
@@ -618,5 +631,6 @@ export async function undoLastSwipe(deps: SwipeDeps, input: { readonly batchId: 
     throw new SwipeError("stale", "the last swipe is already undone or its batch was applied");
   }
   await track(deps, ctx.userId, "swipe_undone", { batch_id: open.batch.id, position: last.position });
-  return batchState({ batch: open.batch, actions: open.actions.slice(0, -1) }, await deps.catalog());
+  const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
+  return batchState({ batch: open.batch, actions: open.actions.slice(0, -1) }, catalog, firstBatch);
 }

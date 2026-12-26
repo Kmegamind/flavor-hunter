@@ -8,16 +8,25 @@ import type { PicksRefreshedView } from "../refreshed/model";
  * No server-only code here, so client components can import it.
  */
 
-/** The actions a swipe card records (AC-03-07, -08, -16). "eat" comes from the detail sheet (issue #81). */
-export type SwipeActionKind = "nope" | "curious" | "want" | "eat";
+/**
+ * The answers a swipe card records, on the shared scale (issue 248; AC-03-07, -08, -16, -31). "eat" comes from the
+ * detail sheet (issue #81).
+ */
+export type SwipeActionKind = "crave" | "would_order" | "wouldnt_order" | "no_impression" | "eat";
 export type SwipeInputKind = "gesture" | "button" | "keyboard" | "sheet";
+
+/**
+ * A card's stored answer as the server returns it: a current answer, or an old kind (`nope`, `curious`, `want`) on a
+ * row written before the shared scale (AC-11-48). The deck only reads whether a card is answered.
+ */
+export type SwipeStoredAction = SwipeActionKind | "nope" | "curious" | "want";
 
 export interface SwipeDeckCard {
   /** 1-based position in the batch. */
   readonly position: number;
   readonly dishId: string;
   /** The live action on this card, or null when it is still to swipe. */
-  readonly action: SwipeActionKind | null;
+  readonly action: SwipeStoredAction | null;
   readonly card: DishCardModel;
   /**
    * The card's diet tags and safety notes input (AC-07-14, AC-07-15), from the eligibility result: the user's dietary
@@ -48,8 +57,8 @@ export interface SwipeBatchView {
   /** Cards with a live action; the next card is `swiped + 1`. */
   readonly swiped: number;
   readonly canUndo: boolean;
-  /** The user's first ever batch, nothing swiped yet: the one-time tip may show (AC-03-21). */
-  readonly firstVisit: boolean;
+  /** The user's first batch ever, for the whole batch: the faint edge labels show on the cards (AC-03-35). */
+  readonly firstBatch: boolean;
 }
 
 export type SwipeView =

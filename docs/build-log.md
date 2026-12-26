@@ -1898,6 +1898,78 @@ regions likely to show together at least 80 degrees apart. dbt tests of error se
 coverage (a seed region with no dish only warns); `region_tile_hue` flows to `marts.dim_dish` and `public.dishes`.
 Dishes without a region hue keep the per-place hash. The tile tokens are unchanged, so no code treats a region
 specially.
+## 58 · 2026-12-26 · One shared ingredient and version picker, with a re-ask (#282)
+Area: product, safety, database
+
+**Q: What was the situation?**
+"How was it?" shipped in #252 without "Has something I don't eat" and "Not the version I know", because neither chip
+could record anything without a picker. The engine could use a version choice, but no table stored one.
+
+**Q: What problems did it raise?**
+A picked ingredient stored as the full phrase ("fresh cilantro") would skip only dishes with that exact phrase. Review
+round 1 found one blocking bug: the new table let a signed-in user update every column, not `undone_at` alone. It also
+found that tapping one ingredient row could write a term from another row, and that a failed Undo after a re-ask could
+leave the answer and the version choice half reverted. The next round found that two rows with the same title could
+write fewer terms than the row promised.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Store the lexicon group's canonical term, and every group's term when there are several: it excludes more, never less.
+Re-ask about the chosen version in the same sheet (coordinator default, pending owner UI sign-off). Keep undone version
+choices, so Undo restores the earlier one. Undo the version choice first and the answer second, so a failure can be
+retried. The eligibility core is unchanged.
+## 57 · 2026-12-26 · Eat this now confirms itself: Stamped line, check draw-on, stamp ring (#226)
+Area: product
+
+**Q: What was the situation?**
+Eat this is the only way to log a meal and earn a Passport stamp, and iPhone Safari plays no haptic. The 2026-12-21
+design decision asked for a visual confirmation near the tap.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The ring needs to know whether the person has already seen a stamp, on two screens. The line needs a place name that
+matches the places table (AC-06-12) without adding a second source for it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+"Seen" could be a new per-stamp flag or could be read from the visit events already logged. The newest
+`my_taste_opened` or `passport_opened` event is used, so no schema change or migration was needed. The place comes
+from the Today card's model, not from the eat answer.
+## 59 · 2026-12-26 · A regression catalog the taste engine can be checked against (#280, #246 follow-ups)
+Area: data engineering, data science
+
+**Q: What was the situation?**
+AC-12-21 checks the engine against the owner's own labels and 7 benchmark dishes, but nothing exported a catalog
+file for that run from the published catalog, and the #246 review had left follow-ups: check (c) passed with missing
+benchmarks, a label on a non-shown version of a dish did not count, and the repo guard let through some paths that
+git would commit.
+
+**Q: What problems did it raise?**
+- *Privacy:* the benchmark dishes very likely come from the owner's own taste test, and the repo is public.
+- *Data completeness:* a dish with a missing layer-3 slot would give a ranking that looks valid but is not.
+- *Version identity:* a user can rate a version that Today does not show, and two ratings can land on one shown dish.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Commit the benchmark file, or keep it outside git. It stays outside, passed by path with a sha256 check, and fixtures
+use synthetic ids. The exporter writes nothing and reports the count when a required value is null. A label counts
+for the concept's shown version, and two labels on one shown version count once. Dish-id lines for remapped labels
+print only behind a local-only flag, never with label values.
+---
+
+## 61 · 2026-12-26 · New Swipe card answers: Crave star, No impression, edge labels (#248)
+Area: product
+
+**Q: What was the situation?**
+The server already stored the shared four-answer scale (#266), but the Swipe screen still offered Nope, Curious and
+Want to try, with an old first-visit tip.
+
+**Q: What problems did it raise?**
+A user's answer must map to one stored value from every input (drag, button, key, sheet), or the taste data mixes
+two scales. The No impression path brings dishes back after a cooldown, so it must not bring back a dish that breaks a
+rule added since. A star in the card's corner also competes for space with the origin line.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The first build kept the small tile and padded the origin line to make room for the star. Design review blocked it:
+"Democratic Republic of the Congo" was cut off. The fix draws the header as DESIGN 5.8 says (large centred tile,
+origin line under it, free to wrap). Under Reduce Motion, the pressed fill replaces the button's scale cue, also during
+a drag.
 
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
@@ -1917,3 +1989,61 @@ range and coverage gates before publish.
 **Evidence:** `data/seed/places/region_hues.csv`, `pipeline/dbt/models/marts/_region_hues.yml`,
 `supabase/migrations/20261226235000_region_tile_hue.sql`, `docs/decisions.md` rows for 2026-12-26 (#235), commits
 `d1b7662` to `25981c8`.
+| Picker chips in "How was it?" | 0 of 2 (3 reason chips shown) | 2 of 2 (5 reason chips) |
+| Stored version choices | no table | `user_version_choices` (migration `20261226100000_user_version_choices.sql`, live database, owner merges) |
+| Web unit tests, DB tests excluded or skipped | | 5,161 passed, 8 skipped (implementer round 3) |
+| DB tests, picker and feedback | | 48 passed (implementer round 2; not re-run in round 3) |
+| E2E `feedback-answers.spec.ts` | 1 failure in 4 of 5 parallel runs (test setup race) | 9 passed (implementer round 2; not re-run in round 3) |
+| Review rounds | | 3 implementer rounds; correctness CHANGES then PASS, safety PASS, design no blocking finding |
+| Findings | | 1 blocking (fixed), 19 minor counted per review round |
+
+**Q: How would I describe it in one line?**
+Built one picker that turns "I don't eat this" and "not the version I know" into safe, undoable records that Today and
+Swipe use.
+
+**Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-17), `docs/features/11-data-model.md` (AC-11-54),
+`docs/features/12-taste-model.md` (AC-12-32), `docs/DESIGN.md` 5.9a, `docs/known-issues.md` rows dated 2026-12-26,
+commits `b9efe9d` to `f62f481`.
+| Confirmation on the Today card | toast and done state | plus a "Stamped · {place}" line and a check draw-on (`--duration-confirm` 300 ms) |
+| New stamp | fade | plus a Mango ring draw-on (`--duration-stamp` 450 ms), once, on My Taste or Passport |
+| Motion tokens added | | 3: `--ease-emphasized`, `--duration-confirm`, `--duration-stamp` |
+| Vitest tests added | | 21 (17 in round 1, 4 in round 2) |
+| `stamped-line.spec.ts` (e2e) | 4 failed (test round 1); 2 failed, 5 passed (round 2) | 7 passed |
+| Web unit tests, without DB tests | | 5,092 passed, 8 skipped |
+| Migrations | | none |
+
+**Q: How would I describe it in one line?**
+Added a visible, screen-reader-safe confirmation for logging a meal, with motion from shared tokens and no schema change.
+
+**Evidence:** `docs/features/02-today.md`, `docs/features/06-passport.md`, `docs/DESIGN.md`, `docs/design/app/`
+screenshots, `apps/web/e2e/stamped-line.spec.ts`, commits `0eb57ee` to `4b9f5f6`.
+| Regression catalog export from the published catalog | no exporter | `flavor-pipeline export-regression-catalog` |
+| Check (c) with 0 or 6 of 7 benchmarks | passed | fails |
+| `pipeline/tests/test_regression_export.py` | 24 tests failing or erroring (no module) | 24 passed |
+| Web `src/engine/eval` tests | new #280 tests failing | 100 passed (implementer), 99 passed (reviewer) |
+| Web unit tests (without DB tests) | | 5,126 passed, 8 skipped, at implementation time (`8117a77`) |
+| Review | | correctness PASS, 0 blocking and 4 minor findings |
+| Migrations | | none |
+
+No run on the owner's real labels and benchmarks is recorded in the handoff files.
+
+**Q: How would I describe it in one line?**
+Built a fail-closed, privacy-preserving export that lets a ranking engine be regression-tested against private human
+labels without putting them in a public repo.
+
+**Evidence:** `pipeline/src/flavor_pipeline/regression_export.py`, `pipeline/tests/test_regression_export.py`,
+`apps/web/src/engine/eval/regression.ts`, `docs/features/12-taste-model.md` AC-12-21 and AC-12-31,
+`docs/decisions.md` rows for #280, commits `5af5f6d` to `8117a77`.
+| Swipe answers | 3 (Nope, Curious, Want to try) | 4 (Crave, Would order, Wouldn't order, No impression) |
+| Long origin line on the Swipe card at 390 and 375 wide | cut off in the first build (padded line) | full, on one line |
+| Detail sheet footer height | about 225 px | about 170 px |
+| Swipe unit tests | 32 failed, 154 passed of 186 (test commit) | 188 passed, 13 files |
+| Swipe harness end-to-end tests | not runnable (build failed on the new types) | 33 passed, 8 skipped |
+| Review | | correctness PASS (0 blocking); design CHANGES twice (1 blocking each), both fixed, the last fix not re-reviewed |
+
+**Q: How would I describe it in one line?**
+Replaced a three-answer swipe deck with a four-answer scale across drag, buttons, keyboard and detail sheet, with
+safety tests on the return path and a design review that caught truncated place names.
+
+**Evidence:** `apps/web/src/features/swipe/`, `docs/features/03-swipe.md` AC-03-07, -08, -09, -31, -32, -35,
+`docs/DESIGN.md` 5.8 and 7, commits `fe3ca0d` to `6c084dd`.

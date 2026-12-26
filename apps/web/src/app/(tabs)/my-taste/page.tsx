@@ -18,6 +18,7 @@ import { supabaseRecentlyEatenDeps } from "@/server/feedback/supabase-deps";
 import { loadMyTaste, openMyTaste } from "@/server/my-taste/my-taste";
 import { cacheOwnerKey, sessionUserId, supabaseMyTasteDeps } from "@/server/my-taste/supabase-deps";
 import { loadPassportStamps } from "@/server/passport/passport-view";
+import { lastStampsSeenAt } from "@/server/passport/stamps-seen";
 import { supabasePassportViewDeps } from "@/server/passport/view-deps";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 import { PlaceholderCard } from "@/ui";
@@ -27,9 +28,9 @@ export const metadata: Metadata = { title: pageTitle("My Taste") };
 /**
  * My Taste tab (features 05, 06; issue #87; DESIGN 6.8). Per request: clears the tab's badge and logs
  * my_taste_opened (AC-05-24), then loads the identity card data. The comfort zone (issue #88) is read before the
- * visit is logged, so its one-time "Changed" compares with what the user saw last time (AC-05-07); so is the last visit
- * itself, so a stamp first earned since then fades in (AC-06-05). A failed load renders the screen's error state,
- * which shows the browser's last good copy read-only when there is one (AC-05-25).
+ * visit is logged, so its one-time "Changed" compares with what the user saw last time (AC-05-07); so is the last My
+ * Taste or Passport visit, so a stamp first earned since then plays stamp-in once (AC-06-05). A failed load renders
+ * the screen's error state, which shows the browser's last good copy read-only when there is one (AC-05-25).
  */
 export default function MyTastePage() {
   return (
@@ -57,9 +58,9 @@ async function OpenedMyTaste() {
 
   const deps = supabaseMyTasteDeps(supabase);
   const comfortDeps = supabaseComfortZoneDeps(supabase);
-  // The last visit, read before this one is logged; a failed read marks no stamp new (undefined).
-  const seenAt = comfortDeps.lastMyTasteOpenedAt(userId).catch((err: unknown): string | null | undefined => {
-    console.error("the last My Taste visit could not be read:", err instanceof Error ? err.message : err);
+  // The last My Taste or Passport visit, read before this one is logged; a failed read marks no stamp new (undefined).
+  const seenAt = lastStampsSeenAt(supabase, userId).catch((err: unknown): string | null | undefined => {
+    console.error("the last stamps visit could not be read:", err instanceof Error ? err.message : err);
     return undefined;
   });
   // The comfort zone reads the previous visit, so this visit is logged only after it has (AC-05-07).

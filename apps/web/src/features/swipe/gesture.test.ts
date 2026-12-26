@@ -11,8 +11,8 @@ import {
   type Viewport,
 } from "./gesture";
 
-// AC-03-07: commit past 35 % of the viewport width (horizontal), 25 % of its height (up), or a flick faster than
-// 800 px/s; otherwise spring back. Downward drags do nothing (DESIGN 5.8).
+// AC-03-07 (revised 2026-12-23; issue #248): commit past 35 % of the viewport width (horizontal), 25 % of its height
+// (up or down), or a flick faster than 800 px/s; otherwise spring back (DESIGN 5.8).
 const VIEW: Viewport = { width: 400, height: 800 };
 const still = { vx: 0, vy: 0 };
 
@@ -32,9 +32,16 @@ describe("releaseDirection: commit thresholds", () => {
     expect(releaseDirection({ dx: 0, dy: -199, ...still }, VIEW)).toBeNull();
   });
 
-  it("never commits a downward drag, however far or fast", () => {
-    expect(releaseDirection({ dx: 0, dy: 700, ...still }, VIEW)).toBeNull();
-    expect(releaseDirection({ dx: 0, dy: 50, vx: 0, vy: 3000 }, VIEW)).toBeNull();
+  // Issue #248, AC-03-07 (revised 2026-12-23): down is No impression and commits like up, past 25 % of the height.
+  it("commits down past 25 % of the height and springs back below it (AC-03-07, #248)", () => {
+    expect(releaseDirection({ dx: 0, dy: 201, ...still }, VIEW)).toBe("down");
+    expect(releaseDirection({ dx: 0, dy: 199, ...still }, VIEW)).toBeNull();
+    expect(releaseDirection({ dx: 10, dy: 700, ...still }, VIEW)).toBe("down");
+  });
+
+  it("commits a short downward flick faster than 800 px/s, and springs back at or below it (AC-03-07, #248)", () => {
+    expect(releaseDirection({ dx: 0, dy: 20, vx: 0, vy: FLICK_SPEED + 1 }, VIEW)).toBe("down");
+    expect(releaseDirection({ dx: 0, dy: 20, vx: 0, vy: FLICK_SPEED }, VIEW)).toBeNull();
   });
 
   it("commits a short flick faster than 800 px/s in its direction", () => {
@@ -53,8 +60,14 @@ describe("releaseDirection: commit thresholds", () => {
     expect(releaseDirection({ dx: 60, dy: -210, ...still }, VIEW)).toBe("up");
   });
 
-  it("maps directions to actions: left Nope, up Curious, right Want to try", () => {
-    expect(ACTION_OF).toEqual({ left: "nope", up: "curious", right: "want" });
+  // Issue #248, AC-03-07 and AC-03-31 (revised 2026-12-23): the shared answer scale replaces Nope / Curious / Want to try.
+  it("maps directions to answers: left Wouldn't order, right Would order, up Crave, down No impression", () => {
+    expect(ACTION_OF).toEqual({
+      left: "wouldnt_order",
+      right: "would_order",
+      up: "crave",
+      down: "no_impression",
+    });
   });
 });
 
@@ -65,9 +78,13 @@ describe("dragFeedback: the label fades in by direction", () => {
     expect(dragFeedback(0, -100, VIEW)).toEqual({ direction: "up", opacity: 0.5 });
   });
 
-  it("shows no label when resting or dragging down", () => {
+  it("shows no label when resting", () => {
     expect(dragFeedback(0, 0, VIEW)).toEqual({ direction: null, opacity: 0 });
-    expect(dragFeedback(0, 120, VIEW)).toEqual({ direction: null, opacity: 0 });
+  });
+
+  it("names down (No impression) on a downward drag and grows with distance up to 25 % of the height (AC-03-07, #248)", () => {
+    expect(dragFeedback(0, 100, VIEW)).toEqual({ direction: "down", opacity: 0.5 });
+    expect(dragFeedback(0, 400, VIEW)).toEqual({ direction: "down", opacity: 1 });
   });
 });
 

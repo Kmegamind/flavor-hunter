@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 import {
   FEEDBACK_ANSWERS,
   FEEDBACK_REASONS,
+  answerFeedback,
   answerFeedbackResponse,
   parseFeedbackAnswer,
   undoFeedbackResponse,
@@ -95,6 +96,21 @@ describe("parseFeedbackAnswer (#252)", () => {
     }
   });
 
+  // #282 Q1 (coordinator default 2026-12-26; AC-12-05, AC-04-08): the re-ask after "Not the version I know" records its
+  // answer on the chosen version, so the request may carry that version id. The server checks it against the meal
+  // (tests/db/picker.test.ts).
+  it("keeps the chosen versionId of a re-ask, and refuses one that is not a dish id (#282 Q1)", () => {
+    expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "crave", reasons: [], versionId: "crepe/savoury" })).toEqual({
+      mealLogId: MEAL,
+      answer: "crave",
+      reasons: [],
+      versionId: "crepe/savoury",
+    });
+    for (const bad of ["", " ", 7, ["crepe/savoury"], "x".repeat(200)]) {
+      expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "crave", reasons: [], versionId: bad }), String(bad)).toBeNull();
+    }
+  });
+
   it("refuses a bad meal log id or a reasons value that is not a list", () => {
     expect(parseFeedbackAnswer({ mealLogId: "x", answer: "crave", reasons: [] })).toBeNull();
     expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "wouldnt_order", reasons: "too_spicy" })).toBeNull();
@@ -122,5 +138,20 @@ describe("POST /api/feedback/answer and /undo: refusals (#252)", () => {
     ]) {
       expect((await answerFeedbackResponse(post(bad), refusingDeps())).status, JSON.stringify(bad)).toBe(400);
     }
+  });
+
+  // Review-safety minor 2 (#282; AC-04-08, AC-04-17): the re-ask never carries "Not the version I know". Both refusals
+  // (the body parser and answerFeedback itself) are checked here; refusingDeps fails the test on any store call.
+  it("[#282] other_version together with a re-ask versionId is refused before anything is read or written (AC-04-08, AC-04-17)", async () => {
+    const body = { mealLogId: MEAL, answer: "wouldnt_order", reasons: ["too_spicy", "other_version"], versionId: "crepe/savoury" };
+    expect(parseFeedbackAnswer(body)).toBeNull();
+    expect((await answerFeedbackResponse(post(body), refusingDeps())).status).toBe(400);
+    const direct = await answerFeedback(refusingDeps(), USER, {
+      mealLogId: MEAL,
+      answer: "wouldnt_order",
+      reasons: ["other_version"],
+      versionId: "crepe/savoury",
+    });
+    expect(direct.ok).toBe(false);
   });
 });
