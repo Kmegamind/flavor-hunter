@@ -12,11 +12,15 @@ export type RecentMealView = RecentMeal;
 export interface FeedbackApi {
   /** The sheet was opened from Recently eaten (`feedback_opened`); a lost event is ignored. */
   opened(mealLogId: string): Promise<void>;
-  /** Stores an answer on the shared scale (AC-04-16); returns the id Undo needs. */
+  /**
+   * Stores an answer on the shared scale (AC-04-16); returns the id Undo needs. `versionId` is the version chosen in
+   * the re-ask after "Not the version I know" (AC-04-17); without it the answer is on the meal's own version.
+   */
   answer(
     mealLogId: string,
     answer: FeedbackAnswerKind,
     reasons: readonly FeedbackReason[],
+    versionId?: string,
   ): Promise<{ feedbackId: string }>;
   undo(feedbackId: string): Promise<void>;
 }
@@ -41,11 +45,12 @@ export const feedbackApi: FeedbackApi = {
   async opened(mealLogId) {
     await post("/api/feedback/opened", { mealLogId });
   },
-  async answer(mealLogId, answer, reasons) {
+  async answer(mealLogId, answer, reasons, versionId) {
     const { result } = await post<{ result: { feedbackId: string } }>("/api/feedback/answer", {
       mealLogId,
       answer,
       reasons,
+      ...(versionId === undefined ? {} : { versionId }),
     });
     return { feedbackId: result.feedbackId };
   },

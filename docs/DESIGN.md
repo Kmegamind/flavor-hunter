@@ -649,6 +649,32 @@ safe area respected. Focus moves into the sheet on open and back to the trigger 
 Buttons below a hairline, side by side (two) or stacked (three), height `--spacing-touch`, body: Cancel (headline weight,
 tint), destructive in `--color-destructive`. `role="alertdialog"`, focus starts on Cancel.
 
+### 5.9a Picker sheet (draft, pending owner UI sign-off; added 2026-12-26, coordinator default, #282)
+
+One shared component for the two picker chips, "Has something I don't eat" (ingredient mode) and "Not the version I
+know" (version mode), on every surface that shows them (Today card menu 5.10, Swipe recap 5.8a, feedback sheet 6.7).
+What each mode lists and stores is set in the PRD; this section only sets the look.
+- Container: a medium-detent sheet (5.9), stacked over whatever opened it (the feedback sheet stays underneath).
+  Header: title-2 left-aligned, a leading "Cancel" plain button (body, tint, 44 × 44 target). No Done button.
+- Ingredient mode: title "What don't you eat?"; one inset grouped list (5.4), one row per option of AC-12-32, row
+  title the ingredient as the catalog writes it (body, `--color-label`); no subtitle, icon or checkmark.
+- Version mode: title "Which version do you know?"; one inset grouped list, one row per version of AC-12-30, row title
+  the dish name with its `variant_label` (as on a card, AC-02-14), subtitle its `version_note` when it has one (footnote,
+  `--color-label-secondary`). Empty state, when no version fits: the footnote line "No other version fits your rules."
+  (`--color-label-secondary`, padding 16) and no list; closing it records nothing (AC-12-30).
+- Tapping a row confirms it: the row is the button. When the pick is recorded is set by the opener's PRD (at once on
+  Today and in the feedback sheet, AC-02-36, AC-04-07, AC-04-17; at the recap's Done in Swipe, AC-03-17). While a
+  write runs, rows ignore further taps; on success the sheet closes and the opener goes on; on failure the sheet stays
+  open, nothing is recorded, and an inline error (5.5) under the list says "Couldn't save. Try again."
+- Cancel, a scrim tap, a drag down or Escape closes it with no pick and nothing recorded (AC-12-05).
+- Sizes and tokens: every row at least `--spacing-touch` high and full-width (44 × 44 targets or larger, DESIGN 8), rows
+  never overlap; only tokens from section 4, no hard-coded colour or size; light and dark.
+- Motion: the system sheet present and dismiss (5.9; fade only under Reduce Motion, section 7). No other motion.
+- Screen reader: `role="dialog"`, `aria-modal`, named by its title; rows are buttons named by their text (version rows:
+  name, then note); the empty state is announced as the dialog's description. Focus moves to the first row (or Cancel
+  when the list is empty) on open and back to the chip that opened it on close.
+- Nothing on the sheet shows a number, score or percentage (AC-04-14).
+
 ### 5.10 Card menu
 
 UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu`, `--color-surface`, `--radius-card`,
@@ -892,10 +918,13 @@ next time." (subheadline secondary, gap 4), then three full-width Bordered butto
 button: the answers carry equal weight. Wouldn't order → the same sheet shows "What didn't work?" (headline), chips
 Too spicy, Too sweet, Has something I don't eat, Not the version I know, Don't show again (wrap, gap 8), and "Done" (Prominent, always enabled).
 Too spicy, Too sweet and Don't show again are toggle chips; "Has something I don't eat" opens the ingredient picker and
-"Not the version I know" opens the version picker (AC-12-05); the chip shows selected only after a pick is confirmed, and
-cancelling a picker records nothing (AC-02-36). Until the shared picker ships (#282; owner decision 2026-12-25), the sheet
-shows only Too spicy, Too sweet and Don't show again; #282 adds the two picker chips back (AC-04-07). Dismissing
-stores nothing (AC-04-03). Toasts per AC-04-16 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
+"Not the version I know" opens the version picker (picker sheet 5.9a; what is recorded: AC-04-07). Re-ask after a
+confirmed version (AC-04-17; draft, pending owner UI sign-off, 2026-12-26): the same sheet cross-fades (`cross-fade`,
+section 7; instant under Reduce Motion) to the title "How was the {chosen version's name}?", the three answer buttons as
+a single choice (the selected one shows a leading checkmark and `aria-pressed="true"`; the others stay Bordered), the
+reason chips under Wouldn't order without "Not the version I know", and a Prominent "Done" that is disabled until an
+answer is selected (the disabled look of section 5: `--color-fill` and `--color-label-secondary`, `aria-disabled`). Focus moves
+to the new title. Dismissing stores no answer (AC-04-03). Toasts per AC-04-16 / AC-04-08. References: [sheet](design/reference/light/feedback-sheet.png),
 [reasons](design/reference/light/feedback-not-for-me-reasons.png).
 
 ### 6.8 My Taste (features 05, 06)

@@ -25,6 +25,15 @@ export function createProfile(input: CreateProfileInput): TasteProfile {
   };
 }
 
+/**
+ * The profile with the user's stored version choices on top (`user_version_choices`, AC-11-54, AC-12-24): concept id
+ * -> version id. A stored choice replaces the one replayed from events for the same concept.
+ */
+export function withVersionChoices(p: TasteProfile, choices: Readonly<Record<string, string>> | undefined): TasteProfile {
+  if (!choices || Object.keys(choices).length === 0) return p;
+  return { ...p, version_choice: { ...p.version_choice, ...choices } };
+}
+
 /** The version row for `id`; throws when `id` is not one (a concept id, an unknown id; AC-12-02). */
 export function versionRow(catalog: TasteCatalog, id: string): TasteDish {
   const dish = catalog.get(id);
