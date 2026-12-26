@@ -9,7 +9,7 @@ import { countsLine, levelCaption, progressCaption, type MyTasteView } from "./m
 /**
  * The identity card (DESIGN 6.8 row 1; AC-05-01, AC-05-26): the one loud thing on My Taste. `--color-tint` card with
  * `--color-on-tint` text; an on-tint 24 % level capsule; the name (absent without one); 2–3 tag capsules; dishes and places
- * from the Passport; home place(s) with PlaceMark; a Mango progress bar with "{k} more places to {next}" (none at the
+ * from the Passport; home place(s) with PlaceMark; an on-tint progress bar with "{k} more places to {next}" (none at the
  * top level). Semantic colour tokens only, so dark mode follows the theme.
  *
  * With `onShare` the whole card is a button "Share your taste" (AC-05-04); without it (the cached, read-only copy) it
