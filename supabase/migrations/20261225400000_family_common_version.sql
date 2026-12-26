@@ -12,8 +12,13 @@
 --                            concept's delivered is_common_version row when it is a catalog row, else the concept's
 --                            catalog `<concept>/ref` row. The version Today and Swipe show without a version_choice
 --                            (AC-12-24). is_common_version stays as delivered and is not read for that any more.
---                            Every existing row is false until the next publish (inserts then fall back to the dish
---                            id itself, as below); the default also lets test seeds omit the column.
+--                            The default also lets test seeds omit the column.
+--
+-- 1b. Backfill (AC-11-53, coordinator default 2026-12-25): the rows already in public.dishes get shown_common_version
+--    from exactly the dbt rule, over `source = 'catalog'` rows only, so Today and Swipe are not empty between this
+--    migration and the next publish: true on the concept's delivered is_common_version row when it is a catalog row;
+--    otherwise on the concept's catalog `<concept>/ref` row; otherwise false. A relabel_pending row is never marked
+--    shown (AC-11-49 [safety]). The next publish rewrites the column from marts.dim_dish with the same rule.
 --
 -- 2. The two #265 trigger functions (20261225200000_version_id_common_version.sql) are REPLACED (same names, same
 --    triggers) so a missing version_id is filled only from the concept's shown_common_version row (AC-11-48):
@@ -24,20 +29,49 @@
 --    A relabel_pending row is never chosen (AC-11-49 [safety]), even when it is the delivered is_common_version.
 --    The triggers fire on INSERT only, so no existing row is touched.
 --
--- This migration deletes no row and rewrites no value; dietary statuses, allergens, composition,
+-- Re-runnable: running this file a second time does not fail and changes nothing (`add column if not exists`,
+-- `create or replace function`, a deterministic backfill that only touches rows whose value differs). No explicit
+-- transaction control: the runners (flavor_pipeline.migrate, the Supabase CLI) wrap each file in one transaction.
+--
+-- This migration deletes no row and rewrites no value other than the new shown_common_version column; dietary statuses, allergens, composition,
 -- hidden_ingredient_risks and row level security are untouched. Postgres 15 compatible.
 
 alter table public.dishes
-    add column family text;
+    add column if not exists family text;
 
 comment on column public.dishes.family is
     'eat_format + U+00B7 + main_ingredient, or eat_format alone for varies (AC-12-23); null without a relabel row.';
 
 alter table public.dishes
-    add column shown_common_version boolean not null default false;
+    add column if not exists shown_common_version boolean not null default false;
 
 comment on column public.dishes.shown_common_version is
     'Derived (AC-11-53): the version shown without a version_choice and stored by the version_id fill (AC-11-48).';
+
+-- 1b. Backfill the existing rows with the dbt rule (AC-11-53), catalog rows only (AC-11-49 [safety]).
+with concept_common as (
+    select concept_id,
+           bool_or(is_common_version and source = 'catalog') as has_catalog_common
+      from public.dishes
+     group by concept_id
+),
+derived as (
+    select d.dish_id,
+           coalesce(
+               d.source = 'catalog'
+               and case
+                   when cc.has_catalog_common then d.is_common_version
+                   else d.dish_id = d.concept_id || '/ref'
+               end,
+               false) as shown
+      from public.dishes d
+      join concept_common cc on cc.concept_id = d.concept_id
+)
+update public.dishes d
+   set shown_common_version = derived.shown
+  from derived
+ where derived.dish_id = d.dish_id
+   and d.shown_common_version is distinct from derived.shown;
 
 create or replace function public.fill_version_id_from_dish() returns trigger
     language plpgsql
