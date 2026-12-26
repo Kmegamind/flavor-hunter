@@ -45,7 +45,8 @@ function DrawnRing() {
       fill="none"
       className="motion-stamp-in pointer-events-none absolute -top-0.75 -left-0.75 size-stamp -rotate-90 overflow-visible text-mango"
     >
-      <circle cx="50%" cy="50%" stroke="currentColor" pathLength={1} />
+      {/* r attribute: the same radius as a share of the stamp (36 - 1.5 of 72), for browsers without CSS `r`. */}
+      <circle cx="50%" cy="50%" r="47.92%" stroke="currentColor" pathLength={1} />
     </svg>
   );
 }

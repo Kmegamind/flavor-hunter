@@ -60,12 +60,18 @@ body {
   }
 }
 
+/* The ring is whole at 99.9 %; the last step drops the dash so the finished ring has no seam where its ends meet. */
 @keyframes stamp-ring-draw {
   from {
     stroke-dashoffset: 1;
   }
+  99.9% {
+    stroke-dashoffset: 0;
+    stroke-dasharray: 1;
+  }
   to {
     stroke-dashoffset: 0;
+    stroke-dasharray: none;
   }
 }
 
