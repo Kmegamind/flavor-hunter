@@ -245,6 +245,12 @@ describe("[safety] a swap never offers a dish the filters drop (AC-02-07, AC-07-
     expect(await spicierFor({ extra: [breaks, unknown], rules: makeRules(["halal"]) })).toBeNull();
   });
 
+  it("the user's own heat setting: with heat not_spicy no Spicier swap, even to the top-scoring dish (AC-07-17; coordinator default 2026-12-26)", async () => {
+    // Every candidate has chili_heat 0.5, above the not_spicy limit (HEAT_LIMITS.not_spicy 0.15).
+    const rules: UserRules = { ...makeRules(), heat: "not_spicy" };
+    expect(await spicierFor({ extra: [near("aa-hot/common", "GR"), SAFE], rules })).toBeNull();
+  });
+
   it("never a relabel_pending dish, even with no rules at all (AC-11-49)", async () => {
     const pending = near("aa-pending/common", "GR", { source: "relabel_pending" });
     expect(await spicierFor({ extra: [pending, SAFE] })).toBe(SAFE.dish_id);

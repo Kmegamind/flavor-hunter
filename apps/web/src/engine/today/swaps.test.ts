@@ -10,6 +10,8 @@ import type { Dish, FlavourDimension } from "../types";
 import { rankToday, type Hunger, type Segment, type TodayHome, type TodayPick, type TodayResult } from "./rank-today";
 import { SWAP_CONSTANTS, SWAP_LABELS, swapChips, swapOptions, type SwapContext, type SwapKind } from "./swaps";
 import type { TasteHistory } from "./tags";
+import { TASTE_CONSTANTS } from "../config/taste-constants";
+import { cookTimeLimit } from "./slots";
 
 const config = DEFAULT_ENGINE_CONFIG;
 const profile = buildProfile(baseInput(), config);
@@ -321,6 +323,79 @@ describe("swaps and the Taste of home guarantee (AC-02-22)", () => {
     const today = { ...board(card, { cook: [pickOf(jp("JP-COOK"), "cook", true)] }), homeSlot: { segment: "eat" as const, index: 0 } };
     const opt = swapOptions(at("eat"), "spicier", ctx(today, [dish("HOT-US", { flavour: flavour({ chili_heat: 0.95 }) }), ...jpFill], { history }));
     expect(opt?.toast).toBe("Your taste of home pick is now in Cook at home.");
+  });
+});
+
+// Issue 286 round 3 (coordinator default 2026-12-26): on the taste-model path (`scores` given), a Cook at home swap
+// keeps buildToday's time rule as a hard filter: a dish with no make time cannot be cooked (AC-12-17) and a dish over
+// the hunger level's limit goes to Eat out (AC-02-06), so neither is ever a Cook at home swap. The user's own heat
+// setting still binds (AC-07-17). Limits come from TASTE_CONSTANTS; the 10 and 90 minute values are checked against them.
+describe("swapOptions on the taste-model path: Cook at home time rule and heat (issue 286, AC-12-17, AC-02-06)", () => {
+  const K = TASTE_CONSTANTS;
+  const PECKISH_LIMIT = K.COOK_TIME_LIMIT_PECKISH_MIN;
+  const hotDish = (id: string, extra: Parameters<typeof makeDish>[0] = {}) =>
+    dish(id, { flavour: flavour({ chili_heat: 0.9 }), ...extra });
+  const cookCard = () => pickOf(dish("CARD", { flavour: flavour({ chili_heat: 0.2 }), makeTimeMin: 10 }), "cook");
+  const eatCard = () => pickOf(dish("CARD", { flavour: flavour({ chili_heat: 0.2 }), makeTimeMin: 10 }), "eat");
+  const scored = (entries: [Dish, number][]) => new Map(entries.map(([d, s]) => [d.dishId, s]));
+
+  it("hand-checked limits: 10 min fits every hunger level, 90 min fits none", () => {
+    expect(cookTimeLimit("peckish")).toBe(PECKISH_LIMIT);
+    for (const limit of [K.COOK_TIME_LIMIT_PECKISH_MIN, K.COOK_TIME_LIMIT_HUNGRY_MIN, K.COOK_TIME_LIMIT_STARVING_MIN]) {
+      expect(10).toBeLessThanOrEqual(limit);
+      expect(90).toBeGreaterThan(limit);
+    }
+  });
+
+  it("Peckish Cook card: a dish with no make time (higher score) is never the swap; the 10-min dish is", () => {
+    const noTime = hotDish("A-NOTIME"); // makeTimeMin null
+    const tenMin = hotDish("B-TEN", { makeTimeMin: 10 });
+    const scores = scored([[noTime, 0.9], [tenMin, 0.5]]);
+    const opt = swapOptions(at("cook"), "spicier", ctx(board(cookCard()), [noTime, tenMin], { hunger: "peckish", scores }));
+    expect(opt?.dish.dishId).toBe("B-TEN/ref");
+  });
+
+  it("Peckish Cook card: when only a no-make-time dish is spicier, no Spicier chip", () => {
+    const noTime = hotDish("A-NOTIME");
+    const opts = ctx(board(cookCard()), [noTime], { hunger: "peckish", scores: scored([[noTime, 0.9]]) });
+    expect(swapOptions(at("cook"), "spicier", opts)).toBeNull();
+    expect(kinds(swapChips(at("cook"), opts))).not.toContain("spicier");
+  });
+
+  it("Peckish Cook card: when nothing fits the limit, no Spicier chip rather than a 90-min dish", () => {
+    const ninety = hotDish("C-NINETY", { makeTimeMin: 90 });
+    const opts = ctx(board(cookCard()), [ninety], { hunger: "peckish", scores: scored([[ninety, 0.9]]) });
+    expect(swapOptions(at("cook"), "spicier", opts)).toBeNull();
+    expect(kinds(swapChips(at("cook"), opts))).not.toContain("spicier");
+  });
+
+  it("control: the same 90-min dish and the no-make-time dish can be Eat out swaps", () => {
+    const ninety = hotDish("C-NINETY", { makeTimeMin: 90 });
+    const opts = ctx(board(eatCard()), [ninety], { hunger: "peckish", scores: scored([[ninety, 0.9]]) });
+    expect(swapOptions(at("eat"), "spicier", opts)?.dish.dishId).toBe("C-NINETY/ref");
+    const noTime = hotDish("A-NOTIME");
+    const opts2 = ctx(board(eatCard()), [noTime], { hunger: "peckish", scores: scored([[noTime, 0.9]]) });
+    expect(swapOptions(at("eat"), "spicier", opts2)?.dish.dishId).toBe("A-NOTIME/ref");
+  });
+
+  it("control: with an in-limit dish present, the 90-min dish (higher score) is not the Cook swap", () => {
+    const ninety = hotDish("C-NINETY", { makeTimeMin: 90 });
+    const tenMin = hotDish("B-TEN", { makeTimeMin: 10 });
+    const scores = scored([[ninety, 0.9], [tenMin, 0.5]]);
+    const opt = swapOptions(at("cook"), "spicier", ctx(board(cookCard()), [ninety, tenMin], { hunger: "peckish", scores }));
+    expect(opt?.dish.dishId).toBe("B-TEN/ref");
+  });
+
+  it("[safety] heat not_spicy: no Spicier chip and no hot dish offered, even with the top score", () => {
+    const rules = { ...makeRules(), heat: "not_spicy" as const };
+    const card = pickOf(dish("CARD", { flavour: flavour({ chili_heat: 0 }), makeTimeMin: 10 }), "cook");
+    const hot = dish("HOT", { flavour: flavour({ chili_heat: 1 }), makeTimeMin: 10 });
+    expect(eligible(hot, rules).ok).toBe(false);
+    const opts = ctx(board(card), [hot], { rules, scores: scored([[hot, 0.99]]) });
+    expect(swapOptions(at("cook"), "spicier", opts)).toBeNull();
+    const chips = swapChips(at("cook"), opts);
+    expect(kinds(chips)).not.toContain("spicier");
+    for (const c of chips) expect(c.dish.dishId).not.toBe("HOT/ref");
   });
 });
 
