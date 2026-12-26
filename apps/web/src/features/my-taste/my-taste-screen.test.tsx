@@ -191,3 +191,77 @@ describe("error and cached states (AC-05-25)", () => {
     expect(screen.getByText("Couldn't load your taste.")).toBeTruthy();
   });
 });
+
+/**
+ * Round 4, design review 2 blocking (AC-05-01, AC-05-03, AC-05-04; AC-12-20): "Not right" on a Taste profile tag
+ * changes the identity card at once. The card shows the first 2 tags still visible in the Taste profile, and the
+ * share text leaves the hidden tag out. Undo restores both.
+ */
+describe("hiding a tag updates the card and the share text at once (round 4)", () => {
+  const THREE: MyTasteView = {
+    ...VIEW,
+    tasteProfile: {
+      tags: [
+        ...VIEW.tasteProfile!.tags,
+        {
+          tagId: "t_noodle",
+          name: "Noodle soups",
+          examples: [
+            { dishId: "E/common", name: "Dish Epsilon", crave: true },
+            { dishId: "F/common", name: "Dish Zeta", crave: false },
+          ],
+        },
+      ],
+      startingDishes: [],
+    },
+  };
+  const tagApi = { hide: vi.fn(async () => {}), unhide: vi.fn(async () => {}) };
+  const cardText = () => screen.getByRole("button", { name: /Share your taste/ }).textContent ?? "";
+
+  async function sharedText(share: ReturnType<typeof vi.fn>) {
+    share.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Share your taste/ }));
+    });
+    return (share.mock.calls[0]![0] as ShareData).text;
+  }
+
+  it('"Not right" drops the tag from the card and the share text; Undo brings both back', async () => {
+    const share = vi.fn<(data: ShareData) => Promise<void>>(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, share });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    render(<MyTasteScreen result={{ ok: true, data: THREE }} cacheOwner="o1" tagApi={tagApi} />);
+    expect(cardText()).toContain("Hot & sour broth");
+    expect(cardText()).not.toContain("Noodle soups");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Not right: Hot & sour broth" }));
+    });
+    expect(cardText()).not.toContain("Hot & sour broth");
+    expect(cardText()).toContain("Crispy & sauced");
+    expect(cardText()).toContain("Noodle soups");
+    expect(await sharedText(share)).toBe("My taste: Crispy & sauced, Noodle soups. Level 4 · Wanderer on Flavor Hunter.");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    });
+    expect(cardText()).toContain("Hot & sour broth");
+    expect(cardText()).toContain("Crispy & sauced");
+    expect(cardText()).not.toContain("Noodle soups");
+    expect(await sharedText(share)).toBe("My taste: Hot & sour broth, Crispy & sauced. Level 4 · Wanderer on Flavor Hunter.");
+  });
+
+  it("hiding the only tags leaves the card with no tag and a share text without the tag part (AC-05-04)", async () => {
+    const share = vi.fn<(data: ShareData) => Promise<void>>(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, share });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" tagApi={tagApi} />);
+    for (const name of ["Hot & sour broth", "Crispy & sauced"]) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: `Not right: ${name}` }));
+      });
+    }
+    expect(cardText()).not.toMatch(/Hot & sour broth|Crispy & sauced/);
+    expect(await sharedText(share)).toBe("Level 4 · Wanderer on Flavor Hunter.");
+  });
+});

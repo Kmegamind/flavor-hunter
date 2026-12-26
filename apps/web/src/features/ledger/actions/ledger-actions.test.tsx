@@ -424,3 +424,43 @@ describe("onboarding favourite rows on Liked (AC-05-17 revised 2026-12-26)", () 
     expect(within(li).getByText("Favourite")).toBeTruthy();
   });
 });
+
+/**
+ * Round 4 (AC-05-17, updated f6e6469; PRD rule 4): Remove on a Liked row whose dish is also an onboarding favourite
+ * withdraws the answer; the row turns into its Favourite row (no star, "Favourite" caption, no Remove) with the toast
+ * "Answer removed. Still a favourite." and Undo, which restores the answer and its star.
+ */
+describe("Remove on an answered favourite (round 4, AC-05-17)", () => {
+  it('turns the row into its Favourite row with "Answer removed. Still a favourite."; Undo restores the star', async () => {
+    const { api, calls } = fakeApi({
+      remove: vi.fn(async (list: LedgerList, dishId: string) => {
+        calls.push(["remove", list, dishId]);
+        return { signalIds: [`sig-${dishId}`], stillFavourite: true };
+      }),
+    });
+    await show("loved", [row("F-1", "Test dumpling", true, "feedback", true), row("L-1", "Test ramen", true)], api);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test dumpling" }));
+    await settle();
+    expect(screen.getByText("Answer removed. Still a favourite.")).toBeTruthy();
+    expect(screen.queryByText("Removed from Liked.")).toBeNull();
+    // Still listed, now as the Favourite row: no Remove, no star, the caption in place of the date.
+    expect(names()).toContain("Test dumpling");
+    expect(screen.queryByRole("button", { name: "Remove Test dumpling" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const fav = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test dumpling"))!;
+    expect(within(fav).getByText("Favourite")).toBeTruthy();
+    expect(within(fav).queryByRole("button", { name: "Crave" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(calls).toEqual([
+      ["remove", "loved", "F-1"],
+      ["restore", ["sig-F-1"]],
+    ]);
+    const back = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test dumpling"))!;
+    expect(within(back).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(back).queryByText("Favourite")).toBeNull();
+  });
+});
