@@ -127,7 +127,13 @@ Not the version I know, Don't show again. Only **Don't show again** excludes. On
 
 **Regression checks**
 
-- AC-12-21: Given any change to a constant, a rule or catalog data, then before merge: the owner's round-2 craves rank in the top 30 of the reachable pool; the median rank among unanswered mains is Crave < Would order < Wouldn't order on the owner's labels; the 7 benchmark dishes keep their slots unless a change is approved. The owner's labels are private and stay outside the public repo; CI runs a synthetic fixture with the same checks, and the coordinator runs the real one locally.
+- AC-12-21 (rewritten 2026-12-25, coordinator default 2026-12-25): Given any change to a constant, a rule or catalog data, then before merge: (a) the owner's round-2 craves rank in the top 30 of the reachable pool; (b) the median rank among unanswered mains is Crave < Would order < Wouldn't order on the owner's labels; (c) the 7 benchmark dishes keep their slots unless a change is approved. The owner's labels and the benchmark file are private and stay outside the public repo; CI runs a synthetic fixture with the same checks, and the coordinator runs the real one locally. Inputs, label counting and report output: AC-12-31.
+- AC-12-31 (added 2026-12-25, coordinator default 2026-12-25): Given the real regression run (AC-12-21), then:
+  - inputs: the owner's private labels and a private benchmark file (the 7 benchmark dishes with their recorded slots) are both passed by path with a sha256 check, and both paths are outside git or git-ignored; the tool refuses a path git would commit, and the repo holds no benchmark file (test fixtures use synthetic ids only);
+  - catalog: the exporter writes the regression catalog file from the published catalog (`public.dishes` and `public.dish_dietary`, dietary values unchanged); when any catalog dish has a null layer-3 slot input (AC-12-13), it writes nothing and stops with the count of such dishes (expected 0 after the v2.4 load);
+  - check (c) fails when fewer than 7 benchmark dishes are present in the benchmark file or the catalog;
+  - version labels: a label on a version that is not the version the user is shown counts for the concept's shown version, which is decided by the run profile's `version_choice`, else `is_common_version` (AC-12-24); when two labels map to one shown version, it counts once: the label already on the shown version wins, else the first in file order, and the other is listed as "duplicate, not counted";
+  - report: always prints the count of remapped labels; it prints one "labelled -> shown" line per remapped or duplicate label (catalog dish ids only) only with a local-only flag, and never prints a label value or owner text; those lines never go into a committed file or a CI log.
 
 ## Constants (one table; `engine_config`, versioned with `engine_version`)
 

@@ -1899,6 +1899,25 @@ Store the lexicon group's canonical term, and every group's term when there are 
 Re-ask about the chosen version in the same sheet (coordinator default, pending owner UI sign-off). Keep undone version
 choices, so Undo restores the earlier one. Undo the version choice first and the answer second, so a failure can be
 retried. The eligibility core is unchanged.
+## 59 · 2026-12-26 · A regression catalog the taste engine can be checked against (#280, #246 follow-ups)
+Area: data engineering, data science
+
+**Q: What was the situation?**
+AC-12-21 checks the engine against the owner's own labels and 7 benchmark dishes, but nothing exported a catalog
+file for that run from the published catalog, and the #246 review had left follow-ups: check (c) passed with missing
+benchmarks, a label on a non-shown version of a dish did not count, and the repo guard let through some paths that
+git would commit.
+
+**Q: What problems did it raise?**
+- *Privacy:* the benchmark dishes very likely come from the owner's own taste test, and the repo is public.
+- *Data completeness:* a dish with a missing layer-3 slot would give a ranking that looks valid but is not.
+- *Version identity:* a user can rate a version that Today does not show, and two ratings can land on one shown dish.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Commit the benchmark file, or keep it outside git. It stays outside, passed by path with a sha256 check, and fixtures
+use synthetic ids. The exporter writes nothing and reports the count when a required value is null. A label counts
+for the concept's shown version, and two labels on one shown version count once. Dish-id lines for remapped labels
+print only behind a local-only flag, never with label values.
 
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
@@ -1918,3 +1937,20 @@ Swipe use.
 **Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-17), `docs/features/11-data-model.md` (AC-11-54),
 `docs/features/12-taste-model.md` (AC-12-32), `docs/DESIGN.md` 5.9a, `docs/known-issues.md` rows dated 2026-12-26,
 commits `b9efe9d` to `f62f481`.
+| Regression catalog export from the published catalog | no exporter | `flavor-pipeline export-regression-catalog` |
+| Check (c) with 0 or 6 of 7 benchmarks | passed | fails |
+| `pipeline/tests/test_regression_export.py` | 24 tests failing or erroring (no module) | 24 passed |
+| Web `src/engine/eval` tests | new #280 tests failing | 100 passed (implementer), 99 passed (reviewer) |
+| Web unit tests (without DB tests) | | 5,126 passed, 8 skipped, at implementation time (`8117a77`) |
+| Review | | correctness PASS, 0 blocking and 4 minor findings |
+| Migrations | | none |
+
+No run on the owner's real labels and benchmarks is recorded in the handoff files.
+
+**Q: How would I describe it in one line?**
+Built a fail-closed, privacy-preserving export that lets a ranking engine be regression-tested against private human
+labels without putting them in a public repo.
+
+**Evidence:** `pipeline/src/flavor_pipeline/regression_export.py`, `pipeline/tests/test_regression_export.py`,
+`apps/web/src/engine/eval/regression.ts`, `docs/features/12-taste-model.md` AC-12-21 and AC-12-31,
+`docs/decisions.md` rows for #280, commits `5af5f6d` to `8117a77`.
