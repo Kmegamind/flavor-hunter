@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../../ui";
+import type { PickerApi } from "../../picker/api";
 import type { FeedbackApi, RecentMealView } from "../api";
 import { dayLabel, RecentlyEaten } from "./recently-eaten";
 
@@ -176,5 +177,67 @@ describe("RecentlyEaten", () => {
       .getAllByRole("listitem")
       .find((li) => li.textContent?.includes("Test noodles") && !li.textContent.includes("again"))!;
     expect(within(firstRow).getByRole("button", { name: "How was it?" })).toBeTruthy();
+  });
+});
+
+/**
+ * #282 Q1 (coordinator default 2026-12-26; AC-12-05 "re-asks with that version", AC-04-08). The sheet passes the
+ * eaten dish id as the version to the shared picker. Interface expected (test writer's proposal): `RecentlyEaten`
+ * takes an optional `pickerApi` (src/features/picker/api.ts), defaulting to the real one, and
+ * `FeedbackApi.answer(mealLogId, answer, reasons, versionId?)`.
+ */
+describe("RecentlyEaten: Not the version I know re-asks in the same sheet (#282 Q1)", () => {
+  function setupWithPicker() {
+    const api = {
+      opened: vi.fn(async () => {}),
+      answer: vi.fn(async () => ({ feedbackId: "fb-1" })),
+      undo: vi.fn(async () => {}),
+    } satisfies FeedbackApi;
+    const pickerApi = {
+      ingredients: vi.fn(async () => []),
+      versions: vi.fn(async () => [{ versionId: "D1/chicken", name: "Test noodles", variantLabel: "Chicken" }]),
+      pickIngredient: vi.fn(async (_v: string, term: string) => ({ term })),
+      pickVersion: vi.fn(async () => ({ choiceId: "choice-1" })),
+      undoVersion: vi.fn(async () => {}),
+    } satisfies PickerApi;
+    render(
+      <ToastProvider>
+        <RecentlyEaten meals={MEALS} api={api} pickerApi={pickerApi} now={() => NOW} />
+      </ToastProvider>,
+    );
+    return { api, pickerApi };
+  }
+  const SHEET = "How was the Test noodles?";
+
+  async function pickChicken() {
+    const ctx = setupWithPicker();
+    await act(async () => fireEvent.click(within(row("Test noodles")).getByRole("button", { name: "How was it?" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Wouldn't order" })));
+    await act(async () =>
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "What didn't work?" })).getByRole("button", { name: "Not the version I know" }),
+      ),
+    );
+    expect(ctx.pickerApi.versions).toHaveBeenCalledWith("D1");
+    const options = await screen.findAllByRole("button", { name: /Chicken/ });
+    await act(async () => fireEvent.click(options[0]!));
+    expect(ctx.pickerApi.pickVersion).toHaveBeenCalledWith("D1", "D1/chicken");
+    return ctx;
+  }
+
+  it("after the version is confirmed the How was it? sheet stays open and shows the chosen version", async () => {
+    const { api } = await pickChicken();
+    const sheet = screen.getByRole("dialog", { name: SHEET });
+    expect(sheet.textContent ?? "").toMatch(/Chicken/);
+    expect(api.answer).not.toHaveBeenCalled();
+  });
+
+  it("closing the sheet without answering records no answer, keeps the version choice and keeps How was it? on the row", async () => {
+    const { api, pickerApi } = await pickChicken();
+    await act(async () => fireEvent.keyDown(screen.getByRole("dialog", { name: SHEET }), { key: "Escape" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+    expect(within(row("Test noodles")).getByRole("button", { name: "How was it?" })).toBeTruthy();
   });
 });

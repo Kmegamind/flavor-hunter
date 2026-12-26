@@ -86,6 +86,9 @@ const SALSA = `${PREFIX}SALSA/ref`;
 const CHUTNEY = `${PREFIX}CHUTNEY/ref`;
 const TACOS = `${PREFIX}TACOS/ref`;
 const PLAIN = `${PREFIX}PLAIN/ref`;
+// Q3 (coordinator default 2026-12-26): a modified phrase ("fresh cilantro") and the lexicon synonym "coriander leaves".
+const BANHMI = `${PREFIX}BANHMI/ref`;
+const ALOO = `${PREFIX}ALOO/ref`;
 const CREPE = `${PREFIX}CREPE`;
 const C_COMMON = `${CREPE}/common`;
 const C_SAVOURY = `${CREPE}/savoury`;
@@ -100,6 +103,8 @@ const DISHES: readonly SeedDish[] = [
   { id: CHUTNEY, concept: CHUTNEY, body: [{ ingredient: "coriander leaf" }, { ingredient: "lentils" }] },
   { id: TACOS, concept: TACOS, body: [{ ingredient: "corn tortilla" }], accent: [{ ingredient: "cilantro", optional: true }] },
   { id: PLAIN, concept: PLAIN, body: [{ ingredient: "rice" }] },
+  { id: BANHMI, concept: BANHMI, body: [{ ingredient: "fresh cilantro" }, { ingredient: "Thai basil" }] },
+  { id: ALOO, concept: ALOO, body: [{ ingredient: "coriander leaves" }, { ingredient: "potato" }] },
   { id: C_COMMON, concept: CREPE, common: true, body: [{ ingredient: "wheat flour" }] },
   { id: C_SAVOURY, concept: CREPE, body: [{ ingredient: "buckwheat flour" }] },
   { id: C_SWEET, concept: CREPE, body: [{ ingredient: "sugar" }] },
@@ -260,6 +265,46 @@ describe("the shared picker on the local stack (#282)", () => {
       }
     });
 
+    it("[Q3, safety] fresh cilantro is stored as the lexicon group term cilantro, shows in Food rules, and removes the coriander-leaves dish on every surface (AC-07-12, AC-07-26, AC-05-29)", async () => {
+      const listed = await listIngredients(pickerA(), A, BANHMI);
+      if (!listed.ok) throw new Error("ingredients not listed");
+      expect(listed.result.options.map((o) => [o.ingredient, o.term])).toEqual([
+        ["fresh cilantro", "cilantro"],
+        ["Thai basil", "thai basil"],
+      ]);
+      for (const surface of ["today", "swipe"] as const) {
+        expect(await eligibleIds(surface), `${surface} before`).toEqual(expect.arrayContaining([BANHMI, ALOO]));
+      }
+
+      const fresh = listed.result.options.find((o) => o.ingredient === "fresh cilantro")!;
+      expect((await pickIngredient(pickerA(), A, { versionId: BANHMI, term: fresh.term })).ok).toBe(true);
+      expect(await skipRows()).toEqual(["cilantro"]);
+      expect(await getSkipTerms(clientA, A)).toEqual(["cilantro"]); // Food rules lists the stored term (AC-05-29)
+
+      for (const surface of ["today", "swipe", "swap", "eat_this", "home_fallback"] as const) {
+        const ids = await eligibleIds(surface);
+        for (const gone of [BANHMI, ALOO, PHO, SALSA, CHUTNEY]) expect(ids, `${surface}: ${gone}`).not.toContain(gone);
+        expect(ids, `${surface}: ${PLAIN}`).toContain(PLAIN);
+      }
+    });
+
+    it("[Q3, safety] the server stores the group term even when the request carries the dish's raw phrase", async () => {
+      const outcome = await pickIngredient(pickerA(), A, { versionId: BANHMI, term: "fresh cilantro" });
+      expect(outcome.ok).toBe(true);
+      expect(await skipRows()).toEqual(["cilantro"]);
+      expect(await eligibleIds("today")).not.toContain(ALOO);
+    });
+
+    it("[Q3] an ingredient with no lexicon group is stored as its normalised phrase, never dropped", async () => {
+      const outcome = await pickIngredient(pickerA(), A, { versionId: BANHMI, term: "thai basil" });
+      expect(outcome.ok).toBe(true);
+      expect(await skipRows()).toEqual(["thai basil"]);
+      expect(await getSkipTerms(clientA, A)).toEqual(["thai basil"]);
+      const ids = await eligibleIds("today");
+      expect(ids).not.toContain(BANHMI);
+      expect(ids).toContain(ALOO);
+    });
+
     it("picking keeps the skip terms the user set before in My rules", async () => {
       await saveSkipTerms(clientA, A, ["peanut"]);
       const outcome = await pickIngredient(pickerA(), A, { versionId: PHO, term: "rice noodles" });
@@ -364,6 +409,80 @@ describe("the shared picker on the local stack (#282)", () => {
       expect(live.map((c) => c.version_id)).toEqual([C_SAVOURY]);
       // A second Undo of the same pick finds nothing.
       expect((await undoVersionPick(pickerA(), A, second.result.choiceId)).ok).toBe(false);
+    });
+
+    // ---------------------------------------------- How was it? re-ask with the chosen version (Q1, 2026-12-26)
+    // AC-12-05 ("re-asks with that version"), AC-04-08. The sheet stores the version choice when the version is confirmed;
+    // the first Wouldn't order is never stored. Done on the re-ask sends `versionId` (the chosen version) with the
+    // answer; `answerFeedback` then writes the feedback row, its signals and its list move on that version.
+    describe("How was it? after Not the version I know (Q1)", () => {
+      const mealOn = async (dishId: string) =>
+        (
+          await db.query(
+            `insert into public.meal_logs (user_id, dish_id, source, eaten_at, feedback_state)
+             values ($1, $2, 'today', now() - interval '2 hours', 'pending') returning id`,
+            [A, dishId],
+          )
+        ).rows[0].id as string;
+      const feedbackRows = async (mealLogId: string) =>
+        (
+          await db.query(
+            `select id, answer, reasons, version_id, signal_ids, undone_at from public.feedback where meal_log_id = $1`,
+            [mealLogId],
+          )
+        ).rows;
+      const mealState = async (mealLogId: string) =>
+        (await db.query(`select feedback_state from public.meal_logs where id = $1`, [mealLogId])).rows[0].feedback_state;
+      type ReAsk = Parameters<typeof answerFeedback>[2] & { versionId: string };
+
+      it("Done records the re-asked answer on the chosen version: feedback row, signals and list move; the choice stays live", async () => {
+        const meal = await mealOn(C_COMMON);
+        const picked = await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SAVOURY });
+        expect(picked.ok).toBe(true);
+
+        const input: ReAsk = { mealLogId: meal, answer: "crave", reasons: [], versionId: C_SAVOURY };
+        const outcome = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, input);
+        expect(outcome.ok).toBe(true);
+
+        const rows = await feedbackRows(meal);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ answer: "crave", reasons: [], version_id: C_SAVOURY, undone_at: null });
+        const signals = (
+          await db.query(`select version_id, kind from public.user_signals where id = any($1::uuid[])`, [rows[0].signal_ids])
+        ).rows;
+        expect(signals.length).toBeGreaterThan(0);
+        for (const s of signals) expect(s.version_id, `signal ${s.kind}`).toBe(C_SAVOURY);
+        const lists = (
+          await db.query(`select list, version_id, crave from public.user_dish_lists where user_id = $1 and removed_at is null`, [A])
+        ).rows;
+        expect(lists).toEqual([{ list: "liked", version_id: C_SAVOURY, crave: true }]);
+        expect(await mealState(meal)).toBe("answered");
+        // No other_version answer is stored: the first Wouldn't order never reached the server.
+        expect(rows.some((r) => (r.reasons as string[]).includes("other_version"))).toBe(false);
+        expect((await choiceRows()).map((r) => [r.version_id, r.undone_at])).toEqual([[C_SAVOURY, null]]);
+      });
+
+      it("a re-ask version of another concept is refused and nothing is stored", async () => {
+        const meal = await mealOn(C_COMMON);
+        const input: ReAsk = { mealLogId: meal, answer: "crave", reasons: [], versionId: SALSA };
+        const outcome = await answerFeedback(supabaseFeedbackAnswerDeps(clientA), A, input);
+        expect(outcome.ok).toBe(false);
+        expect(await feedbackRows(meal)).toEqual([]);
+        expect(await mealState(meal)).toBe("pending");
+      });
+
+      it("closing the sheet without answering keeps the version choice and records no answer; the meal still asks How was it?", async () => {
+        const meal = await mealOn(C_COMMON);
+        const picked = await pickVersion(pickerA(), A, { versionId: C_COMMON, pickedVersionId: C_SAVOURY });
+        expect(picked.ok).toBe(true);
+        // The sheet closes here: no answer call.
+        expect(await feedbackRows(meal)).toEqual([]);
+        expect(await mealState(meal)).toBe("pending");
+        const signals = (await db.query(`select count(*)::int as n from public.user_signals where user_id = $1`, [A])).rows[0].n;
+        expect(signals).toBe(0);
+        const live = (await supabaseTasteRows(clientA)(A)).versionChoices.filter((c) => c.undone_at === null);
+        expect(live.map((c) => [c.concept_id, c.version_id])).toEqual([[CREPE, C_SAVOURY]]);
+      });
     });
 
     it("row level security: user B neither reads nor undoes A's version choices", async () => {

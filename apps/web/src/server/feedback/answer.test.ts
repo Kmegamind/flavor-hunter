@@ -95,6 +95,21 @@ describe("parseFeedbackAnswer (#252)", () => {
     }
   });
 
+  // #282 Q1 (coordinator default 2026-12-26; AC-12-05, AC-04-08): the re-ask after "Not the version I know" records its
+  // answer on the chosen version, so the request may carry that version id. The server checks it against the meal
+  // (tests/db/picker.test.ts).
+  it("keeps the chosen versionId of a re-ask, and refuses one that is not a dish id (#282 Q1)", () => {
+    expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "crave", reasons: [], versionId: "crepe/savoury" })).toEqual({
+      mealLogId: MEAL,
+      answer: "crave",
+      reasons: [],
+      versionId: "crepe/savoury",
+    });
+    for (const bad of ["", " ", 7, ["crepe/savoury"], "x".repeat(200)]) {
+      expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "crave", reasons: [], versionId: bad }), String(bad)).toBeNull();
+    }
+  });
+
   it("refuses a bad meal log id or a reasons value that is not a list", () => {
     expect(parseFeedbackAnswer({ mealLogId: "x", answer: "crave", reasons: [] })).toBeNull();
     expect(parseFeedbackAnswer({ mealLogId: MEAL, answer: "wouldnt_order", reasons: "too_spicy" })).toBeNull();

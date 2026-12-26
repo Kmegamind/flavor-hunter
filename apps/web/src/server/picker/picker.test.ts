@@ -25,7 +25,7 @@ vi.mock("server-only", () => ({}));
 
 import { dishRow, mains, snapshotFromRows, type RowArgs } from "../../../tests/taste/route-fixtures";
 import { makeRules } from "../../engine/eligibility/test-fixtures";
-import { norm } from "../../engine/lexicon/lexicon";
+import { findTerms, LEXICON, matchesSkip, norm, skipGroup } from "../../engine/lexicon/lexicon";
 import type { UserRules } from "../../engine/types";
 import type { DishRow } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps, type EligibilitySurface } from "../eligibility/service";
@@ -172,15 +172,59 @@ describe("[safety] a picked ingredient, once a skip term, excludes the dish and 
     }
   });
 
-  // Coordinator default for open question Q3 in .agent-handoff/282/tests.md (owner to confirm): an ingredient whose
-  // name holds a term of a skip-synonym group (data/seed/ingredient_lexicon.json `skip_synonyms`) is stored as that
-  // group's term, so "Fresh cilantro" skips cilantro everywhere, not only the words "fresh cilantro".
-  it("[default Q3] a modified name in a skip-synonym group (Fresh cilantro, chopped spring onion) is stored as the group's term", async () => {
+  // Q3 (coordinator default 2026-12-26, .agent-handoff/282/owner-answers.md): an ingredient whose name holds a term of
+  // a skip-synonym group (data/seed/ingredient_lexicon.json `skip_synonyms`, read through the same lexicon module the
+  // skip-term matching uses, AC-07-12) is stored as that group's term, so "Fresh cilantro" skips cilantro everywhere,
+  // not only the words "fresh cilantro". With no group, the normalised phrase is stored as is.
+  it("[Q3] a modified name in a skip-synonym group (Fresh cilantro, chopped spring onion) is stored as the group's term", async () => {
     const fresh = dishWith("banh_mi/common", { body: [{ ingredient: "Fresh cilantro" }, { ingredient: "chopped spring onion" }] }, { country: "VN" });
     const terms = ingredientOptions(ingredientRows(fresh)).map((o) => o.term);
     expect(terms).toEqual(["cilantro", "scallion"]);
     const after = idsOf(await eligibleFor(dishes, { ...makeRules(), skipTerms: [terms[0]!] }));
     for (const gone of [picked, sameInBody, synonym]) expect(after, gone.dish_id).not.toContain(gone.dish_id);
+  });
+
+  it.each(["today", "swap", "swipe", "eat_this", "home_fallback"] as const)(
+    "[Q3, safety] %s: picking fresh cilantro excludes a dish whose ingredient row says coriander leaves (the lexicon groups them, AC-07-12)",
+    async (surface) => {
+      const freshDish = dishWith("banh_mi/common", { body: [{ ingredient: "pork" }, { ingredient: "fresh cilantro" }] }, { country: "VN", main: "pork" });
+      const coriander = dishWith(
+        "aloo/common",
+        { body: [{ ingredient: "coriander leaves" }, { ingredient: "potato" }] },
+        { country: "IN", format: "rice_plate", main: "vegetable" },
+      );
+      // The lexicon really groups them, and the bare phrase would not match: storing "fresh cilantro" as is would leave
+      // the coriander-leaves dish on screen.
+      expect(skipGroup("cilantro")).toContain("coriander leaves");
+      expect(matchesSkip("coriander leaves", "fresh cilantro")).toBe(false);
+
+      const option = ingredientOptions(ingredientRows(freshDish)).find((o) => o.ingredient === "fresh cilantro");
+      expect(option, "the picker offers the dish's fresh cilantro").toBeTruthy();
+      expect(option!.term).toBe("cilantro");
+
+      const all = [freshDish, coriander, ...without];
+      const before = idsOf(await eligibleFor(all, makeRules(), surface));
+      expect(before).toEqual(expect.arrayContaining([freshDish.dish_id, coriander.dish_id]));
+      const after = idsOf(await eligibleFor(all, { ...makeRules(), skipTerms: [option!.term] }, surface));
+      for (const gone of [freshDish, coriander]) expect(after, gone.dish_id).not.toContain(gone.dish_id);
+      for (const kept of without) expect(after).toContain(kept.dish_id);
+    },
+  );
+
+  it("[Q3] an ingredient with no lexicon group is stored as its normalised phrase, never dropped", () => {
+    const plain = dishWith("plain/common", {
+      base: [{ ingredient: "Fish Sauce" }],
+      body: [{ ingredient: "Thai  basil" }, { ingredient: "cr\u00e8me fra\u00eeche" }],
+      accent: [{ ingredient: "chives & dill" }],
+    });
+    const rows = ingredientRows(plain);
+    const groupTerms = Object.entries(LEXICON.skip_synonyms).flatMap(([canonical, synonyms]) => [canonical, ...synonyms]);
+    for (const r of rows) expect(findTerms(r.ingredient_norm, groupTerms), `${r.ingredient} has no group`).toEqual([]);
+
+    const options = ingredientOptions(rows);
+    expect(options.map((o) => o.ingredient)).toEqual(rows.map((r) => r.ingredient));
+    expect(options.map((o) => o.term)).toEqual(["fish sauce", "thai basil", "creme fraiche", "chives and dill"]);
+    expect(options.map((o) => o.term)).toEqual(rows.map((r) => r.ingredient_norm));
   });
 });
 

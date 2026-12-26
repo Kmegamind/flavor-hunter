@@ -298,14 +298,35 @@ describe("the two picker chips in How was it? (#282; AC-04-07, AC-12-05, AC-02-3
     expect(chip(VERSION_CHIP).getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("a confirmed version is stored as the version choice and selects the chip (AC-12-05, AC-04-07)", async () => {
+  // Round 2: the chip no longer stays selected after a version pick; the sheet re-asks with that version instead
+  // (Q1, coordinator default 2026-12-26; see "re-ask" below).
+  it("a confirmed version is stored as the version choice and the picker closes (AC-12-05, AC-04-07)", async () => {
     const { pickerApi } = setup();
     await click("Wouldn't order");
     await tapChip(VERSION_CHIP);
     await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: /Chicken/ })));
     expect(pickerApi.pickVersion).toHaveBeenCalledWith(DISH, "pho/chicken");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(chip(VERSION_CHIP).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("[Q4] tapping a selected Has something I don't eat chip deselects it and keeps the skip term (AC-12-08)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: "Cilantro" })));
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("true");
+    const writes = pickerWrites(pickerApi);
+
+    await tapChip(INGREDIENT_CHIP);
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+    // No picker opens and nothing takes the term back: the only picker write is still the original pick.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(writes);
+    expect(pickerApi.pickIngredient).toHaveBeenCalledTimes(1);
+    // The deselected chip is not a reason of the answer.
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+    expect(pickerWrites(pickerApi)).toBe(writes);
   });
 
   it("the picker chips never record a reason without a pick: Done with only a cancelled picker stores no picker chip", async () => {
@@ -319,5 +340,81 @@ describe("the two picker chips in How was it? (#282; AC-04-07, AC-12-05, AC-02-3
     }
     await click("Done");
     expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+  });
+});
+
+/**
+ * Q1 (coordinator default 2026-12-26, .agent-handoff/282/owner-answers.md; AC-12-05 "re-asks with that version",
+ * AC-04-08): after a version is confirmed, the sheet stays open, shows the chosen version's name and asks the answer
+ * scale again. The answer is a selection; Done is disabled until one is picked and records it on the chosen version.
+ * The first Wouldn't order is never stored. Closing without answering keeps the version choice and records no answer.
+ *
+ * Interface expected (test writer's proposal; a rename goes through a TCR): `FeedbackApi.answer(mealLogId, answer,
+ * reasons, versionId?)`, the fourth argument being the chosen version id.
+ */
+describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-08)", () => {
+  const tapChip = async (name: string) => {
+    await act(async () =>
+      fireEvent.click(within(screen.getByRole("group", { name: "What didn't work?" })).getByRole("button", { name })),
+    );
+  };
+  /** The one control for an answer on the re-ask (a radio or a toggle button). */
+  const answerControl = (name: string) => {
+    const found = [...screen.queryAllByRole("radio", { name }), ...screen.queryAllByRole("button", { name })];
+    expect(found, `exactly one "${name}" control on the re-ask`).toHaveLength(1);
+    return found[0]!;
+  };
+  const isDisabled = (el: HTMLElement) =>
+    (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+
+  async function pickChicken() {
+    const ctx = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    await act(async () => fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /Chicken/ })));
+    expect(ctx.pickerApi.pickVersion).toHaveBeenCalledWith(DISH, "pho/chicken");
+    return ctx;
+  }
+
+  it("after a version is confirmed the sheet stays open, names the chosen version and asks the scale again; nothing is stored yet", async () => {
+    const { api, onAnswered, view } = await pickChicken();
+    expect(screen.queryByRole("dialog")).toBeNull(); // the picker closed
+    expect(onAnswered).not.toHaveBeenCalled(); // the How was it? sheet stays open
+    expect(api.answer).not.toHaveBeenCalled(); // the first Wouldn't order is not stored
+    expect(view.container.textContent ?? "").toMatch(/Chicken/);
+    for (const name of ["Crave", "Would order", "Wouldn't order"]) expect(answerControl(name)).toBeTruthy();
+  });
+
+  it("Done is disabled until an answer is picked; picking one stores nothing until Done", async () => {
+    const { api } = await pickChicken();
+    expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done before an answer").toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    expect(api.answer).not.toHaveBeenCalled();
+
+    await act(async () => fireEvent.click(answerControl("Crave")));
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(isDisabled(screen.getByRole("button", { name: "Done" })), "Done after an answer").toBe(false);
+  });
+
+  it.each([
+    ["Crave", "crave"],
+    ["Would order", "would_order"],
+  ] as const)("Done records %s on the chosen version and closes the sheet; the version choice stays", async (label, value) => {
+    const { api, pickerApi, onAnswered } = await pickChicken();
+    await act(async () => fireEvent.click(answerControl(label)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    expect(api.answer).toHaveBeenCalledTimes(1);
+    expect(api.answer).toHaveBeenCalledWith(MEAL, value, [], "pho/chicken");
+    expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ answer: value, feedbackId: "fb-1" }));
+    expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+  });
+
+  it("closing the sheet without answering records no answer and keeps the version choice", async () => {
+    const { api, pickerApi, onAnswered, view } = await pickChicken();
+    view.unmount(); // the sheet unmounts its content when it closes (recently-eaten.tsx)
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(onAnswered).not.toHaveBeenCalled();
+    expect(pickerApi.undoVersion).not.toHaveBeenCalled();
+    expect(pickerApi.pickVersion).toHaveBeenCalledTimes(1);
   });
 });
