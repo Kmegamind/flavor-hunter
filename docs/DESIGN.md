@@ -239,8 +239,8 @@ Named sizes:
 | `--spacing-button` | `50px` | Large buttons (prominent, bordered, Eat this, feedback answers) and the ⋯ circle on a card |
 | `--spacing-control` | `32px` | Segmented controls, chips, small buttons (hit area still 44) |
 | `--spacing-tile-sm` | `40px` | Image tile in list rows and favourites rows |
-| `--spacing-tile-md` | `64px` | Image tile on Today card and detail sheet |
-| `--spacing-tile-lg` | `120px` | Image tile on the swipe card (80 when the viewport is under 700 px high) |
+| `--spacing-tile-md` | `64px` | Image tile on the detail sheet (the Today card uses the wide tile, 4.6) |
+| `--spacing-tile-lg` | `120px` | Image tile on the swipe card (80 when the viewport is under 700 px high); height of the Today card's wide tile (4.6, AC-02-38) |
 | `--spacing-stamp` | `72px` | Passport stamp diameter |
 | `--spacing-action` | `60px` | Wouldn't order and Would order buttons |
 | `--spacing-action-sm` | `52px` | No impression button (bottom centre; Crave moved to the card corner, 5.8) |
@@ -307,7 +307,7 @@ particular region. The colour stays on the tile only: never a whole-card wash (G
 full card width, `--spacing-tile-lg` high, the slot where a dish image goes later (5.7). The flag is never drawn alone on
 a tile: the place mark and name stay together in the origin line beside or under the tile (5.15, AC-06-12).
 
-**Step 1: dish-form icons** (owner 2026-12-21; mapping signed off by the owner 2026-12-24, issue 233; AC-02-38). Each
+**Step 1: dish-form icons** (owner 2026-12-21; mapping signed off by the owner 2026-12-24 on issue 233, closed 2026-12-26 as a duplicate of issue 285, which builds it; AC-02-38). Each
 dish's icon keys on its `eat_format` (14 values, from the one relabel run; frozen field list, AC-11-42), with a dbt
 `accepted_values` test on the same 14 values (feature 11); the separate `dish_form` LLM draft is retired (AC-11-39).
 Each value maps to one **Microsoft Fluent Emoji** image (MIT licence, "Copyright (c) Microsoft Corporation";
@@ -479,7 +479,7 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
 
 1. **Header**: the wide image tile (4.6: full width, `--spacing-tile-lg` high, radius control; AC-02-38), then
    (gap 12) the origin line, footnote secondary "{flag} {place}" (`aria-label="Origin: {place}"`), and the context tag
-   4 below it. Until the wide tile is built: tile `tile-md` leading with the origin line beside it (gap 12).
+   4 below it.
 2. **Dish name**: title-2, wraps, never truncated. **Native name** (when known) 2 below: subheadline secondary with `lang`.
 3. **Description**: body, max 3 lines (line clamp; full text in the detail sheet).
 4. **Meta line**: footnote secondary; it starts with the heat mark (0–3 chili icons, 4.6, AC-02-37; nothing at level 0),

@@ -136,6 +136,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           nativeName: null,
           description: named ? `A ${course} from ${named}.` : `A ${course}.`,
           emoji: null,
+          // The tile's dish-form icon (AC-02-38); null (plate icon) for a dish without the taste fields.
+          eatFormat: dish.taste?.eatFormat ?? null,
           tileHue: tileHue(dish.countryCode ?? dish.region),
           place,
           tag: null,

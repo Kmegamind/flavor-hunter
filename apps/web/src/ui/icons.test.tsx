@@ -12,6 +12,9 @@ import { Sparkle } from "@phosphor-icons/react/dist/ssr/Sparkle";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
 import { X } from "@phosphor-icons/react/dist/ssr/X";
+import { Heart } from "@phosphor-icons/react/dist/ssr/Heart";
+import { Star } from "@phosphor-icons/react/dist/ssr/Star";
+import { ThumbsDown } from "@phosphor-icons/react/dist/ssr/ThumbsDown";
 
 import { Icon, type IconName } from "./icons";
 
@@ -32,6 +35,10 @@ const PHOSPHOR: Record<IconName, typeof Check> = {
   magnifyingglass: MagnifyingGlass,
   mappin: MapPin,
   xmark: X,
+  // The How was it? answers (issue #285, DESIGN 6.7): Crave (star), Would order (heart), Wouldn't order (hand.thumbsdown).
+  star: Star,
+  heart: Heart,
+  "hand.thumbsdown": ThumbsDown,
 };
 
 describe("UI kit icons (DESIGN 5.15, Phosphor)", () => {

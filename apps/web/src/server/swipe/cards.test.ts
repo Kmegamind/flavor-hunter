@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { withTaste } from "../../../tests/taste/route-fixtures";
 import { eligible } from "../../engine/eligibility/eligibility";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import type { Dish, UserRules } from "../../engine/types";
@@ -129,6 +130,17 @@ describe("swipeDeck", () => {
   it("carries each card's live action, so the client knows which cards are left", () => {
     const deck = swipeDeck([card(1, "D-1", "nope"), card(2, "D-2")], dishes, places);
     expect(deck.map((c) => c.action)).toEqual(["nope", null]);
+  });
+});
+
+describe("swipeDeck: dish-form icon (#285, AC-02-38, DESIGN 4.6)", () => {
+  it("carries each dish's eat_format for the tile, and null for a dish without the taste fields", () => {
+    const withFormat = eligibilityOf([
+      withTaste(makeDish({ dishId: "F-1", canonicalName: "Test skewer" }), { eatFormat: "skewer_handheld" }),
+      makeDish({ dishId: "F-2", canonicalName: "Test untasted" }),
+    ]);
+    const deck = swipeDeck([card(1, "F-1"), card(2, "F-2")], withFormat, places);
+    expect(deck.map((c) => c.card.eatFormat)).toEqual(["skewer_handheld", null]);
   });
 });
 

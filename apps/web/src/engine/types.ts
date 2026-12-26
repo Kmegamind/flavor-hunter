@@ -149,7 +149,14 @@ export interface Dish {
 /** The catalog fields the taste model (12) reads besides the 17 dims and the flavour grammar. */
 export interface DishTaste {
   readonly mealEligible: boolean;
+  /** The delivered common version (AC-11-44), kept as data. */
   readonly isCommonVersion: boolean;
+  /**
+   * The version shown without a version_choice (AC-11-53, AC-12-24); the only "common version" the engine reads.
+   * Absent only on a row shape written before migration 20261225400000 (no such column): it then reads as
+   * `isCommonVersion`, which is what such a row meant (src/server/taste/taste-input.ts `shownOf`).
+   */
+  readonly shownCommonVersion?: boolean;
   readonly pattern: string;
   readonly carrier: string;
   readonly crispElement: string;
