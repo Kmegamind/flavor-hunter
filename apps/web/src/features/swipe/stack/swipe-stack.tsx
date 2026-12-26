@@ -426,7 +426,9 @@ export function SwipeStack({
       <SwipeButtons
         onChoose={(direction) => void leave(direction, "button")}
         cue={committing === "up" || reduced ? null : committing}
-        pressed={held}
+        // Under Reduce Motion the matching button also shows its pressed fill while a drag is past the commit
+        // threshold (motion 2 triggers "during a drag"); below it, the fill goes again.
+        pressed={held ?? (reduced && committing !== "up" ? committing : null)}
       />
     </>
   );
