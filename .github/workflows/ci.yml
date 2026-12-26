@@ -20,6 +20,12 @@ jobs:
   # inputs) also skip the pipeline job: nothing it builds or tests changed. Any change to apps/web/src/engine/ (the
   # eligibility and safety tests the pipeline job runs on the published catalog import it), to the catalog test
   # script, or to the web package or Vitest config still runs it. Owner decision 2026-12-25.
+  # The web job's Playwright e2e step runs only when something the browser flows depend on may have changed
+  # (output `e2e`): app code under apps/web/ (pages, components, features, server, engine, ui, lib), the e2e
+  # specs, the Playwright config, the web package files, supabase/ (the stack the e2e tests run against) or any
+  # path not listed as non-UI below. It skips when the PR changes only unit test files, web scripts, the Vitest
+  # config, docs, or pipeline/analysis/data/scripts/hooks files. Lint, unit/DB tests and build always run with the
+  # web job. Owner request 2026-12-25.
   changes:
     name: changes (docs-only detection)
     runs-on: ubuntu-latest
@@ -27,6 +33,7 @@ jobs:
     outputs:
       code: ${{ steps.detect.outputs.code }}
       pipeline: ${{ steps.detect.outputs.pipeline }}
+      e2e: ${{ steps.detect.outputs.e2e }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,25 +45,32 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'code=true\npipeline=true\n' >> "$GITHUB_OUTPUT"; exit 0
+            printf 'code=true\npipeline=true\ne2e=true\n' >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only "$BASE...$HEAD")
           printf '%s\n' "$changed"
           code=false
           pipeline=false
+          e2e=false
+          # First match wins. In `case`, * also matches "/", so apps/web/src/*.test.ts covers every folder.
           while IFS= read -r f; do
             case "$f" in
               "") ;;
               docs/DESIGN.md) code=true ;;
               *.md) ;;
-              apps/web/src/engine/*|apps/web/scripts/test-catalog.mts|apps/web/package.json|apps/web/package-lock.json|apps/web/vitest*)
+              apps/web/scripts/test-catalog.mts|apps/web/vitest*|apps/web/src/engine/*.test.ts)
                 code=true; pipeline=true ;;
-              apps/web/*) code=true ;;
-              *) code=true; pipeline=true ;;
+              apps/web/src/engine/*|apps/web/package.json|apps/web/package-lock.json)
+                code=true; pipeline=true; e2e=true ;;
+              apps/web/scripts/*|apps/web/src/*.test.ts|apps/web/src/*.test.tsx) code=true ;;
+              apps/web/*) code=true; e2e=true ;;
+              pipeline/*|analysis/*|data/*|scripts/*|docs/*|.githooks/*|.claude/*) code=true; pipeline=true ;;
+              *) code=true; pipeline=true; e2e=true ;;
             esac
           done <<< "$changed"
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
           echo "pipeline=$pipeline" | tee -a "$GITHUB_OUTPUT"
+          echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
 
   web:
     name: web (lint, unit, build, e2e)
@@ -131,10 +145,13 @@ jobs:
       - name: No secret keys in the client bundle
         run: node ../../scripts/scan_client_bundle.mjs .next/static
 
+      # Playwright only when UI-relevant files changed (changes job, output `e2e`); always on pushes to main.
       - name: Install Playwright browser
+        if: needs.changes.outputs.e2e == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: E2E tests (Playwright)
+        if: needs.changes.outputs.e2e == 'true'
         run: npm run test:e2e
 
       - name: Upload Playwright report
@@ -149,9 +166,12 @@ jobs:
         if: always()
         run: npx supabase stop --workdir ../.. --no-backup
 
-  pipeline:
-    # The job name is a required status check on main (branch protection): keep it exactly as it is.
-    name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
+  # The pipeline checks run as three parallel jobs (owner request 2026-12-25, to make CI faster), each with its
+  # own throwaway Postgres: pipeline-tests (ruff, pytest), pipeline-fixtures (migrate, load + dbt build on the
+  # fixtures) and pipeline-seed (seed catalog build + the AC-07-22 eligibility test). The required check is the
+  # `pipeline` job at the end, which only reports whether all three passed.
+  pipeline-tests:
+    name: pipeline tests (ruff, pytest)
     needs: changes
     if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
@@ -173,7 +193,6 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
-      # Default staging = committed fixture CSVs; the seed-catalog steps below pass their own --staging-dir.
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
       # Database tests must run here, not skip.
       FH_REQUIRE_DB_TESTS: "1"
@@ -193,10 +212,50 @@ jobs:
       - name: Lint (ruff)
         run: uv run --project pipeline ruff check pipeline
 
+      - name: Postgres server version
+        run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"
+
       - name: Tests (pytest, incl. database tests)
         # 4 workers (pytest-xdist): each database test already uses its own fh_test_* database, and conftest gives each
         # worker its own dbt target folder. Serial, this step took ~20 min (PR #277).
         run: uv run --project pipeline pytest pipeline/tests -n 4
+
+  pipeline-fixtures:
+    name: pipeline fixtures (migrate, load + dbt build on fixtures)
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
+        image: pgvector/pgvector:0.8.7-pg15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # throwaway container, not a secret
+          POSTGRES_DB: flavor_hunter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # Staging = the committed fixture CSVs.
+      FH_STAGING_DIR: pipeline/tests/fixtures/staging
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pipeline/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project pipeline --locked
 
       - name: Postgres server version
         run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"
@@ -213,8 +272,52 @@ jobs:
       - name: dbt build on the fixture catalog (all layers + tests)
         run: uv run --project pipeline flavor-pipeline dbt build
 
-      # Second pass on real data: the published seed catalog (data/seed/catalog/, the config default) with the
-      # external sources still taken from raw fixtures, because CI does not fetch WorldCuisines or Wikidata.
+  pipeline-seed:
+    name: pipeline seed catalog (build + eligibility on all 8,192 rule sets)
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
+        image: pgvector/pgvector:0.8.7-pg15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # throwaway container, not a secret
+          POSTGRES_DB: flavor_hunter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # Fallback staging = committed fixture CSVs; every seed-catalog step below passes its own --staging-dir.
+      FH_STAGING_DIR: pipeline/tests/fixtures/staging
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: pipeline/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project pipeline --locked
+
+      - name: Postgres server version
+        run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"
+
+      # This job has its own empty database; the run-twice check lives in pipeline-fixtures.
+      - name: Migrate
+        run: uv run --project pipeline flavor-pipeline migrate
+
+      # The published seed catalog (data/seed/catalog/, the config default) with the external sources taken from
+      # raw fixtures, because CI does not fetch WorldCuisines or Wikidata.
       - name: Stage the seed catalog (no network; external sources from fixtures)
         run: >-
           uv run --project pipeline flavor-pipeline stage
@@ -284,6 +387,42 @@ jobs:
         working-directory: apps/web
         timeout-minutes: 5
         run: npm run test:catalog -- "$RUNNER_TEMP/catalog-export.json"
+
+  pipeline:
+    # The job name is a required status check on main (branch protection): keep it exactly as it is.
+    # It runs always and passes only when the three pipeline jobs passed, or when all three were skipped because
+    # the changes job found no pipeline-relevant file (docs-only or app-only PR). A failed, cancelled or
+    # half-skipped set fails it, so a skipped job can never hide a red one.
+    name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
+    needs: [changes, pipeline-tests, pipeline-fixtures, pipeline-seed]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All pipeline jobs passed (or none was needed)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.pipeline }}
+          TESTS: ${{ needs.pipeline-tests.result }}
+          FIXTURES: ${{ needs.pipeline-fixtures.result }}
+          SEED: ${{ needs.pipeline-seed.result }}
+        run: |
+          echo "changes=$CHANGES pipeline-needed=$NEEDED tests=$TESTS fixtures=$FIXTURES seed=$SEED"
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error::the changes job did not succeed ($CHANGES)"; exit 1
+          fi
+          if [ "$NEEDED" = "true" ]; then
+            want=success
+          else
+            want=skipped
+          fi
+          for r in "$TESTS" "$FIXTURES" "$SEED"; do
+            if [ "$r" != "$want" ]; then
+              echo "::error::expected every pipeline job to be $want, got tests=$TESTS fixtures=$FIXTURES seed=$SEED"
+              exit 1
+            fi
+          done
+          echo "Pipeline jobs: $want."
 
   secrets:
     name: secrets (gitleaks over full git history)
