@@ -83,15 +83,33 @@ const TAG_LOOK: Readonly<Record<ContextTag, string>> = {
  * Image tile (DESIGN 4.6, AC-02-38): a soft tint from the dish's cuisine region and one decorative picture, 55 % of
  * the tile's shorter side (its height: the tile is square or wider than tall). Picture order: the dish-form icon of
  * its `eat_format`; else (not published yet) the food emoji; else the plate icon. `wide` is the Today card's tile:
- * full card width, `--spacing-tile-lg` high (DESIGN 4.6 tile sizes, 5.7 item 1); every other surface keeps tile-md.
+ * full card width, `--spacing-tile-lg` high (DESIGN 4.6 tile sizes, 5.7 item 1); `lg` is the Swipe card's tile:
+ * `--spacing-tile-lg` square, 80 when the viewport is under 700 px high (43.75rem; DESIGN 5.8); every other surface
+ * keeps tile-md.
  */
-function Tile({ emoji, eatFormat, hue, wide }: { emoji: string | null; eatFormat: string | null; hue: number; wide: boolean }) {
+const TILE_SIZE = {
+  md: "size-tile-md",
+  wide: "h-tile-lg w-full",
+  lg: "size-tile-lg [@media(max-height:43.75rem)]:size-20",
+} as const;
+
+function Tile({
+  emoji,
+  eatFormat,
+  hue,
+  size,
+}: {
+  emoji: string | null;
+  eatFormat: string | null;
+  hue: number;
+  size: keyof typeof TILE_SIZE;
+}) {
   const icon = eatFormat != null || emoji == null ? dishFormIconSrc(eatFormat) : null;
   return (
     <div
       data-part="tile"
       aria-hidden="true"
-      className={`flex ${wide ? "h-tile-lg w-full" : "size-tile-md"} shrink-0 items-center justify-center rounded-control text-large-title text-label-secondary`}
+      className={`flex ${TILE_SIZE[size]} shrink-0 items-center justify-center rounded-control text-large-title text-label-secondary`}
       style={{ "--tile-hue": hue, background: "hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))" } as CSSProperties}
     >
       {icon ? (
@@ -134,19 +152,29 @@ export function DishCard({
   card,
   slots = {},
   wideTile = false,
+  centredTile = false,
 }: {
   card: DishCardModel;
   slots?: Partial<DishCardSlots>;
   /** The Today card's header (DESIGN 5.7 item 1): the wide tile, then the origin line under it. */
   wideTile?: boolean;
+  /**
+   * The Swipe card's header (DESIGN 5.8): the tile-lg tile centred, then the origin line under it at full width,
+   * wrapping rather than truncating (DESIGN principle 7), so the top corners stay free for the Crave star.
+   */
+  centredTile?: boolean;
 }) {
   const nameId = useId();
   const menu = slots.menu ?? <MenuStub dishName={card.name} />;
-  const tile = <Tile emoji={card.emoji} eatFormat={card.eatFormat ?? null} hue={card.tileHue} wide={wideTile} />;
+  const tileSize = centredTile ? "lg" : wideTile ? "wide" : "md";
+  const tile = <Tile emoji={card.emoji} eatFormat={card.eatFormat ?? null} hue={card.tileHue} size={tileSize} />;
   const originAndTag = (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {/* One line whatever the origin kind: the kind adds a word, a shared dish lists its places, inline. */}
-      <p data-part="origin" className="max-w-full truncate text-footnote text-label-secondary">
+      <p
+        data-part="origin"
+        className={`max-w-full text-footnote text-label-secondary ${centredTile ? "" : "truncate"}`}
+      >
         <OriginLine
           origin={{
             place: card.place,
@@ -169,7 +197,13 @@ export function DishCard({
   );
   return (
     <article aria-labelledby={nameId} className="flex flex-col gap-3 rounded-card bg-surface p-4">
-      {wideTile ? (
+      {centredTile ? (
+        // Swipe: the tile centred, the origin line 12 under it (the card's gap).
+        <>
+          <div className="flex justify-center">{tile}</div>
+          {originAndTag}
+        </>
+      ) : wideTile ? (
         // Wide tile across the card, the origin line 12 under it (the card's gap).
         <>
           {tile}

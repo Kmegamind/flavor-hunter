@@ -310,6 +310,9 @@
     "--ease-sheet": {
       "value": "cubic-bezier(0.32, 0.72, 0, 1)"
     },
+    "--ease-emphasized": {
+      "value": "cubic-bezier(0.2, 0, 0, 1)"
+    },
     "--duration-fast": {
       "value": "150ms"
     },
@@ -330,6 +333,12 @@
     },
     "--duration-toast": {
       "value": "5000ms"
+    },
+    "--duration-confirm": {
+      "value": "300ms"
+    },
+    "--duration-stamp": {
+      "value": "450ms"
     },
     "--tile-saturation": {
       "light": "92%",

@@ -1880,6 +1880,21 @@ design review in one round.
 `docs/DESIGN.md` 4.6 and 6.7, `docs/decisions.md` rows for 2026-12-24 and 2026-12-26 (#285), commits `5d76be6` to
 `ffc1170`.
 
+## 57 · 2026-12-26 · Eat this now confirms itself: Stamped line, check draw-on, stamp ring (#226)
+Area: product
+
+**Q: What was the situation?**
+Eat this is the only way to log a meal and earn a Passport stamp, and iPhone Safari plays no haptic. The 2026-12-21
+design decision asked for a visual confirmation near the tap.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The ring needs to know whether the person has already seen a stamp, on two screens. The line needs a place name that
+matches the places table (AC-06-12) without adding a second source for it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+"Seen" could be a new per-stamp flag or could be read from the visit events already logged. The newest
+`my_taste_opened` or `passport_opened` event is used, so no schema change or migration was needed. The place comes
+from the Today card's model, not from the eat answer.
 ## 59 · 2026-12-26 · A regression catalog the taste engine can be checked against (#280, #246 follow-ups)
 Area: data engineering, data science
 
@@ -1899,10 +1914,42 @@ Commit the benchmark file, or keep it outside git. It stays outside, passed by p
 use synthetic ids. The exporter writes nothing and reports the count when a required value is null. A label counts
 for the concept's shown version, and two labels on one shown version count once. Dish-id lines for remapped labels
 print only behind a local-only flag, never with label values.
+---
+
+## 61 · 2026-12-26 · New Swipe card answers: Crave star, No impression, edge labels (#248)
+Area: product
+
+**Q: What was the situation?**
+The server already stored the shared four-answer scale (#266), but the Swipe screen still offered Nope, Curious and
+Want to try, with an old first-visit tip.
+
+**Q: What problems did it raise?**
+A user's answer must map to one stored value from every input (drag, button, key, sheet), or the taste data mixes
+two scales. The No impression path brings dishes back after a cooldown, so it must not bring back a dish that breaks a
+rule added since. A star in the card's corner also competes for space with the origin line.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The first build kept the small tile and padded the origin line to make room for the star. Design review blocked it:
+"Democratic Republic of the Congo" was cut off. The fix draws the header as DESIGN 5.8 says (large centred tile,
+origin line under it, free to wrap). Under Reduce Motion, the pressed fill replaces the button's scale cue, also during
+a drag.
 
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
 |---|---|---|
+| Confirmation on the Today card | toast and done state | plus a "Stamped · {place}" line and a check draw-on (`--duration-confirm` 300 ms) |
+| New stamp | fade | plus a Mango ring draw-on (`--duration-stamp` 450 ms), once, on My Taste or Passport |
+| Motion tokens added | | 3: `--ease-emphasized`, `--duration-confirm`, `--duration-stamp` |
+| Vitest tests added | | 21 (17 in round 1, 4 in round 2) |
+| `stamped-line.spec.ts` (e2e) | 4 failed (test round 1); 2 failed, 5 passed (round 2) | 7 passed |
+| Web unit tests, without DB tests | | 5,092 passed, 8 skipped |
+| Migrations | | none |
+
+**Q: How would I describe it in one line?**
+Added a visible, screen-reader-safe confirmation for logging a meal, with motion from shared tokens and no schema change.
+
+**Evidence:** `docs/features/02-today.md`, `docs/features/06-passport.md`, `docs/DESIGN.md`, `docs/design/app/`
+screenshots, `apps/web/e2e/stamped-line.spec.ts`, commits `0eb57ee` to `4b9f5f6`.
 | Regression catalog export from the published catalog | no exporter | `flavor-pipeline export-regression-catalog` |
 | Check (c) with 0 or 6 of 7 benchmarks | passed | fails |
 | `pipeline/tests/test_regression_export.py` | 24 tests failing or erroring (no module) | 24 passed |
@@ -1960,3 +2007,16 @@ drifting back.
 
 **Evidence:** `apps/web/src/design/colour-rules.test.ts`, `docs/design/token-map.json`, `docs/DESIGN.md` §4.2.1,
 commits `0037085` to `3bcdb4d`.
+| Swipe answers | 3 (Nope, Curious, Want to try) | 4 (Crave, Would order, Wouldn't order, No impression) |
+| Long origin line on the Swipe card at 390 and 375 wide | cut off in the first build (padded line) | full, on one line |
+| Detail sheet footer height | about 225 px | about 170 px |
+| Swipe unit tests | 32 failed, 154 passed of 186 (test commit) | 188 passed, 13 files |
+| Swipe harness end-to-end tests | not runnable (build failed on the new types) | 33 passed, 8 skipped |
+| Review | | correctness PASS (0 blocking); design CHANGES twice (1 blocking each), both fixed, the last fix not re-reviewed |
+
+**Q: How would I describe it in one line?**
+Replaced a three-answer swipe deck with a four-answer scale across drag, buttons, keyboard and detail sheet, with
+safety tests on the return path and a design review that caught truncated place names.
+
+**Evidence:** `apps/web/src/features/swipe/`, `docs/features/03-swipe.md` AC-03-07, -08, -09, -31, -32, -35,
+`docs/DESIGN.md` 5.8 and 7, commits `fe3ca0d` to `6c084dd`.

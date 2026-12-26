@@ -216,7 +216,7 @@ test.describe("two devices, one account", () => {
     await a.goto("/swipe");
     await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", "0");
     for (let i = 1; i <= 10; i += 1) {
-      await a.getByRole("button", { name: i % 3 === 0 ? "Nope" : "Want to try" }).click();
+      await a.getByRole("button", { name: i % 3 === 0 ? "Wouldn't order" : "Would order" }).click();
       if (i < 10) await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", String(i));
     }
     const refreshed = a.getByRole("dialog", { name: "Picks refreshed" });
@@ -224,7 +224,7 @@ test.describe("two devices, one account", () => {
     await expect(refreshed).toHaveCount(0);
     await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", "0");
     await expect(batchProgress(a).locator("[data-segment]")).toHaveCount(5);
-    for (const [i, action] of (["Want to try", "Nope", "Want to try"] as const).entries()) {
+    for (const [i, action] of (["Would order", "Wouldn't order", "Would order"] as const).entries()) {
       await a.getByRole("button", { name: action }).click();
       await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", String(i + 1));
     }
@@ -243,12 +243,14 @@ test.describe("two devices, one account", () => {
     expect(onA.passport).toMatch(/1 dish from 1 place/);
     expect(onA.lists).toHaveLength(3);
     expect(onA.lists[0]).toBe("Loved\n0");
-    expect(onA.lists[2]).toBe("Not for me\n3");
+    // Issue #248: Wouldn't order on its own excludes nothing and lists nothing (AC-03-31); only "Don't show again"
+    // on the recap (AC-03-34, #249) puts a dish on Not for me. The old Nope button did that at once (AC-11-48).
+    expect(onA.lists[2]).toBe("Not for me\n0");
     // fixme(#253): Swipe Want to try on My Taste's list is deferred by the owner to #253 (coordinator default
     // 2026-12-25, .agent-handoff/266/owner-answers-e2e.md; data kept). #253 re-enables these two lines unchanged:
     // expect(onA.lists).toEqual(["Loved\n0", "Want to try\n7", "Not for me\n3"]);
     // expect(onA.listItems["want-to-try"]).toHaveLength(7);
-    expect(onA.listItems["not-for-me"]).toHaveLength(3);
+    expect(onA.listItems["not-for-me"]).toHaveLength(0);
     expect(onA.recent).toHaveLength(1);
     expect(onA.swipe.done).toBe("3");
     expect(onA.swipe.top).toBeTruthy();
@@ -259,7 +261,7 @@ test.describe("two devices, one account", () => {
     await b.getByRole("checkbox", { name: /^Peanuts/ }).click();
     await expect(b.locator("[data-toast]")).toContainText("Saved.");
     await b.goto("/swipe");
-    await b.getByRole("button", { name: "Want to try" }).click();
+    await b.getByRole("button", { name: "Would order" }).click();
     await expect(batchProgress(b)).toHaveAttribute("aria-valuenow", "4");
 
     await a.goto("/my-taste/rules");
