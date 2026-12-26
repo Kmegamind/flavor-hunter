@@ -272,6 +272,16 @@ models:
           `eat_format` alone when `main_ingredient` is `varies` (`mixed` keeps the suffix); null when `eat_format`
           is null (no relabel row). Feeds P(eaten), Today's one-pick-per-family rule and the card-stack order; not a
           dietary field. Non-null for every relabelled dish: tests/marts/assert_dim_dish_family_not_null.sql.
+      - name: shown_common_version
+        description: >
+          #284 (AC-11-53): the version the app shows without a version_choice (AC-12-24) and the version_id insert
+          trigger stores (AC-11-48). Derived on every build: true on the concept's delivered `is_common_version` row
+          when it is a catalog row, else on the concept's catalog `<concept>/ref` row; false elsewhere and on every
+          row of a concept with no catalog row. `is_common_version` stays as delivered. One catalog shown row per
+          concept with a catalog row: tests/marts/assert_dim_dish_one_catalog_common_version_per_concept.sql;
+          pending delivered commons: tests/warn/assert_warn_pending_common_version.sql.
+        data_tests:
+          - not_null
 
   - name: dish_dietary
     description: >

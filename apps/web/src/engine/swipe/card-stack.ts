@@ -39,8 +39,10 @@ export type StackSlot = "easy_yes" | "coverage" | "twin" | "ceiling" | "crave_ch
 /** What the card stack reads from one catalog version row (structural: any row with these fields works). */
 export interface StackRow extends TasteDish, PopularityRow {
   readonly meal_eligible: boolean;
-  /** The global common version of the concept (AC-12-24). */
+  /** The delivered common version (AC-11-44): kept as data, not read for the shown version (AC-11-53). */
   readonly is_common_version: boolean;
+  /** The version the concept shows without a version_choice (AC-12-24, AC-11-53). */
+  readonly shown_common_version: boolean;
   /** Acquired-taste flag (AC-03-03). */
   readonly gated: boolean;
   /** Layer-3 numbing column, 0 / 1 / 2 (11); read for ladder card picking only (AC-12-10 step 4). */
@@ -225,13 +227,16 @@ interface Pool {
   readonly surprise: readonly Candidate[];
 }
 
-/** The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the common one. */
+/**
+ * The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the
+ * concept's shown_common_version row (AC-11-53), never a row picked by the delivered is_common_version.
+ */
 function shownVersions(catalog: ReadonlyMap<string, StackRow>, p: TasteProfile): StackRow[] {
   const byConcept = new Map<string, StackRow>();
   const rows = [...catalog.values()].sort((a, b) => (a.version_id < b.version_id ? -1 : a.version_id > b.version_id ? 1 : 0));
   for (const row of rows) {
     const choice = p.version_choice[row.concept_id];
-    const chosen = choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id ? row.version_id === choice : row.is_common_version;
+    const chosen = choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id ? row.version_id === choice : row.shown_common_version;
     if (chosen && !byConcept.has(row.concept_id)) byConcept.set(row.concept_id, row);
   }
   return [...byConcept.values()];

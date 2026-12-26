@@ -190,6 +190,10 @@ function tasteFromRow(row: DishRow): DishTaste | undefined {
   const text = ["pattern", "carrier", "crisp_element", "main_ingredient", "main_seasoned", "eat_format"] as const;
   if (!text.every((c) => nonEmpty(r[c]))) return undefined;
   if (typeof r.meal_eligible !== "boolean" || typeof r.is_common_version !== "boolean") return undefined;
+  // Issue 284 (AC-11-53): the shown common version; a present non-boolean hides the dish. A row shape without the
+  // column at all (written before migration 20261225400000) leaves it absent (DishTaste.shownCommonVersion).
+  const shown = r.shown_common_version;
+  if (shown !== undefined && typeof shown !== "boolean") return undefined;
   const sources = r.flavour_sources;
   if (!isRecord(sources) || !Object.values(sources).every(finite01)) return undefined;
   if (!finite01(r.pop_global)) return undefined;
@@ -202,6 +206,7 @@ function tasteFromRow(row: DishRow): DishTaste | undefined {
   return Object.freeze({
     mealEligible: r.meal_eligible,
     isCommonVersion: r.is_common_version,
+    ...(shown === undefined ? {} : { shownCommonVersion: shown }),
     pattern: r.pattern as string,
     carrier: r.carrier as string,
     crispElement: r.crisp_element as string,
@@ -418,6 +423,8 @@ const DISH_COLUMNS = [
   "origin_blurb",
   // the taste model (12): layer 3 (issue 258), popularity (issue 259), meal_eligible (issue 281); issue 266
   "is_common_version",
+  // issue 284 (AC-11-53, migration 20261225400000_family_common_version.sql)
+  "shown_common_version",
   "meal_eligible",
   "pattern",
   "carrier",

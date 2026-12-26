@@ -6,7 +6,7 @@ import type { SlotName } from "../../engine/config/taste-constants";
 import type { StackRow } from "../../engine/swipe/card-stack";
 import { aromaOf, type Chip, type TasteEvent } from "../../engine/taste";
 import type { TodayRow } from "../../engine/today/slots";
-import type { Dish } from "../../engine/types";
+import type { Dish, DishTaste } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import { readLegacyAnswers, type CatalogVersionRow, type SharedChip } from "../legacy/legacy-answers";
 
@@ -117,6 +117,14 @@ export function familyOf(eatFormat: string, mainIngredient: string): string {
   return mainIngredient === "varies" ? eatFormat : `${eatFormat}\u00b7${mainIngredient}`;
 }
 
+/**
+ * Whether the row is its concept's shown common version (AC-11-53, AC-12-24). A row shape without the
+ * `shown_common_version` column (before migration 20261225400000) reads its delivered flag, which is what it meant.
+ */
+function shownOf(t: DishTaste): boolean {
+  return t.shownCommonVersion ?? t.isCommonVersion;
+}
+
 /** The engine row of a catalog dish, or null when the catalog lacks a taste-model field for it (owner answer 3). */
 export function engineRowOf(d: Dish): EngineRow | null {
   const t = d.taste;
@@ -144,6 +152,7 @@ export function engineRowOf(d: Dish): EngineRow | null {
     pop_home_CN: t.popHomeCn,
     meal_eligible: t.mealEligible,
     is_common_version: t.isCommonVersion,
+    shown_common_version: shownOf(t),
     gated: d.isGated,
     numbing: t.numbing,
     pattern: t.pattern,
@@ -161,7 +170,7 @@ export function engineRowOf(d: Dish): EngineRow | null {
 interface EngineCatalog {
   readonly rows: ReadonlyMap<string, EngineRow>;
   readonly versions: readonly CatalogVersionRow[];
-  /** dish id -> the common version of its concept (AC-11-44). */
+  /** dish id -> the shown common version of its concept (AC-11-53), else the dish id itself. */
   readonly commonOf: ReadonlyMap<string, string>;
 }
 
@@ -181,8 +190,12 @@ export function engineCatalog(snapshot: CatalogSnapshot): EngineCatalog {
     concept_id: d.conceptId,
     is_common_version: d.taste?.isCommonVersion ?? true,
   }));
+  // AC-11-53: the shown common version, never the delivered is_common_version (a pending delivered common is not
+  // in the snapshot); the legacy reader gets `versions` but never reads its flag (AC-11-48).
   const commonByConcept = new Map<string, string>();
-  for (const v of versions) if (v.is_common_version && !commonByConcept.has(v.concept_id)) commonByConcept.set(v.concept_id, v.dish_id);
+  for (const d of snapshot.dishes) {
+    if ((d.taste ? shownOf(d.taste) : true) && !commonByConcept.has(d.conceptId)) commonByConcept.set(d.conceptId, d.dishId);
+  }
   const commonOf = new Map(versions.map((v) => [v.dish_id, commonByConcept.get(v.concept_id) ?? v.dish_id]));
   const built = { rows, versions, commonOf };
   engineCatalogs.set(snapshot, built);
