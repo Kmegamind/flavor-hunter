@@ -25,6 +25,7 @@ import {
   liveTasteEvents,
   pEaten,
   replay,
+  withVersionChoices,
   type Answer,
   type PopularityRow,
   type TasteDish,
@@ -65,6 +66,11 @@ export interface BuildBatchInput {
   readonly catalog: ReadonlyMap<string, StackRow>;
   /** The shared server-side eligibility function (07). */
   readonly isEligible: (row: StackRow) => boolean;
+  /**
+   * The user's stored version choices, concept id -> version id (`user_version_choices`, AC-11-54, AC-12-24); they
+   * override the replayed profile's version_choice. The caller passes only choices whose version passes the rules.
+   */
+  readonly versionChoices?: Readonly<Record<string, string>>;
   /** This batch's answers so far (not yet applied to the profile). */
   readonly inBatch?: readonly { readonly version_id: string; readonly answer: Answer }[];
 }
@@ -786,10 +792,9 @@ function continueBatch(x: ComposeContext, k: Composer, queue: Pick[]): Pick[] {
  */
 export function buildBatch(input: BuildBatchInput): CardStack {
   const inBatch = input.inBatch ?? [];
-  const p = replay(
-    createProfile({ home_countries: input.homes }),
-    input.events.map((e) => e.event),
-    input.catalog,
+  const p = withVersionChoices(
+    replay(createProfile({ home_countries: input.homes }), input.events.map((e) => e.event), input.catalog),
+    input.versionChoices,
   );
   const facts = readEvents(input);
   const pool = buildPool(input, p, facts, rng(input.seed));

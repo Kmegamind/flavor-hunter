@@ -78,6 +78,26 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
       const row = data?.[0];
       return row ? { dishId: row.dish_id as string } : null;
     },
+    async reaskVersion(userId, mealLogId, versionId) {
+      const { data: meal, error: mealError } = await client
+        .from("meal_logs")
+        .select("dish_id")
+        .eq("user_id", userId)
+        .eq("id", mealLogId)
+        .maybeSingle();
+      if (mealError) throw new Error(`reading the meal log failed: ${mealError.message}`);
+      if (!meal || meal.dish_id === versionId) return false;
+      // Both must be shown catalog dishes (AC-11-49) of one concept.
+      const { data: dishes, error } = await client
+        .from("dishes")
+        .select("dish_id, concept_id")
+        .eq("source", SHOWN_DISH_SOURCE)
+        .in("dish_id", [meal.dish_id as string, versionId]);
+      if (error) throw new Error(`reading the versions failed: ${error.message}`);
+      const conceptOf = new Map((dishes ?? []).map((d) => [d.dish_id as string, d.concept_id as string]));
+      const concept = conceptOf.get(versionId);
+      return concept !== undefined && concept === conceptOf.get(meal.dish_id as string);
+    },
     async release(userId, mealLogId) {
       const { error } = await client
         .from("meal_logs")

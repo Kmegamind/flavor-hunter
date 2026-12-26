@@ -3,6 +3,7 @@
 //   npx supabase gen types --lang=typescript --local --schema public --workdir ../..
 // and replace everything below the `import "server-only"` line with its output.
 import "server-only";
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -729,6 +730,20 @@ isOneToOne: true
                   }
                   Update: {
                     "created_at"?: string,"term"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_version_choices": {
+                  Row: {
+                    "concept_id": string,"created_at": string,"id": string,"undone_at": string | null,"user_id": string,"version_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "concept_id": string,"created_at"?: string,"id"?: string,"undone_at"?: string | null,"user_id": string,"version_id": string
+                  }
+                  Update: {
+                    "concept_id"?: string,"created_at"?: string,"id"?: string,"undone_at"?: string | null,"user_id"?: string,"version_id"?: string
                   }
                   Relationships: [
                     
