@@ -2,11 +2,14 @@ import type { IconWeight } from "@phosphor-icons/react";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ForkKnife } from "@phosphor-icons/react/dist/ssr/ForkKnife";
+import { Heart } from "@phosphor-icons/react/dist/ssr/Heart";
 import { Pepper } from "@phosphor-icons/react/dist/ssr/Pepper";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { MapPin } from "@phosphor-icons/react/dist/ssr/MapPin";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Sparkle } from "@phosphor-icons/react/dist/ssr/Sparkle";
+import { Star } from "@phosphor-icons/react/dist/ssr/Star";
+import { ThumbsDown } from "@phosphor-icons/react/dist/ssr/ThumbsDown";
 import { Tray } from "@phosphor-icons/react/dist/ssr/Tray";
 import { Warning } from "@phosphor-icons/react/dist/ssr/Warning";
 import { X } from "@phosphor-icons/react/dist/ssr/X";
@@ -29,7 +32,10 @@ export type IconName =
   | "pepper"
   | "magnifyingglass"
   | "mappin"
-  | "xmark";
+  | "xmark"
+  | "star"
+  | "heart"
+  | "hand.thumbsdown";
 
 const ICONS: Record<IconName, typeof Check> = {
   "chevron.right": CaretRight,
@@ -43,6 +49,10 @@ const ICONS: Record<IconName, typeof Check> = {
   magnifyingglass: MagnifyingGlass,
   mappin: MapPin,
   xmark: X,
+  // The How was it? answers (DESIGN 6.7): Crave, Would order, Wouldn't order.
+  star: Star,
+  heart: Heart,
+  "hand.thumbsdown": ThumbsDown,
 };
 
 /**
