@@ -1,8 +1,15 @@
-// `npm run eval:regression -- --labels <labels.json> --catalog <catalog.json>` (#246, AC-12-21).
+// `npm run eval:regression -- --labels <labels.json> --catalog <catalog.json> [--show-remapped]` (#246, #280,
+// AC-12-21, AC-12-31).
 //
 // Runs the three taste-model regression checks (src/engine/eval/regression.ts) on the owner's private labels and
-// prints only PASS / FAIL and ranks: never a labelled dish id. Local only: not part of `npm test`, not in any CI
-// workflow (CI runs the same checks on the synthetic fixture in src/engine/eval/regression.test.ts).
+// prints PASS / FAIL, ranks and the count of labels that sat on a version that is not shown. By default it never
+// prints a labelled dish id. `--show-remapped` (local console only: never in CI logs, never redirected into a
+// committed file) adds one `<labelled> -> <shown>` line per remapped or duplicate label: catalog dish ids only,
+// never a label value or owner text. Local only: not part of `npm test`, not in any CI workflow (CI runs the same
+// checks on the synthetic fixture in src/engine/eval/regression.test.ts).
+//
+// The catalog file comes from `flavor-pipeline export-regression-catalog` (public.dishes + dish_dietary and the
+// owner's private benchmark file, checked against its sha256).
 //
 // Both files must be outside the repo or git-ignored (data/staging/ is); the runner refuses any other path before it
 // reads the file (shared guard, ./repo-guard). No network, no database, no API calls.
@@ -51,7 +58,7 @@ type TodayRow = import("../src/engine/today/slots").TodayRow;
 type Dish = import("../src/engine/types").Dish;
 type UserRules = import("../src/engine/types").UserRules;
 
-const USAGE = "usage: npm run eval:regression -- --labels <labels.json> --catalog <catalog.json>";
+const USAGE = "usage: npm run eval:regression -- --labels <labels.json> --catalog <catalog.json> [--show-remapped]";
 const LABELS_FORMAT = "flavor-hunter-regression-labels/1";
 const CATALOG_FORMAT = "flavor-hunter-regression-catalog/1";
 const LABEL_VALUES = new Set(["crave", "would_order", "wouldnt_order"]);
@@ -61,16 +68,21 @@ function die(message: string, code = 2): never {
   process.exit(code);
 }
 
-function parseArgs(argv: readonly string[]): { labels: string; catalog: string } {
+function parseArgs(argv: readonly string[]): { labels: string; catalog: string; showRemapped: boolean } {
   const base = process.env.INIT_CWD ?? process.cwd();
   let labels: string | null = null;
   let catalog: string | null = null;
+  let showRemapped = false;
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
     if (flag === "--help" || flag === "-h") {
       console.error(USAGE);
       process.exit(0);
+    }
+    if (flag === "--show-remapped") {
+      showRemapped = true;
+      continue;
     }
     if (value === undefined) die(`${flag} needs a value\n${USAGE}`);
     if (flag === "--labels") labels = path.resolve(base, value);
@@ -79,7 +91,7 @@ function parseArgs(argv: readonly string[]): { labels: string; catalog: string }
     i++;
   }
   if (!labels || !catalog) die(USAGE);
-  return { labels, catalog };
+  return { labels, catalog, showRemapped };
 }
 
 /** Read a JSON file; errors name the file, never its content. */
@@ -127,7 +139,8 @@ const catalog = new Map<string, CatalogRow>();
 for (const row of catalogFile.rows as CatalogRow[]) {
   if (!isObject(row) || typeof row.version_id !== "string") die("catalog file: every row needs a version_id");
   if (catalog.has(row.version_id)) die("catalog file: two rows share a version_id");
-  catalog.set(row.version_id, row);
+  // JSON has no Infinity: an unknown make time (null) reads as not cookable, as the app's engineRowOf does.
+  catalog.set(row.version_id, { ...row, make_time_min: row.make_time_min ?? Number.POSITIVE_INFINITY });
 }
 
 const rules = labelsFile.rules as unknown as UserRules;
@@ -152,5 +165,5 @@ try {
   die(`the checks stopped with an engine error (${(e as Error).name}); check the events and the catalog`, 1);
 }
 
-process.stdout.write(formatRegressionReport(result, Object.keys(input.benchmarks)));
+process.stdout.write(formatRegressionReport(result, Object.keys(input.benchmarks), { showRemapped: args.showRemapped }));
 process.exit(result.pass ? 0 : 1);
