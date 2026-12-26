@@ -384,9 +384,12 @@ test.describe("How was it? answers", () => {
 /**
  * Issue #282: the shared ingredient picker in How was it? (AC-04-07, AC-12-05, AC-02-36, AC-07-26, AC-04-09,
  * AC-05-29). The e2e dish gets two `dish_ingredients` rows when it has none (a locally loaded catalog may already have
- * them); only the rows this test added are deleted afterwards.
+ * them); only the rows this test added are deleted afterwards. Serial mode keeps this describe in one worker, so its
+ * `beforeAll` runs once and its cleanup cannot remove rows another worker is still using; the insert is idempotent
+ * (`on conflict do nothing`) and only rows this worker actually inserted are recorded for cleanup.
  */
 test.describe("How was it? ingredient picker (#282)", () => {
+  test.describe.configure({ mode: "serial" });
   test.skip(!hasStack && !required, "local Supabase stack not configured");
 
   const added: { tier: string; position: number }[] = [];
@@ -403,12 +406,13 @@ test.describe("How was it? ingredient picker (#282)", () => {
           [1, "trout"],
           [2, "red onion"],
         ] as const) {
-          await db.query(
+          const inserted = await db.query(
             `insert into public.dish_ingredients (dish_id, tier, position, ingredient, ingredient_norm, prominence, drives, is_optional)
-             values ($1, 'body', $2, $3, $3, 0.6, array[]::text[], false)`,
+             values ($1, 'body', $2, $3, $3, 0.6, array[]::text[], false)
+             on conflict do nothing`,
             [DISH, position, ingredient],
           );
-          added.push({ tier: "body", position });
+          if (inserted.rowCount === 1) added.push({ tier: "body", position });
         }
       }
       const rows = (
