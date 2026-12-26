@@ -16,7 +16,7 @@
  * Synthetic dishes only.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
@@ -320,6 +320,91 @@ describe("Reduce Motion: the committing control holds its pressed state (DESIGN 
     } finally {
       window.matchMedia = realMatch;
       Element.prototype.animate = realAnimate;
+    }
+  });
+
+  // jsdom tracks no active pointers, so its setPointerCapture throws for a synthetic pointer: make it a no-op here.
+  const realCapture = Element.prototype.setPointerCapture;
+  beforeEach(() => {
+    Element.prototype.setPointerCapture = () => {};
+  });
+  afterEach(() => {
+    Element.prototype.setPointerCapture = realCapture;
+  });
+
+  const pointer = (clientX: number, clientY: number) => ({
+    pointerId: 7,
+    button: 0,
+    pointerType: "touch",
+    clientX,
+    clientY,
+  });
+
+  it("a right drag past the commit threshold shows Would order pressed; back below the threshold it clears", async () => {
+    const realMatch = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { api } = await renderScreen();
+      const pressed = () =>
+        within(actionRow())
+          .getAllByRole("button")
+          .filter((b) => b.hasAttribute("data-pressed"))
+          .map((b) => b.getAttribute("aria-label") ?? b.textContent?.replace(/^[^A-Za-z]+/, "").trim());
+      const card = topCard();
+      const x0 = 100;
+      const y0 = 200;
+      // The commit threshold is 35 % of the viewport width (AC-03-07).
+      const past = Math.ceil(window.innerWidth * 0.35) + 40;
+      const below = Math.floor(window.innerWidth * 0.35 * 0.5);
+      await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
+      await act(async () => fireEvent.pointerMove(card, pointer(x0 + below, y0)));
+      expect(pressed()).toEqual([]);
+      await act(async () => fireEvent.pointerMove(card, pointer(x0 + past, y0)));
+      expect(pressed()).toEqual(["Would order"]);
+      await act(async () => fireEvent.pointerMove(card, pointer(x0 + below, y0)));
+      expect(pressed()).toEqual([]);
+      // Still a drag, not an answer.
+      expect(api.act).not.toHaveBeenCalled();
+      expect(topName()).toBe("Test stew");
+    } finally {
+      window.matchMedia = realMatch;
+    }
+  });
+
+  it("an up-drag past the threshold keeps the Crave star cue (filled star) and presses no row button", async () => {
+    const realMatch = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await renderScreen();
+      const starSvg = () => screen.getByTestId("swipe-crave-star").querySelector("svg")!.innerHTML;
+      const outline = starSvg();
+      const card = topCard();
+      const x0 = 100;
+      const y0 = 600;
+      // The commit threshold upward is 25 % of the viewport height (AC-03-07).
+      const past = Math.ceil(window.innerHeight * 0.25) + 40;
+      await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
+      await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - past)));
+      expect(starSvg()).not.toBe(outline);
+      expect(
+        within(actionRow())
+          .getAllByRole("button")
+          .filter((b) => b.hasAttribute("data-pressed")),
+      ).toHaveLength(0);
+      await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - 10 - Math.floor(past / 4))));
+      expect(starSvg()).toBe(outline);
+    } finally {
+      window.matchMedia = realMatch;
     }
   });
 });
