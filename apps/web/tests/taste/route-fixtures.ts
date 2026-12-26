@@ -473,6 +473,9 @@ export function tasteColumns(i: number, mealRole = "main", over: Record<string, 
   sources.herbal = 0.6;
   return {
     is_common_version: true,
+    // Seeded dishes are single-row catalog concepts, so the pipeline derives each as the shown common version
+    // (AC-11-53); the column default (false) would leave Today and Swipe with no dish.
+    shown_common_version: true,
     meal_eligible: mealRole === "main",
     pattern: PATTERNS[i % PATTERNS.length],
     carrier: CARRIERS[i % CARRIERS.length],
