@@ -215,7 +215,7 @@ Uses `swipe_action`, `swipe_recap_changed`, `swipe_reason_chip` (03), `picks_sho
 
 Adopted from the research note "Taste-tag and feature naming" (2026-12-23, kept outside the repo), §1 and §2, in
 English. The selection, ranking and display rules are AC-12-19; where the note and AC-12-19 differ, AC-12-19 wins.
-Chinese tag names belong in the localisation file, not here. Example dishes are catalog English names. Triggers keep
+v1 is English only; translated tag names would go in a locale data file if a locale is added (decisions 2026-12-26, #257), not here. Example dishes are catalog English names. Triggers keep
 the note's wording; "Trigger mapping" below maps them to the v2.4 enum values (open question 6, closed 2026-12-25).
 
 **Naming rules**

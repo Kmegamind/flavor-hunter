@@ -12,7 +12,12 @@
 // 4. Taste of home (AC-02-22): on the card holding the guarantee, when no other home pick is on the board, only home
 //    dishes are offered, so a swap never removes the last home pick. When another home pick exists, the guarantee
 //    moves to it, and when that pick is in the other segment the result carries the toast text.
-// The best alternative is the one with the highest taste fit (no jitter), so a chip always leads to the same dish.
+// The best alternative is the one with the highest score (no jitter), so a chip always leads to the same dish.
+// Issue 286: the app passes `scores` (./slots.ts `swapScores`): only the dishes the taste model lets Today show
+// (the same versions, roles and filters as buildToday, AC-12-12, AC-12-15, AC-12-24) are alternatives, ranked by
+// the AC-12-13 score; on a Cook at home card a dish within the hunger level's time limit (AC-12-17) ranks first.
+// With `familyOf` an alternative never repeats the family of a pick in another slot (AC-12-16, AC-12-23; Q4).
+// Without `scores` the old taste fit ranks (kept for the old ranker's tests and the safety fixtures).
 import { eligible, type EligibilityNote } from "../eligibility/eligibility";
 import type { EngineConfig } from "../profile/config";
 import { tasteFit } from "../profile/fit";
@@ -27,6 +32,7 @@ import {
   type TodayPick,
   type TodayResult,
 } from "./rank-today";
+import { cookTimeLimit } from "./slots";
 import { isNewForYou, type TasteHistory } from "./tags";
 
 /** In the order the PRD lists them (AC-02-20); chips are shown in this order. */
@@ -66,6 +72,16 @@ export interface SwapContext {
   readonly today: TodayResult;
   /** The user's homes and what they have eaten, loved and liked (Something new; home matching). */
   readonly history: TasteHistory;
+  /**
+   * Issue 286: dish id -> taste-model score (./slots.ts `swapScores`). When given, only these dishes are
+   * alternatives and they rank by this score; `profile` and `config` are then not read.
+   */
+  readonly scores?: ReadonlyMap<string, number>;
+  /**
+   * Issue 286 (Q4, AC-12-16, AC-12-23): dish id -> family as buildToday reads it (./slots.ts `familyLookup`). When
+   * given, an alternative never has the family of a pick shown in another slot.
+   */
+  readonly familyOf?: (dishId: string) => string | undefined;
 }
 
 export interface CardRef {
@@ -151,7 +167,7 @@ function otherHomePick(today: TodayResult, card: CardRef): CardRef | null {
 
 /** The best alternative for one swap kind on one card, or null when the chip must not show (AC-02-20). */
 export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): SwapOption | null {
-  const { today, catalog, rules, profile, config, history } = ctx;
+  const { today, catalog, rules, profile, config, history, scores } = ctx;
   const pick = today[card.segment]?.[card.index];
   if (!pick || !applies(kind, pick, ctx)) return null;
 
@@ -159,6 +175,17 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
   const hasHome = history.homes.length > 0;
   const isHome = hasHome ? homeMatcher(history.homes, catalog) : () => false;
   const onBoard = new Set([...today.cook, ...today.eat].map((p) => p.dish.conceptId));
+  // Families of the picks in the other slots (Q4): a swap keeps the board's families distinct, as buildToday does.
+  const familyOf = ctx.familyOf;
+  const otherFamilies = new Set<string>();
+  if (familyOf) {
+    for (const segment of ["cook", "eat"] as const) {
+      today[segment].forEach((p, index) => {
+        const family = segment === card.segment && index === card.index ? undefined : familyOf(p.dish.dishId);
+        if (family !== undefined) otherFamilies.add(family);
+      });
+    }
+  }
 
   const slot = today.homeSlot;
   const holdsGuarantee = slot !== null && slot.segment === card.segment && slot.index === card.index;
@@ -167,18 +194,29 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
 
   const C = TODAY_CONSTANTS;
   const timeLimit = C.cookTimeLimitMin[ctx.hunger];
+  // Higher score first, then the smaller dish id.
   let best: { dish: Dish; notes: readonly EligibilityNote[]; score: number } | null = null;
   for (const alt of catalog) {
     if (onBoard.has(alt.conceptId) || !roles.has(alt.mealRole)) continue;
+    const altFamily = familyOf?.(alt.dishId);
+    if (altFamily !== undefined && otherFamilies.has(altFamily)) continue;
     if (!differs(kind, pick.dish, alt, history)) continue;
     if (mustBeHome && !isHome(alt)) continue;
+    const modelScore = scores?.get(alt.dishId);
+    if (scores && modelScore === undefined) continue;
     const verdict = eligible(alt, rules);
     if (!verdict.ok) continue;
-    let score = profile ? (tasteFit(profile, alt.flavour, config) ?? C.neutralFit) : C.neutralFit;
-    if (card.segment === "cook" && num(alt.makeTimeMin) && alt.makeTimeMin > timeLimit) score -= C.overTimePenalty;
-    if (!best || score > best.score || (score === best.score && alt.dishId < best.dish.dishId)) {
-      best = { dish: alt, notes: verdict.notes, score };
+    let score: number;
+    if (modelScore !== undefined) {
+      // Cook at home (AC-12-17, AC-02-06): a dish without a make time, or over the limit, is never the swap.
+      if (card.segment === "cook" && !(num(alt.makeTimeMin) && alt.makeTimeMin <= cookTimeLimit(ctx.hunger))) continue;
+      score = modelScore;
+    } else {
+      score = profile ? (tasteFit(profile, alt.flavour, config) ?? C.neutralFit) : C.neutralFit;
+      if (card.segment === "cook" && num(alt.makeTimeMin) && alt.makeTimeMin > timeLimit) score -= C.overTimePenalty;
     }
+    const better = !best || score > best.score || (score === best.score && alt.dishId < best.dish.dishId);
+    if (better) best = { dish: alt, notes: verdict.notes, score };
   }
   if (!best) return null;
 
