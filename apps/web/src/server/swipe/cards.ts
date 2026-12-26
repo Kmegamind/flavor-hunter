@@ -2,6 +2,7 @@ import "server-only";
 
 import type { FlavourRowModel } from "../../features/dish-card/dish-card";
 import { cardOrigin, type PlaceRef } from "../../features/dish-card/origin-model";
+import { versionLine } from "../../features/dish-card/version";
 import type { SwipeDeckCard, SwipeView, WhatGoesIn, WhatGoesInItem } from "../../features/swipe/stack/types";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourGrammar, GrammarIngredient, MealRole } from "../../engine/types";
@@ -132,7 +133,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
         dishId: c.dishId,
         action: c.action === null ? null : BUTTON_OF_ANSWER[c.action],
         card: {
-          name: dish.variantLabel ? `${dish.canonicalName} (${dish.variantLabel})` : dish.canonicalName,
+          // Same wording as the Today card (AC-03-06): the label lives on the version line, not in the name.
+          name: dish.canonicalName,
           nativeName: null,
           description: named ? `A ${course} from ${named}.` : `A ${course}.`,
           emoji: null,
@@ -144,6 +146,7 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           meta: ingredients ? { icon: "basket", text: ingredients } : null,
           reason: "",
           flavourRows: flavourRows(dish),
+          version: versionLine(dish),
           // Origin (option B): all null until the catalog labels it.
           ...cardOrigin(dish.origin, (code) => placeRef(places, code)),
         },

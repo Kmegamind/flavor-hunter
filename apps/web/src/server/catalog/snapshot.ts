@@ -59,6 +59,8 @@ export interface DishRow {
   readonly batch: string | null;
   readonly canonical_name: string;
   readonly variant_label: string | null;
+  /** One line on what sets this version apart (AC-11-44); null when none was delivered. */
+  readonly version_note: string | null;
   readonly region: string;
   readonly subregion: string | null;
   readonly country_code: string | null;
@@ -250,6 +252,8 @@ export function dishFromRow(row: DishRow): Dish {
     batch: row.batch,
     canonicalName: row.canonical_name,
     variantLabel: row.variant_label,
+    // AC-11-44: a missing column or a blank note is no note, so no card draws an empty line.
+    versionNote: text(row.version_note),
     region: row.region,
     subregion: row.subregion,
     countryCode: row.country_code,
@@ -304,8 +308,12 @@ export function buildCatalogSnapshot(rows: CatalogRows, loadMs: number): Catalog
       `engine_config row ${rows.engineConfig.version} holds a config with version ${engineConfig.version}`,
     );
   }
+  const shown = rows.dishes.filter((r) => r.source !== RELABEL_PENDING_SOURCE).map(dishFromRow);
+  // Issue 300 (AC-02-14, AC-03-06): how many shown versions each concept has; relabel_pending rows never count.
+  const versions = new Map<string, number>();
+  for (const d of shown) versions.set(d.conceptId, (versions.get(d.conceptId) ?? 0) + 1);
   const dishes = Object.freeze(
-    rows.dishes.filter((r) => r.source !== RELABEL_PENDING_SOURCE).map((r) => deepFreezeDish(dishFromRow(r))),
+    shown.map((d) => deepFreezeDish({ ...d, conceptVersionCount: versions.get(d.conceptId) ?? 1 })),
   );
   const dishById = new Map(dishes.map((d) => [d.dishId, d]));
   if (dishById.size !== dishes.length) throw new CatalogSnapshotError("catalog has a duplicate dish_id");
@@ -401,6 +409,8 @@ const DISH_COLUMNS = [
   "batch",
   "canonical_name",
   "variant_label",
+  // issue 300 (AC-11-44): the version line on Today and Swipe cards
+  "version_note",
   "region",
   "subregion",
   "country_code",

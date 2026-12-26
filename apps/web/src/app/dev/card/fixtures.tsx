@@ -77,6 +77,24 @@ export const COOK_CARDS: readonly CardFixture[] = [
       hiddenIngredientRisks: "Crusty bread may have sesame seeds",
     }),
   },
+  {
+    // A concept with more than one version: the version line after the native name (AC-02-14, issue 300).
+    id: "cook-version",
+    card: {
+      name: "Fried rice",
+      nativeName: { text: "\u86cb\u7092\u996d", lang: "zh" },
+      description: "Day-old rice tossed hot in a wok with spring onion and a splash of soy.",
+      emoji: "\u{1F35A}",
+      eatFormat: "rice_plate",
+      tileHue: 20,
+      place: { name: "Testland", flag: null },
+      tag: null,
+      meta: metaLine("cook", practicality({ makeTimeMin: 15, homeMakeDifficulty: 1 })),
+      reason: "Quick, savoury and close to the rice dishes you keep choosing.",
+      flavourRows: [{ label: "Umami", level: 3, note: null }],
+      version: { label: "With egg", note: "Wok-tossed with a whole egg until the grains are coated." },
+    },
+  },
 ];
 
 export const EAT_OUT_CARDS: readonly CardFixture[] = [

@@ -16,6 +16,7 @@ import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
 import type { DietaryRule, Dish, DishOrigin, MealRole } from "../../engine/types";
+import { versionLine, type DishVersionLine } from "../../features/dish-card/version";
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import type { SwapChipView } from "../swaps/swaps";
@@ -122,6 +123,11 @@ export interface TodayDishView {
    * null for a dish without the taste fields. Optional so views built elsewhere keep working; dishView always sets it.
    */
   readonly eatFormat?: string | null;
+  /**
+   * The version line (AC-02-14): the version's label and note, only when the concept has more than one shown version;
+   * null otherwise. Optional so views built elsewhere keep working; dishView always sets it.
+   */
+  readonly version?: DishVersionLine | null;
 }
 
 export interface TodayPickView {
@@ -202,6 +208,7 @@ export function dishView(d: Dish): TodayDishView {
     hiddenIngredientRisks: d.hiddenIngredientRisks,
     origin: d.origin ?? null,
     eatFormat: d.taste?.eatFormat ?? null,
+    version: versionLine(d),
   };
 }
 

@@ -43,6 +43,8 @@ export function todayCardModel(pick: TodayPickView, places: readonly TodayPlace[
     }),
     reason: "",
     flavourRows: [],
+    // The version line (AC-02-14): only for a concept with more than one version.
+    version: dish.version ?? null,
     // Origin (option B): all null until the catalog labels it; inspiring places named from the same places list.
     ...cardOrigin(dish.origin, (code) => {
       const p = places.find((row) => row.iso2 === code);
