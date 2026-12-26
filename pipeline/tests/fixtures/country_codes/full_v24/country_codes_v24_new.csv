@@ -1,0 +1,6 @@
+dish_id,country_code,country_source,note
+T-7/egg,JP,version,invented: the concept's catalog code (TW) must win
+T-N1/ref,HK,curated,invented: replaces the loader's region rule (CN)
+T-N2/ref,,shared,invented: a shared dish with no single country
+T-6/ref,,shared,invented: fills the blank catalog code of a catalog dish
+T-1/ref,CN,curated,invented: must never overwrite the catalog code (JP)
