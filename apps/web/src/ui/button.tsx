@@ -12,7 +12,9 @@ import { Icon } from "./icons";
  *
  * Done (the Eat this done state, DESIGN 5.2, audit C15): `--color-matcha` fill, `--color-on-matcha` checkmark and
  * label, `aria-disabled` and `data-state="done"`. Large variants keep their size; the small ones (bordered small,
- * plain) take the bordered-small capsule so the fill has a shape. The change is instant: no motion to reduce.
+ * plain) take the bordered-small capsule so the fill has a shape. The fill changes at once; with `drawCheck` the
+ * checkmark draws on (DESIGN 7 motion 9 `confirm`, `data-motion="confirm"`, globals.css), which a caller asks for only
+ * when the done state comes from a tap just now, never for a state read back later (complete at once).
  */
 export type ButtonVariant = "prominent" | "bordered" | "bordered-small" | "plain" | "destructive" | "circle";
 
@@ -59,6 +61,8 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disable
   block?: boolean;
   /** The done state (Eat this, DESIGN 5.2): Matcha fill and a checkmark before the label; implies disabled. */
   done?: boolean;
+  /** With `done`: the checkmark draws on once (motion 9 `confirm`); without it the check is shown complete. */
+  drawCheck?: boolean;
 };
 
 export function Button({
@@ -66,6 +70,7 @@ export function Button({
   disabled = false,
   block = false,
   done = false,
+  drawCheck = false,
   className = "",
   type = "button",
   onClick,
@@ -93,7 +98,14 @@ export function Button({
           : buttonClasses(variant, `${width} ${className}`)
       }
     >
-      {done && <Icon name="checkmark" strokeWidth={2.2} />}
+      {done &&
+        (drawCheck ? (
+          <span aria-hidden="true" data-motion="confirm" className="motion-confirm inline-flex">
+            <Icon name="checkmark" strokeWidth={2.2} />
+          </span>
+        ) : (
+          <Icon name="checkmark" strokeWidth={2.2} />
+        ))}
       {children}
     </button>
   );
