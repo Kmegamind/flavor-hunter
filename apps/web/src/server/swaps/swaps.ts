@@ -3,10 +3,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { homeMatcher, type Segment, type TodayPick, type TodayResult } from "../../engine/today/rank-today";
+import { swapScores } from "../../engine/today/slots";
 import { SWAP_KINDS, swapOptions, type CardRef, type SwapKind } from "../../engine/today/swaps";
 import { contextTag } from "../../engine/today/tags";
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
+import { EMPTY_TASTE_ROWS, engineCatalog, tasteEvents, type TasteRows } from "../taste/taste-input";
 import { dishView, type TodayPickView, type TodayUserContext } from "../today/picks";
 import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today/sessions";
 
@@ -22,6 +24,11 @@ import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today
  * session's picks read through the re-checking session store (issue #75) with the other cards' active swaps applied.
  * Swaps are one level deep from the original (AC-02-21): tapping another chip reverts the slot's active swap and
  * swaps the original again; Back reverts it and answers with the slot's pick as re-checked now.
+ *
+ * Ranking (issue 286): the alternatives and their order come from the taste model, as on Today: `swapScores`
+ * (src/engine/today/slots.ts) replays the user's rows (`tasteRows`) and applies the same versions, roles and filters
+ * as buildToday (AC-12-12, AC-12-15, AC-12-24, AC-02-05) with the eligibility verdict above as the dietary floor,
+ * and ranks by the AC-12-13 score.
  *
  * Safety (AC-07-18, AC-05-15): every read of `public.swaps` goes through `recheckSwaps`, so a swapped-in dish that
  * the user's current rules no longer allow is dropped on every read, and the slot falls back to its re-checked pick.
@@ -62,6 +69,11 @@ export interface SwapDeps {
   readonly events: EventStore;
   readonly swaps: SwapStore;
   warn?: (message: string) => void;
+  /**
+   * The user's rows the taste model replays (src/server/taste/taste-input.ts), as on TodayPicksDeps (issue 286). The
+   * app always passes it; without it the user reads as having no rows.
+   */
+  tasteRows?: (userId: string) => Promise<TasteRows>;
 }
 
 export interface SwapRequest {
@@ -196,12 +208,21 @@ export async function applySwap(userId: string, request: SwapRequest, deps: Swap
   const original = session.picks.find((p) => p.slot === request.slot);
   if (!original || original.dishId !== request.dishId) throw new SwapUnavailableError("the slot holds another dish");
 
-  const [context, active] = await Promise.all([
+  const [context, active, catalog, rows] = await Promise.all([
     deps.userContext(userId),
     deps.swaps.active(userId, session.id, eligible),
+    deps.eligibility.catalog(),
+    (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(userId),
   ]);
   const board = storedBoard(session.picks, active, request.slot, eligible, context);
   if (!board) throw new SwapUnavailableError("the slot's pick is not eligible");
+  const scores = swapScores({
+    hunger: session.hunger,
+    homes: context.homes.map((h) => ({ country: h.countryCode, cuisine_region: h.cuisineRegion })),
+    events: tasteEvents(rows, catalog),
+    catalog: engineCatalog(catalog).rows,
+    isEligible: (row) => eligible.dishById.has(row.version_id),
+  });
   const option = swapOptions(board.card, request.kind, {
     catalog: eligible.dishes.map((d) => d.dish),
     rules: eligible.rules,
@@ -210,6 +231,7 @@ export async function applySwap(userId: string, request: SwapRequest, deps: Swap
     config: eligible.engineConfig,
     today: board.today,
     history: context.history,
+    scores,
   });
   if (!option) throw new SwapUnavailableError(`no ${request.kind} swap`);
   const pick = pickView(original.slot, original.segment, option.dish.dishId, eligible, context);

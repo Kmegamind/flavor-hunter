@@ -176,7 +176,13 @@ function roleAllowed(row: TodayRow, hunger: Hunger): boolean {
   return hunger === "peckish" ? PECKISH_ROLES.has(row.meal_role) : row.meal_eligible;
 }
 
-function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
+type FilterInput = Pick<BuildTodayInput, "hunger" | "catalog" | "isEligible">;
+
+/**
+ * The rows Today may show, in version id order: the version shown (AC-12-24), the hunger level's roles (AC-02-05),
+ * then the shared filters (AC-12-12, AC-12-15). Shared by the six picks and the swaps (issue 286).
+ */
+function shownAndKept(input: FilterInput, p: TasteProfile): TodayRow[] {
   const { catalog } = input;
   const ctx = {
     catalog,
@@ -184,22 +190,43 @@ function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
     isEligible: (d: TasteDish) => input.isEligible(d as TodayRow),
     surface: "today" as const,
   };
+  // Dietary floor (07, via isEligible), avoid ingredients, ceilings, excluded and their twins, bitter gate
+  // (AC-12-12, AC-12-15).
+  return shownVersions(catalog, p).filter((row) => roleAllowed(row, input.hunger) && filterCandidate(row, p, ctx).keep);
+}
+
+function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
   const rand = rng(input.seed);
-  const out: Candidate[] = [];
-  for (const row of shownVersions(catalog, p)) {
-    if (!roleAllowed(row, input.hunger)) continue;
-    // Dietary floor (07, via isEligible), avoid ingredients, ceilings, excluded and their twins, bitter gate
-    // (AC-12-12, AC-12-15).
-    if (!filterCandidate(row, p, ctx).keep) continue;
-    out.push({
-      row,
-      score: scoreDish(row, p, catalog).score,
-      p: pEaten(row, p),
-      preferred: input.hunger === "peckish" && PECKISH_PREFERRED.has(row.meal_role),
-      order: rand(),
-    });
-  }
-  return out;
+  return shownAndKept(input, p).map((row) => ({
+    row,
+    score: scoreDish(row, p, input.catalog).score,
+    p: pEaten(row, p),
+    preferred: input.hunger === "peckish" && PECKISH_PREFERRED.has(row.meal_role),
+    order: rand(),
+  }));
+}
+
+/** What the swaps read: the same inputs as buildToday, without the seed (a swap has no random tie-break). */
+export type SwapScoresInput = Omit<BuildTodayInput, "seed" | "now">;
+
+/**
+ * The dishes a Today swap may offer, with their score (issue 286; AC-02-20, AC-12-12, AC-12-13, AC-12-15,
+ * AC-12-24): the profile replayed from the same events as buildToday, the same version, role and shared filters
+ * (including the shared eligibility function passed as `isEligible`), and the same score. A dish absent from the map
+ * is never a swap.
+ */
+export function swapScores(input: SwapScoresInput): Map<string, number> {
+  const p = replay(
+    createProfile({ home_countries: input.homes.map((h) => h.country) }),
+    input.events.map((e) => e.event),
+    input.catalog,
+  );
+  return new Map(shownAndKept(input, p).map((row) => [row.version_id, scoreDish(row, p, input.catalog).score]));
+}
+
+/** The Cook at home time limit of a hunger level (AC-12-17, AC-02-40), for swaps on a Cook at home card. */
+export function cookTimeLimit(hunger: Hunger): number {
+  return TIME_LIMIT[hunger];
 }
 
 type Key = (c: Candidate) => number;

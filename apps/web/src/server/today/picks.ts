@@ -11,7 +11,7 @@ import {
   type TodayPick,
   type TodayResult,
 } from "../../engine/today/rank-today";
-import { buildToday, type TodaySlotPick, type TodaySlots } from "../../engine/today/slots";
+import { buildToday, swapScores, type TodaySlotPick, type TodaySlots } from "../../engine/today/slots";
 import { reasonFacts, type ReasonFacts } from "../../engine/templates/why-this";
 import { swapChips } from "../../engine/today/swaps";
 import { contextTag, type ContextTag, type TasteHistory } from "../../engine/today/tags";
@@ -68,7 +68,10 @@ export interface TodayUserContext {
   readonly homes: readonly TodayHome[];
   /** Catalog dish ids of the onboarding favourites. */
   readonly favourites: readonly string[];
-  /** The newest stored (old-model) taste profile, or null; read by the swap chips, not by the ranking (issue 266). */
+  /**
+   * The newest stored (old-model) taste profile, or null. Read by neither the ranking (issue 266) nor the swaps, which
+   * rank on the taste model (issue 286); left for a later clean-up.
+   */
   readonly profile: ProfileSnapshot | null;
   /** The `taste_profile_snapshots` row `profile` came from (logged with the batch, issue 215); null or absent when none. */
   readonly profileSnapshotId?: string | null;
@@ -279,7 +282,7 @@ async function rankWithTasteModel(
   eligible: EligibleDishes,
   context: TodayUserContext,
   deps: TodayPicksDeps,
-): Promise<TodayResult> {
+): Promise<{ ranked: TodayResult; scores: ReadonlyMap<string, number> }> {
   const [catalog, rows] = await Promise.all([
     deps.eligibility.catalog(),
     (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(req.userId),
@@ -314,7 +317,15 @@ async function rankWithTasteModel(
     if (NEVER_ROLES.has(row.meal_role)) return false;
     return req.hunger === "peckish" ? PECKISH_ROLES.has(row.meal_role) : row.meal_eligible;
   }).length;
-  return {
+  // Swap chips (issue 286): the same profile, filters and score as the picks; previous picks may be swapped in.
+  const scores = swapScores({
+    hunger: req.hunger,
+    homes: context.homes.map((h) => ({ country: h.countryCode, cuisine_region: h.cuisineRegion })),
+    events,
+    catalog: engine.rows,
+    isEligible: (row) => eligible.dishById.has(row.version_id),
+  });
+  const ranked: TodayResult = {
     cook: slots.cook.map(pick),
     eat: slots.eat.map(pick),
     homeSlot: homeSegment === null ? null : { segment: homeSegment, index: at(homeSegment) },
@@ -323,6 +334,7 @@ async function rankWithTasteModel(
     nEligible,
     engineVersion: eligible.engineVersion,
   };
+  return { ranked, scores };
 }
 
 /** Build, store and log the user's Today picks. Throws when the picks cannot be built or stored. */
@@ -344,14 +356,14 @@ export async function buildTodayPicks(
   ]);
 
   const seed = (deps.seed ?? randomSeed)();
-  const ranked = await rankWithTasteModel(
+  const { ranked, scores } = await rankWithTasteModel(
     { userId, hunger: request.hunger, seed, now, previousPicks: previous ? previous.picks.map((p) => p.dishId) : [] },
     eligible,
     context,
     deps,
   );
 
-  // Swap chips (issue #84): on the same eligible dishes and the board as shown.
+  // Swap chips (issue #84): on the same eligible dishes and the board as shown, ranked on the taste model (issue 286).
   const chipContext = {
     catalog: eligible.dishes.map((d) => d.dish),
     rules: eligible.rules,
@@ -360,6 +372,7 @@ export async function buildTodayPicks(
     config: eligible.engineConfig,
     today: ranked,
     history: context.history,
+    scores,
   };
   const chips = (segment: Segment, index: number): SwapChipView[] =>
     swapChips({ segment, index }, chipContext).map((o) => ({ kind: o.kind, label: o.label }));
