@@ -8,8 +8,11 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../../ui";
+
 import { FoodPassportSection } from "./food-passport-section";
 import type { StampView } from "./model";
+import { PassportScreen } from "./passport-screen";
 
 afterEach(cleanup);
 
@@ -46,6 +49,37 @@ describe("stamp-in: the new stamp's ring draws on (AC-06-05, DESIGN 5.14, 7 moti
 
   it("no new stamp: no ring draws", () => {
     renderGrid([stamp(0), stamp(1)]);
+    expect(document.querySelector('[data-motion="stamp-in"]')).toBeNull();
+  });
+});
+
+/**
+ * Owner answer #226 Q2 (AC-06-05): the first visit to either My Taste or Passport marks a new stamp seen, so the ring
+ * can play on the full Passport too. Which stamp is new is the server's call (e2e/stamped-line.spec.ts checks the
+ * visit order); here the screen must draw the ring once for a stamp the server marks new, and none otherwise.
+ */
+describe("stamp-in on the full Passport screen (AC-06-05)", () => {
+  function renderPassport(stamps: StampView[]) {
+    Object.defineProperty(navigator, "vibrate", { value: vi.fn(() => true), configurable: true });
+    const group = { key: "place:JP", title: JP.name, flag: JP.flag, stamps };
+    render(
+      <ToastProvider>
+        <PassportScreen view={{ nDishes: stamps.length, nPlaces: 1, recent: stamps, groups: [group], wantToTry: [] }} />
+      </ToastProvider>,
+    );
+  }
+
+  it("a new stamp draws one Mango ring, on that stamp only", () => {
+    renderPassport([stamp(0, true), stamp(1, false)]);
+    const rings = document.querySelectorAll('[data-motion="stamp-in"]');
+    expect(rings, "the Passport screen draws no ring (or more than one) for one new stamp").toHaveLength(1);
+    const cell = rings[0].closest("li");
+    expect(cell?.getAttribute("data-new")).toBe("true");
+    expect(within(cell!).getByRole("img", { name: "Dish 0, Testland Override, eaten once" })).toBeTruthy();
+  });
+
+  it("no new stamp: no ring draws", () => {
+    renderPassport([stamp(0, false), stamp(1, false)]);
     expect(document.querySelector('[data-motion="stamp-in"]')).toBeNull();
   });
 });

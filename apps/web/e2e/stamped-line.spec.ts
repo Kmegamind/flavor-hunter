@@ -360,3 +360,92 @@ test.describe("stamp-in on My Taste (AC-06-05, DESIGN 5.14)", () => {
     await page.screenshot({ path: testInfo.outputPath("my-taste-stamp-in-reduce-motion-dark.png") });
   });
 });
+
+/**
+ * Owner answer #226 Q2 (coordinator default 2026-12-26; AC-06-05): the first visit to either My Taste or the full
+ * Passport marks a new stamp seen. The ring plays once, on whichever of the two is visited first; the other does not
+ * play it again. Under Reduce Motion the Passport shows the final ring with no animation. Same `data-motion="stamp-in"`
+ * contract as above.
+ */
+test.describe("stamp-in on the first visit to My Taste or Passport (AC-06-05)", () => {
+  test.skip(!hasStack && !required, "local Supabase stack not configured");
+
+  test.afterAll(async () => {
+    if (createdEmails.length === 0) return;
+    await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
+  });
+
+  const myTasteRing = (page: Page) =>
+    page.getByRole("list", { name: "Recent stamps" }).locator('li[data-new=true] [data-motion="stamp-in"]');
+  const passportRing = (page: Page) => page.locator('li[data-new=true] [data-motion="stamp-in"]');
+  const anyRing = (page: Page) => page.locator('[data-motion="stamp-in"]');
+
+  const eat = (userId: string, dishId: string) =>
+    withDb((db) =>
+      db.query(`insert into public.meal_logs (user_id, dish_id, source) values ($1, $2, 'today')`, [userId, dishId]),
+    );
+
+  /** Opens the full Passport and waits until its stamps are drawn. */
+  async function openPassport(page: Page, stamps: number) {
+    await page.goto("/my-taste/passport");
+    await expect(page.getByRole("heading", { level: 1, name: "Passport" })).toBeVisible();
+    await expect(page.locator("main li").filter({ has: page.getByRole("img") })).toHaveCount(stamps);
+  }
+
+  /** Opens My Taste and waits until its recent stamps are drawn. */
+  async function openMyTaste(page: Page, stamps: number) {
+    await page.goto("/my-taste");
+    await expect(page.getByRole("list", { name: "Recent stamps" }).getByRole("listitem")).toHaveCount(stamps);
+  }
+
+  test("Passport first: the ring plays there once over --duration-stamp; a later My Taste or Passport visit plays none", async ({
+    page,
+  }, testInfo) => {
+    const userId = await newUser(page);
+    await eat(userId, ANNOTATION_SET[0].dishId);
+
+    await openPassport(page, 1);
+    await expect(passportRing(page), "the first Passport visit after a new stamp draws no ring").toHaveCount(1);
+    const t = await motionTiming(passportRing(page), "--duration-stamp");
+    expect(t.durations, "the Passport ring has no draw-on motion").toEqual([t.tokenDuration]);
+    expect(t.easings).toEqual([t.tokenEasing]);
+    await expect(passportRing(page)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("passport-stamp-in-light.png") });
+
+    await openMyTaste(page, 1);
+    await expect(anyRing(page), "My Taste plays the ring again after the Passport visit marked the stamp seen").toHaveCount(0);
+
+    await openPassport(page, 1);
+    await expect(anyRing(page), "the Passport plays the ring a second time").toHaveCount(0);
+  });
+
+  test("My Taste first: the ring plays there once; a later Passport visit plays none", async ({ page }) => {
+    const userId = await newUser(page);
+    await eat(userId, ANNOTATION_SET[0].dishId);
+
+    await openMyTaste(page, 1);
+    await expect(myTasteRing(page)).toHaveCount(1);
+
+    await openPassport(page, 1);
+    await expect(anyRing(page), "the Passport plays the ring after My Taste marked the stamp seen").toHaveCount(0);
+
+    await openMyTaste(page, 1);
+    await expect(anyRing(page)).toHaveCount(0);
+  });
+
+  test("Reduce Motion on the Passport: the new stamp's ring is shown complete, with no animation", async ({
+    page,
+  }, testInfo) => {
+    const userId = await newUser(page);
+    await eat(userId, ANNOTATION_SET[0].dishId);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+
+    await openPassport(page, 1);
+    await expect(passportRing(page), "the first Passport visit after a new stamp draws no ring").toHaveCount(1);
+    await expect(passportRing(page)).toBeVisible();
+    for (const d of (await motionTiming(passportRing(page), "--duration-stamp")).durations) {
+      expect(d, "the Passport ring animates under Reduce Motion").toBeLessThanOrEqual(1);
+    }
+    await page.screenshot({ path: testInfo.outputPath("passport-stamp-in-reduce-motion-dark.png") });
+  });
+});

@@ -206,6 +206,56 @@ describe("Stamped line on the Today card (AC-02-35, DESIGN 5.7 item 8)", () => {
   });
 });
 
+/** True when the element makes its content a live region (announced on change). */
+function isLive(el: Element): boolean {
+  const live = el.getAttribute("aria-live");
+  const role = el.getAttribute("role") ?? "";
+  return (live !== null && live !== "off") || /\b(status|alert|log|marquee|timer)\b/.test(role);
+}
+
+describe("Stamped line causes no duplicate announcement (AC-02-35, AC-02-23; owner answer #226 Q1)", () => {
+  it.each([
+    ["JP", "a flag"],
+    ["XT", "the map-pin mark"],
+  ])("place %s (%s): the line is plain text, not a live region; its marks are aria-hidden; the toast announces the stamp once", async (iso2) => {
+    const { api, release } = deferredApi();
+    const card = await renderCard(pick(iso2), api);
+    await act(async () => void fireEvent.click(eatButton(card)));
+    await act(async () => release());
+    const lines = stampedLines(card);
+    expect(lines, "no 'Stamped' line after a saved Eat this").toHaveLength(1);
+    const line = lines[0];
+
+    // Not a live region: neither the line, anything inside it, nor any ancestor up to the document.
+    for (let el: Element | null = line; el; el = el.parentElement) {
+      expect(isLive(el), `the Stamped line sits in a live region (<${el.tagName.toLowerCase()}>)`).toBe(false);
+    }
+    expect([...line.querySelectorAll("*")].filter(isLive), "a live region inside the Stamped line").toHaveLength(0);
+
+    // Every mark is decorative: what is read is only "Stamped · {place}".
+    for (const svg of line.querySelectorAll("svg")) {
+      expect(svg.closest('[aria-hidden="true"]'), "a mark svg in the Stamped line is not aria-hidden").toBeTruthy();
+    }
+    if (iso2 === "JP") {
+      const flagHolder = [...line.querySelectorAll("*")].find((el) =>
+        [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.includes(FLAG_JP)),
+      );
+      expect(flagHolder?.closest('[aria-hidden="true"]'), "the flag in the Stamped line is not aria-hidden").toBeTruthy();
+    }
+    const stampMark = [...line.querySelectorAll('[aria-hidden="true"]')].find((m) =>
+      /\bmango\b|-mango\b/.test(m.getAttribute("class") ?? ""),
+    );
+    expect(stampMark, "no aria-hidden Mango stamp mark in the line").toBeTruthy();
+
+    // The stamp is announced once, by the toast (role="status", AC-02-23), outside the card.
+    const announcing = [...document.querySelectorAll("*")].filter((el) => isLive(el) && /Stamped/.test(spoken(el)));
+    const outermost = announcing.filter((el) => !announcing.some((o) => o !== el && o.contains(el)));
+    expect(outermost, "the stamp is not announced exactly once").toHaveLength(1);
+    expect(spoken(outermost[0])).toContain("Stamped! Stamp Noodles added to your Passport.");
+    expect(card.contains(outermost[0])).toBe(false);
+  });
+});
+
 describe("Eat this checkmark draw-on (DESIGN 5.2, 7 motion 9 `confirm`; AC-02-35)", () => {
   it("draws on only when the done state appears after a tap", async () => {
     const { api, release } = deferredApi();
