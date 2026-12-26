@@ -15,7 +15,10 @@ import { tasteEvents, type EventSource, type TasteRows } from "../taste/taste-in
  * - Liked (`loved`): a Crave or Would order answer, or a move onto Liked; Crave carries the star (AC-05-17).
  * - Want to eat (`want_to_try`): a save (a Swipe Want to try, a Want to eat row, an old save).
  * - Not for me: a Wouldn't order with Don't show again (AC-05-30); a plain Wouldn't order and No impression put the
- *   dish on no list. Favourites, Eat this and cooking change no list.
+ *   dish on no list. Eat this and cooking change no list.
+ * - An onboarding favourite (AC-01) with no answer on that dish is listed on Liked, display only (AC-05-17 revised
+ *   2026-12-26): `favourite: true`, no star, dated by its onboarding date. It stays a non-answer for the replay and
+ *   scoring (AC-12-04): this list reads `tasteEvents` and adds nothing to it.
  *
  * Each list is newest first; Liked lists its Crave part first, each part newest first.
  */
@@ -29,6 +32,8 @@ export interface MyDishEntry {
   readonly source: LedgerSource;
   /** The star: true only on Liked, for a Crave. */
   readonly crave: boolean;
+  /** True only for an onboarding favourite with no answer on that dish (AC-05-17): Liked, no star, display only. */
+  readonly favourite: boolean;
 }
 
 const LEDGER_SOURCE: Readonly<Record<EventSource, LedgerSource>> = {
@@ -63,8 +68,8 @@ export function myDishes(rows: TasteRows, snapshot: CatalogSnapshot = NO_CATALOG
   const where = new Map<string, { list: LedgerList; entry: MyDishEntry } | null>();
   for (const { at, event, source } of tasteEvents(rows, snapshot)) {
     const v = event.version_id;
-    const put = (list: LedgerList, crave = false) =>
-      where.set(v, { list, entry: { dishId: v, at, source: LEDGER_SOURCE[source ?? "my_taste"], crave } });
+    const put = (list: LedgerList, crave = false, favourite = false) =>
+      where.set(v, { list, entry: { dishId: v, at, source: LEDGER_SOURCE[source ?? "my_taste"], crave, favourite } });
     switch (event.kind) {
       case "answer":
         if (event.answer === "crave" || event.answer === "would_order") put("loved", event.answer === "crave");
@@ -78,8 +83,12 @@ export function myDishes(rows: TasteRows, snapshot: CatalogSnapshot = NO_CATALOG
       case "saved":
         put("want_to_try");
         break;
+      case "favourite":
+        // Listed only while the dish has no answer or move; an answer always replaces it (AC-12-08).
+        if (!where.has(v)) put("loved", false, true);
+        break;
       default:
-        break; // favourite, eat_this, cooked: no list
+        break; // eat_this, cooked: no list
     }
   }
   const lists = Object.fromEntries(LEDGER_LISTS.map((l) => [l, [] as MyDishEntry[]])) as Record<LedgerList, MyDishEntry[]>;

@@ -83,6 +83,11 @@ export interface LedgerRowView {
   /** The star on Liked: true for a Crave, false for Would order; always false on the other lists (AC-05-17). */
   readonly crave: boolean;
   /**
+   * An onboarding favourite on Liked (AC-05-17 revised 2026-12-26): display only, so no star and no Remove action; the
+   * row shows "Favourite" in place of the date. Unset or false on every other row.
+   */
+  readonly favourite?: boolean;
+  /**
    * The dish card for the row's actions (issue 103: Liked opens the detail sheet and offers Cook, Want to try offers
    * Eat this). Set only when getEligibleDishes hands the dish out for this user now; null on Not for me rows and for a
    * dish that no longer fits the user's rules, which stays on the list as history with Remove only.

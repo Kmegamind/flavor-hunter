@@ -12,7 +12,6 @@ import {
 import type { SwipeDeckCard } from "../../features/swipe/stack/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { listsOf } from "../feedback/answer";
-import type { MyDishEntry } from "./my-dishes";
 import type { PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
 import { swipeDeck } from "../swipe/cards";
@@ -47,7 +46,7 @@ export interface LedgerDeps {
    * The My dishes lists (issue 253: myDishes over the user's taste rows, ./my-dishes.ts, the one AC-11-48 reader).
    * When given, the lists come only from here.
    */
-  lists?(userId: string): Promise<Readonly<Record<LedgerList, readonly MyDishEntry[]>>>;
+  lists?(userId: string): Promise<Readonly<Record<LedgerList, readonly LedgerEntry[]>>>;
   /**
    * Before issue 253: the user's standing signals, read through `ledgerEntries` when `lists` is not given (kept for
    * the issue 90 and 103 unit tests; the app passes `lists`).
@@ -67,6 +66,8 @@ export interface LedgerEntry {
   readonly source: LedgerSource;
   /** The star on Liked (Crave); only set on `lists` entries. */
   readonly crave?: boolean;
+  /** An onboarding favourite on Liked, display only (AC-05-17); only set on `lists` entries. */
+  readonly favourite?: boolean;
 }
 
 /** The three lists for a user: from `lists` when given, else from the standing signals (pre-253 reading). */
@@ -171,7 +172,8 @@ export async function loadLedgerList(deps: LedgerDeps, userId: string, list: Led
       tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
       at: e.at,
       source: e.source,
-      crave: list === "loved" && (e.crave ?? true),
+      crave: list === "loved" && !e.favourite && (e.crave ?? true),
+      favourite: list === "loved" && e.favourite === true,
       card: cards.get(e.dishId) ?? null,
     };
   });

@@ -21,6 +21,9 @@ import { LocalDate } from "../lists/local-date";
  *   or Edit.
  * - Not for me: trailing plain "Undo", always visible (not behind a swipe).
  *
+ * An onboarding favourite on Liked (`row.favourite`, AC-05-17) is display only: no star, "Favourite" in place of the
+ * date, and no Remove (no path removes a starting dish outside onboarding), so no swipe and no Edit control either.
+ *
  * Cook, the detail and Eat this need the row's `card`, which the server sets only for a dish getEligibleDishes hands
  * out now (src/server/ledger/ledger.ts); a row without one keeps Remove only. In Edit mode the trailing control is a
  * destructive "Remove" button, the visible twin of the swipe action (DESIGN 8: every gesture has a button).
@@ -64,14 +67,14 @@ export function LedgerRow({
           </span>
         )}
         <span className="relative flex shrink-0 items-center gap-1">
-          {list === "loved" && <CraveStar crave={row.crave} onToggle={onToggleCrave} />}
+          {list === "loved" && !row.favourite && <CraveStar crave={row.crave} onToggle={onToggleCrave} />}
           <Trailing list={list} row={row} editing={editing} onRemove={onRemove} />
         </span>
       </span>
     </div>
   );
 
-  if (list === "not_for_me") return <li className="group/row">{body}</li>;
+  if (list === "not_for_me" || row.favourite) return <li className="group/row">{body}</li>;
   return (
     <SwipeToRemove label={`Remove ${row.name}`} onRemove={onRemove}>
       {body}
@@ -87,7 +90,8 @@ function Text({ list, row }: { list: LedgerList; row: LedgerRowView }) {
         {row.name}
       </span>
       <span className="text-footnote text-label-secondary">
-        <PlaceMark flag={row.place.flag} /> {row.place.name} · {source ?? <LocalDate iso={row.at} />}
+        <PlaceMark flag={row.place.flag} /> {row.place.name} ·{" "}
+        {row.favourite ? <span className="text-caption-1">Favourite</span> : (source ?? <LocalDate iso={row.at} />)}
       </span>
     </>
   );
@@ -131,6 +135,7 @@ function Trailing({
     );
   }
   if (editing) {
+    if (row.favourite) return null;
     return (
       <Button variant="destructive" aria-label={`Remove ${row.name}`} onClick={onRemove}>
         Remove

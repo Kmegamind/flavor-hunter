@@ -82,7 +82,8 @@ export async function removeFromLedger(
 ): Promise<{ signalIds: string[] } | null> {
   const [signals, lists] = await Promise.all([deps.signals(userId), deps.lists?.(userId)]);
   const entry = (lists ?? ledgerEntries(signals))[list].find((e) => e.dishId === dishId);
-  if (!entry) return null;
+  // An onboarding favourite on Liked is display only (AC-05-17): no Remove path exists for it.
+  if (!entry || entry.favourite) return null;
   const chosen = targets(signals, list, dishId);
   const signalIds = chosen.length > 0 ? await deps.undoSignals(userId, chosen.map((s) => s.id)) : [];
   if (lists && list !== "not_for_me" && deps.markRemoved) {
@@ -201,7 +202,8 @@ export async function ledgerCraveResponse(request: Request, deps: LedgerActionDe
   if (!deps.lists || !deps.setCrave) return json({ error: "ledger_unavailable" }, 503);
   try {
     const lists = await deps.lists(userId);
-    if (!lists.loved.some((e) => e.dishId === dishId)) return json({ error: "not_found" }, 404);
+    // An onboarding favourite on Liked has no star (AC-05-17): not a Crave target.
+    if (!lists.loved.some((e) => e.dishId === dishId && !e.favourite)) return json({ error: "not_found" }, 404);
     await deps.setCrave(userId, dishId, crave);
     await safeLog(deps, userId, "list_moved", {
       dish_id: dishId,
