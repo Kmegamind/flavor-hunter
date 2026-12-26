@@ -114,8 +114,8 @@ Found in the owner's live taste-model test and the label audit. Fix routes: **re
 | ID | Issue | Fix route |
 |---|---|---|
 | A1 | One `/ref` row per concept; the reference version is not always the common one (paella). | version split |
-| A2 | `eat_out_us` is empty, so eat-out availability is unknown. | availability later |
-| A3 | `make_time_min` and `home_make_difficulty` are empty, so the cook / eat-out split uses a proxy. | relabel run |
+| A2 | ~~`eat_out_us` is empty, so eat-out availability is unknown.~~ Fixed by #281 (AC-11-52) once the owner's live reload runs. | availability later |
+| A3 | ~~`make_time_min` and `home_make_difficulty` are empty, so the cook / eat-out split uses a proxy.~~ Fixed by #281 (AC-11-52) once the owner's live reload runs. | relabel run |
 | A4 | No popularity field per dish or place. | popularity pull |
 | A5 | Everyday dishes missing (e.g. guo bao rou, plain egg fried rice). | missing-dish add |
 | A6 | The Wikidata sitelink proxy covers about half of mains and ranks fame, not everyday eating. | popularity pull |
