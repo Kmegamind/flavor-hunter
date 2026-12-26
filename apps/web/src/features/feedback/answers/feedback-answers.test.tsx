@@ -2,29 +2,35 @@
 /**
  * The "How was it?" answers on the shared scale (issue #252; docs/features/04-feedback.md AC-04-01, AC-04-07,
  * AC-04-08, AC-04-09, AC-04-14, AC-04-16; DESIGN 6.7). Loved it / It was fine / Not for me is retired (2026-12-23).
+ * Issue #282 adds the two picker chips back (AC-04-07, AC-12-05, AC-02-36): the sheet passes the eaten version and the
+ * shared picker's API (src/features/picker/api.ts) to `FeedbackAnswers` as `versionId` and `pickerApi`.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../../ui";
+import type { PickerApi } from "../../picker/api";
 import type { FeedbackApi } from "../api";
 import { FeedbackAnswers } from "./feedback-answers";
 
 afterEach(cleanup);
 
 const MEAL = "00000000-0000-4000-b000-000000000001";
+/** The version the meal log holds (the dish eaten, AC-12-02). */
+const DISH = "pho/common";
 
-/**
- * The shared reason chips this sheet shows, in screen order (AC-04-07). Owner decision 2026-12-25 (TCR-1): "Has
- * something I don't eat" and "Not the version I know" need the pickers of AC-12-05 (issue #282) and stay off the sheet
- * until then; the server still accepts all five.
- */
-const CHIPS: readonly [label: string, value: string][] = [
+/** The shared reason chips this sheet shows, in screen order (AC-04-07, DESIGN 6.7; #282 adds the picker chips back). */
+const ALL_CHIPS: readonly [label: string, value: string][] = [
   ["Too spicy", "too_spicy"],
   ["Too sweet", "too_sweet"],
+  ["Has something I don't eat", "has_avoided"],
+  ["Not the version I know", "other_version"],
   ["Don't show again", "dont_show"],
 ];
-const PICKER_CHIPS = ["Has something I don't eat", "Not the version I know"];
+/** The toggle chips (AC-04-07); the other two open their pickers (AC-12-05). */
+const CHIPS = ALL_CHIPS.filter(([, value]) => value !== "has_avoided" && value !== "other_version");
+const INGREDIENT_CHIP = "Has something I don't eat";
+const VERSION_CHIP = "Not the version I know";
 
 function setup(options: { fail?: boolean } = {}) {
   const api = {
@@ -35,15 +41,36 @@ function setup(options: { fail?: boolean } = {}) {
     }),
     undo: vi.fn(async () => {}),
   } satisfies FeedbackApi;
+  const pickerApi = {
+    ingredients: vi.fn(async () => [
+      { ingredient: "Rice noodles", term: "rice noodles", optional: false },
+      { ingredient: "Cilantro", term: "cilantro", optional: false },
+    ]),
+    versions: vi.fn(async () => [{ versionId: "pho/chicken", name: "Pho", variantLabel: "Chicken" }]),
+    pickIngredient: vi.fn(async (_v: string, term: string) => ({ term })),
+    pickVersion: vi.fn(async () => ({ choiceId: "choice-1" })),
+    undoVersion: vi.fn(async () => {}),
+  } satisfies PickerApi;
   const onAnswered = vi.fn();
   const onUndone = vi.fn();
   const view = render(
     <ToastProvider>
-      <FeedbackAnswers mealLogId={MEAL} api={api} onAnswered={onAnswered} onUndone={onUndone} />
+      <FeedbackAnswers
+        mealLogId={MEAL}
+        versionId={DISH}
+        api={api}
+        pickerApi={pickerApi}
+        onAnswered={onAnswered}
+        onUndone={onUndone}
+      />
     </ToastProvider>,
   );
-  return { api, onAnswered, onUndone, view };
+  return { api, pickerApi, onAnswered, onUndone, view };
 }
+
+/** Every write the picker API can make. */
+const pickerWrites = (p: ReturnType<typeof setup>["pickerApi"]) =>
+  p.pickIngredient.mock.calls.length + p.pickVersion.mock.calls.length + p.undoVersion.mock.calls.length;
 
 const click = async (name: string) => {
   await act(async () => fireEvent.click(screen.getByRole("button", { name })));
@@ -87,18 +114,21 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     expect(onUndone).toHaveBeenCalledTimes(1);
   });
 
-  it("Wouldn't order asks What didn't work? with Too spicy, Too sweet and Don't show again, all off, and an enabled Done (AC-04-07, TCR-1)", async () => {
-    const { api, onAnswered } = setup();
+  it("Wouldn't order asks What didn't work? with the five shared chips in order, all off, and an enabled Done (AC-04-07, #282)", async () => {
+    const { api, onAnswered, pickerApi } = setup();
     await click("Wouldn't order");
     expect(api.answer).not.toHaveBeenCalled();
     expect(onAnswered).not.toHaveBeenCalled();
     expect(screen.getByText("What didn't work?")).toBeTruthy();
     const group = screen.getByRole("group", { name: "What didn't work?" });
-    expect(within(group).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(CHIPS.map(([l]) => l));
-    for (const [label] of CHIPS) {
+    expect(within(group).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(ALL_CHIPS.map(([l]) => l));
+    for (const [label] of ALL_CHIPS) {
       expect(within(group).getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe("false");
     }
-    for (const absent of [...PICKER_CHIPS, "Too mild", "Too heavy", "Too sour", "Not my thing"]) {
+    // Opening the reasons step opens no picker and writes nothing.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    for (const absent of ["Too mild", "Too heavy", "Too sour", "Not my thing"]) {
       expect(screen.queryByRole("button", { name: absent }), absent).toBeNull();
     }
     const done = screen.getByRole("button", { name: "Done" });
@@ -188,5 +218,106 @@ describe("FeedbackAnswers on the shared scale (#252)", () => {
     for (const [label] of CHIPS) await click(label);
     await click("Done");
     expect(toast().textContent).not.toMatch(/\d|%/);
+  });
+});
+
+describe("the two picker chips in How was it? (#282; AC-04-07, AC-12-05, AC-02-36, AC-07-26)", () => {
+  const chip = (name: string) =>
+    within(screen.getByRole("group", { name: "What didn't work?" })).getByRole("button", { name });
+  const tapChip = async (name: string) => {
+    await act(async () => fireEvent.click(chip(name)));
+  };
+  const picker = () => screen.findByRole("dialog");
+
+  it("Has something I don't eat opens the ingredient picker for the eaten version and writes nothing yet", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    const dialog = await picker();
+    expect(pickerApi.ingredients).toHaveBeenCalledWith(DISH);
+    expect(await within(dialog).findByRole("button", { name: "Cilantro" })).toBeTruthy();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(api.answer).not.toHaveBeenCalled();
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("cancelling the ingredient picker records nothing and leaves the chip unselected (AC-02-36, AC-04-07)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    const dialog = await picker();
+    await within(dialog).findByRole("button", { name: "Cilantro" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("false");
+    // Done after a cancel stores no has_avoided chip.
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
+  });
+
+  it("a confirmed ingredient joins the skip terms, selects the chip, and Done stores has_avoided in screen order (AC-12-05, AC-07-26)", async () => {
+    const { pickerApi, api } = setup();
+    await click("Wouldn't order");
+    await click("Too spicy");
+    await tapChip(INGREDIENT_CHIP);
+    const cilantro = await within(await picker()).findByRole("button", { name: "Cilantro" });
+    await act(async () => fireEvent.click(cilantro));
+    expect(pickerApi.pickIngredient).toHaveBeenCalledWith(DISH, "cilantro");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(chip(INGREDIENT_CHIP).getAttribute("aria-pressed")).toBe("true");
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", ["too_spicy", "has_avoided"]);
+  });
+
+  it("Undo on the answer's toast reverts the answer but never removes the skip term (AC-04-09, AC-12-08, AC-07-26)", async () => {
+    const { pickerApi, api, onUndone } = setup();
+    await click("Wouldn't order");
+    await tapChip(INGREDIENT_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: "Cilantro" })));
+    await click("Done");
+    const before = pickerWrites(pickerApi);
+    await undo();
+    expect(api.undo).toHaveBeenCalledWith("fb-1");
+    expect(onUndone).toHaveBeenCalledTimes(1);
+    // The only picker write is the original pick: no call takes the term back.
+    expect(pickerWrites(pickerApi)).toBe(before);
+    expect(pickerApi.pickIngredient).toHaveBeenCalledTimes(1);
+  });
+
+  it("Not the version I know opens the version picker for the eaten version; cancel records nothing and leaves the chip unselected (AC-02-36)", async () => {
+    const { pickerApi } = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    const dialog = await picker();
+    expect(pickerApi.versions).toHaveBeenCalledWith(DISH);
+    await within(dialog).findByRole("button", { name: /Chicken/ });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pickerWrites(pickerApi)).toBe(0);
+    expect(chip(VERSION_CHIP).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a confirmed version is stored as the version choice and selects the chip (AC-12-05, AC-04-07)", async () => {
+    const { pickerApi } = setup();
+    await click("Wouldn't order");
+    await tapChip(VERSION_CHIP);
+    await act(async () => fireEvent.click(await within(await picker()).findByRole("button", { name: /Chicken/ })));
+    expect(pickerApi.pickVersion).toHaveBeenCalledWith(DISH, "pho/chicken");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(chip(VERSION_CHIP).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("the picker chips never record a reason without a pick: Done with only a cancelled picker stores no picker chip", async () => {
+    const { api } = setup();
+    await click("Wouldn't order");
+    for (const name of [INGREDIENT_CHIP, VERSION_CHIP]) {
+      await tapChip(name);
+      const dialog = await picker();
+      await within(dialog).findAllByRole("button");
+      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    }
+    await click("Done");
+    expect(api.answer).toHaveBeenCalledWith(MEAL, "wouldnt_order", []);
   });
 });

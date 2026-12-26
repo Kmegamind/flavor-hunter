@@ -243,12 +243,9 @@ test.describe("How was it? answers", () => {
     const sheet = await openSheet(page, name);
     await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
     await expect(sheet.getByText("What didn't work?", { exact: true })).toBeVisible();
-    for (const chip of ["Too spicy", "Too sweet", "Don't show again"]) {
+    // Issue #282 adds the two picker chips back (AC-04-07): all five shared chips, all off.
+    for (const chip of ["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know", "Don't show again"]) {
       await expect(sheet.getByRole("button", { name: chip })).toHaveAttribute("aria-pressed", "false");
-    }
-    // Owner decision 2026-12-25 (TCR-1): these two need the pickers of AC-12-05 (issue #282) and stay off the sheet.
-    for (const chip of ["Has something I don't eat", "Not the version I know"]) {
-      await expect(sheet.getByRole("button", { name: chip })).toHaveCount(0);
     }
     await expect(sheet.getByRole("button", { name: "Done" })).not.toHaveAttribute("aria-disabled");
     await sheet.getByRole("button", { name: "Too sweet" }).click();
@@ -336,7 +333,13 @@ test.describe("How was it? answers", () => {
         return { label: (b.textContent ?? "").trim(), ...box };
       });
     });
-    expect(targets.map((t) => t.label)).toEqual(["Too spicy", "Too sweet", "Don't show again"]);
+    expect(targets.map((t) => t.label)).toEqual([
+      "Too spicy",
+      "Too sweet",
+      "Has something I don't eat",
+      "Not the version I know",
+      "Don't show again",
+    ]);
 
     for (const t of targets) {
       expect(t.right - t.left, `${t.label} width`).toBeGreaterThanOrEqual(44);
@@ -375,5 +378,141 @@ test.describe("How was it? answers", () => {
       aBefore === "true" ? "false" : "true",
     );
     await expect(bChip, `${b.label} must not change`).toHaveAttribute("aria-pressed", bBefore ?? "false");
+  });
+});
+
+/**
+ * Issue #282: the shared ingredient picker in How was it? (AC-04-07, AC-12-05, AC-02-36, AC-07-26, AC-04-09,
+ * AC-05-29). The e2e dish gets two `dish_ingredients` rows when it has none (a locally loaded catalog may already have
+ * them); only the rows this test added are deleted afterwards.
+ */
+test.describe("How was it? ingredient picker (#282)", () => {
+  test.skip(!hasStack && !required, "local Supabase stack not configured");
+
+  const added: { tier: string; position: number }[] = [];
+  let ingredients: string[] = [];
+  /** The skip term the first ingredient is stored as (`ingredient_norm`, the lexicon-normalised name). */
+  let firstNorm = "";
+
+  test.beforeAll(async () => {
+    expect(hasStack, "FH_REQUIRE_SUPABASE_TESTS=1 but NEXT_PUBLIC_SUPABASE_URL is not a local stack").toBe(true);
+    await withDb(async (db) => {
+      const existing = await db.query("select 1 from public.dish_ingredients where dish_id = $1 limit 1", [DISH]);
+      if (existing.rowCount === 0) {
+        for (const [position, ingredient] of [
+          [1, "trout"],
+          [2, "red onion"],
+        ] as const) {
+          await db.query(
+            `insert into public.dish_ingredients (dish_id, tier, position, ingredient, ingredient_norm, prominence, drives, is_optional)
+             values ($1, 'body', $2, $3, $3, 0.6, array[]::text[], false)`,
+            [DISH, position, ingredient],
+          );
+          added.push({ tier: "body", position });
+        }
+      }
+      const rows = (
+        await db.query<{ ingredient: string; ingredient_norm: string }>(
+          "select ingredient, ingredient_norm from public.dish_ingredients where dish_id = $1 order by tier, position",
+          [DISH],
+        )
+      ).rows;
+      ingredients = rows.map((r) => r.ingredient);
+      firstNorm = rows[0]!.ingredient_norm;
+    });
+  });
+
+  test.afterAll(async () => {
+    await withDb(async (db) => {
+      for (const r of added) {
+        await db.query("delete from public.dish_ingredients where dish_id = $1 and tier = $2 and position = $3", [DISH, r.tier, r.position]);
+      }
+      if (createdEmails.length > 0) await db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]);
+    });
+  });
+
+  const skipTermsOf = (userId: string) =>
+    withDb(async (db) =>
+      (await db.query<{ term: string }>("select term from public.user_skip_terms where user_id = $1 order by term", [userId])).rows.map(
+        (r) => r.term,
+      ),
+    );
+
+  test("cancel records nothing and leaves the chip unselected (AC-02-36, AC-04-07)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await sheet.getByRole("button", { name: "Has something I don't eat" }).click();
+    const picker = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: ingredients[0], exact: true }) });
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: "Cancel" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Has something I don't eat" })).toHaveAttribute("aria-pressed", "false");
+    expect(await skipTermsOf(userId)).toEqual([]);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "wouldnt_order", rating: null, reasons: [], version_id: DISH, undone: false }]);
+    expect(await skipTermsOf(userId)).toEqual([]);
+  });
+
+  test("a picked ingredient joins the skip terms and Food rules; Undo of the answer keeps it (AC-07-26, AC-05-29, AC-04-09, AC-12-08)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await sheet.getByRole("button", { name: "Has something I don't eat" }).click();
+    const pick = ingredients[0]!;
+    await page.getByRole("dialog").getByRole("button", { name: pick, exact: true }).click();
+    await expect(sheet.getByRole("button", { name: "Has something I don't eat" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => skipTermsOf(userId)).toEqual([firstNorm]);
+
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect
+      .poll(() => feedbackOf(userId))
+      .toEqual([{ answer: "wouldnt_order", rating: null, reasons: ["has_avoided"], version_id: DISH, undone: false }]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => (await feedbackOf(userId))[0]?.undone).toBe(true);
+    expect(await skipTermsOf(userId)).toEqual([firstNorm]);
+
+    // The rules summary row on My Taste (today "My rules", DESIGN 6.8 "Food rules: {summary}") lists it (AC-05-13, AC-05-29).
+    await page.goto("/my-taste");
+    await expect(page.getByRole("link", { name: /^(My rules|Food rules)/ })).toContainText(new RegExp(firstNorm, "i"));
+  });
+
+  test("picker options: 44 high tap targets that never overlap (DESIGN 8, the #252 rule)", async ({ page }) => {
+    const userId = await newUser(page);
+    await eaten(userId);
+    const name = await dishName();
+    const sheet = await openSheet(page, name);
+    await sheet.getByRole("button", { name: "Wouldn't order", exact: true }).click();
+    await sheet.getByRole("button", { name: "Has something I don't eat" }).click();
+    const picker = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: ingredients[0], exact: true }) });
+    await expect(picker).toBeVisible();
+    const boxes: { label: string; x: number; y: number; width: number; height: number }[] = [];
+    for (const label of [...ingredients, "Cancel"]) {
+      const box = await picker.getByRole("button", { name: label, exact: true }).boundingBox();
+      expect(box, label).not.toBeNull();
+      boxes.push({ label, ...box! });
+    }
+    for (const b of boxes) {
+      expect(b.width, `${b.label} width`).toBeGreaterThanOrEqual(44);
+      expect(b.height, `${b.label} height`).toBeGreaterThanOrEqual(44);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        expect(overlapX > 0.5 && overlapY > 0.5, `${a.label} and ${b.label} overlap`).toBe(false);
+      }
+    }
   });
 });

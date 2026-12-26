@@ -332,6 +332,20 @@ export interface TasteRows {
   readonly signals: readonly SignalRow[];
   readonly lists: readonly DishListRow[];
   readonly meals: readonly MealLogRow[];
+  /**
+   * Issue #282: the user's "Not the version I know" picks (`public.user_version_choices`, AC-12-05, AC-12-24), undone
+   * ones included. The live row of a concept with the latest `created_at` is its `version_choice`.
+   */
+  readonly versionChoices: readonly VersionChoiceRow[];
+}
+
+/** One `public.user_version_choices` row (issue #282, AC-12-05, AC-12-24, AC-02-36). */
+export interface VersionChoiceRow {
+  readonly id: string;
+  readonly concept_id: string;
+  readonly version_id: string;
+  readonly created_at: string;
+  readonly undone_at: string | null;
 }
 
 export const NO_ROWS: TasteRows = Object.freeze({
@@ -342,7 +356,14 @@ export const NO_ROWS: TasteRows = Object.freeze({
   signals: [],
   lists: [],
   meals: [],
+  versionChoices: [],
 });
+
+/** A live version choice of `version_id` for its concept (`<concept>/<variant>` ids), made at `at` (issue #282). */
+export function versionChoiceRow(version_id: string, at: string, extra: Partial<VersionChoiceRow> = {}): VersionChoiceRow {
+  const [concept] = version_id.split("/");
+  return { id: rowId("0c000000"), concept_id: concept!, version_id, created_at: at, undone_at: null, ...extra };
+}
 
 let seq = 0;
 export const rowId = (p: string) => `${p}-0000-4000-8000-${String(++seq).padStart(12, "0")}`;

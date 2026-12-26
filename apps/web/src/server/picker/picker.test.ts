@@ -1,0 +1,229 @@
+/**
+ * Issue #282: the shared picker behind the reason chips "Has something I don't eat" (ingredient picker) and "Not the
+ * version I know" (version picker). Pure halves here; the writes against the local stack are in
+ * apps/web/tests/db/picker.test.ts.
+ *
+ * Specs: docs/features/12-taste-model.md AC-12-05, AC-12-24, AC-12-30; 07-dietary-safety.md AC-07-12, AC-07-17,
+ * AC-07-26; 02-today.md AC-02-36; 04-feedback.md AC-04-07. Owner decisions (2026-12-25, issue #282 brief): the
+ * ingredient picker lists that dish's `dish_ingredients`; the version picker lists only versions that pass the user's
+ * rules.
+ *
+ * Interface these tests expect from src/server/picker/picker.ts (proposed by the test writer; a rename goes through
+ * a test change request):
+ *   - `ingredientOptions(rows)`: the picker rows of one dish from its `public.dish_ingredients` rows: one option per
+ *     distinct skip term, in tier order (base, body, accent) then position; `term` is the value written to
+ *     `user_skip_terms` (normalised as that table requires); `optional` is `is_optional`.
+ *   - `versionOptions(eligible, shownVersionId)`: the other versions of the shown dish's concept among the dishes the
+ *     shared eligibility function returned for this user (AC-07-17), so a version that breaks a rule, has unknown
+ *     composition or is relabel_pending can never be listed (AC-12-30).
+ * Synthetic data only.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import { dishRow, mains, snapshotFromRows, type RowArgs } from "../../../tests/taste/route-fixtures";
+import { makeRules } from "../../engine/eligibility/test-fixtures";
+import { norm } from "../../engine/lexicon/lexicon";
+import type { UserRules } from "../../engine/types";
+import type { DishRow } from "../catalog/snapshot";
+import { getEligibleDishes, type EligibilityDeps, type EligibilitySurface } from "../eligibility/service";
+import type { AppEventRow, EventStore } from "../events/log-event";
+import { ingredientOptions, versionOptions, type DishIngredientRow } from "./picker";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+
+interface GrammarItem {
+  readonly ingredient: string;
+  readonly prominence?: number;
+  readonly optional?: boolean;
+}
+interface Grammar {
+  readonly base?: readonly GrammarItem[];
+  readonly body?: readonly GrammarItem[];
+  readonly accent?: readonly GrammarItem[];
+}
+
+/** A synthetic dish with its own flavour grammar (the source of `dish_ingredients`, pipeline marts/dish_ingredients.sql). */
+function dishWith(id: string, grammar: Grammar, extra: Partial<RowArgs> = {}): DishRow {
+  const row = dishRow({ id, country: "FR", format: "noodle_soup", main: "beef", ...extra });
+  const g = (items: readonly GrammarItem[] = []) =>
+    items.map((i) => ({ ingredient: i.ingredient, prominence: i.prominence ?? 0.6, drives: [], ...(i.optional ? { optional: true } : {}) }));
+  return { ...row, flavour_grammar: { base: g(grammar.base), body: g(grammar.body), accent: g(grammar.accent) } } as DishRow;
+}
+
+/** The `dish_ingredients` rows of a dish, as the pipeline builds them (one per grammar item; `ingredient_norm` = norm). */
+function ingredientRows(d: DishRow): DishIngredientRow[] {
+  const grammar = d.flavour_grammar as unknown as Record<"base" | "body" | "accent", { ingredient: string; prominence: number; optional?: boolean }[]>;
+  return (["base", "body", "accent"] as const).flatMap((tier) =>
+    (grammar[tier] ?? []).map((item, i) => ({
+      dish_id: d.dish_id,
+      tier,
+      position: i + 1,
+      ingredient: item.ingredient,
+      ingredient_norm: norm(item.ingredient),
+      prominence: item.prominence,
+      drives: [],
+      is_optional: item.optional === true,
+    })),
+  );
+}
+
+function memoryEvents(): EventStore & { rows: AppEventRow[] } {
+  const rows: AppEventRow[] = [];
+  return { rows, lastEvent: async () => null, insert: async (r) => void rows.push(r) };
+}
+
+/** The real shared eligibility entry point (AC-07-17) over a synthetic catalog; only the stores are in memory. */
+function eligibleFor(dishes: readonly DishRow[], rules: UserRules, surface: EligibilitySurface = "today") {
+  const catalog = snapshotFromRows(dishes);
+  const deps: EligibilityDeps = {
+    sessionUserId: async () => USER,
+    userRules: async () => rules,
+    catalog: async () => catalog,
+    events: memoryEvents(),
+    warn: () => {},
+  };
+  return getEligibleDishes(USER, surface, deps);
+}
+const idsOf = (r: Awaited<ReturnType<typeof eligibleFor>>) => r.dishes.map((d) => d.dish.dishId);
+
+// ------------------------------------------------------------------------------------------- ingredient picker
+
+describe("the ingredient picker lists that dish's dish_ingredients (AC-12-05, AC-04-07)", () => {
+  const dish = dishWith("noodles/common", {
+    base: [{ ingredient: "Beef Broth" }],
+    body: [{ ingredient: "rice noodles" }, { ingredient: "beef" }],
+    accent: [{ ingredient: "Fresh  cilantro" }, { ingredient: "lime", optional: true }],
+  });
+
+  it("one option per ingredient, in tier then position order, with the ingredient as the user reads it", () => {
+    const options = ingredientOptions(ingredientRows(dish));
+    expect(options.map((o) => o.ingredient)).toEqual(["Beef Broth", "rice noodles", "beef", "Fresh  cilantro", "lime"]);
+    expect(options.map((o) => o.optional)).toEqual([false, false, false, false, true]);
+  });
+
+  it("every term is stored the way user_skip_terms requires: trimmed, lower case, single spaces, 1 to 60 characters", () => {
+    for (const o of ingredientOptions(ingredientRows(dish))) {
+      expect(o.term, o.ingredient).toBe(o.term.trim().toLowerCase().replace(/\s+/g, " "));
+      expect(o.term.length, o.ingredient).toBeGreaterThanOrEqual(1);
+      expect(o.term.length, o.ingredient).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it("an ingredient listed twice in the dish (two tiers) is offered once", () => {
+    const twice = dishWith("twice/common", { base: [{ ingredient: "garlic" }], accent: [{ ingredient: "Garlic" }] });
+    expect(ingredientOptions(ingredientRows(twice)).map((o) => o.term)).toEqual(["garlic"]);
+  });
+
+  it("a dish with no dish_ingredients rows offers no option", () => {
+    expect(ingredientOptions([])).toEqual([]);
+  });
+});
+
+describe("[safety] a picked ingredient, once a skip term, excludes the dish and every dish with it on Today and Swipe (AC-07-26, AC-07-12, AC-07-17)", () => {
+  const picked = dishWith("pho/common", { body: [{ ingredient: "rice noodles" }], accent: [{ ingredient: "Cilantro" }] });
+  // Other dishes with the same ingredient: in another tier, with other words around it, and under its listed synonym.
+  const sameInBody = dishWith("salsa/common", { body: [{ ingredient: "cilantro" }, { ingredient: "tomato" }] }, { country: "MX", format: "salad", main: "vegetable" });
+  const synonym = dishWith("chutney/common", { body: [{ ingredient: "coriander leaf" }] }, { country: "IN", format: "rice_plate", main: "legume" });
+  const optional = dishWith("tacos/common", { body: [{ ingredient: "pork" }], accent: [{ ingredient: "cilantro", optional: true }] }, { country: "US", format: "wrap_bread", main: "pork" });
+  const without = mains("M", 4, 0);
+  const dishes = [picked, sameInBody, synonym, optional, ...without];
+
+  const cilantroTerm = () => {
+    const option = ingredientOptions(ingredientRows(picked)).find((o) => /cilantro/i.test(o.ingredient));
+    expect(option, "the picker offers the dish's cilantro").toBeTruthy();
+    return option!.term;
+  };
+
+  it.each(["today", "swap", "swipe", "eat_this", "home_fallback"] as const)(
+    "%s: the picked dish and every other dish with a non-optional cilantro are gone; the rest stay",
+    async (surface) => {
+      const before = idsOf(await eligibleFor(dishes, makeRules(), surface));
+      expect(before).toContain(picked.dish_id);
+
+      const after = idsOf(await eligibleFor(dishes, { ...makeRules(), skipTerms: [cilantroTerm()] }, surface));
+      for (const gone of [picked, sameInBody, synonym]) expect(after, gone.dish_id).not.toContain(gone.dish_id);
+      for (const kept of without) expect(after).toContain(kept.dish_id);
+    },
+  );
+
+  it("a dish where the ingredient is optional stays with the note Skip the cilantro. (AC-07-12, AC-02-36)", async () => {
+    const r = await eligibleFor(dishes, { ...makeRules(), skipTerms: [cilantroTerm()] });
+    const tacos = r.dishById.get(optional.dish_id);
+    expect(tacos, "the optional-cilantro dish stays eligible").toBeTruthy();
+    expect(tacos!.notes.map((n) => n.text)).toContain("Skip the cilantro.");
+  });
+
+  it("for every non-optional ingredient of every dish, its picked term alone makes that dish ineligible", async () => {
+    const varied = [
+      dishWith("v1/common", { base: [{ ingredient: "Fish Sauce" }], body: [{ ingredient: "Thai basil" }] }),
+      dishWith("v2/common", { body: [{ ingredient: "spring onion (scallion)" }, { ingredient: "Sichuan peppercorn" }] }, { country: "CN" }),
+      dishWith("v3/common", { body: [{ ingredient: "cr\u00e8me fra\u00eeche" }], accent: [{ ingredient: "chives & dill" }] }, { country: "DE" }),
+      dishWith("v4/common", { base: [{ ingredient: "peanut butter" }], body: [{ ingredient: "chicken thigh" }] }, { country: "TH" }),
+    ];
+    for (const d of varied) {
+      for (const o of ingredientOptions(ingredientRows(d))) {
+        if (o.optional) continue;
+        const ids = idsOf(await eligibleFor(varied, { ...makeRules(), skipTerms: [o.term] }));
+        expect(ids, `${d.dish_id}: picking "${o.ingredient}" (term "${o.term}")`).not.toContain(d.dish_id);
+      }
+    }
+  });
+
+  // Coordinator default for open question Q3 in .agent-handoff/282/tests.md (owner to confirm): an ingredient whose
+  // name holds a term of a skip-synonym group (data/seed/ingredient_lexicon.json `skip_synonyms`) is stored as that
+  // group's term, so "Fresh cilantro" skips cilantro everywhere, not only the words "fresh cilantro".
+  it("[default Q3] a modified name in a skip-synonym group (Fresh cilantro, chopped spring onion) is stored as the group's term", async () => {
+    const fresh = dishWith("banh_mi/common", { body: [{ ingredient: "Fresh cilantro" }, { ingredient: "chopped spring onion" }] }, { country: "VN" });
+    const terms = ingredientOptions(ingredientRows(fresh)).map((o) => o.term);
+    expect(terms).toEqual(["cilantro", "scallion"]);
+    const after = idsOf(await eligibleFor(dishes, { ...makeRules(), skipTerms: [terms[0]!] }));
+    for (const gone of [picked, sameInBody, synonym]) expect(after, gone.dish_id).not.toContain(gone.dish_id);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------- version picker
+
+describe("[safety] the version picker lists only other versions that pass the user's rules (AC-12-30, AC-12-05, AC-11-49)", () => {
+  const v = (id: string, extra: Partial<RowArgs> = {}) =>
+    dishRow({ id, country: "FR", format: "pancake", main: "egg", pattern: "sweet", isCommonVersion: false, ...extra });
+  const common = v("crepe/common", { isCommonVersion: true });
+  const savoury = v("crepe/savoury");
+  const sweet = v("crepe/sweet");
+  const breaks = v("crepe/ham", { dietary: { pork_free: "not_compatible" } });
+  const unknown = v("crepe/mystery", { dietary: { pork_free: "unknown" } });
+  const pending = v("crepe/new", { source: "relabel_pending" });
+  const notForMe = v("crepe/banana");
+  const otherConcept = dishRow({ id: "galette/common", country: "FR", format: "pancake", main: "egg" });
+  const dishes = [common, savoury, sweet, breaks, unknown, pending, notForMe, otherConcept, ...mains("M", 3, 0)];
+  const rules: UserRules = { ...makeRules(["pork_free"]), notForMe: [notForMe.dish_id] };
+
+  it("offers exactly the concept's other eligible versions: never the shown one, another concept, a rule breaker, an unknown, a relabel_pending or a Not for me version", async () => {
+    const options = versionOptions(await eligibleFor(dishes, rules), common.dish_id);
+    expect(options.map((o) => o.versionId).sort()).toEqual([savoury.dish_id, sweet.dish_id].sort());
+  });
+
+  it("each option carries the version id and a name to show (AC-12-24)", async () => {
+    const options = versionOptions(await eligibleFor(dishes, rules), common.dish_id);
+    for (const o of options) {
+      expect(typeof o.versionId).toBe("string");
+      expect(o.name, o.versionId).toBeTruthy();
+    }
+  });
+
+  it("opened on a non-common version, the common version is offered when it passes", async () => {
+    const options = versionOptions(await eligibleFor(dishes, rules), sweet.dish_id);
+    expect(options.map((o) => o.versionId).sort()).toEqual([common.dish_id, savoury.dish_id].sort());
+  });
+
+  it("with no other version that passes, the picker has no option (it then says No other version fits your rules.)", async () => {
+    const strict: UserRules = { ...rules, notForMe: [notForMe.dish_id, savoury.dish_id, sweet.dish_id] };
+    expect(versionOptions(await eligibleFor(dishes, strict), common.dish_id)).toEqual([]);
+  });
+
+  it("a concept with one version offers nothing", async () => {
+    expect(versionOptions(await eligibleFor(dishes, rules), otherConcept.dish_id)).toEqual([]);
+  });
+});
