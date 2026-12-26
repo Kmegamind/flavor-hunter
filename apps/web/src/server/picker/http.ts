@@ -16,7 +16,7 @@ import {
  * Route handlers of the shared picker (issue 282; see ./picker.ts). Every route is POST with a JSON body:
  *
  *   /api/picker/ingredients    `{ versionId }`                   the ingredient rows of that dish (AC-12-32)
- *   /api/picker/ingredient     `{ versionId, term }`             store a picked ingredient as skip terms (AC-07-26)
+ *   /api/picker/ingredient     `{ versionId, term, ingredient }` store the tapped row's terms as skip terms (AC-07-26)
  *   /api/picker/versions       `{ versionId }`                   the other versions that pass the rules (AC-12-30)
  *   /api/picker/version        `{ versionId, pickedVersionId }`  store the version choice (AC-11-54)
  *   /api/picker/undo-version   `{ choiceId }`                    Undo of a version pick (AC-02-36)
@@ -57,7 +57,8 @@ export async function pickIngredientResponse(request: Request, deps: PickerDeps)
   if (!userId) return json({ error: "unauthorized" }, 401);
   const body = await readBody(request);
   if (!isDishId(body?.versionId) || !isTerm(body?.term)) return json({ error: "bad_request" }, 400);
-  const input = { versionId: body.versionId, term: body.term };
+  if (body.ingredient !== undefined && !isTerm(body.ingredient)) return json({ error: "bad_request" }, 400);
+  const input = { versionId: body.versionId, term: body.term, ingredient: body.ingredient as string | undefined };
   return respond(() => pickIngredient(deps, userId, input));
 }
 

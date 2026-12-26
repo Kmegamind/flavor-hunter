@@ -23,8 +23,11 @@ export interface VersionOptionView {
 export interface PickerApi {
   ingredients(versionId: string): Promise<readonly IngredientOptionView[]>;
   versions(versionId: string): Promise<readonly VersionOptionView[]>;
-  /** Stores the picked ingredient as skip terms (AC-07-26); `term` is the first term stored. */
-  pickIngredient(versionId: string, term: string): Promise<{ term: string }>;
+  /**
+   * Stores the tapped row's terms as skip terms (AC-07-26, AC-12-32); `ingredient` names the row, so two rows sharing a
+   * first term stay apart. `term` in the answer is the first term stored.
+   */
+  pickIngredient(versionId: string, term: string, ingredient: string): Promise<{ term: string }>;
   /** Stores the version choice (AC-11-54); `choiceId` is what Undo needs. */
   pickVersion(versionId: string, pickedVersionId: string): Promise<{ choiceId: string }>;
   /** Undo of a version pick (AC-02-36). */
@@ -53,8 +56,8 @@ export const pickerApi: PickerApi = {
   async versions(versionId) {
     return (await post<{ options: VersionOptionView[] }>("/api/picker/versions", { versionId })).options;
   },
-  async pickIngredient(versionId, term) {
-    const { term: stored } = await post<{ term: string }>("/api/picker/ingredient", { versionId, term });
+  async pickIngredient(versionId, term, ingredient) {
+    const { term: stored } = await post<{ term: string }>("/api/picker/ingredient", { versionId, term, ingredient });
     return { term: stored };
   },
   async pickVersion(versionId, pickedVersionId) {

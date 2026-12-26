@@ -183,11 +183,11 @@ export function DishPicker({
               <ListSection>
                 {options.rows.map((o) => (
                   <ListRow
-                    key={o.term}
+                    key={`${o.ingredient}|${[...(o.terms ?? [o.term])].sort().join("|")}`}
                     title={o.ingredient}
                     onClick={() =>
                       pick(async () => {
-                        const { term } = await api.pickIngredient(versionId, o.term);
+                        const { term } = await api.pickIngredient(versionId, o.term, o.ingredient);
                         return { kind: "ingredient", term, ingredient: o.ingredient };
                       })
                     }

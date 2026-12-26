@@ -145,29 +145,45 @@ export async function listIngredients(
 }
 
 /**
- * Stores a picked ingredient as skip terms (AC-07-26, AC-12-32). The request names the dish and one of its rows (by
- * a term of the row, or its phrase); the server writes every term of that row, mapped through the lexicon here, so a
- * raw phrase from the client is stored as the group term. A term that is not one of the dish's ingredients is refused
- * and nothing is written.
+ * Stores a picked ingredient as skip terms (AC-07-26, AC-12-32). The request names the dish, the tapped row by its
+ * `ingredient` (as `listIngredients` returned it) and that row's term; the server writes that row's terms only, mapped
+ * through the lexicon here, so a raw phrase from the client is stored as the group term. An `ingredient` that is not
+ * a row of the dish, or a term that is not one of that row's, is refused and nothing is written.
+ *
+ * Without `ingredient` the term alone names the rows: rows whose phrase it is win; otherwise every row holding it is a
+ * candidate and only the terms all candidates share are written, so a term shared by two rows ("lamb" in "lamb
+ * liver" and "lamb shoulder") never writes a term of a row the user did not tap ("offal").
  */
 export async function pickIngredient(
   deps: PickerDeps,
   userId: string,
-  input: { versionId: string; term: string },
+  input: { versionId: string; term: string; ingredient?: string },
 ): Promise<Outcome<{ term: string; terms: string[] }, PickerError>> {
   if (!(await isSessionUser(deps, userId))) return { ok: false, error: "unauthorized" };
   const snapshot = await deps.catalog();
   if (!snapshot.dishById.has(input.versionId)) return { ok: false, error: "not_found" };
   const asked = norm(input.term);
   if (asked === "") return { ok: false, error: "not_allowed" };
-  const terms = new Set<string>();
-  for (const row of await deps.ingredients(input.versionId)) {
-    const rowTerms = termsOf(row.ingredient_norm || row.ingredient);
-    const names = [...rowTerms, norm(row.ingredient_norm), norm(row.ingredient), storedTerm(row.ingredient_norm || row.ingredient)];
-    if (names.includes(asked)) for (const t of rowTerms) terms.add(t);
+  const rows = (await deps.ingredients(input.versionId)).map((row) => {
+    const phrase = row.ingredient_norm || row.ingredient;
+    const terms = termsOf(phrase);
+    const phrases = [norm(row.ingredient_norm), norm(row.ingredient), storedTerm(phrase)];
+    return { row, terms, phrases, names: [...terms, ...phrases] };
+  });
+
+  let candidates: typeof rows;
+  if (input.ingredient !== undefined) {
+    const tapped = norm(input.ingredient);
+    candidates = rows.filter((r) => tapped !== "" && (norm(r.row.ingredient) === tapped || norm(r.row.ingredient_norm) === tapped));
+    if (candidates.length === 0 || !candidates.every((r) => r.names.includes(asked))) return { ok: false, error: "not_allowed" };
+  } else {
+    const byPhrase = rows.filter((r) => r.phrases.includes(asked));
+    candidates = byPhrase.length > 0 ? byPhrase : rows.filter((r) => r.terms.includes(asked));
   }
-  if (terms.size === 0) return { ok: false, error: "not_allowed" };
-  const written = [...terms];
+  if (candidates.length === 0) return { ok: false, error: "not_allowed" };
+  // The terms every candidate row holds; one row (the usual case) gives exactly that row's terms.
+  const written = candidates[0]!.terms.filter((t) => candidates.every((r) => r.terms.includes(t)));
+  if (written.length === 0) return { ok: false, error: "not_allowed" };
   await deps.addSkipTerms(userId, written);
   return { ok: true, result: { term: written[0]!, terms: written } };
 }

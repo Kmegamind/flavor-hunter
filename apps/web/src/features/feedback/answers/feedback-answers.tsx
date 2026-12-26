@@ -23,7 +23,8 @@ import type { FeedbackAnswerKind, FeedbackApi, FeedbackReason } from "../api";
  *
  * Each saved answer closes the sheet (`onAnswered`) and shows a toast with Undo (needs a `ToastProvider` above):
  * "Added to Liked." for Crave and Would order, "Got it. We'll show fewer dishes like this." for Wouldn't order. Undo
- * reverts the answer, and after a re-ask also the version choice made here (AC-04-17); never a skip term (AC-12-08).
+ * reverts the answer, and after a re-ask first the version choice made here (AC-04-17); never a skip term (AC-12-08).
+ * A failed Undo shows "Couldn't undo. Try again." with a Try again that repeats only the steps not yet done.
  * A successful Undo calls `onUndone`. Nothing on screen is a score, number or percentage (AC-04-14).
  */
 
@@ -108,18 +109,29 @@ export function FeedbackAnswers({
         ? await api.answer(mealLogId, answer, ordered, choice.versionId)
         : await api.answer(mealLogId, answer, ordered);
       onAnswered({ answer, feedbackId });
+      // Undo after a re-ask reverts the version choice made in this sheet first, then the answer (AC-04-17, S2), so a
+      // failure never leaves the answer reverted while the choice stays live (F7). Each step runs until it succeeds
+      // once: the failure toast's "Try again" repeats only the steps still to do (a second undo of the same choice is
+      // refused by the server).
+      const steps: (() => Promise<unknown>)[] = [
+        ...(choice ? [() => pickerApi.undoVersion(choice.choiceId)] : []),
+        () => api.undo(feedbackId),
+      ];
+      const runUndo = async (): Promise<void> => {
+        try {
+          while (steps.length > 0) {
+            await steps[0]!();
+            steps.shift();
+          }
+          onUndone?.();
+        } catch {
+          toast.show({ message: "Couldn't undo. Try again.", undoLabel: "Try again", onUndo: runUndo });
+        }
+      };
       toast.show({
         message: TOAST[answer],
         // Returning the promise makes the toast hold the next toast until this Undo is done (issue 252, R2-1).
-        onUndo: () =>
-          api
-            .undo(feedbackId)
-            // After a re-ask, Undo also reverts the version choice made in this sheet (AC-04-17, S2).
-            .then(() => (choice ? pickerApi.undoVersion(choice.choiceId) : undefined))
-            .then(() => onUndone?.())
-            .catch(() => {
-              toast.show({ message: "Couldn't undo. Try again." });
-            }),
+        onUndo: runUndo,
       });
     } catch {
       setFailed(true);

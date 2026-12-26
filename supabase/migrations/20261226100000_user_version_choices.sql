@@ -64,4 +64,6 @@ create policy user_version_choices_update_own on public.user_version_choices
 create policy user_version_choices_delete_own on public.user_version_choices
     for delete to authenticated using ((select auth.uid()) = user_id);
 revoke all on public.user_version_choices from anon, authenticated;
-grant select, insert, update, delete on public.user_version_choices to authenticated;
+grant select, insert, delete on public.user_version_choices to authenticated;
+-- A user may update undone_at only (AC-11-54), as user_signals does.
+grant update (undone_at) on public.user_version_choices to authenticated;
