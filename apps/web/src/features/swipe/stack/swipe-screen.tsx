@@ -10,8 +10,7 @@ import { eatThisApi, type EatThisApi } from "../../eat-this/api";
 import { EatThisProvider } from "../../eat-this/eat-this-state";
 import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
-import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "../states/swipe-states";
-import { useSwipeTip } from "../states/tip";
+import { SwipeOutOfCards, SwipeRulesEmpty } from "../states/swipe-states";
 import { freshTodayStartHref } from "../../today/start";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
 import { PicksRefreshedSheet } from "../refreshed/picks-refreshed-sheet";
@@ -160,7 +159,6 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
     setView(initial);
     setRefreshAnswered(false);
   }
-  const tip = useSwipeTip(view.kind === "batch" && view.firstVisit && view.swiped === 0);
 
   const reload = useCallback(() => router.refresh(), [router]);
 
@@ -219,12 +217,9 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
       if (!batch) return false;
       const top = batch.cards.find((c) => c.position > batch.swiped);
       if (!top) return false;
-      const saved = take(await api.act({ batchId: batch.batchId, position: top.position, action, input }));
-      // The tip goes away after the first action and never comes back (AC-03-21).
-      if (saved && tip.show) tip.dismiss();
-      return saved;
+      return take(await api.act({ batchId: batch.batchId, position: top.position, action, input }));
     },
-    [api, batch, take, tip],
+    [api, batch, take],
   );
 
   const openDetail = useCallback(
@@ -283,7 +278,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
               onOpenDetail={openDetail}
               onUndo={() => void onUndo()}
               keyboard={detail === null}
-              tip={tip.show ? <SwipeTip onDismiss={tip.dismiss} /> : null}
+              edgeLabels={batch.firstBatch}
             />
           </div>
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />

@@ -12,11 +12,12 @@ import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swi
 /**
  * Made-up cards and an in-memory Swipe API for /dev/swipe (issue #73). Place names and flags stand in for places-table
  * rows (JP and NL as in the e2e places seed, and the made-up "Testland" with no flag). Every action the API receives
- * is listed under the deck ("1 nope button"), so the e2e tests can compare buttons, keys and drags. The detail sheet
+ * is listed under the deck ("1 wouldnt_order button"), so the e2e tests can compare buttons, keys and drags. The detail sheet
  * (issue #81) adds "detail 1" when it opens, and an in-memory Eat this API lists "meal DEV-1 swipe" and "undo meal". Each card's diet
  * input stands in for the eligibility result for a made-up user with No pork and No dairy (AC-07-14, AC-07-15).
  *
- * `?state=` picks a state for the e2e state tests (issue #74): `first-visit` (the one-time tip), `save-fails` (the
+ * `?state=` picks a state for the e2e state tests (issue #74): `first-batch` (the user's first batch ever, with the
+ * edge labels of AC-03-35, issue 248), `save-fails` (the
  * first save fails, AC-03-23), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
  * Refreshed with the steady line; otherwise the last card brings Picks Refreshed with two change lines and the Heat
  * band moving, issue #82, which lists "refreshed {choice}"). It is read in the browser, so
@@ -121,7 +122,7 @@ export function DevSwipe() {
   const saveFails = scenario === "save-fails";
   const steadyRefresh = scenario === "steady-refresh";
   // The view the scenario starts from; the plain batch keeps one `initial` object from the server render on.
-  const view = scenario === "out-of-cards" || scenario === "rules-empty" || scenario === "first-visit" ? scenario : "batch";
+  const view = scenario === "out-of-cards" || scenario === "rules-empty" || scenario === "first-batch" ? scenario : "batch";
   const [log, setLog] = useState<string[]>([]);
   const api = useMemo<SwipeApi>(() => {
     const actions: (string | null)[] = CARDS.map(() => null);
@@ -200,7 +201,7 @@ export function DevSwipe() {
       total: CARDS.length,
       swiped: 0,
       canUndo: false,
-      firstVisit: view === "first-visit",
+      firstBatch: view === "first-batch",
     };
   }, [view]);
 

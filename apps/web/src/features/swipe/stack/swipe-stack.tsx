@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
   type MouseEvent,
   type PointerEvent,
-  type ReactNode,
 } from "react";
 
 import { DishCard } from "../../dish-card/dish-card";
@@ -17,6 +16,7 @@ import { swipeCardSlots } from "./card-slots";
 import { Icon } from "../../../ui";
 import {
   ACTION_OF,
+  LABEL_OF,
   dragFeedback,
   isTap,
   releaseDirection,
@@ -29,13 +29,15 @@ import {
 import type { SwipeDeckCard, SwipeInputKind } from "./types";
 
 /**
- * The Swipe card stack (issue #73; docs/features/03-swipe.md AC-03-06 to AC-03-10; DESIGN 5.8, 7 rows 1-3).
+ * The Swipe card stack (issues 73 and 248; docs/features/03-swipe.md AC-03-06 to AC-03-10, AC-03-35; DESIGN 5.8, 7).
  *
- * The top card follows the pointer, rotating up to 12 degrees, with a direction label fading in (left "Nope", up
- * "Curious", right "Want to try"). Released past the thresholds in ../gesture.ts it flies off and the next card,
- * peeking behind at 95 %, moves up; otherwise it springs back and nothing is recorded. The three round buttons and the
- * arrow keys run exactly the same path with their own `input`. Enter opens the detail sheet, Backspace and Cmd/Ctrl+Z
- * undo. Under Reduce Motion cards never rotate or fly: the top card fades out and the next fades in.
+ * The top card follows the pointer, rotating up to 12 degrees, with the answer's label fading in by direction (right
+ * "Would order", left "Wouldn't order", up "Crave", down "No impression"). Released past the thresholds in
+ * ../gesture.ts it flies off and the next card, peeking behind at 95 %, moves up; otherwise it springs back and
+ * nothing is recorded. The three round buttons (Wouldn't order, No impression, Would order), the ★ Crave star on the
+ * card's top-right corner and the arrow keys run exactly the same path with their own `input`. Enter opens the detail
+ * sheet, Backspace and Cmd/Ctrl+Z undo. Under Reduce Motion cards never rotate or fly: the top card fades out and the
+ * next fades in. In the user's first batch ever the four labels sit faintly on the card's edges (AC-03-35).
  *
  * Motion runs on the Web Animations API with the motion tokens: globals.css cuts CSS transitions to 1 ms under Reduce
  * Motion, and the fades that replace the fly-off must still be seen. `onCommit` resolves false when the swipe was not
@@ -44,10 +46,12 @@ import type { SwipeDeckCard, SwipeInputKind } from "./types";
 
 export type StackInput = Exclude<SwipeInputKind, "sheet">;
 
-const LABELS: Readonly<Record<SwipeDirection, { text: string; className: string }>> = {
-  right: { text: "Want to try", className: "top-4 left-4 text-matcha-text" },
-  left: { text: "Nope", className: "top-4 right-4 text-chili-text" },
-  up: { text: "Curious", className: "bottom-4 left-1/2 -translate-x-1/2 text-pea-text" },
+/** Where each drag label sits and its colour (DESIGN 5.8 Drag labels); No impression is neutral grey. */
+const DRAG_LABEL_LOOK: Readonly<Record<SwipeDirection, string>> = {
+  right: "top-4 left-4 text-matcha-text",
+  left: "top-4 right-4 text-chili-text",
+  up: "bottom-4 left-1/2 -translate-x-1/2 text-pea-text",
+  down: "top-4 left-1/2 -translate-x-1/2 text-label-secondary",
 };
 
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
@@ -85,7 +89,9 @@ function dragTransform(dx: number, dy: number, deg: number): string {
 /** Where a card flies to: well past the viewport edge in its direction, keeping the other axis. */
 function flyTransform(direction: SwipeDirection, dx: number, dy: number, cardWidth: number): string {
   const { width, height } = viewport();
-  if (direction === "up") return dragTransform(dx, -(height + Math.abs(dy)), rotationDeg(dx, cardWidth, false));
+  const deg = rotationDeg(dx, cardWidth, false);
+  if (direction === "up") return dragTransform(dx, -(height + Math.abs(dy)), deg);
+  if (direction === "down") return dragTransform(dx, height + Math.abs(dy), deg);
   const sign = direction === "right" ? 1 : -1;
   return dragTransform(sign * (width + cardWidth), dy, sign * 12);
 }
@@ -111,13 +117,20 @@ interface LiveDrag extends Drag {
   readonly feedback: ReturnType<typeof dragFeedback>;
 }
 
+const ARROWS: Readonly<Record<string, SwipeDirection>> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
+
 export function SwipeStack({
   cards,
   onCommit,
   onOpenDetail,
   onUndo,
   keyboard = true,
-  tip = null,
+  edgeLabels = false,
 }: {
   /** The cards still to swipe, top first. */
   cards: readonly SwipeDeckCard[];
@@ -126,8 +139,8 @@ export function SwipeStack({
   onUndo: () => void;
   /** False while a sheet or dialog is open, so the keys belong to it. */
   keyboard?: boolean;
-  /** The first-visit tip (AC-03-21), floated over the bottom of the deck, just above the action row. */
-  tip?: ReactNode;
+  /** The user's first batch ever: the four answer labels sit faintly on the cards' edges (AC-03-35). */
+  edgeLabels?: boolean;
 }) {
   const reduced = usePrefersReducedMotion();
   const top = cards[0] ?? null;
@@ -136,6 +149,8 @@ export function SwipeStack({
   const peekRef = useRef<HTMLDivElement>(null);
   const [liveDrag, setDrag] = useState<LiveDrag | null>(null);
   const [liveMotion, setMotion] = useState<{ key: number; kind: "fly" | "fade" } | null>(null);
+  // The card whose Crave star is pressed (its outline star turns filled, DESIGN 5.8).
+  const [starKey, setStarKey] = useState<number | null>(null);
   const busy = useRef(false);
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const samples = useRef<PointerSample[]>([]);
@@ -176,6 +191,7 @@ export function SwipeStack({
       });
       setDrag(null);
       setMotion(null);
+      setStarKey(null);
       await back.finished.catch(() => undefined);
     },
     [reduced],
@@ -228,10 +244,10 @@ export function SwipeStack({
     if (!keyboard || !top) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || isTypingTarget(event.target)) return;
-      const arrow = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up" } as const;
-      if (event.key in arrow && !event.metaKey && !event.ctrlKey) {
+      const arrow = ARROWS[event.key];
+      if (arrow && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
-        void leave(arrow[event.key as keyof typeof arrow], "keyboard");
+        void leave(arrow, "keyboard");
       } else if (event.key === "Enter" && !isControl(event.target)) {
         event.preventDefault();
         onOpenDetail(top);
@@ -304,6 +320,12 @@ export function SwipeStack({
 
   const feedback = drag?.feedback ?? { direction: null, opacity: 0 };
   const style = drag ? { transform: drag.transform } : undefined;
+  // Only one word is strong on the card: the star and edge labels fade as the drag label fades in (DESIGN 5.8); on
+  // an up-drag the star is the matching control and keeps full opacity, growing to 1.1 past the threshold.
+  const fade = 1 - feedback.opacity;
+  const committing = feedback.opacity >= 1 ? feedback.direction : null;
+  const starCue = committing === "up";
+  const starPressed = starKey === top.position || (reduced && starCue);
 
   return (
     <>
@@ -315,9 +337,14 @@ export function SwipeStack({
             aria-hidden="true"
             inert
             data-part="peek"
-            className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden"
+            className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden [&_[data-part=origin]]:pe-20"
           >
             <DishCard card={next.card} slots={swipeCardSlots(next)} />
+            {/* Drawn but not focusable until this card is on top (DESIGN 5.8 Next card peek). */}
+            <span className="absolute top-2 right-2">
+              <CraveCapsule />
+            </span>
+            {edgeLabels && <EdgeLabels />}
           </div>
         )}
         <div
@@ -332,7 +359,7 @@ export function SwipeStack({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           style={style}
-          className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden"
+          className="absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden [&_[data-part=origin]]:pe-20"
         >
           <DishCard card={top.card} slots={swipeCardSlots(top)} />
           {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
@@ -342,69 +369,142 @@ export function SwipeStack({
             onClick={onCardButton}
             className="absolute inset-0 cursor-grab rounded-card"
           />
+          {edgeLabels && <EdgeLabels testIds opacity={fade} />}
+          {/*
+           * The Crave star (AC-03-08; DESIGN 5.8): a sibling after the card button, so it is its own tab stop. A tap is
+           * an upward swipe; a pointer down on it never reaches the card's drag or tap handling.
+           */}
+          <button
+            type="button"
+            data-testid="swipe-crave-star"
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              if (!busy.current) setStarKey(top.position);
+            }}
+            onPointerUp={(event) => event.stopPropagation()}
+            onPointerCancel={() => setStarKey(null)}
+            onPointerLeave={() => setStarKey(null)}
+            onClick={() => {
+              if (busy.current) return;
+              setStarKey(top.position);
+              void leave("up", "button");
+            }}
+            style={{ opacity: feedback.direction === "up" ? 1 : fade }}
+            className="absolute top-0.5 right-2 flex min-h-touch min-w-touch cursor-pointer items-center justify-center"
+          >
+            <CraveCapsule pressed={starPressed} cue={starCue && !reduced} />
+          </button>
           {feedback.direction && (
             <span
               aria-hidden="true"
               data-testid="swipe-label"
               style={{ opacity: feedback.opacity }}
-              className={`pointer-events-none absolute rounded-capsule bg-surface px-3 py-1 text-title-1 font-bold ${LABELS[feedback.direction].className}`}
+              className={`pointer-events-none absolute rounded-capsule bg-surface px-3 py-1 text-title-1 font-bold whitespace-nowrap ${DRAG_LABEL_LOOK[feedback.direction]}`}
             >
-              {LABELS[feedback.direction].text}
+              {LABEL_OF[feedback.direction]}
             </span>
           )}
         </div>
-        {tip && <div className="absolute inset-x-4 bottom-4 z-10">{tip}</div>}
       </div>
-      <SwipeButtons onChoose={(direction) => void leave(direction, "button")} />
+      <SwipeButtons
+        onChoose={(direction) => void leave(direction, "button")}
+        cue={committing === "up" || reduced ? null : committing}
+      />
     </>
   );
 }
 
-/** The three round action buttons with their labels (AC-03-08; DESIGN 5.8). Tapping one equals the matching swipe. */
+/**
+ * The Crave capsule (DESIGN 5.8 Crave star): Butterfly pea soft fill, star + "Crave" in the pea text colour. Pressed,
+ * the outline star turns filled and the colours stay; `cue` grows it to 1.1 (an up-drag past the commit threshold).
+ */
+export function CraveCapsule({ pressed = false, cue = false }: { pressed?: boolean; cue?: boolean }) {
+  return (
+    <span
+      className={`flex h-control items-center gap-1 rounded-capsule bg-pea-soft px-3 text-subheadline font-semibold text-pea-text transition-transform duration-(--duration-fast) ease-(--ease-standard) ${cue ? "scale-110" : ""}`}
+    >
+      <Icon name="star" filled={pressed} />
+      Crave
+    </span>
+  );
+}
+
+/** The four labels on the card's edges, in their answers' colours (AC-03-35; DESIGN 5.8 Edge labels). */
+const EDGES: readonly { edge: "top" | "right" | "bottom" | "left"; text: string; place: string; look: string }[] = [
+  // Between the card's leading edge and the Crave star, centred in that free width.
+  { edge: "top", text: LABEL_OF.up, place: "top-0 left-0 right-28 h-4", look: "text-pea-text" },
+  { edge: "right", text: LABEL_OF.right, place: "inset-y-0 right-0 w-4", look: "text-matcha-text [writing-mode:vertical-rl] rotate-180" },
+  { edge: "bottom", text: LABEL_OF.down, place: "inset-x-0 bottom-0 h-4", look: "text-label-secondary" },
+  { edge: "left", text: LABEL_OF.left, place: "inset-y-0 left-0 w-4", look: "text-chili-text [writing-mode:vertical-rl] rotate-180" },
+];
+
+/**
+ * Faint (caption-2, regular weight, full colour) and in the card's 16 px padding band; hidden from screen readers,
+ * since the buttons carry the same names. They fade as a drag label fades in.
+ */
+function EdgeLabels({ testIds = false, opacity = 1 }: { testIds?: boolean; opacity?: number }) {
+  return (
+    <div aria-hidden="true" style={{ opacity }} className="pointer-events-none absolute inset-0">
+      {EDGES.map((e) => (
+        <span key={e.edge} className={`absolute flex items-center justify-center ${e.place}`}>
+          <span
+            data-testid={testIds ? "swipe-edge-label" : undefined}
+            data-edge={e.edge}
+            className={`text-caption-2 font-normal whitespace-nowrap ${e.look}`}
+          >
+            {e.text}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const BUTTONS: readonly {
+  direction: Exclude<SwipeDirection, "up">;
+  circle: string;
+  icon: "xmark" | "minus" | "heart";
+  iconLook: string;
+}[] = [
+  { direction: "left", circle: "size-action bg-chili", icon: "xmark", iconLook: "size-7 text-on-tint" },
+  // No impression is neutral: grey system colours only (DESIGN 5.8).
+  { direction: "down", circle: "size-action-sm bg-fill", icon: "minus", iconLook: "size-6 text-label" },
+  { direction: "right", circle: "size-action bg-matcha", icon: "heart", iconLook: "size-7 text-on-matcha" },
+];
+
+/**
+ * The three round action buttons with their labels (AC-03-08; DESIGN 5.8): Wouldn't order, No impression, Would
+ * order. Tapping one equals the matching swipe; the label is part of the button. `cue` grows the matching circle to
+ * 1.1 while a drag is past its commit threshold (motion 2).
+ */
 export function SwipeButtons({
   onChoose,
   disabled = false,
+  cue = null,
 }: {
   onChoose: (direction: SwipeDirection) => void;
   disabled?: boolean;
+  cue?: SwipeDirection | null;
 }) {
   const look = "flex flex-col items-center gap-1 text-caption-1 font-semibold text-label aria-disabled:opacity-50";
-  const circle = "flex items-center justify-center rounded-capsule";
+  const circle =
+    "flex items-center justify-center rounded-capsule transition-transform duration-(--duration-fast) ease-(--ease-standard)";
   return (
     <div role="group" aria-label="Swipe actions" className="flex items-end justify-center gap-6 py-4">
-      <button
-        type="button"
-        aria-disabled={disabled || undefined}
-        onClick={() => !disabled && onChoose("left")}
-        className={look}
-      >
-        <span aria-hidden="true" className={`${circle} size-action bg-chili text-on-tint`}>
-          <Icon name="xmark" className="size-7" strokeWidth={2.4} />
-        </span>
-        Nope
-      </button>
-      <button
-        type="button"
-        aria-disabled={disabled || undefined}
-        onClick={() => !disabled && onChoose("up")}
-        className={look}
-      >
-        <span aria-hidden="true" className={`${circle} size-action-sm bg-pea text-title-2 text-on-pea`}>
-          ?
-        </span>
-        Curious
-      </button>
-      <button
-        type="button"
-        aria-disabled={disabled || undefined}
-        onClick={() => !disabled && onChoose("right")}
-        className={look}
-      >
-        <span aria-hidden="true" className={`${circle} size-action bg-matcha text-title-2 text-on-matcha`}>
-          {"♥"}
-        </span>
-        Want to try
-      </button>
+      {BUTTONS.map((b) => (
+        <button
+          key={b.direction}
+          type="button"
+          aria-disabled={disabled || undefined}
+          onClick={() => !disabled && onChoose(b.direction)}
+          className={look}
+        >
+          <span aria-hidden="true" className={`${circle} ${b.circle} ${cue === b.direction ? "scale-110" : ""}`}>
+            <Icon name={b.icon} className={b.iconLook} strokeWidth={2.4} />
+          </span>
+          {LABEL_OF[b.direction]}
+        </button>
+      ))}
     </div>
   );
 }
