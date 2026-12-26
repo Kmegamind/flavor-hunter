@@ -1920,3 +1920,43 @@ labels without putting them in a public repo.
 **Evidence:** `pipeline/src/flavor_pipeline/regression_export.py`, `pipeline/tests/test_regression_export.py`,
 `apps/web/src/engine/eval/regression.ts`, `docs/features/12-taste-model.md` AC-12-21 and AC-12-31,
 `docs/decisions.md` rows for #280, commits `5af5f6d` to `8117a77`.
+
+## 60 · 2026-12-26 · One job per brand colour: the Ube and Mango rules in code (#231, part 1)
+Area: product
+
+**Q: What was the situation?**
+DESIGN 4.2.1 limits where the two brand colours may appear: Ube on primary buttons and controls, Mango as a fill in
+a few named places, and the two never side by side at full strength. The identity card, the flavour dots, the stamp
+count badge and the progress bars did not follow it yet.
+
+**Q: What problems did it raise?**
+- *Drift:* a colour class is a one-word change that no existing test would catch.
+- *Contrast:* every new text and fill pairing has to pass in light and dark, including 24 % mixes that the token
+  map cannot list.
+- *Spec text:* lines in DESIGN still described the old colours.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The identity card keeps its Ube fill, because the whole card is the Share button; its level capsule and progress
+fill became `on-tint` mixes. Every progress fill outside that card uses the label colour, so the onboarding bar
+does not change colour at its last step. A repository test now fails when full-strength Ube or any Mango appears
+outside an allowed use.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Identity card level capsule and progress fill | Mango on the Ube card | `on-tint` mixes |
+| Flavour dots, stamp count badge, Swipe progress | Ube | label colour |
+| Onboarding and study progress fills | Ube | label colour |
+| #231 colour tests (first set) | 9 failed, 6 passed | 15 passed |
+| Web unit tests (without DB tests) | | 5,223 passed, 8 skipped (`d0f5e8c`) |
+| Token check | | 64 contrast pairs (2 added), 0 problems |
+| Review | | correctness PASS, design PASS, 0 blocking; both before the last progress-fill change (`3bcdb4d`) |
+
+Part 2 (the Mango hero band on the onboarding reveal and Picks Refreshed) is not built.
+
+**Q: How would I describe it in one line?**
+Turned a written colour system into code with contrast checks and a repository-wide test that stops brand colours
+drifting back.
+
+**Evidence:** `apps/web/src/design/colour-rules.test.ts`, `docs/design/token-map.json`, `docs/DESIGN.md` §4.2.1,
+commits `0037085` to `3bcdb4d`.
