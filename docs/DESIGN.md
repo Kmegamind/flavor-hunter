@@ -185,7 +185,8 @@ inventory rows Reveal and Picks refreshed). The owner chose to bring brand colou
    (5.3:1 on `--color-bg`, 4.6:1 on `--color-fill` over `--color-bg`), dark `#FFC24F`, for the Eat this progress segment (5.8).
    It is added to `tokens.css`, `token-map.json` and the table above in the PR that first uses it, never before
    (the token check fails on a documented token the code lacks).
-7. **Display face (default, owner may change).** Big moments only (reveal title, Picks Refreshed title, identity name)
+7. **Display face (not decided; owner UI sign-off batch, decisions 2026-12-26, #234).** Proposal, to be shown to the
+   owner as screenshots next to the plain system face; nothing ships until the owner picks. Big moments only (reveal title, Picks Refreshed title, identity name)
    use a rounded system face: proposed token `--font-rounded`: `ui-rounded, -apple-system, BlinkMacSystemFont,
    system-ui, sans-serif`. No download (G1 holds); browsers without `ui-rounded` fall back to the normal system face.
    Same sizes and weights as the text style it replaces.
@@ -336,7 +337,7 @@ small sweets) and plain breads and pastries take the plate icon. The earlier ~31
 its icons with no `eat_format` value (for example shortcake, ice cream, croissant, cut of meat) are not vendored.
 
 **Step 2: approved-only AI illustrations** (owner 2026-12-21; AC-11-40). The owner generates dish pictures with an
-image model (about 5 a day) and approves each one. The app side is an asset pipeline, built before any image exists:
+image model (about 5 a day) and approves each one. The app side is an asset pipeline, built after the style test (step order below):
 - **Asset table** `dish_images`: `dish_id`, image path, `model`, `prompt_version`, `status` (`draft` / `approved` /
   `rejected`), `approved_by` (a role name such as `owner`, never an email), `approved_at`, plus `created_at` and a review
   note. At most one approved image per dish. Catalog-table rules apply (read-only to the app). The image files are
@@ -350,11 +351,12 @@ image model (about 5 a day) and approves each one. The app side is an asset pipe
   Wikimedia Commons) for plausibility.
 - **Style prompt** in a versioned document (`docs/design/illustration-style.md`, `v1`, `v2`...); every image stores the
   prompt version it was made with.
-- **Order of work**: dishes by how often they are recommended (count of the dish in `picks_shown` and Swipe batches),
-  most frequent first.
-- **Style decision first**: 3 dishes, each drawn as an illustration and as a realistic image; the owner chooses (leaning
-  illustration, so a picture never passes for a photo of the real plate). Until then only the table and the fallback
-  are built.
+- **Step order** (owner decision 2026-12-26, #237): (1) **style test**: 3 dishes, each drawn as an illustration and as
+  a realistic image; the owner chooses (leaning illustration, so a picture never passes for a photo of the real plate).
+  (2) Only after the owner approves the style: the `dish_images` table (AC-11-40), its live migration (owner-run) and the
+  display path. Until then the dish-form icon fallback (step 1) is all that ships.
+- **Order of work** once the table exists: dishes by how often they are recommended (count of the dish in
+  `picks_shown` and Swipe batches), most frequent first.
 - Empty-state illustrations (5.12) use the same pipeline later, after dish images (default).
 
 **Heat mark** (owner 2026-12-21; AC-02-37). Dish cards (Today card, Swipe card, detail sheet) show the dish's heat as
@@ -384,7 +386,7 @@ Disabled: `--color-fill` background and `--color-label-secondary` text, `aria-di
 selected = `--color-tint` and filled icon variant; unselected = `--color-label-secondary`, outline icon. No pill, no
 border. `aria-current="page"` on the selected tab. **Badge** (N2, AC-03-19, AC-05-24, AC-06-05): an 8 px Mango dot at
 the icon's top-trailing corner, no number; the tab's accessible name gains ", new". When the dot appears it plays
-`badge-in` (section 7; default, owner 2026-12-21). Hidden during onboarding and on
+`badge-in` if the owner picks it (section 7 motion 12, not decided, #234). Hidden during onboarding and on
 pushed screens that have a bottom action bar (Recipe).
 
 **Navigation bar** (UINavigationBar with large title; N3, N4). At scroll top: transparent background, large title
@@ -768,7 +770,7 @@ a No impression answer fills no segment, as it does not count toward the 10) wit
 
 **Reveal** (O10 in part, AC-01-21, AC-01-23): pushed with a fade, no back. **Mango hero band** (4.2.1 rule 2, owner
 2026-12-21) over the top ~35 % of the viewport holding the large title "Your starting dishes" in
-`--color-on-mango`, `--font-rounded` (default). The title is the same with or without a first name and never labels the
+`--color-on-mango`, `--font-rounded` if the owner picks it (4.2.1 rule 7). The title is the same with or without a first name and never labels the
 person: no "{Name}, you're a…" or "You're a…" (AC-01-21, AC-01-08; owner decision 2026-12-24). Below the band on
 `--color-bg`: the starting dishes as grouped rows (tile-sm, name, "{flag} {place}"), the three favourites first, then any
 Crave answers of the onboarding batch, as in the My Taste fallback (6.8 row 2); then, only when a taste-profile tag
@@ -863,7 +865,7 @@ Trigger: "Done" on the batch recap (5.8a) is saved (AC-03-17). Sequence, no inte
 3. Sheet content, top to bottom:
    - **Mango hero band** (4.2.1 rule 2): the top of the sheet, about 35 % of the viewport at the large detent; at the
      medium detent it holds only the icon and title (about a third of the sheet). Sparkles icon 28 `--color-on-mango`
-     (`aria-hidden`); title "Picks refreshed" (title-1, `--font-rounded` default, `--color-on-mango`, gap 8). Padding 16.
+     (`aria-hidden`); title "Picks refreshed" (title-1, `--font-rounded` if picked (4.2.1 rule 7), `--color-on-mango`, gap 8). Padding 16.
    - 1–2 change lines that name dishes or taste-profile tags (AC-03-18), body, or "Your taste is steady. Your picks are
      still a good fit." The "What we learned" sentences of 2026-12-21 are superseded by the batch recap (AC-03-33, #249).
    - Buttons at the bottom: "See new picks" (Prominent) and "Keep swiping" (Bordered), gap 12, on `--color-surface`
@@ -871,7 +873,7 @@ Trigger: "Done" on the batch recap (5.8a) is saved (AC-03-17). Sequence, no inte
 4. No animation beyond the sheet itself (the band slide is retired with the bands, 2026-12-23). Reduce Motion: the sheet
    appears with a fade.
 5. "See new picks" opens Today and refreshes picks; "Keep swiping" (or dismissing the sheet) starts the next batch.
-6. The My Taste tab gets the badge (AC-03-19, with `badge-in`).
+6. The My Taste tab gets the badge (AC-03-19; `badge-in` only if the owner picks it, section 7 motion 12).
 
 Accessibility: focus moves to the title; the change lines are read in order; native names are not used in these sentences.
 Content reference (not look): [sheet](design/reference/light/picks-refreshed-sheet.png); the [calculating](design/reference/light/picks-refreshed-calculating.png) overlay is not built.
@@ -961,7 +963,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | 9 | `confirm`: Eat this checkmark draws on (stroke) as the button turns Matcha | a saved Eat this | `--duration-confirm` (300 ms) `--ease-emphasized` | Matcha and check appear complete | C15, AC-02-23, AC-02-35 |
 | 10 | `stamp-in`: flag fades in while the Mango ring draws around it, once per stamp | first My Taste / Passport visit after a new stamp | `--duration-stamp` (450 ms) `--ease-emphasized` | Fade only (`--duration-base`), ring complete | A16 (reversed in part), AC-06-05 |
 | 11 | `stamp-press`: the small stamp mark on the card's Stamped line scales 1.15 → 1 while its ring draws, once | first stamp from a new place; level-up | `--duration-press` (400 ms) `--ease-emphasized` | Mark appears still | A16, design §11 (reversed in part), AC-06-18 |
-| 12 | `badge-in`: tab dot scales 0 → 1.25 → 1 (default, owner 2026-12-21) | My Taste dot appears | `--duration-base` `--ease-standard` | Dot appears | N2, AC-03-19, AC-06-05 |
+| 12 | `badge-in`: tab dot scales 0 → 1.25 → 1 (not decided: owner UI sign-off batch with screenshots of pop and plain appear, decisions 2026-12-26, #234) | My Taste dot appears | `--duration-base` `--ease-standard` | Dot appears | N2, AC-03-19, AC-06-05 |
 | 13 | ~~`card-turn`~~ retired 2026-12-24: the Had it action no longer exists (Stream 1 answer scale) | — | — | — | — |
 
 **New motion tokens** (values proposed here; each is added to `tokens.css`, `token-map.json` and the 4.5 table in the
