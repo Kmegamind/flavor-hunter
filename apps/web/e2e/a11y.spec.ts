@@ -537,9 +537,9 @@ test.describe("accessibility: the main flow", () => {
 
       const screens: [string, string, RegExp | string][] = [
         ["my-taste", "/my-taste", "My Taste"],
-        ["my-taste-flavors", "/my-taste/flavors", /./],
-        ["list-loved", "/my-taste/lists/loved", /./],
-        ["list-want-to-try", "/my-taste/lists/want-to-try", /./],
+        // #253: All flavors is retired (AC-05-11, retired 2026-12-23); the lists are Liked and Want to eat (AC-05-17).
+        ["list-liked", "/my-taste/lists/liked", /./],
+        ["list-want-to-eat", "/my-taste/lists/want-to-eat", /./],
         ["list-not-for-me", "/my-taste/lists/not-for-me", /./],
         ["passport", "/my-taste/passport", /./],
         ["my-rules", "/my-taste/rules", /./],
