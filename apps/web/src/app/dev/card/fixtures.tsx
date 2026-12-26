@@ -36,6 +36,8 @@ export const COOK_CARDS: readonly CardFixture[] = [
       nativeName: { text: "\u89aa\u5b50\u4e3c", lang: "ja" },
       description: "Chicken and egg simmered in a sweet soy and dashi broth, spooned over a bowl of rice.",
       emoji: "\u{1F35A}",
+      // A rice bowl: the tile draws its dish-form icon instead of the emoji (issue 285, DESIGN 4.6).
+      eatFormat: "rice_plate",
       tileHue: 30,
       place: { name: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },
       tag: "taste_of_home",
