@@ -76,6 +76,15 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
       return data ? toBatch(data as BatchRow) : null;
     },
 
+    async batchCount() {
+      const { count, error } = await client
+        .from("swipe_batches")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId);
+      if (error) throw new Error(`counting swipe batches failed: ${error.message}`);
+      return count ?? 0;
+    },
+
     async history() {
       const { data: batches, error } = await client
         .from("swipe_batches")

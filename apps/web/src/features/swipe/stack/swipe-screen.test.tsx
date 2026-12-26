@@ -12,7 +12,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 
 import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
 import type { DishCardModel } from "../../dish-card/dish-card";
-import { TIP_SEEN_KEY } from "../states/tip";
 import { SAVE_FAILED, SwipeScreen, type SwipeApi, type SwipeApiResult } from "./swipe-screen";
 import type { SwipeDeckCard, SwipeView } from "./types";
 
@@ -65,7 +64,7 @@ const batch = (over: Partial<Extract<SwipeView, { kind: "batch" }>> = {}): Swipe
   total: 2,
   swiped: 0,
   canUndo: false,
-  firstVisit: false,
+  firstBatch: false,
   ...over,
 });
 
@@ -74,7 +73,7 @@ const okAfter = (swiped: number): SwipeApiResult => ({
   state: {
     kind: "batch",
     batchId: "b",
-    cards: [1, 2].map((p) => ({ position: p, action: p <= swiped ? "nope" : null })),
+    cards: [1, 2].map((p) => ({ position: p, action: p <= swiped ? "wouldnt_order" : null })),
     swiped,
     canUndo: swiped > 0,
   },
@@ -127,7 +126,7 @@ describe("Swipe screen: progress and Undo (AC-03-12, AC-03-13)", () => {
   it("advances on a saved swipe, and Undo brings the card back and steps progress back", async () => {
     const fake = api();
     render(<SwipeScreen initial={batch()} api={fake} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Nope" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Wouldn't order" })));
     expect(progressNow()).toBe("1");
     expect(topName()).toBe("Test pie");
     expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBeNull();
@@ -143,7 +142,7 @@ describe("Swipe screen: failed save (AC-03-23)", () => {
   it("keeps the card on top, does not advance progress, and says so in a toast", async () => {
     const fake = api({ act: vi.fn(async (): Promise<SwipeApiResult> => ({ ok: false, stale: false })) });
     render(<SwipeScreen initial={batch()} api={fake} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Would order" })));
     expect(fake.act).toHaveBeenCalledOnce();
     expect(topName()).toBe("Test stew");
     expect(progressNow()).toBe("0");
@@ -163,7 +162,7 @@ describe("Swipe screen: Picks Refreshed (issue #82; AC-03-17, AC-03-18)", () => 
   it("opens the sheet as soon as the last card's answer arrives, with no step in between", async () => {
     const fake = api({ act: vi.fn(async () => applied) });
     render(<SwipeScreen initial={batch({ swiped: 1, canUndo: true })} api={fake} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Would order" })));
     expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
     expect(screen.getByText(refreshed.lines[0])).toBeTruthy();
   });
@@ -245,30 +244,21 @@ describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner d
     };
     render(<SwipeScreen initial={starter(STARTER - 1)} api={api({ act: vi.fn(async () => applied) })} />);
     expect(progressText()).toBe(`${STARTER - 1} of ${STARTER}`);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Would order" })));
     expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
     expect(screen.getByText("More like Starter 3 in your picks.")).toBeTruthy();
     noOnboardingChrome();
   });
 });
 
-describe("Swipe screen: the one-time tip (AC-03-21)", () => {
-  it("shows on the first visit, goes away after the first action and stays away", async () => {
-    const first = render(<SwipeScreen initial={batch({ firstVisit: true })} api={api()} />);
-    expect(screen.getByRole("note", { name: "How to swipe" })).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Nope" })));
-    expect(screen.queryByRole("note", { name: "How to swipe" })).toBeNull();
-    expect(window.localStorage.getItem(TIP_SEEN_KEY)).toBe("1");
-    first.unmount();
-
-    // Back at card 1 (an undo, or a reload of the same batch): the tip does not come back.
-    render(<SwipeScreen initial={batch({ firstVisit: true })} api={api()} />);
-    expect(screen.queryByRole("note", { name: "How to swipe" })).toBeNull();
-  });
-
-  it("does not show when the server says this is not the first visit", () => {
-    render(<SwipeScreen initial={batch({ firstVisit: false })} api={api()} />);
-    expect(screen.queryByRole("note", { name: "How to swipe" })).toBeNull();
+// Issue #248: AC-03-21 is retired (2026-12-23); the first batch shows edge labels instead (AC-03-35, tested in
+// swipe-card-answers.test.tsx). No tip sentence, Got it button or tutorial shows in any batch.
+describe("Swipe screen: no tip in any batch (AC-03-21 retired, AC-03-35)", () => {
+  it.each([true, false])("firstBatch %s: no tip note, no Got it, no tip sentence", (firstBatch) => {
+    render(<SwipeScreen initial={batch({ firstBatch })} api={api()} />);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Got it" })).toBeNull();
+    expect(screen.queryByText(/How to swipe/i)).toBeNull();
   });
 });
 

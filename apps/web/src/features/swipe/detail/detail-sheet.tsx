@@ -8,15 +8,15 @@ import { useEatThis } from "../../eat-this/eat-this-state";
 import { Button, Sheet } from "../../../ui";
 import { ACTION_OF, type SwipeChoice } from "../gesture";
 import { swipeCardSlots } from "../stack/card-slots";
-import { SwipeButtons } from "../stack/swipe-stack";
+import { CraveCapsule, SwipeButtons } from "../stack/swipe-stack";
 import type { SwipeDeckCard, WhatGoesIn, WhatGoesInItem } from "../stack/types";
 
 /**
  * The Swipe detail sheet (issue #81; docs/features/03-swipe.md AC-03-15, AC-03-16; DESIGN 5.7 "Dish detail sheet",
  * 6.5 "Detail"). A medium-detent sheet with the card at full length (no description clamp), its diet tags and safety
  * notes (from the eligibility result, as on the deck), the "Origin" block when the dish has one (option B,
- * src/features/dish-card/origin.tsx), "What goes in" grouped as base / main / finish, the three action buttons and a
- * plain "I'm eating this now".
+ * src/features/dish-card/origin.tsx), "What goes in" grouped as base / main / finish, the four answer buttons (Crave,
+ * then the row; issue 248) and a plain "I'm eating this now".
  *
  * Every action here is the card's swipe with input `sheet`: the screen closes the sheet and records it. "I'm eating
  * this now" records the card's `eat` action (strong positive) and, once saved, runs the shared Eat this flow
@@ -120,10 +120,23 @@ function DetailBody({ card, onAction }: { card: SwipeDeckCard; onAction: (action
       <WhatGoesInSection groups={card.whatGoesIn} />
       {/* The actions stay in reach at the sheet's bottom edge (over its padding) while the card scrolls behind them. */}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-col items-center border-t-(length:--spacing-hairline) border-separator bg-surface px-4 pb-4">
+        {/*
+         * The four answers (AC-03-15; issue 248): the row, then Crave on one line with "I'm eating this now", so the
+         * footer stays short and more of the card shows at the first detent.
+         */}
         <SwipeButtons onChoose={(direction) => void onAction(ACTION_OF[direction])} />
-        <Button variant="plain" disabled={eating} done={done} onClick={() => void eatNow()}>
-          {eating ? "Eating this" : "I'm eating this now"}
-        </Button>
+        <div className="flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => void onAction(ACTION_OF.up)}
+            className="flex min-h-touch min-w-touch items-center justify-center"
+          >
+            <CraveCapsule />
+          </button>
+          <Button variant="plain" disabled={eating} done={done} onClick={() => void eatNow()}>
+            {eating ? "Eating this" : "I'm eating this now"}
+          </Button>
+        </div>
       </div>
     </div>
   );

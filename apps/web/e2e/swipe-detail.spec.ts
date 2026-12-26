@@ -70,10 +70,14 @@ test("Enter opens the sheet, and an action button there is the card's swipe from
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await page.keyboard.press("Enter");
   await expect(sheet(page)).toBeVisible();
-  await sheet(page).getByRole("group", { name: "Swipe actions" }).getByRole("button", { name: "Curious" }).click();
+  // Issue #248: the sheet carries the four answers (AC-03-15, AC-03-08).
+  for (const name of ["Crave", "Would order", "Wouldn't order", "No impression"]) {
+    await expect(sheet(page).getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await sheet(page).getByRole("group", { name: "Swipe actions" }).getByRole("button", { name: "No impression" }).click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
-  await expect(log(page)).toHaveText(["detail 1", "1 curious sheet"]);
+  await expect(log(page)).toHaveText(["detail 1", "1 no_impression sheet"]);
 });
 
 test.describe("light and dark", () => {
