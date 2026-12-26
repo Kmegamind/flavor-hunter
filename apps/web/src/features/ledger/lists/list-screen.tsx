@@ -11,7 +11,13 @@ import { COULDNT_SAVE, COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { recipeHref } from "../../recipe/api";
 import { swipeCardSlots } from "../../swipe/stack/card-slots";
 import type { SwipeDeckCard } from "../../swipe/stack/types";
-import { ledgerActionsApi, MOVED_BACK, removedMessage, type LedgerActionsApi } from "../actions/api";
+import {
+  ANSWER_REMOVED_STILL_FAVOURITE,
+  ledgerActionsApi,
+  MOVED_BACK,
+  removedMessage,
+  type LedgerActionsApi,
+} from "../actions/api";
 import { LedgerRow } from "../actions/ledger-row";
 import { LEDGER_LIST_META, type LedgerList, type LedgerRowView } from "../model";
 
@@ -51,7 +57,16 @@ export function LedgerListScreen({
   const [craveOf, setCraveOf] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [moved, setMoved] = useState<readonly string[]>([]);
 
-  const shown = rows.map((r) => (craveOf.has(r.dishId) ? { ...r, crave: craveOf.get(r.dishId)! } : r));
+  // Rows whose answer was removed but which stay as an onboarding favourite (AC-05-17): shown as the "Favourite" row.
+  const [favouriteOf, setFavouriteOf] = useState<ReadonlySet<string>>(new Set());
+
+  const shown = rows.map((r) =>
+    favouriteOf.has(r.dishId)
+      ? { ...r, crave: false, favourite: true }
+      : craveOf.has(r.dishId)
+        ? { ...r, crave: craveOf.get(r.dishId)! }
+        : r,
+  );
   // Liked: the Crave part first, then Would order (AC-05-17); a row moved by its star goes to the top of its part.
   const rank = (r: LedgerRowView) => (moved.includes(r.dishId) ? moved.indexOf(r.dishId) - moved.length : shown.indexOf(r));
   const ordered =
@@ -74,11 +89,33 @@ export function LedgerListScreen({
     async (row: LedgerRowView) => {
       hide(row.dishId, true);
       let signalIds: string[];
+      let stillFavourite: boolean | undefined;
       try {
-        ({ signalIds } = await api.remove(list, row.dishId));
+        ({ signalIds, stillFavourite } = await api.remove(list, row.dishId));
       } catch {
         hide(row.dishId, false);
         toast.show({ message: COULDNT_SAVE });
+        return;
+      }
+      if (stillFavourite) {
+        const favourite = (on: boolean) =>
+          setFavouriteOf((prev) => {
+            const next = new Set(prev);
+            if (on) next.add(row.dishId);
+            else next.delete(row.dishId);
+            return next;
+          });
+        favourite(true);
+        hide(row.dishId, false);
+        toast.show({
+          message: ANSWER_REMOVED_STILL_FAVOURITE,
+          onUndo: () => {
+            api.restore(signalIds).then(
+              () => favourite(false),
+              () => toast.show({ message: COULDNT_UNDO }),
+            );
+          },
+        });
         return;
       }
       toast.show({

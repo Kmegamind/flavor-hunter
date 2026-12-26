@@ -90,7 +90,9 @@ export async function removeFromLedger(
     // Still on the list (its answer lives only in a Swipe row): withdraw it with a removed list row.
     const after = await deps.lists!(userId);
     const still = after[list].find((e) => e.dishId === dishId);
-    if (still) signalIds.push(await deps.markRemoved(userId, { list, entry: still }));
+    // What is left is the onboarding favourite (AC-05-17): never withdrawn, so no removed row is written for it; the
+    // row turns into its display-only "Favourite" row and the toast's Undo restores exactly the answer (PRD rule 4).
+    if (still && !still.favourite) signalIds.push(await deps.markRemoved(userId, { list, entry: still }));
   }
   if (signalIds.length === 0) return null;
 
@@ -153,10 +155,23 @@ export async function ledgerRemoveResponse(request: Request, deps: LedgerActionD
   }
   try {
     const result = await removeFromLedger(deps, userId, list as LedgerList, dishId);
-    return result ? json(result) : json({ error: "not_found" }, 404);
+    if (!result) return json({ error: "not_found" }, 404);
+    // Remove on an answered onboarding favourite leaves the favourite on Liked (AC-05-17): say so, so the row turns
+    // into its "Favourite" row instead of leaving the list.
+    return (await stillFavourite(deps, userId, list as LedgerList, dishId)) ? json({ ...result, stillFavourite: true }) : json(result);
   } catch (err) {
     console.error("ledger remove failed", err instanceof Error ? err.message : err);
     return json({ error: "ledger_unavailable" }, 503);
+  }
+}
+
+/** Whether the dish is still on Liked as an onboarding favourite after a Remove; false when the lists cannot be read. */
+async function stillFavourite(deps: LedgerActionDeps, userId: string, list: LedgerList, dishId: string): Promise<boolean> {
+  if (list !== "loved" || !deps.lists) return false;
+  try {
+    return (await deps.lists(userId)).loved.some((e) => e.dishId === dishId && e.favourite);
+  } catch {
+    return false;
   }
 }
 

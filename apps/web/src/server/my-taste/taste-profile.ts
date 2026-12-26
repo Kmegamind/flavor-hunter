@@ -73,9 +73,9 @@ export async function loadTasteProfile(deps: TasteProfileDeps, userId: string): 
     });
     return examples.length >= K.TAG_EXAMPLES_MIN ? [{ tagId: t.tag_id, name: t.name, examples }] : [];
   });
-  if (tags.length > 0) return { tags, startingDishes: [] };
-
-  // Starting dishes: the onboarding favourites in their order, then any Crave answers in answer order.
+  // Starting dishes: the onboarding favourites in their order, then any Crave answers in answer order. Always sent
+  // (round 3; AC-05-28, AC-05-03): the client shows them when no tag is left, also right after "Not right" hides the
+  // last one, so the screen matches a reload.
   const ids: string[] = [];
   for (const e of events) {
     const v = e.event.version_id;
@@ -98,5 +98,5 @@ export async function loadTasteProfile(deps: TasteProfileDeps, userId: string): 
       },
     ];
   });
-  return { tags: [], startingDishes };
+  return { tags, startingDishes };
 }

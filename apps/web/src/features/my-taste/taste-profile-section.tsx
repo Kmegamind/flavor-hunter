@@ -15,7 +15,7 @@ import type { TasteProfileView, TasteTagView } from "./model";
  * Prominent header "Taste profile", then one row per tag (at most 5, in the server's order): the tag name, a plain
  * "Not right" button, and the 2-3 example dishes joined by " · ", each Crave dish led by a filled star (read as
  * "Crave"). Rows are not tappable. "Not right" removes the row at once and shows "Tag hidden." with Undo (PRD rule 4);
- * a failed hide puts the row back. With no tag the group lists the starting dishes under "Starting dishes". Under the
+ * a failed hide puts the row back. With no tag left the group lists the starting dishes under "Starting dishes". Under the
  * tags sits the "Food rules" part: its header and the rules row (a slot, src/features/my-rules/). No layer-1 number,
  * band or sweet spot is shown anywhere (AC-12-03). Needs a ToastProvider above.
  */
@@ -83,7 +83,8 @@ export function TasteProfileSection({
   }
 
   const tags = view.tags.filter((t) => !hidden.has(t.tagId));
-  const starting = view.tags.length === 0 ? view.startingDishes : [];
+  // Shown only when no tag is left, also after "Not right" hid the last one; Undo brings the tag back and hides them.
+  const starting = tags.length === 0 ? view.startingDishes : [];
 
   return (
     <section className="flex flex-col">

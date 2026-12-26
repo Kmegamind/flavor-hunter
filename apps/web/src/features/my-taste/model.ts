@@ -38,7 +38,8 @@ export interface StartingDishView {
 /**
  * The Taste profile section's data (issue 253; src/server/my-taste/taste-profile.ts). Tags and dish names only: no
  * layer-1 value, score, band or sweet spot (AC-05-29, AC-12-03). Every dish in it passed the shared eligibility
- * function for this user (07). `startingDishes` is filled only when no tag qualifies.
+ * function for this user (07). `startingDishes` is always sent; the client shows it only when no
+ * tag is left (also after "Not right" hides the last one).
  */
 export interface TasteProfileView {
   readonly tags: readonly TasteTagView[];
