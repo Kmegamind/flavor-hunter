@@ -648,7 +648,7 @@ know" (version mode), on every surface that shows them (Today card menu 5.10, Sw
 What each mode lists and stores is set in the PRD; this section only sets the look.
 - Container: a medium-detent sheet (5.9), stacked over whatever opened it (the feedback sheet stays underneath).
   Header: title-2 left-aligned, a leading "Cancel" plain button (body, tint, 44 × 44 target). No Done button.
-- Ingredient mode: title "What don't you eat?"; one inset grouped list (5.4), one row per option of AC-12-31, row
+- Ingredient mode: title "What don't you eat?"; one inset grouped list (5.4), one row per option of AC-12-32, row
   title the ingredient as the catalog writes it (body, `--color-label`); no subtitle, icon or checkmark.
 - Version mode: title "Which version do you know?"; one inset grouped list, one row per version of AC-12-30, row title
   the dish name with its `variant_label` (as on a card, AC-02-14), subtitle its `version_note` when it has one (footnote,
