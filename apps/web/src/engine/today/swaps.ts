@@ -194,8 +194,8 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
 
   const C = TODAY_CONSTANTS;
   const timeLimit = C.cookTimeLimitMin[ctx.hunger];
-  // Higher first: within the Cook at home time limit (taste-model path), then score, then the smaller dish id.
-  let best: { dish: Dish; notes: readonly EligibilityNote[]; inTime: boolean; score: number } | null = null;
+  // Higher score first, then the smaller dish id.
+  let best: { dish: Dish; notes: readonly EligibilityNote[]; score: number } | null = null;
   for (const alt of catalog) {
     if (onBoard.has(alt.conceptId) || !roles.has(alt.mealRole)) continue;
     const altFamily = familyOf?.(alt.dishId);
@@ -206,21 +206,17 @@ export function swapOptions(card: CardRef, kind: SwapKind, ctx: SwapContext): Sw
     if (scores && modelScore === undefined) continue;
     const verdict = eligible(alt, rules);
     if (!verdict.ok) continue;
-    let inTime = true;
     let score: number;
     if (modelScore !== undefined) {
-      inTime = !(card.segment === "cook" && num(alt.makeTimeMin) && alt.makeTimeMin > cookTimeLimit(ctx.hunger));
+      // Cook at home (AC-12-17, AC-02-06): a dish without a make time, or over the limit, is never the swap.
+      if (card.segment === "cook" && !(num(alt.makeTimeMin) && alt.makeTimeMin <= cookTimeLimit(ctx.hunger))) continue;
       score = modelScore;
     } else {
       score = profile ? (tasteFit(profile, alt.flavour, config) ?? C.neutralFit) : C.neutralFit;
       if (card.segment === "cook" && num(alt.makeTimeMin) && alt.makeTimeMin > timeLimit) score -= C.overTimePenalty;
     }
-    const better =
-      !best ||
-      (inTime !== best.inTime
-        ? inTime
-        : score > best.score || (score === best.score && alt.dishId < best.dish.dishId));
-    if (better) best = { dish: alt, notes: verdict.notes, inTime, score };
+    const better = !best || score > best.score || (score === best.score && alt.dishId < best.dish.dishId);
+    if (better) best = { dish: alt, notes: verdict.notes, score };
   }
   if (!best) return null;
 
