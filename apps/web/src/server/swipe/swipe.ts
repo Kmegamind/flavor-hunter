@@ -17,6 +17,7 @@ import type { SignalInput } from "../signals/signals";
 import {
   EMPTY_TASTE_ROWS,
   engineCatalog,
+  liveVersionChoices,
   isSharedAnswer,
   tasteEvents,
   type SharedAnswer,
@@ -482,6 +483,8 @@ async function cardStack(deps: SwipeDeps, userId: string, eligibleDishes: Eligib
     events,
     catalog: engineCatalog(catalog).rows,
     isEligible: (row) => eligibleDishes.dishById.has(row.version_id),
+    // A stored version choice decides the card's version, only while it passes the rules (AC-12-24, AC-11-54).
+    versionChoices: liveVersionChoices(rows, (v) => eligibleDishes.dishById.has(v)),
   });
 }
 

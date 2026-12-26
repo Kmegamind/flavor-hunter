@@ -82,6 +82,15 @@ export interface MealLogRow {
   readonly undone_at: string | null;
 }
 
+/** One `public.user_version_choices` row: a "Not the version I know" pick (AC-11-54, AC-12-05). */
+export interface VersionChoiceRow {
+  readonly id: string;
+  readonly concept_id: string;
+  readonly version_id: string;
+  readonly created_at: string;
+  readonly undone_at: string | null;
+}
+
 /** Everything the taste model reads about one user (AC-12-01, AC-12-08, AC-11-48). */
 export interface TasteRows {
   /** `user_homes.place_code` in position order. */
@@ -95,6 +104,8 @@ export interface TasteRows {
   readonly signals: readonly SignalRow[];
   readonly lists: readonly DishListRow[];
   readonly meals: readonly MealLogRow[];
+  /** Version choices, undone ones included; the newest live row of a concept is its version_choice (AC-11-54). */
+  readonly versionChoices: readonly VersionChoiceRow[];
 }
 
 export const EMPTY_TASTE_ROWS: TasteRows = Object.freeze({
@@ -105,7 +116,28 @@ export const EMPTY_TASTE_ROWS: TasteRows = Object.freeze({
   signals: [],
   lists: [],
   meals: [],
+  versionChoices: [],
 });
+
+/**
+ * The version each concept shows for this user (AC-11-54, AC-12-24): concept id -> the version of its newest live
+ * choice, only when that version passes the shared eligibility verdict (`isEligible`, 07); a choice that no longer
+ * passes is no choice, so the concept shows its common version (if that passes).
+ */
+export function liveVersionChoices(
+  rows: Pick<TasteRows, "versionChoices">,
+  isEligible: (versionId: string) => boolean,
+): Record<string, string> {
+  const newest = new Map<string, VersionChoiceRow>();
+  for (const c of rows.versionChoices ?? []) {
+    if (c.undone_at !== null) continue;
+    const seen = newest.get(c.concept_id);
+    if (!seen || Date.parse(c.created_at) > Date.parse(seen.created_at)) newest.set(c.concept_id, c);
+  }
+  const out: Record<string, string> = {};
+  for (const [concept, c] of newest) if (isEligible(c.version_id)) out[concept] = c.version_id;
+  return out;
+}
 
 // ---- Catalog rows for the engine ----
 
@@ -396,7 +428,7 @@ export function supabaseTasteRows(client: SupabaseClient): (userId: string) => P
     // Ordered by `order` then by the table's unique key, so pages never overlap.
     const q = (table: string, columns: string, order: string, key = "id") => (from: number, to: number) =>
       client.from(table).select(columns).eq("user_id", userId).order(order).order(key).range(from, to) as unknown as Page;
-    const [homes, favourites, swipes, batches, feedback, signals, lists, meals] = await Promise.all([
+    const [homes, favourites, swipes, batches, feedback, signals, lists, meals, versionChoices] = await Promise.all([
       readAll<{ place_code: string }>("homes", q("user_homes", "place_code", "position", "place_code")),
       readAll<{ dish_id: string | null; created_at: string }>("favourites", q("user_favourites", "dish_id, created_at", "position", "position")),
       readAll<Omit<SwipeActionRow, "batch_completed_at">>(
@@ -411,6 +443,10 @@ export function supabaseTasteRows(client: SupabaseClient): (userId: string) => P
       readAll<SignalRow>("signals", q("user_signals", "id, kind, dish_id, version_id, dimension, chip, source, undone_at, created_at", "created_at")),
       readAll<DishListRow>("dish lists", q("user_dish_lists", "id, list, dish_id, version_id, crave, source, created_at, removed_at", "created_at")),
       readAll<MealLogRow>("meal logs", q("meal_logs", "id, dish_id, eaten_at, undone_at", "eaten_at")),
+      readAll<VersionChoiceRow>(
+        "version choices",
+        q("user_version_choices", "id, concept_id, version_id, created_at, undone_at", "created_at"),
+      ),
     ]);
     const completedAt = new Map(batches.map((b) => [b.id, b.completed_at]));
     const mealDish = new Map(meals.map((m) => [m.id, m.dish_id]));
@@ -425,6 +461,7 @@ export function supabaseTasteRows(client: SupabaseClient): (userId: string) => P
       signals,
       lists,
       meals,
+      versionChoices,
     };
   };
 }

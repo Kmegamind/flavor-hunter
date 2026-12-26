@@ -394,6 +394,11 @@ export const USER_TABLE_FIXTURES: Record<string, UserTableFixture> = {
     row: (userId) => ({ user_id: userId, term: "cilantro" }),
     patch: { term: "coriander" },
   },
+  // Issue #282: "Not the version I know" picks (version_choice, AC-12-05, AC-12-24); Undo sets undone_at (AC-02-36).
+  "public.user_version_choices": {
+    row: (userId) => ({ user_id: userId, concept_id: "EA-JP-044", version_id: FIXTURE_DISH }),
+    patch: { undone_at: "2026-12-25T12:00:00.000Z" },
+  },
   // Issue #76: per-user AI cache (reasons, recipes).
   "public.ai_user_cache": {
     row: (userId) => ({

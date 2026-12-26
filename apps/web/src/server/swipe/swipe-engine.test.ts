@@ -25,6 +25,7 @@ import {
   signalRow,
   snapshotFromRows,
   swipeRow,
+  versionChoiceRow,
   type DishListRow,
   type RowArgs,
   type SwipeActionRow,
@@ -868,6 +869,54 @@ describe("undo restores the batch and the next batch exactly (PRD rule 4, AC-03-
       await answer(detour.deps, d1.batchId, p, kindAt(p));
     }
     expect(cardsOf(await getSwipeState(detour.deps))).toEqual(straightNext);
+  });
+});
+
+describe("#282: Swipe shows the user's version_choice for a concept (AC-12-24, AC-12-05, AC-12-30)", () => {
+  const prior = priorAnswers(0);
+  const v = (id: string, extra: Partial<RowArgs> = {}) =>
+    dishRow({ id, country: "FR", format: "pancake", main: "egg", pattern: "sweet", isCommonVersion: false, ...extra });
+  const common = v("kv/common", { isCommonVersion: true });
+  const other = v("kv/other");
+  const filler = mains("M", 4, 6);
+  const dishes = [...prior.dishes, common, other, ...filler];
+
+  it("baseline: without a choice the common version is the card", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+  });
+
+  it("a stored choice of another version: that version is the card and the common one never shows", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes, taste: { versionChoices: [versionChoiceRow(other.dish_id, BEFORE_T0)] } });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(other.dish_id);
+    expect(shown).not.toContain(common.dish_id);
+  });
+
+  it("an undone choice is no choice: the common version is the card again (AC-02-36, PRD rule 4)", async () => {
+    const undone = versionChoiceRow(other.dish_id, BEFORE_T0, { undone_at: T0 });
+    const { deps } = setup({ dishes, swipes: prior.swipes, taste: { versionChoices: [undone] } });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+  });
+
+  it("[safety] a chosen version that breaks a rule set later, or is relabel_pending, never shows (AC-07-17, AC-11-49)", async () => {
+    const ham = v("kv/ham", { dietary: { pork_free: "not_compatible" } });
+    const pending = v("kv/pending", { source: "relabel_pending" });
+    for (const chosen of [ham, pending]) {
+      const { deps } = setup({
+        dishes: [...dishes, ham, pending],
+        swipes: prior.swipes,
+        rules: makeRules(["pork_free"]),
+        taste: { versionChoices: [versionChoiceRow(chosen.dish_id, BEFORE_T0)] },
+      });
+      const shown = (await swipeUntilOut(deps)).batches.flat();
+      expect(shown, chosen.dish_id).not.toContain(ham.dish_id);
+      expect(shown, chosen.dish_id).not.toContain(pending.dish_id);
+    }
   });
 });
 
