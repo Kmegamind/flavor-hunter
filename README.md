@@ -142,8 +142,8 @@ The API key never reaches the browser. Every AI-generated recipe is re-checked a
 | Data pipeline: fetch, clean, match, quality report | Built |
 | Postgres: migrations, dbt staging and marts with tests, gated publish to the app catalog tables, CI on Postgres 15 | Built, running on the live Supabase project |
 | Weekly scheduled pipeline run (GitHub Actions), stops while a migration is pending | Built |
-| Supabase Auth (Google and email link), RLS on every user table | Built |
-| Web app on Vercel: welcome and sign-in, onboarding, Today, Swipe, My Taste (lists, rules, flavours), Passport, recipes, Settings and account deletion, rating-study pages | Built; early version live at [flavor-hunter.vercel.app](https://flavor-hunter.vercel.app) |
+| Supabase Auth (email link; Google sign-in built), RLS on every user table | Built |
+| Web app on Vercel: welcome and sign-in, onboarding, Today, Swipe, My Taste (lists, food rules), Passport, recipes, Settings and account deletion, rating-study pages | Built; early version live at [flavor-hunter.vercel.app](https://flavor-hunter.vercel.app) |
 | Taste model (profile, scoring, Today's six slots, swaps, Swipe card stack) wired into Today and Swipe | Built |
 | Product spec (PRD, 12 feature specs) and design spec ([`docs/DESIGN.md`](docs/DESIGN.md)) | Done |
 | Redesigned Today, Swipe recap, My Taste profile, recipe card back, UI copy file, visual polish | In progress |
