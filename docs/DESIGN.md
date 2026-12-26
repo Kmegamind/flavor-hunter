@@ -291,8 +291,8 @@ side, upright, no shadow, `aria-hidden` (the dish name says what it is).
 inline per dish); saturation and lightness are tokens, which keep it soft:
 `background: hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))`. The hue is the dish's **cuisine
 region's** hue, kept as catalog data (one hue per region in a pipeline seed, published with the catalog), so dishes of
-one region share a colour (AC-11-41); until that data exists the current per-place hash stays. No component picks a hue for a
-particular region. The colour stays on the tile only: never a whole-card wash (G10). Contrast does not apply to the tile
+one region share a colour; data source, tests and the fallback for dishes with no region hue: AC-11-41. No component picks a
+hue for a particular region. The colour stays on the tile only: never a whole-card wash (G10). Contrast does not apply to the tile
 (no text on it).
 
 | Token | Light | Dark | Prototype |
