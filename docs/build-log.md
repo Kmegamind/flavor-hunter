@@ -1805,3 +1805,38 @@ remaining gaps (My Taste lists, unpaged Not for me read) written down.
 
 **Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
 `docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.
+
+---
+
+## 54 · 2026-12-26 · Eat this now confirms itself: Stamped line, check draw-on, stamp ring (#226)
+Area: product
+
+**Q: What was the situation?**
+Eat this is the only way to log a meal and earn a Passport stamp, and iPhone Safari plays no haptic. The 2026-12-21
+design decision asked for a visual confirmation near the tap.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The ring needs to know whether the person has already seen a stamp, on two screens. The line needs a place name that
+matches the places table (AC-06-12) without adding a second source for it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+"Seen" could be a new per-stamp flag or could be read from the visit events already logged. The newest
+`my_taste_opened` or `passport_opened` event is used, so no schema change or migration was needed. The place comes
+from the Today card's model, not from the eat answer.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Confirmation on the Today card | toast and done state | plus a "Stamped · {place}" line and a check draw-on (`--duration-confirm` 300 ms) |
+| New stamp | fade | plus a Mango ring draw-on (`--duration-stamp` 450 ms), once, on My Taste or Passport |
+| Motion tokens added | | 3: `--ease-emphasized`, `--duration-confirm`, `--duration-stamp` |
+| Vitest tests added | | 21 (17 in round 1, 4 in round 2) |
+| `stamped-line.spec.ts` (e2e) | 4 failed (test round 1); 2 failed, 5 passed (round 2) | 7 passed |
+| Web unit tests, without DB tests | | 5,092 passed, 8 skipped |
+| Migrations | | none |
+
+**Q: How would I describe it in one line?**
+Added a visible, screen-reader-safe confirmation for logging a meal, with motion from shared tokens and no schema change.
+
+**Evidence:** `docs/features/02-today.md`, `docs/features/06-passport.md`, `docs/DESIGN.md`, `docs/design/app/`
+screenshots, `apps/web/e2e/stamped-line.spec.ts`, commits `0eb57ee` to `4b9f5f6`.
