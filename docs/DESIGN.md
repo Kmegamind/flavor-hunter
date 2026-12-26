@@ -574,7 +574,7 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
   is part of the button (one target, accessible name = the label). The smaller, grey centre button reads as the neutral
   answer. No border, no shadow. Each does exactly what the matching swipe does.
 - **Progress** (S2, AC-03-12): one segment per card (10 in onboarding, 5 after), in a row under the navigation bar, each
-  flexible width, height 4, gap 4, capsule; done `--color-tint`, to-do `--color-fill`. Fill transition `--duration-fast`.
+  flexible width, height 4, gap 4, capsule; done `--color-label`, to-do `--color-fill` (no Ube here, 4.2.1; #231). Fill transition `--duration-fast`.
   No caption, no counter text. `role="progressbar"` with `aria-valuenow`, `aria-valuemax` = N and "{n} of {N}" as
   `aria-valuetext`. In the onboarding stack this bar is also the onboarding progress bar, labelled "Step 5 of 5" (6.2;
   owner decision 2026-12-24).
