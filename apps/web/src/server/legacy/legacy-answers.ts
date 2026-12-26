@@ -175,10 +175,14 @@ interface Acc {
   readonly from: LegacyRowRef[];
 }
 
+/** An old Swipe Nope (the swipe row or its negative swipe signal), AC-11-48 as revised 2026-12-25. */
+const NOPE_READING: Contribution = { answer: "wouldnt_order", chips: ["dont_show"], list: "not_for_me" };
+
 function swipeContribution(action: string): Contribution | null {
   switch (action) {
     case "nope":
-      return { answer: "wouldnt_order" };
+      // AC-11-48 Nope row (owner decision 2026-12-25): Wouldn't order + Don't show again, on Not for me.
+      return NOPE_READING;
     case "want":
       return { list: "want_to_eat" };
     case "eat":
@@ -210,7 +214,7 @@ function signalContribution(s: LegacySignalRow): Contribution | null {
       if (tooSpicy) return { answer: "wouldnt_order", chips: ["too_spicy"] };
       return null;
     case "swipe":
-      if (s.kind === "negative") return { answer: "wouldnt_order" };
+      if (s.kind === "negative") return NOPE_READING;
       if (s.kind === "positive") return { list: "want_to_eat" };
       return null;
     case "feedback":

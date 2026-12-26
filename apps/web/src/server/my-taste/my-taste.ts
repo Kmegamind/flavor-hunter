@@ -1,20 +1,21 @@
 import "server-only";
 
-import type { ProfileSnapshot } from "../../engine/profile/types";
-import type { MyTasteView } from "../../features/my-taste/model";
-import { identityTags } from "../../engine/templates/identity-tags";
+import type { MyTasteView, TasteProfileView } from "../../features/my-taste/model";
 import type { PassportSummary } from "../passport/passport";
 import { LEVELS } from "../passport/passport";
 import type { PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
 
 /**
- * The My Taste screen's data (issue #87, docs/features/05-my-taste.md): the identity card and what the section stubs
- * need. Every number comes from an existing source of truth: the level and the dish and place counts from the
- * Passport (stamps, src/server/passport/), the tags from the latest stored profile snapshot (the same call as the
- * onboarding reveal, so they change only at onboarding or a Picks Refreshed, AC-05-03), home names and flags from the
- * places table (AC-06-12). The result carries no email, user id or rules (AC-09-10).
+ * The My Taste screen's data (issue #87, docs/features/05-my-taste.md): the identity card and the Taste profile. Every
+ * number comes from an existing source of truth: the level and the dish and place counts from the Passport (stamps,
+ * src/server/passport/), the Taste profile and the card's first 2 tags from loadTasteProfile (./taste-profile.ts,
+ * issue 253; AC-05-01, AC-05-28; never a profile snapshot's layer-1 phrases, AC-05-02 retired), home names and flags
+ * from the places table (AC-06-12). The result carries no email, user id or rules (AC-09-10).
  */
+
+/** Tags on the identity card (AC-05-01). */
+const CARD_TAGS = 2;
 
 /** The view the screen renders (src/features/my-taste/model.ts). */
 export type MyTasteData = MyTasteView;
@@ -23,8 +24,8 @@ export interface MyTasteDeps {
   profile(userId: string): Promise<{ displayName: string | null; onboardingCompletedAt: string | null } | null>;
   /** ISO codes of the user's homes, in order. */
   homes(userId: string): Promise<string[]>;
-  /** The newest stored profile snapshot, or null when there is none yet. */
-  latestSnapshot(userId: string): Promise<ProfileSnapshot | null>;
+  /** The Taste profile (loadTasteProfile, ./taste-profile.ts). */
+  tasteProfile(userId: string): Promise<TasteProfileView>;
   passport(userId: string): Promise<PassportSummary>;
   places(): Promise<PlaceIndex>;
   hasBadge(userId: string): Promise<boolean>;
@@ -34,10 +35,10 @@ export interface MyTasteDeps {
 
 /** Everything the identity card shows. Throws when a read fails, so the screen shows its error state (AC-05-25). */
 export async function loadMyTaste(deps: MyTasteDeps, userId: string): Promise<MyTasteData> {
-  const [profile, homeCodes, latest, passport, places] = await Promise.all([
+  const [profile, homeCodes, tasteProfile, passport, places] = await Promise.all([
     deps.profile(userId),
     deps.homes(userId),
-    deps.latestSnapshot(userId),
+    deps.tasteProfile(userId),
     deps.passport(userId),
     deps.places(),
   ]);
@@ -50,7 +51,8 @@ export async function loadMyTaste(deps: MyTasteDeps, userId: string): Promise<My
     level: { level: level.level, name: level.name },
     next: level.next ? { name: level.next.name, placesMissing: level.next.placesMissing } : null,
     progress,
-    tags: latest ? identityTags(latest) : [],
+    tags: tasteProfile.tags.slice(0, CARD_TAGS).map((t) => t.name),
+    tasteProfile,
     nDishes,
     nPlaces,
     homes: homeCodes.flatMap((code) => {

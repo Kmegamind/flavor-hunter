@@ -65,14 +65,25 @@ function weightFor(strokeWidth: number): IconWeight {
   return "regular";
 }
 
-export function Icon({ name, className = "", strokeWidth = 1.8 }: { name: IconName; className?: string; strokeWidth?: number }) {
+export function Icon({
+  name,
+  className = "",
+  strokeWidth = 1.8,
+  filled = false,
+}: {
+  name: IconName;
+  className?: string;
+  strokeWidth?: number;
+  /** The solid glyph (e.g. the lit Crave star, DESIGN 6.8 and 6.9); the stroke width is then ignored. */
+  filled?: boolean;
+}) {
   const Phosphor = ICONS[name];
   return (
     <Phosphor
       // 1em by default (the adjacent text size); a size class from the caller wins over these attributes.
       size="1em"
       color="currentColor"
-      weight={weightFor(strokeWidth)}
+      weight={filled ? "fill" : weightFor(strokeWidth)}
       aria-hidden="true"
       focusable="false"
       className={`shrink-0 ${className}`.trim()}

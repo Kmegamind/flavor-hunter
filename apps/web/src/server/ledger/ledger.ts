@@ -12,6 +12,7 @@ import {
 import type { SwipeDeckCard } from "../../features/swipe/stack/types";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
 import { listsOf } from "../feedback/answer";
+import type { MyDishEntry } from "./my-dishes";
 import type { PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
 import { swipeDeck } from "../swipe/cards";
@@ -20,10 +21,10 @@ import { swipeDeck } from "../swipe/cards";
  * The ledger on the server (issue #90; docs/features/05-my-taste.md AC-05-17, AC-05-18, AC-05-22): the counts on My
  * Taste and the rows of one list, newest first.
  *
- * There is no ledger table: which dish is on which list comes only from `listsOf` (src/server/feedback/answer.ts), the
- * one place that applies the list rules ("Loved removes the dish from Want to try", Not for me outranks both). This
- * module adds what the screens need on top: when the dish went on the list and from which surface (the newest standing
- * signal that puts it there), and its name and place.
+ * Since issue 253 which dish is on which list comes from `deps.lists`: myDishes (./my-dishes.ts) over the same taste
+ * rows Swipe and Today replay, through the one AC-11-48 reader (Liked, Want to eat, Not for me; the star on Liked).
+ * Without `lists` (the issue 90 and 103 unit tests) the standing signals are read through `listsOf`. This module adds
+ * what the screens need on top: the dish's name and place, and the action card.
  *
  * Lists are history, like Passport stamps: rows are not re-filtered by the user's current rules. The row actions that
  * eat or cook a dish (issue 103: Cook and the detail sheet on Loved, Eat this on Want to try) need the row's `card`,
@@ -42,8 +43,16 @@ export interface LedgerDish {
 }
 
 export interface LedgerDeps {
-  /** The user's standing signals (undone ones may be included; they are skipped). */
-  signals(userId: string): Promise<readonly ProfileSignal[]>;
+  /**
+   * The My dishes lists (issue 253: myDishes over the user's taste rows, ./my-dishes.ts, the one AC-11-48 reader).
+   * When given, the lists come only from here.
+   */
+  lists?(userId: string): Promise<Readonly<Record<LedgerList, readonly MyDishEntry[]>>>;
+  /**
+   * Before issue 253: the user's standing signals, read through `ledgerEntries` when `lists` is not given (kept for
+   * the issue 90 and 103 unit tests; the app passes `lists`).
+   */
+  signals?(userId: string): Promise<readonly ProfileSignal[]>;
   /** These catalog dishes; ids the catalog lacks are left out. */
   dishes(dishIds: readonly string[]): Promise<ReadonlyMap<string, LedgerDish>>;
   places(): Promise<PlaceIndex>;
@@ -56,6 +65,15 @@ export interface LedgerEntry {
   readonly dishId: string;
   readonly at: string;
   readonly source: LedgerSource;
+  /** The star on Liked (Crave); only set on `lists` entries. */
+  readonly crave?: boolean;
+}
+
+/** The three lists for a user: from `lists` when given, else from the standing signals (pre-253 reading). */
+export async function ledgerLists(deps: Pick<LedgerDeps, "lists" | "signals">, userId: string): Promise<Readonly<Record<LedgerList, readonly LedgerEntry[]>>> {
+  if (deps.lists) return deps.lists(userId);
+  if (!deps.signals) throw new Error("ledger deps need lists or signals");
+  return ledgerEntries(await deps.signals(userId));
 }
 
 const SOURCE_OF: Readonly<Record<SignalSource, LedgerSource>> = {
@@ -94,7 +112,7 @@ export function ledgerEntries(signals: readonly ProfileSignal[]): Record<LedgerL
 }
 
 async function catalogEntries(deps: LedgerDeps, userId: string, lists: readonly LedgerList[]) {
-  const all = ledgerEntries(await deps.signals(userId));
+  const all = await ledgerLists(deps, userId);
   const ids = [...new Set(lists.flatMap((l) => all[l].map((e) => e.dishId)))];
   const dishes = ids.length > 0 ? await deps.dishes(ids) : new Map<string, LedgerDish>();
   const inCatalog = (l: LedgerList) => all[l].filter((e) => dishes.has(e.dishId));
@@ -153,6 +171,7 @@ export async function loadLedgerList(deps: LedgerDeps, userId: string, list: Led
       tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
       at: e.at,
       source: e.source,
+      crave: list === "loved" && (e.crave ?? true),
       card: cards.get(e.dishId) ?? null,
     };
   });

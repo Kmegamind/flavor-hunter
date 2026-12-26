@@ -67,7 +67,7 @@ export function OutlineStamp({
       <button
         type="button"
         data-variant="outline"
-        aria-label={`${name}, ${place.name}, want to try`}
+        aria-label={`${name}, ${place.name}, want to eat`}
         onClick={onOpen}
         className={`${CELL} min-h-touch`}
       >

@@ -91,9 +91,9 @@ function WantToTrySection({ cards, onOpen }: { cards: readonly SwipeDeckCard[]; 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="px-1 text-headline text-label">
-        Want to try
+        Want to eat
       </h2>
-      <StampGrid label="Want to try">
+      <StampGrid label="Want to eat">
         {cards.map((c) => (
           <OutlineStamp key={c.dishId} name={c.card.name} place={c.card.place} onOpen={() => onOpen(c)} />
         ))}

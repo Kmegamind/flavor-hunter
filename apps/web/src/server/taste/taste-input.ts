@@ -231,10 +231,18 @@ function chipOf(chip: string): Chip | null {
 
 const chipsOf = (reasons: readonly string[]): Chip[] => reasons.flatMap((r) => chipOf(r) ?? []);
 
+/** Where an event was recorded: the surface My dishes names on a list row (AC-05-18), or none of them. */
+export type EventSource = "swipe" | "card" | "feedback" | "my_taste" | "onboarding" | "meal";
+
 export interface TimedEvent {
   readonly at: string;
   readonly event: TasteEvent;
+  /** Where it was recorded (list rows: their `source` column; old rows: the surface that wrote them). */
+  readonly source?: EventSource;
 }
+
+const LIST_SOURCES: ReadonlySet<string> = new Set(["swipe", "card", "feedback", "my_taste"]);
+const listSource = (s: string): EventSource => (LIST_SOURCES.has(s) ? (s as EventSource) : "my_taste");
 
 function answerEvent(version_id: string, answer: SharedAnswer, reasons: readonly string[]): TasteEvent {
   const chips = answer === "wouldnt_order" ? chipsOf(reasons) : [];
@@ -251,12 +259,31 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   const resolve = (dishId: string, versionId: string | null): string => versionId ?? commonOf.get(dishId) ?? dishId;
   const out: TimedEvent[] = [];
   const current = new Set<string>();
-  const shared = (at: string, event: TasteEvent) => {
-    out.push({ at, event });
+  // Remove on Liked or Want to eat (AC-05-19, AC-05-20; issue 253): a removed Liked or Want to eat row withdraws every
+  // answer and save of its version made up to the row's creation (the answer the row stood for, and any older one it
+  // had replaced), so the dish leaves every list and the profile is the one without that answer (AC-12-08, PRD rule
+  // 4). Live list rows, favourites and meals are never withdrawn. A move writes its new row after removing the old
+  // one, so only what came before the move is withdrawn.
+  const withdrawnUntil = new Map<string, number>();
+  for (const l of rows.lists) {
+    if (l.removed_at === null || l.list === "not_for_me") continue;
+    const v = resolve(l.dish_id, l.version_id);
+    const t = Date.parse(l.created_at);
+    if (!(t <= (withdrawnUntil.get(v) ?? Number.NEGATIVE_INFINITY))) withdrawnUntil.set(v, t);
+  }
+  const withdrawn = (v: string, at: string): boolean => {
+    const until = withdrawnUntil.get(v);
+    return until !== undefined && Date.parse(at) <= until;
+  };
+  const shared = (at: string, event: TasteEvent, source: EventSource, liveListRow = false) => {
     current.add(event.version_id);
+    if (!liveListRow && withdrawn(event.version_id, at)) return;
+    out.push({ at, event, source });
   };
 
-  for (const f of rows.favourites) out.push({ at: f.created_at, event: { kind: "favourite", version_id: resolve(f.dish_id, null) } });
+  for (const f of rows.favourites) {
+    out.push({ at: f.created_at, event: { kind: "favourite", version_id: resolve(f.dish_id, null) }, source: "onboarding" });
+  }
 
   // Swipe `want` and `eat` rows written since issue 266 carry a version_id (old ones never do, AC-11-48): `want` is a
   // Want to eat entry with no taste weight (AC-03-36), `eat` is Eat this from Swipe (AC-03-16, AC-12-06).
@@ -277,9 +304,9 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
       if (own.length > 0 && own.every((s) => s.undone_at !== null)) continue;
     }
     if (isSharedAnswer(r.action)) {
-      shared(r.created_at, answerEvent(resolve(r.dish_id, r.version_id), r.action, r.reasons));
+      shared(r.created_at, answerEvent(resolve(r.dish_id, r.version_id), r.action, r.reasons), "swipe");
     } else if (r.version_id !== null && r.action === "want") {
-      shared(r.created_at, { kind: "saved", version_id: r.version_id });
+      shared(r.created_at, { kind: "saved", version_id: r.version_id }, "swipe");
     } else if (r.version_id !== null && r.action === "eat") {
       current.add(r.version_id);
       swipeEats.push(r);
@@ -301,19 +328,21 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
     const v = resolve(r.dish_id, r.version_id);
     const key = moveKey(v, r.answered_at);
     const reasons = removedMoves.has(key) && !liveMoves.has(key) ? r.reasons.filter((c) => c !== "dont_show") : r.reasons;
-    shared(r.answered_at, answerEvent(v, r.answer, reasons));
+    shared(r.answered_at, answerEvent(v, r.answer, reasons), "feedback");
   }
   for (const s of rows.signals) {
     if (s.undone_at !== null || !SIGNAL_ANSWERS.has(s.kind) || answerSignalIds.has(s.id)) continue;
-    shared(s.created_at, answerEvent(resolve(s.dish_id, s.version_id), s.kind as SharedAnswer, s.chip ? [s.chip] : []));
+    const source: EventSource = s.source === "swipe" || s.source === "feedback" ? s.source : "card";
+    shared(s.created_at, answerEvent(resolve(s.dish_id, s.version_id), s.kind as SharedAnswer, s.chip ? [s.chip] : []), source);
   }
   for (const l of rows.lists) {
     if (l.removed_at !== null) continue;
     const v = resolve(l.dish_id, l.version_id);
     if (l.source === "feedback" && answerMoves.has(moveKey(v, l.created_at))) continue;
-    if (l.list === "liked") shared(l.created_at, { kind: "list_move", version_id: v, to: l.crave ? "crave" : "would_order" });
-    else if (l.list === "want_to_eat") shared(l.created_at, { kind: "saved", version_id: v });
-    else shared(l.created_at, { kind: "answer", version_id: v, answer: "wouldnt_order", chips: [{ kind: "dont_show_again" }] });
+    const source = listSource(l.source);
+    if (l.list === "liked") shared(l.created_at, { kind: "list_move", version_id: v, to: l.crave ? "crave" : "would_order" }, source, true);
+    else if (l.list === "want_to_eat") shared(l.created_at, { kind: "saved", version_id: v }, source, true);
+    else shared(l.created_at, { kind: "answer", version_id: v, answer: "wouldnt_order", chips: [{ kind: "dont_show_again" }] }, source, true);
   }
   const mealDishes = new Set<string>();
   const mealsOf = new Map<string, number>();
@@ -321,7 +350,7 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
     mealsOf.set(m.dish_id, (mealsOf.get(m.dish_id) ?? 0) + 1);
     if (m.undone_at !== null) continue;
     mealDishes.add(resolve(m.dish_id, null));
-    out.push({ at: m.eaten_at, event: { kind: "eat_this", version_id: resolve(m.dish_id, null) } });
+    out.push({ at: m.eaten_at, event: { kind: "eat_this", version_id: resolve(m.dish_id, null) }, source: "meal" });
   }
   // An `eat` swipe counts once with its meal log. When the dish's meals were all undone (the Eat this toast's Undo,
   // PRD rule 4), the swipe no longer counts as Eat this either; with no meal row at all, the swipe row stands.
@@ -329,20 +358,25 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
     const v = r.version_id!;
     if (mealDishes.has(v) || mealDishes.has(resolve(r.dish_id, null))) continue;
     if ((mealsOf.get(r.dish_id) ?? 0) > 0) continue;
-    out.push({ at: r.created_at, event: { kind: "eat_this", version_id: v } });
+    out.push({ at: r.created_at, event: { kind: "eat_this", version_id: v }, source: "swipe" });
   }
 
   // Rows from before the shared scale, through the one AC-11-48 reader; a shared-scale record of the same version
   // replaces them (rule d).
   const at = new Map<string, string>();
-  for (const r of rows.swipeActions) at.set(`swipe_actions:${r.id}`, r.created_at);
-  for (const r of rows.feedback) at.set(`feedback:${r.id}`, r.answered_at);
-  for (const s of rows.signals) at.set(`user_signals:${s.id}`, s.created_at);
-  const nopeRefs = new Set([
-    ...rows.swipeActions.filter((r) => r.action === "nope").map((r) => `swipe_actions:${r.id}`),
-    ...rows.signals.filter((s) => s.kind === "negative" && s.source === "swipe").map((s) => `user_signals:${s.id}`),
-  ]);
-  const isOldNope = (ref: { readonly table: string; readonly id: string }): boolean => nopeRefs.has(`${ref.table}:${ref.id}`);
+  const sourceOf = new Map<string, EventSource>();
+  for (const r of rows.swipeActions) {
+    at.set(`swipe_actions:${r.id}`, r.created_at);
+    sourceOf.set(`swipe_actions:${r.id}`, "swipe");
+  }
+  for (const r of rows.feedback) {
+    at.set(`feedback:${r.id}`, r.answered_at);
+    sourceOf.set(`feedback:${r.id}`, "feedback");
+  }
+  for (const s of rows.signals) {
+    at.set(`user_signals:${s.id}`, s.created_at);
+    sourceOf.set(`user_signals:${s.id}`, s.source === "swipe" || s.source === "feedback" ? s.source : "card");
+  }
   const readings = readLegacyAnswers({
     swipeActions: rows.swipeActions,
     feedback: rows.feedback,
@@ -351,16 +385,21 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
     catalog: versions,
   });
   for (const r of readings) {
-    const when = r.from.reduce((latest, ref) => {
-      const t = at.get(`${ref.table}:${ref.id}`) ?? "";
-      return t > latest ? t : latest;
-    }, "");
-    // An old Swipe Nope is Wouldn't order + Don't show again (the issue 247 mapping, owner answer 2026-12-25): the dish
-    // and its twins are excluded, as getUserRules lists it under Not for me. Only while the reading stands (rule b).
-    const chips = r.answer === "wouldnt_order" && r.from.some(isOldNope) && !r.chips.includes("dont_show") ? [...r.chips, "dont_show" as const] : r.chips;
-    if (r.answer !== null) out.push({ at: when, event: answerEvent(r.versionId, r.answer, chips) });
-    if (r.list === "want_to_eat") out.push({ at: when, event: { kind: "saved", version_id: r.versionId } });
-    if (r.eatThis && !mealDishes.has(r.versionId)) out.push({ at: when, event: { kind: "eat_this", version_id: r.versionId } });
+    let when = "";
+    let source: EventSource | undefined;
+    for (const ref of r.from) {
+      const key = `${ref.table}:${ref.id}`;
+      const t = at.get(key) ?? "";
+      if (source === undefined || t > when) {
+        when = t;
+        source = sourceOf.get(key);
+      }
+    }
+    const kept = !withdrawn(r.versionId, when);
+    // An old Swipe Nope reads as Wouldn't order + Don't show again in the reader itself (AC-11-48, 2026-12-25).
+    if (kept && r.answer !== null) out.push({ at: when, event: answerEvent(r.versionId, r.answer, r.chips), source });
+    if (kept && r.list === "want_to_eat") out.push({ at: when, event: { kind: "saved", version_id: r.versionId }, source });
+    if (r.eatThis && !mealDishes.has(r.versionId)) out.push({ at: when, event: { kind: "eat_this", version_id: r.versionId }, source });
   }
 
   // Stable sort by time: events of one instant keep the order above.

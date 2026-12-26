@@ -3,13 +3,14 @@ import { Icon, ListRow, ListSection } from "../../ui";
 import { LEDGER_LIST_META, LEDGER_LISTS, ledgerListHref, type LedgerCounts } from "./model";
 
 /**
- * "Your lists" on My Taste (issue #90, AC-05-17; DESIGN 6.8 row 4): three rows, Loved, Want to try and Not for me,
- * each with its count and a chevron, pushing its list screen. There is no Curious list (Q2). `counts` is null when
- * they could not be read: the rows still push their lists, without a number they cannot vouch for.
+ * "My dishes" on My Taste (issue #90, revised by issue 253; AC-05-17; DESIGN 6.8 row 3): three rows, Liked, Want to eat
+ * and Not for me, each with its count and a chevron, pushing its list screen. There is no Curious or No impression
+ * list. `counts` is null when they could not be read: the rows still push their lists, without a number they cannot
+ * vouch for.
  */
 export function LedgerListsSectionView({ counts }: { counts: LedgerCounts | null }) {
   return (
-    <ListSection header="Your lists" headerStyle="prominent">
+    <ListSection header="My dishes" headerStyle="prominent">
       {LEDGER_LISTS.map((list) => (
         <ListRow
           key={list}

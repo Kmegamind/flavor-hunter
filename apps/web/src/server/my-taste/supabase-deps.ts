@@ -10,8 +10,13 @@ import { supabaseEventStore } from "../events/supabase-store";
 import { getPassport } from "../passport/eat-this";
 import { supabaseEatThisDeps } from "../passport/supabase-deps";
 import { getPlaces } from "../places/places";
-import { getHomes, latestProfileSnapshots } from "../repos/onboarding";
+import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
+import { getHomes } from "../repos/onboarding";
+import { createServerSupabaseClient } from "../supabase/server";
+import { supabaseTasteRows } from "../taste/taste-input";
 import type { MyTasteDeps } from "./my-taste";
+import type { TagActionDeps } from "./tag-actions";
+import { loadTasteProfile, type TasteProfileDeps } from "./taste-profile";
 
 /**
  * My Taste dependencies on a Supabase client acting as the signed-in user: row level security limits every user read
@@ -36,10 +41,7 @@ export function supabaseMyTasteDeps(client: SupabaseClient): MyTasteDeps {
         : null;
     },
     homes: (userId) => getHomes(client, userId),
-    async latestSnapshot(userId) {
-      const [latest] = await latestProfileSnapshots(client, userId, 1);
-      return latest?.snapshot ?? null;
-    },
+    tasteProfile: (userId) => loadTasteProfile(supabaseTasteProfileDeps(client), userId),
     passport: (userId) => getPassport(supabaseEatThisDeps(client), userId),
     places: () => getPlaces(client),
     hasBadge: (userId) => hasMyTasteBadge(client, userId),
@@ -48,6 +50,78 @@ export function supabaseMyTasteDeps(client: SupabaseClient): MyTasteDeps {
       await logEvent(events, { userId, eventName, props });
     },
   };
+}
+
+/** The live hidden tags of the user (`user_hidden_tags` with no `undone_at`), oldest first. */
+async function hiddenTagIds(client: SupabaseClient, userId: string): Promise<string[]> {
+  const { data, error } = await client
+    .from("user_hidden_tags")
+    .select("tag_id")
+    .eq("user_id", userId)
+    .is("undone_at", null)
+    .order("created_at");
+  if (error) throw new Error(`reading the hidden tags failed: ${error.message}`);
+  return ((data ?? []) as { tag_id: string }[]).map((r) => r.tag_id);
+}
+
+/**
+ * Taste profile dependencies (issue 253, ./taste-profile.ts) on a Supabase client acting as the signed-in user: the
+ * same taste rows Swipe and Today replay, the live hidden tags, the shared eligibility entry point and the places
+ * table. Row level security limits every user read to the caller's own rows.
+ */
+export function supabaseTasteProfileDeps(client: SupabaseClient): TasteProfileDeps {
+  return {
+    tasteRows: supabaseTasteRows(client),
+    hiddenTagIds: (userId) => hiddenTagIds(client, userId),
+    eligibility: supabaseEligibilityDeps(client),
+    places: () => getPlaces(client),
+  };
+}
+
+/** Postgres unique violation: the tag already has a live hidden row (user_hidden_tags_one_live_idx). */
+const UNIQUE_VIOLATION = "23505";
+
+/**
+ * "Not right" and its Undo (issue 253, ./tag-actions.ts) on a Supabase client acting as the signed-in user. Hiding a
+ * tag that is already hidden changes nothing (AC-12-20); Undo sets `undone_at` and keeps the row (PRD rule 4).
+ */
+export function supabaseTagActionDeps(client: SupabaseClient): TagActionDeps {
+  const events = supabaseEventStore(client);
+  return {
+    sessionUserId: () => sessionUserId(client),
+    async hide(userId, tagId) {
+      const { error } = await client.from("user_hidden_tags").insert({ user_id: userId, tag_id: tagId });
+      if (error && error.code !== UNIQUE_VIOLATION) throw new Error(`hiding the tag failed: ${error.message}`);
+    },
+    async unhide(userId, tagId) {
+      const { data, error: readError } = await client
+        .from("user_hidden_tags")
+        .select("id, created_at")
+        .eq("user_id", userId)
+        .eq("tag_id", tagId)
+        .is("undone_at", null);
+      if (readError) throw new Error(`reading the hidden tag failed: ${readError.message}`);
+      for (const row of (data ?? []) as { id: string; created_at: string }[]) {
+        // Never before the row's own created_at (the database's clock may be ahead of this server's).
+        const undoneAt = new Date(Math.max(Date.now(), Date.parse(row.created_at) + 1)).toISOString();
+        const { error } = await client
+          .from("user_hidden_tags")
+          .update({ undone_at: undoneAt })
+          .eq("user_id", userId)
+          .eq("id", row.id)
+          .is("undone_at", null);
+        if (error) throw new Error(`unhiding the tag failed: ${error.message}`);
+      }
+    },
+    async logEvent(userId, eventName, props) {
+      await logEvent(events, { userId, eventName, props });
+    },
+  };
+}
+
+/** The tag action dependencies for the current request (route handlers). */
+export async function requestTagActionDeps(): Promise<TagActionDeps> {
+  return supabaseTagActionDeps(await createServerSupabaseClient());
 }
 
 /** The signed-in user's id from a verified session token, or null. */

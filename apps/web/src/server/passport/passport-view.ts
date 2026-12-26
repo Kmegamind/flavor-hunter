@@ -3,8 +3,8 @@ import "server-only";
 import type { ProfileSignal } from "../../engine/profile/types";
 import type { PassportStampsView, PassportView, StampGroupView, StampView } from "../../features/passport/model";
 import { RECENT_STAMPS } from "../../features/passport/model";
+import type { LedgerList } from "../../features/ledger/model";
 import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
-import { listsOf } from "../feedback/answer";
 import type { PlaceIndex } from "../places/places";
 import { swipeDeck } from "../swipe/cards";
 import type { PassportGroup, PassportSummary } from "./passport";
@@ -18,8 +18,8 @@ import type { PassportGroup, PassportSummary } from "./passport";
  *   come from the catalog; a stamp whose dish left the catalog cannot be named and is not drawn (it still counts, as
  *   on the identity card). Place names and flags come only from the places table (AC-06-12); a dish with no known
  *   country is grouped under its cuisine region and does not count as a place (AC-06-11).
- * - Want to try (AC-06-10): the dishes on the Want to try list (listsOf, the one place the list rules live), shown as
- *   outline stamps that open the dish with Eat this. Those dishes come only from getEligibleDishes(userId,
+ * - Want to eat (AC-06-10): the dishes on My Taste's Want to eat list (the `lists` dep: myDishes, the one reader of the
+ *   list rules, issue 253), shown as outline stamps that open the dish with Eat this. Those dishes come only from getEligibleDishes(userId,
  *   "eat_this"): a dish that now breaks a rule, or whose composition is unknown for one, is never offered (AC-07-17).
  *   They are dressed with the Swipe deck's card builder, so the detail sheet shows the same card and diet notes.
  *
@@ -31,8 +31,13 @@ export interface PassportViewDeps {
   /** Catalog names of these dishes; ids no longer in the catalog are left out. */
   dishNames(dishIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   places(): Promise<PlaceIndex>;
-  /** The user's standing positive and negative signals (undone ones may be included; they are skipped). */
-  signals(userId: string): Promise<readonly ProfileSignal[]>;
+  /**
+   * The My dishes lists (issue 253: myDishes over the user's taste rows, src/server/ledger/my-dishes.ts), each newest
+   * first. Want to eat is read only from here (AC-06-10, AC-11-48 one reader).
+   */
+  lists(userId: string): Promise<Readonly<Record<LedgerList, readonly { readonly dishId: string }[]>>>;
+  /** Unused since issue 253 (the old signal reading of Want to try); kept optional for older callers. */
+  signals?(userId: string): Promise<readonly ProfileSignal[]>;
   readonly eligibility: EligibilityDeps;
   logEvent(userId: string, eventName: string, props: Record<string, unknown>): Promise<void>;
 }
@@ -110,12 +115,9 @@ export async function loadPassportStamps(
 
 /** The full Passport: the stamps and the Want to try outline stamps. Throws when a read fails. */
 export async function loadPassport(deps: PassportViewDeps, userId: string): Promise<PassportView> {
-  const [stamps, signals] = await Promise.all([loadPassportStamps(deps, userId), deps.signals(userId)]);
-  // Newest first (AC-05-17's list order), whatever order the store returns.
-  const live = signals
-    .filter((s) => s.undoneAt === null)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-  const { wantToTry: ids } = listsOf(live);
+  const [stamps, lists] = await Promise.all([loadPassportStamps(deps, userId), deps.lists(userId)]);
+  // In the list's order (newest first, AC-05-17).
+  const ids = lists.want_to_try.map((e) => e.dishId);
   if (ids.length === 0) return { ...stamps, wantToTry: [] };
   const [eligible, places] = await Promise.all([
     getEligibleDishes(userId, "eat_this", deps.eligibility),

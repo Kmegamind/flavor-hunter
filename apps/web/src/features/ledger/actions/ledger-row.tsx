@@ -11,11 +11,13 @@ import { LEDGER_LIST_META, SOURCE_LABELS, type LedgerList, type LedgerRowView } 
 import { LocalDate } from "../lists/local-date";
 
 /**
- * One ledger list row with its actions (issue 103; AC-05-18 to AC-05-21; DESIGN 5.4 and 6.9 "List"): image tile,
- * dish name, "{flag} {place} · {date or source}", then
+ * One My dishes list row with its actions (issue 103, issue 253; AC-05-18 to AC-05-21; DESIGN 5.4 and 6.9 "List"):
+ * image tile, dish name, "{flag} {place} · {source or date}" (Liked rows and rows moved on My Taste show the date),
+ * then
  *
- * - Loved: the row opens the dish detail; trailing small bordered "Cook" (the Recipe screen). Remove by swipe or Edit.
- * - Want to try: trailing small bordered "Eat this" (the shared Eat this flow, source `want_to_try`). Remove by swipe
+ * - Liked: the row opens the dish detail; trailing the Crave star toggle, then small bordered "Cook" (the Recipe
+ *   screen). Remove by swipe or Edit.
+ * - Want to eat: trailing small bordered "Eat this" (the shared Eat this flow, source `want_to_try`). Remove by swipe
  *   or Edit.
  * - Not for me: trailing plain "Undo", always visible (not behind a swipe).
  *
@@ -29,14 +31,17 @@ export function LedgerRow({
   editing,
   onRemove,
   onOpen,
+  onToggleCrave = () => {},
 }: {
   list: LedgerList;
   row: LedgerRowView;
   editing: boolean;
-  /** Remove (Loved, Want to try) or Undo (Not for me). */
+  /** Remove (Liked, Want to eat) or Undo (Not for me). */
   onRemove: () => void;
-  /** Open the dish detail (Loved rows with a card). */
+  /** Open the dish detail (Liked rows with a card). */
   onOpen: () => void;
+  /** The star toggle (Liked rows). */
+  onToggleCrave?: () => void;
 }) {
   const opens = list === "loved" && row.card !== null && !editing;
   const body = (
@@ -58,7 +63,8 @@ export function LedgerRow({
             <Text list={list} row={row} />
           </span>
         )}
-        <span className="relative flex shrink-0 items-center">
+        <span className="relative flex shrink-0 items-center gap-1">
+          {list === "loved" && <CraveStar crave={row.crave} onToggle={onToggleCrave} />}
           <Trailing list={list} row={row} editing={editing} onRemove={onRemove} />
         </span>
       </span>
@@ -74,16 +80,35 @@ export function LedgerRow({
 }
 
 function Text({ list, row }: { list: LedgerList; row: LedgerRowView }) {
+  const source = LEDGER_LIST_META[list].detail === "source" ? SOURCE_LABELS[row.source] : null;
   return (
     <>
       <span data-part="name" className="text-body text-label">
         {row.name}
       </span>
       <span className="text-footnote text-label-secondary">
-        <PlaceMark flag={row.place.flag} /> {row.place.name} ·{" "}
-        {LEDGER_LIST_META[list].detail === "date" ? <LocalDate iso={row.at} /> : SOURCE_LABELS[row.source]}
+        <PlaceMark flag={row.place.flag} /> {row.place.name} · {source ?? <LocalDate iso={row.at} />}
       </span>
     </>
+  );
+}
+
+/**
+ * The Crave star on a Liked row (DESIGN 6.9 "List"; AC-05-17, AC-05-19): a 44 pt toggle, filled `--color-pea-text`
+ * for Crave, outline `--color-label-secondary` for Would order. It changes the answer, never offers the dish, so it
+ * shows also on a row whose dish no longer fits the user's rules.
+ */
+function CraveStar({ crave, onToggle }: { crave: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Crave"
+      aria-pressed={crave}
+      onClick={onToggle}
+      className={`relative flex min-h-touch min-w-touch items-center justify-center ${crave ? "text-pea-text" : "text-label-secondary"}`}
+    >
+      <Icon name="star" filled={crave} className="size-5" />
+    </button>
   );
 }
 
