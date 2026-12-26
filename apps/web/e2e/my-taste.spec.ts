@@ -199,4 +199,30 @@ test.describe("My Taste screen", () => {
     const dark = await page.screenshot({ path: testInfo.outputPath("my-taste-dark.png") });
     await testInfo.attach("my-taste-dark", { body: dark, contentType: "image/png" });
   });
+  test("the retired All flavors screen is gone: /my-taste/flavors redirects to My Taste with no band row and no all_flavors_opened; bands-help answers 404 (AC-05-29, DESIGN 5.13, 6.9)", async ({
+    page,
+  }) => {
+    // Round 3, design review blocking 1. The user has a profile snapshot, so the old screen would draw band rows.
+    const email = await newUser(page);
+    const userId = await seedUser(email);
+
+    await page.goto("/my-taste/flavors");
+    await expect(page).toHaveURL(/\/my-taste$/);
+    await expect(page.getByRole("heading", { level: 1, name: "All flavors" })).toHaveCount(0);
+    await expect(page.locator("[data-testid='band'], [data-testid='sweet-spot'], [data-testid='band-previous']")).toHaveCount(0);
+    await expect(page.getByText(/sweet spot|comfort zone/i)).toHaveCount(0);
+
+    const help = await page.request.post("/api/my-taste/bands-help");
+    expect(help.status()).toBe(404);
+
+    const events = await withDb(async (db) =>
+      (
+        await db.query(
+          "select event_name from public.app_events where user_id = $1 and event_name in ('all_flavors_opened', 'bands_help_opened')",
+          [userId],
+        )
+      ).rows,
+    );
+    expect(events).toEqual([]);
+  });
 });

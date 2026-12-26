@@ -327,3 +327,38 @@ describe("onboarding favourites on Liked, display only (AC-05-17 revised 2026-12
     expect(e!.source).toBeTruthy();
   });
 });
+
+/**
+ * Round 3, correctness review blocking 1 (AC-12-08, AC-04-09, PRD rule 4): only a list row the user removed with
+ * Remove withdraws earlier answers and saves. A row removed by the "How was it?" Undo (syncList from undoFeedback)
+ * withdraws only the undone answer itself: the user gets back exactly the state before that answer.
+ */
+describe("the How was it? Undo withdraws only its own answer (round 3, correctness blocking 1)", () => {
+  /** A "How was it?" Would order at `at`, undone at `undoneAt`: the feedback row undone and its Liked row removed. */
+  function undoneWouldOrder(dish: string, at: string, undoneAt: string) {
+    return {
+      feedback: [feedbackRow(dish, { version_id: dish, answer: "would_order", answered_at: at, undone_at: undoneAt })],
+      lists: [listRow(dish, "liked", at, { source: "feedback", removed_at: undoneAt })],
+    };
+  }
+
+  it("a Swipe Want to try, then How was it? Would order, then Undo: the dish is back on Want to eat (AC-04-09)", () => {
+    const base = rows({ swipeActions: [swipeRow(D[0]!, "want", T(1), { version_id: D[0]! })] });
+    expect(ids(myDishes(base, SNAPSHOT).want_to_try)).toEqual([D[0]]);
+    const after = myDishes(rows({ ...base, ...undoneWouldOrder(D[0]!, T(2), T(3)) }), SNAPSHOT);
+    expect(ids(after.want_to_try)).toEqual([D[0]]);
+    expect(after.loved).toEqual([]);
+  });
+
+  it("a Swipe Crave, then How was it? Would order, then Undo: the Crave is still replayed and still on Liked (AC-12-08)", () => {
+    const base = rows({ swipeActions: [swipeRow(D[1]!, "crave", T(1))] });
+    const kinds = (r: TasteRows) =>
+      tasteEvents(r, SNAPSHOT)
+        .filter((e) => e.event.kind === "answer")
+        .map((e) => (e.event as { answer?: string }).answer);
+    expect(kinds(base)).toEqual(["crave"]);
+    const undone = rows({ ...base, ...undoneWouldOrder(D[1]!, T(2), T(3)) });
+    expect(kinds(undone)).toEqual(["crave"]);
+    expect(myDishes(undone, SNAPSHOT).loved).toEqual([expect.objectContaining({ dishId: D[1], crave: true })]);
+  });
+});

@@ -162,3 +162,52 @@ describe("no layer-1 display (AC-05-29, AC-12-03, PRD rule 3)", () => {
     expect(container.querySelector("input[type=range], [role=slider], [role=progressbar], meter")).toBeNull();
   });
 });
+
+/**
+ * Round 3, design review blocking 2 (AC-05-28, AC-05-03; DESIGN 6.8 row 2): the server always sends the starting
+ * dishes. The section shows them only when no tag is left, also when "Not right" hides the last visible tag; Undo
+ * brings the tag row back and the starting dishes go away again.
+ */
+describe("starting dishes after the last tag is hidden (round 3, design blocking 2)", () => {
+  const ONE_TAG: TasteProfileView = { tags: [VIEW.tags[0]!], startingDishes: STARTING.startingDishes };
+
+  it("with tags, the starting dishes the server sent are not shown", () => {
+    renderSection({ ...VIEW, startingDishes: STARTING.startingDishes });
+    expect(screen.queryByText("Starting dishes")).toBeNull();
+    expect(screen.queryByText("Starter One")).toBeNull();
+  });
+
+  it('"Not right" on the last tag shows the starting dishes; Undo brings the tag back and hides them', async () => {
+    const f = fakeApi();
+    renderSection(ONE_TAG, f.api);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Not right: Hot & sour broth" }));
+    });
+    expect(screen.queryByText("Hot & sour broth")).toBeNull();
+    expect(screen.getByText("Starting dishes")).toBeTruthy();
+    expect(screen.getByText("Starter One")).toBeTruthy();
+    expect(screen.getByText("Starter Two")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Not right/ })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    });
+    expect(screen.getByText("Hot & sour broth")).toBeTruthy();
+    expect(screen.queryByText("Starting dishes")).toBeNull();
+    expect(screen.queryByText("Starter One")).toBeNull();
+  });
+
+  it("matches what a reload shows: after the hide, the section equals the one rendered from the reloaded view", async () => {
+    renderSection(ONE_TAG, fakeApi().api);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Not right: Hot & sour broth" }));
+    });
+    const afterHide = screen.getByRole("heading", { name: "Taste profile" }).closest("section")?.textContent ?? "";
+    cleanup();
+    renderSection({ tags: [], startingDishes: STARTING.startingDishes });
+    const reloaded = screen.getByRole("heading", { name: "Taste profile" }).closest("section")?.textContent ?? "";
+    // The toast lives outside the section; the section text is the same.
+    expect(afterHide).toContain("Starting dishes");
+    expect(afterHide).toBe(reloaded);
+  });
+});

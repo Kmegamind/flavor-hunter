@@ -21,7 +21,9 @@
  *   }
  *   TasteProfileView = {
  *     tags: { tagId, name, examples: { dishId, name, crave: boolean }[] }[]     at most 5, engine order
- *     startingDishes: { dishId, name, place: { name, flag }, tileHue }[]       only when `tags` is empty
+ *     startingDishes: { dishId, name, place: { name, flag }, tileHue }[]       always sent (round 3, design review
+ *                                                                              blocking 2): the client shows them when no
+ *                                                                              tag is left after "Not right"
  *   }
  *
  * The module is imported dynamically so the fixture checks below (which use only the engine) run on their own and
@@ -34,7 +36,7 @@ vi.mock("server-only", () => ({}));
 
 import { createProfile, replay } from "../../engine/taste";
 import { tagsFor } from "../../engine/taste/tags";
-import { FLAVOUR_DIMENSIONS, type UserRules } from "../../engine/types";
+import { DIETARY_RULES, FLAVOUR_DIMENSIONS, type DietaryRule, type UserRules } from "../../engine/types";
 import {
   NO_ROWS,
   SPARE_COUNTRIES,
@@ -104,11 +106,11 @@ const PLACES = placeIndex(
   SPARE_COUNTRIES.slice(0, 7).map((iso2) => ({ iso2, display_name: `Place ${iso2}`, flag_emoji: null, alt_names: [] })),
 );
 
-function deps(rows: TasteRows, rules: UserRules = NO_RULES, hidden: readonly string[] = []) {
+function deps(rows: TasteRows, rules: UserRules = NO_RULES, hidden: readonly string[] = [], snapshot: CatalogSnapshot = SNAPSHOT) {
   const eligibility: EligibilityDeps = {
     sessionUserId: async () => USER,
     userRules: async () => rules,
-    catalog: async () => SNAPSHOT,
+    catalog: async () => snapshot,
     events: { lastEvent: async () => null, insert: async () => {} },
     warn: () => {},
   };
@@ -166,7 +168,6 @@ describe("loadTasteProfile: tags (AC-05-28, AC-12-19)", () => {
         expect(ex.crave).toBe(true);
       }
     }
-    expect(view.startingDishes).toEqual([]);
   });
 
   it("lists Crave examples before Would order ones", async () => {
@@ -248,9 +249,13 @@ describe("loadTasteProfile: starting dishes fallback (AC-05-28, DESIGN 6.8 row 2
   });
 
   it("a starting dish that breaks a rule or has unknown composition for it never shows [safety]", async () => {
-    const view = await load(deps(favourites([FS0, FS1, FS2]), { ...NO_RULES, dietary: ["vegetarian"] }));
-    expect(view.startingDishes.map((d) => d.dishId)).not.toContain(FS1);
-    expect(JSON.stringify(view)).not.toContain(FS1);
+    // Both kinds (safety review minor 1): FS1 is unknown for vegetarian, FS2 plainly breaks it; FS0 is compatible.
+    const snapshot = perRuleSnapshot("vegetarian");
+    const view = await load(deps(favourites([FS0, FS1, FS2]), { ...NO_RULES, dietary: ["vegetarian"] }, [], snapshot));
+    expect(view.startingDishes.map((d) => d.dishId)).toEqual([FS0]);
+    const json = JSON.stringify(view);
+    expect(json).not.toContain(FS1);
+    expect(json).not.toContain(FS2);
   });
 
   it("a new user with no answers gets no tags and no starting dishes", async () => {
@@ -285,5 +290,75 @@ describe("loadTasteProfile: no layer-1 value leaves the server (AC-05-29, AC-12-
         }
     };
     walk(view, "view");
+  });
+});
+
+/**
+ * Round 3, safety review minor 1 (CLAUDE.md hard rule: a dish that breaks a rule OR has unknown composition for it
+ * never appears): per rule, TP1 and FS2 plainly break it (`not_compatible`), TP2 and FS1 are `unknown` for it, and
+ * TP0, TP3, FS0 are compatible. No heat limit applies (extra_hot), so only the dietary rule can refuse a dish.
+ */
+function perRuleSnapshot(rule: DietaryRule): CatalogSnapshot {
+  const status: Record<string, "not_compatible" | "unknown"> = { [TP1]: "not_compatible", [TP2]: "unknown", [FS2]: "not_compatible", [FS1]: "unknown" };
+  return snapshotFromRows(
+    [...TAGGED, ...SPREAD].map((d) =>
+      dishRow({ ...d, dims: undefined, dietary: status[d.id] ? { [rule]: status[d.id] } : {} }),
+    ),
+  );
+}
+
+describe("loadTasteProfile: every dietary rule, broken or unknown (round 3, safety minor 1) [safety]", () => {
+  it.each(DIETARY_RULES)("%s: tag examples never include a dish that breaks the rule or is unknown for it", async (rule) => {
+    const snapshot = perRuleSnapshot(rule);
+    const view = await load(deps(crave([TP0, TP1, TP2, TP3]), { ...NO_RULES, dietary: [rule] }, [], snapshot));
+    // Both refused dishes still count as evidence, so the tag shows with the two compatible examples only.
+    expect(view.tags.length).toBeGreaterThan(0);
+    for (const tag of view.tags) expect(tag.examples.map((e) => e.dishId).sort()).toEqual([TP0, TP3].sort());
+    const json = JSON.stringify(view);
+    expect(json).not.toContain(TP1);
+    expect(json).not.toContain(TP2);
+  });
+
+  it.each(DIETARY_RULES)("%s: starting dishes never include a dish that breaks the rule or is unknown for it", async (rule) => {
+    const snapshot = perRuleSnapshot(rule);
+    const view = await load(deps(favourites([FS0, FS1, FS2]), { ...NO_RULES, dietary: [rule] }, [], snapshot));
+    expect(view.startingDishes.map((d) => d.dishId)).toEqual([FS0]);
+    const json = JSON.stringify(view);
+    expect(json).not.toContain(FS1);
+    expect(json).not.toContain(FS2);
+  });
+});
+
+/**
+ * Round 3, design review blocking 2 (AC-05-28, AC-05-03; DESIGN 6.8 row 2): the server always sends the starting
+ * dishes (still only eligible ones), so when "Not right" hides the last visible tag the client can show them, and a
+ * reload (all tags hidden) shows the same starting dishes.
+ */
+describe("loadTasteProfile: starting dishes are always sent (round 3, design blocking 2)", () => {
+  const rows: TasteRows = { ...crave([TP0, TP1, TP2, TP3]), favourites: [{ dish_id: FS0, created_at: T(1) }] };
+
+  it("with tags, the view still carries the starting dishes: the favourites, then the Crave answers", async () => {
+    const view = await load(deps(rows));
+    expect(view.tags.length).toBeGreaterThan(0);
+    expect(view.startingDishes.map((d) => d.dishId)).toEqual([FS0, TP0, TP1, TP2, TP3]);
+  });
+
+  it("with tags, starting dishes are still only eligible ones [safety]", async () => {
+    const view = await load(deps(rows, { ...NO_RULES, dietary: ["vegetarian"] }, [], perRuleSnapshot("vegetarian")));
+    expect(view.tags.length).toBeGreaterThan(0);
+    expect(view.startingDishes.map((d) => d.dishId)).toEqual([FS0, TP0, TP3]);
+  });
+
+  it("after every tag is hidden, a reload lists the same starting dishes as the view before the hide (AC-05-03)", async () => {
+    const before = await load(deps(rows));
+    // Hide tags until none is left (hiding one can let a lower-ranked tag in).
+    const hidden: string[] = [];
+    let after = before;
+    for (let i = 0; i < 20 && after.tags.length > 0; i++) {
+      hidden.push(...after.tags.map((t) => t.tagId));
+      after = await load(deps(rows, NO_RULES, hidden));
+    }
+    expect(after.tags).toEqual([]);
+    expect(after.startingDishes).toEqual(before.startingDishes);
   });
 });
