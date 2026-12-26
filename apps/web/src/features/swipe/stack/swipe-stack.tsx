@@ -160,6 +160,13 @@ export function SwipeStack({
   // Drag and motion state belong to one card; a new top card starts without them.
   const drag = liveDrag && liveDrag.key === topKey ? liveDrag : null;
   const motion = liveMotion && liveMotion.key === topKey ? liveMotion.kind : null;
+  // A pressed star belongs to one showing of a card: any change of top card (an answer, or an Undo that brings the
+  // same card back) starts with the outline star again.
+  const [starTop, setStarTop] = useState(topKey);
+  if (starTop !== topKey) {
+    setStarTop(topKey);
+    setStarKey(null);
+  }
   useLayoutEffect(() => {
     for (const el of [topRef.current, peekRef.current]) el?.getAnimations().forEach((a) => a.cancel());
     busy.current = false;

@@ -128,6 +128,11 @@ export type ApplySignal = SignalInput & { readonly id: string; readonly createdA
 export interface SwipeStore {
   openBatch(): Promise<StoredBatch | null>;
   history(): Promise<SwipeHistory>;
+  /**
+   * How many batches the user has stored (open or applied): a head-only count, without reading the rows. Optional for
+   * in-memory stores, which fall back to `history().batchCount`.
+   */
+  batchCount?(): Promise<number>;
   /** Dishes in a ledger list: Loved, Want to try (standing positive signals) and Not for me (standing negative). */
   ledgerDishIds(): Promise<string[]>;
   /** Dishes with a Passport stamp. */
@@ -314,7 +319,8 @@ async function readOpenBatch(deps: SwipeDeps, ctx: Context, attempt = 0): Promis
 
 /** True when the open batch is the user's first batch ever: it is then their only stored batch (AC-03-35). */
 async function isFirstBatch(ctx: Context): Promise<boolean> {
-  return (await ctx.store.history()).batchCount === 1;
+  const count = ctx.store.batchCount ? await ctx.store.batchCount() : (await ctx.store.history()).batchCount;
+  return count === 1;
 }
 
 function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstBatch: boolean): SwipeState {
