@@ -1764,3 +1764,80 @@ changed, and kept the open gaps (Don't show again before #266, a cross-tab Undo 
 
 **Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-08, AC-04-09, AC-04-16), `docs/design/app/feedback-*.png`,
 `docs/known-issues.md` rows dated 2026-12-25, commits `2fbb2a4` to `db5aea7`.
+
+## 53 · 2026-12-25 · The taste-model engine wired into Swipe and Today (#266)
+Area: product, safety, data science
+
+**Q: What was the situation?**
+The taste model (AC-12-xx) existed as pure engine code, but Swipe and Today still ranked with the old rules and wrote the
+old signal kinds. #266 puts the engine behind both screens: Swipe builds its stacks from the model and stores answers on
+the shared scale, Today builds its six slots with it, and "Picks refreshed" names what changed.
+
+**Q: What problems did it raise?**
+Review round 1 found two blocking bugs. One "How was it?" answer from #252 was replayed up to 5 times (the feedback row,
+one signal per chip, and the list row), which multiplied P(eaten) each time. And a same-day refresh could put 4 dishes
+in Cook at home, where the limit is 3. The safety reviewer found that Picks Refreshed now names dishes and had no test
+that a refused dish never appears. Fixtures without the taste-model fields produced no batch at all, because a dish
+without them is hidden (owner answer 3), so 62 old tests needed changes.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One answer counts once: the feedback row is the answer and its chips are attributes (owner). Cook at home is capped at 3
+in every fill pass and an overflow dish goes to Eat out. Old Swipe Nope rows are Not for me, like their twins (owner).
+Swipe "Want to try" on My Taste's Want to eat list waits for #253, with the data kept (owner). A user with no scale
+answers gets the 10 starter cards in normal Swipe (owner). Picks Refreshed wording approved as written (owner). The new
+`meal_eligible` column comes from #281, so #266 merges after it.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Tests failing on the old fixtures (implementer round 1) | | 62 in 5 files, fixed through 8 test change requests |
+| One answer with 2 chips and Don't show again | up to 5 events, family boost 1.3 to the 4th = 2.856 | 1 event, family boost 1.3 |
+| Cook at home on same-day refresh | 451 boards with 4 picks in the probe | property test over 1,000 seed pairs: never more than 3 |
+| Web unit tests, full run | 4,983 passed, 5 intended failures (test round 2) | 5,053 passed, 0 failed (test round 6) |
+| DB tests after `db:reset` (swipe, recheck, not-for-me-rules) | | 14 passed, 3 skipped (CI-only guards) |
+| Review rounds | | correctness 2 (CHANGES, PASS), safety 2 (CHANGES, PASS) |
+| Findings | | 3 blocking (all fixed), 8 minor counted per review round; 5 minor written to known issues |
+| Test change requests | | 2 (8 requests plus 1 new test in round 1; 1 in round 3) |
+
+**Q: How would I describe it in one line?**
+Swipe and Today now run on the taste model, with each answer counted once, Cook at home capped at 3, and the
+remaining gaps (My Taste lists, unpaged Not for me read) written down.
+
+**Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
+`docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.
+
+## 54 · 2026-12-26 · Do Today's swaps follow the same rules as Today's picks? (#286)
+Area: product
+
+**Q: What was the situation?**
+After #266, Today ranked its picks with the taste model but the swap chips (Spicier, Milder and so on) still chose
+the other dish with the old fit.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A swap could offer a dish that the picks would never show, so one screen had two rankings and two sets of filters.
+The correctness review then found that on a Cook at home card a dish with no make time counted as within the time
+limit: in its probe, a Peckish Spicier swap chose a dish with no make time (score 0.9) over a 10-minute one (0.5).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Swaps now use the same filter step and score as Today (AC-12-12, AC-12-13, AC-12-15), keep families distinct and
+apply P_FLOOR (AC-12-16, AC-12-23), and never offer again the dish just swapped out (AC-02-21). On Cook at home a
+dish with no make time or over the limit is dropped, not ranked last, and the chip hides when nothing is left
+(AC-12-17, AC-02-06, AC-02-20). These are coordinator defaults of 2026-12-26. The onboarding replacements moved to
+#250, so this change has no migration.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Swap ranking | old fit | the taste-model score and filters used by Today |
+| Failing tests for the swap slot rules (test round 2) | 3 failed, 5,080 passed, 8 skipped | 0 failed |
+| Failing tests for the Cook time rule (test round 3) | 3 failed | 0 failed, after `da6da36` |
+| Web unit tests (without DB tests) | | 5,091 passed |
+| Migrations | | none |
+| Findings | | correctness 1 blocking (fixed in `da6da36`), 3 minor; safety 0 blocking, 1 minor (test added) |
+
+**Q: How would I describe it in one line?**
+Put Today's swaps behind the same ranking, safety filters and cook-time limit as its picks.
+
+**Evidence:** `apps/web/src/engine/today/swaps.ts`, `apps/web/src/server/swaps/swaps-taste.test.ts`,
+`apps/web/src/engine/today/swaps.test.ts`, `docs/decisions.md` rows for 2026-12-26 (#286), commits `648b58b` to
+`7801f01`.

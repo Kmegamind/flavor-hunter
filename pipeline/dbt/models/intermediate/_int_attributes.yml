@@ -21,9 +21,10 @@ models:
       Each matching ingredient counts 2 (strong) when it is not optional and is a body ingredient or has
       prominence >= 0.5, otherwise 1 (an optional ingredient counts at most 1, because it can be left out);
       the dish level is the highest count, 0 when nothing matches. The practicality fields
-      (`make_time_min`, `home_make_difficulty`, `eat_out_us`) are not labelled yet: they are NULL for every
-      dish with source `unlabelled` and no version, so the app uses its documented fallbacks. Labelling fills
-      the value, its source and its version together.
+      (`make_time_min`, `home_make_difficulty`, `eat_out_us`) come from the relabel (#281, AC-11-42, AC-12-17):
+      a dish with a relabel row (newest rubric version, stg_relabel__dishes) takes its values with source
+      `relabel` and version = the row's rubric_version; a dish without one keeps NULL with source `unlabelled`
+      and no version (never a guess), so the app uses its documented fallbacks.
     config:
       schema: intermediate
       materialized: table
@@ -63,19 +64,19 @@ models:
         description: Rule version and lexicon version, e.g. `numbing-rule-1/lexicon-1.0.0`.
         data_tests: [not_null]
       - name: make_time_min
-        description: Total minutes to make at home. NULL until labelled.
+        description: Total minutes to make at home. NULL without a relabel row.
         data_tests: [{in_range: {arguments: {min_value: 1, max_value: 1440}}}]
       - name: make_time_min_source
         data_tests: [not_null]
       - name: make_time_min_version
       - name: home_make_difficulty
-        description: 0 (easy) to 3 (a project). NULL until labelled.
+        description: 0 (easy) to 3 (a project). NULL without a relabel row.
         data_tests: [{in_range: {arguments: {min_value: 0, max_value: 3}}}]
       - name: home_make_difficulty_source
         data_tests: [not_null]
       - name: home_make_difficulty_version
       - name: eat_out_us
-        description: 1 (hard to find in the US) to 5 (everywhere). NULL until labelled.
+        description: 1 (hard to find in the US) to 5 (everywhere). NULL without a relabel row.
         data_tests: [{in_range: {arguments: {min_value: 1, max_value: 5}}}]
       - name: eat_out_us_source
         data_tests: [not_null]

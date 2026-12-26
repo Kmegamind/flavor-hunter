@@ -1,3 +1,4 @@
+import contextlib
 import os
 import shutil
 import tempfile
@@ -173,6 +174,69 @@ def _admin_url() -> str | None:
         return resolve_database_url()
     except LookupError:
         return None
+
+
+# Under pytest-xdist several workers migrate fresh fh_test_* databases at the same moment. The auth stub migration
+# (20261218090000) creates the cluster-wide roles anon, authenticated and service_role with "if not exists ... create
+# role", which is a check-then-act race between sessions: on a fresh cluster two workers can both see the role missing
+# and the second fails with "duplicate key value violates unique constraint pg_authid_rolname_index". Migrations are
+# immutable, so the harness creates the roles once, under a cluster-wide advisory lock, before any test runs; every
+# later migration then finds them and skips the create.
+CLUSTER_LOCK_KEY = 7_180_292_001  # fixed advisory lock key shared by every test worker
+STUB_ROLES = (
+    ("anon", "nologin noinherit"),
+    ("authenticated", "nologin noinherit"),
+    ("service_role", "nologin noinherit bypassrls"),
+)
+
+
+@contextlib.contextmanager
+def cluster_lock(admin: str):
+    """Hold a session advisory lock on the maintenance database `postgres` for the duration of the block.
+
+    Advisory lock keys are per database, so every caller locks on the same database. The lock is released on exit,
+    also when the block raises, and Postgres drops it anyway if the connection dies."""
+    import psycopg
+
+    from flavor_pipeline.database import with_dbname
+
+    with psycopg.connect(with_dbname(admin, "postgres"), autocommit=True) as c:
+        c.execute("select pg_advisory_lock(%s)", (CLUSTER_LOCK_KEY,))
+        try:
+            yield
+        finally:
+            c.execute("select pg_advisory_unlock(%s)", (CLUSTER_LOCK_KEY,))
+
+
+def ensure_stub_roles(admin: str) -> list[str]:
+    """Create the auth stub roles that are missing, under `cluster_lock`; return the names created."""
+    import psycopg
+    from psycopg import sql
+
+    from flavor_pipeline.database import with_dbname
+
+    created = []
+    with cluster_lock(admin), psycopg.connect(with_dbname(admin, "postgres"), autocommit=True) as c:
+        for name, attrs in STUB_ROLES:
+            if c.execute("select 1 from pg_roles where rolname = %s", (name,)).fetchone():
+                continue
+            c.execute(sql.SQL("create role {} " + attrs).format(sql.Identifier(name)))
+            created.append(name)
+    return created
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _stub_roles_once():
+    """Before any test: make sure the auth stub roles exist on the test server (no-op without a reachable server;
+    the database tests then skip or fail on their own)."""
+    import psycopg
+
+    admin = _admin_url()
+    if admin:
+        # unreachable server or no CREATEROLE right: the database tests and test_parallel_migrate.py report it
+        with contextlib.suppress(psycopg.Error):
+            ensure_stub_roles(admin)
+    yield
 
 
 @pytest.fixture

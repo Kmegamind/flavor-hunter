@@ -20,6 +20,19 @@
 -- #259: popularity and the China home tier (pop_global, pop_source, pop_home_cn, pop_home_cn_source, china_tier,
 -- and the provenance pop_version, pop_computed_at) come from stg_popularity__dishes (AC-11-42, AC-12-09). Ranking
 -- input only: no dietary model reads them.
+--
+-- #281: meal_eligible comes from stg_catalog__dishes (the relabel row's value; null for a dish it does not deliver)
+-- and the practicality fields (make_time_min, home_make_difficulty, eat_out_us, each with source `relabel` and the
+-- row's rubric_version) from int_dish_derived_attributes (AC-11-42, AC-12-17). Ranking and split inputs only.
+--
+-- #284: family (AC-12-23) is derived here from eat_format and main_ingredient; it feeds P(eaten), Today's
+-- one-pick-per-family rule and the card-stack order, and reaches no dietary model.
+--
+-- #284 round 2 (AC-11-53, coordinator default 2026-12-25): shown_common_version is derived on every build from
+-- is_common_version and source (is_common_version itself is kept as delivered): true on the concept's delivered
+-- common row when that row is a catalog row; else on the concept's catalog `<concept>/ref` row; false elsewhere and
+-- on every row of a concept with no catalog row. It is what the app shows without a version_choice (AC-12-24) and
+-- what the version_id insert trigger stores (AC-11-48). No dietary model reads it.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -57,6 +70,15 @@ popularity as (
     join popularity_rows as p on p.dish_id = c.dish_id or p.concept_id = c.concept_id
     order by c.dish_id, (p.dish_id = c.dish_id) desc, p.is_common_version desc, p.dish_id collate "C",
              p.loaded_at desc
+),
+
+-- #284 round 2 (AC-11-53): does the concept's delivered common version sit on a catalog row?
+concept_common as (
+    select
+        concept_id,
+        bool_or(is_common_version and source <> 'flavor_hunter_relabel') as has_catalog_common
+    from {{ ref('stg_catalog__dishes') }}
+    group by concept_id
 )
 
 select
@@ -148,8 +170,29 @@ select
     case when c.region = 'China' then p.pop_home_cn_source end::text as pop_home_cn_source,
     case when c.region = 'China' then p.china_tier end::text as china_tier,
     p.version::text            as pop_version,
-    p.computed_at::date        as pop_computed_at
+    p.computed_at::date        as pop_computed_at,
+    -- #281 (AC-11-42, AC-02-05): the relabel row's meal_eligible (newest rubric version); null without a row
+    c.meal_eligible::boolean   as meal_eligible,
+    -- #281 round 2 (AC-11-42): as delivered by the relabel row; null without a row (no source / version columns)
+    c.needs_advance_prep::boolean as needs_advance_prep,
+    c.special_equipment::jsonb as special_equipment,
+    -- #284 (AC-12-23): eat_format || U+00B7 || main_ingredient, or eat_format alone when main_ingredient is
+    -- `varies` (`mixed` is not special); null when eat_format is null (no relabel row). Ranking input only.
+    case
+        when c.eat_format is null then null
+        when c.main_ingredient::text = 'varies' then c.eat_format::text
+        else c.eat_format::text || U&'\00B7' || c.main_ingredient::text
+    end::text                  as family,
+    -- #284 round 2 (AC-11-53): the delivered common row when it is a catalog row, else the catalog /ref row
+    coalesce(
+        c.source <> 'flavor_hunter_relabel'
+        and case
+            when cc.has_catalog_common then c.is_common_version
+            else c.dish_id = c.concept_id || '/ref'
+        end,
+        false)::boolean        as shown_common_version
 from {{ ref('stg_catalog__dishes') }} as c
+left join concept_common as cc on cc.concept_id = c.concept_id
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id
 left join {{ ref('int_dish_origins') }} as o on o.dish_id = c.dish_id

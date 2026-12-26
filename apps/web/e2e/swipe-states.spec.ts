@@ -20,14 +20,17 @@ async function open(page: Page, state?: string) {
   await expect(page.getByTestId("swipe-log")).toHaveAttribute("data-scenario", state ?? "");
 }
 
-test("progress shows one segment per card and the caption; Undo is disabled at 0 (AC-03-12, AC-03-13)", async ({
+test("progress shows one segment per card, no caption, value \"{n} of {N}\"; Undo is disabled at 0 (AC-03-12, AC-03-13)", async ({
   page,
 }) => {
   await open(page);
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "0");
   await expect(progress(page).locator("[data-segment]")).toHaveCount(4);
-  await expect(page.getByText("0 of 4 · Your picks refresh at 4")).toBeVisible();
+  // AC-03-12 (revised 2026-12-23; #266 round 8): value "{n} of {N}", no visible caption.
+  await expect(progress(page)).toHaveAttribute("aria-valuetext", "0 of 4");
+  await expect(page.getByText(/Your picks refresh at/)).toHaveCount(0);
+  await expect(page.getByText(/^\d+ of \d+$/)).toHaveCount(0);
   await expect(undo(page)).toHaveAttribute("aria-disabled", "true");
 
   // Undo at 0 does nothing, tapped or from the keyboard.
@@ -39,7 +42,8 @@ test("progress shows one segment per card and the caption; Undo is disabled at 0
   await page.getByRole("button", { name: "Nope" }).click();
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
   await expect(progress(page).locator('[data-segment="done"]')).toHaveCount(1);
-  await expect(page.getByText("1 of 4 · Your picks refresh at 4")).toBeVisible();
+  await expect(progress(page)).toHaveAttribute("aria-valuetext", "1 of 4");
+  await expect(page.getByText(/Your picks refresh at/)).toHaveCount(0);
   await expect(undo(page)).not.toHaveAttribute("aria-disabled", "true");
 
   await undo(page).click();

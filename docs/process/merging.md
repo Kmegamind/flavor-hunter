@@ -104,6 +104,12 @@ the GitHub web UI.
 - [ ] **Allow deletions**: off (the default).
 - [ ] Click **Create**.
 
+Since 2026-12-25 the `pipeline (...)` check is a small summary job: the real work runs in three parallel jobs
+(`pipeline tests`, `pipeline fixtures`, `pipeline seed catalog`), and the summary job passes only when all three
+passed, or all three were skipped because the PR changed no pipeline-relevant file. Those three names are not
+required checks; the summary job covers them. The web job runs its Playwright e2e step only when UI-relevant
+files changed (see the `changes` job in `ci.yml`); every check runs in full on pushes to `main`.
+
 If a job in `ci.yml` is ever renamed, its old name stays required and every PR waits for a check that never
 comes. When that happens, update the list under **Status checks that are required** in the same week.
 

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
+import { NO_ROWS, withTaste, type SwipeActionRow, type TasteRows } from "../../../tests/taste/route-fixtures";
 import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import type { ProfileSnapshot } from "../../engine/profile/types";
@@ -31,16 +32,24 @@ import {
 const USER = "11111111-1111-4111-8111-111111111111";
 
 function dish(i: number, mealRole: MealRole = "main", extra: Parameters<typeof makeDish>[0] = {}): Dish {
-  // A made-up two-letter code per dish, so no two cards share a country.
+  // A made-up two-letter code per dish, so no two cards share a country. Issue #266: the card stack needs the
+  // taste-model fields (owner answer 3; distinct families, tests/taste/route-fixtures.ts).
   const code = `X${String.fromCharCode(65 + i)}`;
-  return makeDish({ dishId: `T-${i}/ref`, conceptId: `T-${i}`, countryCode: code, mealRole, ...extra });
+  return withTaste(makeDish({ dishId: `T-${i}/ref`, conceptId: `T-${i}`, countryCode: code, mealRole, ...extra }));
 }
 
-/** 6 mains, 2 small plates, 2 desserts and a few spares: enough for a full batch. */
+/**
+ * 10 meal-eligible mains, a snack, a side and two desserts, plus a few spare mains: enough for the first stack of 10
+ * (a user with no answer, AC-03-30, AC-12-11). Issue #266: the snack, side and desserts are not meal-eligible, so
+ * they never show in Swipe (AC-03-30, #266 item 1); the 6 / 2 / 2 mix is retired (AC-03-01).
+ */
 function fullCatalog(extra: Dish[] = []): Dish[] {
   const roles: MealRole[] = ["main", "main", "main", "main", "main", "main", "snack", "side", "dessert", "dessert"];
-  return [...roles.map((r, i) => dish(i, r)), dish(10), dish(11), dish(12), ...extra];
+  return [...roles.map((r, i) => dish(i, r)), ...[10, 11, 12, 13, 14, 15, 16].map((i) => dish(i)), ...extra];
 }
+
+/** The dishes of fullCatalog that may show in Swipe. */
+const NOT_MEAL = new Set(["T-6/ref", "T-7/ref", "T-8/ref", "T-9/ref"]);
 
 function snapshotOf(dishes: readonly Dish[]): CatalogSnapshot {
   return {
@@ -60,7 +69,7 @@ interface ApplyCall {
 }
 
 /** An in-memory SwipeStore with the same rules as the tables: one open batch, one live action per position. */
-function memoryStore(seed: { ledger?: string[]; stamped?: string[] } = {}) {
+function memoryStore() {
   const batches: { id: string; dishIds: string[]; startedAt: string; completedAt: string | null; order: number }[] = [];
   const actions: (StoredAction & { undoneAt: string | null })[] = [];
   const applied: ApplyCall[] = [];
@@ -85,8 +94,9 @@ function memoryStore(seed: { ledger?: string[]; stamped?: string[] } = {}) {
         curiousCount: done.flatMap((b) => live(b.id)).filter((a) => a.action === "curious").length,
       };
     },
-    ledgerDishIds: async () => seed.ledger ?? [],
-    stampedDishIds: async () => seed.stamped ?? [],
+    // Issue #266: lists and stamps reach the card stack through tasteRows (user_dish_lists, meal_logs), not here.
+    ledgerDishIds: async () => [],
+    stampedDishIds: async () => [],
     async createBatch(dishIds) {
       if (batches.some((b) => b.completedAt === null)) return null;
       const b = { id: id(), dishIds: [...dishIds], startedAt: tick(), completedAt: null, order: batches.length };
@@ -130,11 +140,30 @@ function memoryStore(seed: { ledger?: string[]; stamped?: string[] } = {}) {
       return `snap-${applied.length}`;
     },
   };
+  /** Every swipe_actions row, undone ones too, with its batch's completed_at (what the taste model replays). */
+  const rows = (): SwipeActionRow[] =>
+    actions.map((a) => {
+      const extra = a as { versionId?: string | null; reasons?: string[] };
+      return {
+        id: a.id,
+        batch_id: a.batchId,
+        position: a.position,
+        dish_id: a.dishId,
+        version_id: extra.versionId ?? a.dishId,
+        action: a.action,
+        reasons: extra.reasons ?? [],
+        input: a.input,
+        undone_at: a.undoneAt,
+        created_at: a.createdAt,
+        batch_completed_at: batches.find((b) => b.id === a.batchId)?.completedAt ?? null,
+      };
+    });
   return {
     store,
     batches,
     actions,
     applied,
+    rows,
     failApply: (v: boolean) => {
       failApply = v;
     },
@@ -153,14 +182,14 @@ function setup(
   options: {
     dishes?: Dish[];
     rules?: UserRules;
-    ledger?: string[];
-    stamped?: string[];
+    /** The user's other rows (lists, meals, ...); swipe rows come from the memory store. */
+    taste?: Partial<TasteRows>;
     signedIn?: boolean;
     badgeFails?: boolean;
   } = {},
 ) {
   const dishes = options.dishes ?? fullCatalog();
-  const mem = memoryStore(options);
+  const mem = memoryStore();
   const rules = { current: options.rules ?? makeRules() };
   const events: AppEventRow[] = [];
   const badged: string[] = [];
@@ -183,6 +212,8 @@ function setup(
       if (options.badgeFails) throw new Error("profiles unavailable");
       badged.push(userId);
     },
+    // Issue #266: the rows the taste model replays (src/server/taste/taste-input.ts).
+    tasteRows: async () => ({ ...NO_ROWS, ...options.taste, swipeActions: mem.rows() }),
   };
   const named = (name: string) => events.filter((e) => e.event_name === name);
   const setRules = (next: UserRules) => {
@@ -191,7 +222,10 @@ function setup(
   return { deps, mem, events, named, setRules, badged, warnings };
 }
 
-async function swipeAll(deps: SwipeDeps, kinds: readonly ("nope" | "curious" | "want" | "eat")[]) {
+/** Old buttons or shared-scale answers (issue #266, AC-03-31). */
+type Kind = "nope" | "curious" | "want" | "eat" | "crave" | "would_order" | "wouldnt_order" | "no_impression";
+
+async function swipeAll(deps: SwipeDeps, kinds: readonly Kind[]) {
   let state = await getSwipeState(deps);
   if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
   const batchId = state.batchId;
@@ -216,6 +250,8 @@ describe("starting a batch (AC-03-01, AC-03-02)", () => {
     expect(named("swipe_batch_started")).toHaveLength(1);
     expect(named("swipe_batch_started")[0]?.props).toEqual({ batch_id: state.batchId, n_cards: 10, batch_index: 1 });
     expect(named("eligibility_summary")[0]?.props).toMatchObject({ surface: "swipe" });
+    // Issue #266: meal-eligible dishes only (AC-03-30): no snack, side or dessert card.
+    expect(state.cards.filter((c) => NOT_MEAL.has(c.dishId))).toEqual([]);
   });
 
   it("[safety] never puts a dish that breaks a rule, or with unknown composition for it, in a batch", async () => {
@@ -230,21 +266,39 @@ describe("starting a batch (AC-03-01, AC-03-02)", () => {
     expect(ids).toHaveLength(10);
   });
 
-  it("leaves out dishes in a ledger list or stamped (AC-03-02)", async () => {
+  // Issue #266: lists and stamps are the user's rows (user_dish_lists, meal_logs) read by the taste model.
+  const wantToEat = (dishId: string) => ({
+    id: `list-${dishId}`,
+    list: "want_to_eat" as const,
+    dish_id: dishId,
+    version_id: dishId,
+    crave: false,
+    source: "card" as const,
+    created_at: "2026-12-17T12:00:00.000Z",
+    removed_at: null,
+  });
+  const stamp = (dishId: string) => ({
+    id: `meal-${dishId}`,
+    dish_id: dishId,
+    eaten_at: "2026-12-17T12:00:00.000Z",
+    undone_at: null,
+  });
+
+  it("leaves out dishes in Want to eat or stamped (AC-03-02)", async () => {
     const all = fullCatalog();
-    const ledger = [all[0]!.dishId];
-    const stamped = [all[1]!.dishId];
-    const { deps } = setup({ dishes: all, ledger, stamped });
+    const listed = all[0]!.dishId;
+    const stamped = all[1]!.dishId;
+    const { deps } = setup({ dishes: all, taste: { lists: [wantToEat(listed)], meals: [stamp(stamped)] } });
     const state = await getSwipeState(deps);
     if (state.kind !== "batch") throw new Error("expected a batch");
     const ids = state.cards.map((c) => c.dishId);
-    expect(ids).not.toContain(ledger[0]);
-    expect(ids).not.toContain(stamped[0]);
+    expect(ids).not.toContain(listed);
+    expect(ids).not.toContain(stamped);
   });
 
-  it("shows out of cards when every eligible dish is already seen or listed (AC-03-04, AC-03-20)", async () => {
+  it("shows out of cards when every eligible dish is already listed (AC-03-04, AC-03-20)", async () => {
     const only = dish(0);
-    const { deps, named } = setup({ dishes: [only], ledger: [only.dishId] });
+    const { deps, named } = setup({ dishes: [only], taste: { lists: [wantToEat(only.dishId)] } });
     expect(await getSwipeState(deps)).toEqual({ kind: "out_of_cards" });
     expect(named("swipe_out_of_cards")).toHaveLength(1);
     expect(named("rules_empty_state")).toHaveLength(0);
@@ -311,8 +365,9 @@ describe("resume and pending actions (AC-03-05, AC-03-11)", () => {
     const { deps, mem, named } = setup();
     const first = await getSwipeState(deps);
     if (first.kind !== "batch") throw new Error("expected a batch");
-    const s1 = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "want", input: "gesture" });
-    const s2 = await recordSwipe(deps, { batchId: first.batchId, position: 2, action: "curious", input: "keyboard" });
+    // Issue #266: answers on the shared scale (AC-03-31); the old buttons are covered in swipe-engine.test.ts.
+    const s1 = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "crave", input: "gesture" });
+    const s2 = await recordSwipe(deps, { batchId: first.batchId, position: 2, action: "no_impression", input: "keyboard" });
     expect(s2.kind === "batch" && s2.swiped).toBe(2);
     expect(s1.kind === "batch" && s1.canUndo).toBe(true);
 
@@ -323,7 +378,7 @@ describe("resume and pending actions (AC-03-05, AC-03-11)", () => {
     expect(resumed.kind === "batch" && resumed.batchId).toBe(first.batchId);
     expect(resumed.kind === "batch" && resumed.swiped).toBe(2);
     if (resumed.kind !== "batch") return;
-    expect(resumed.cards.map((c) => c.action)).toEqual(["want", "curious", null, null, null, null, null, null, null, null]);
+    expect(resumed.cards.map((c) => c.action)).toEqual(["crave", "no_impression", null, null, null, null, null, null, null, null]);
     expect(resumed.cards.map((c) => c.dishId)).toEqual(first.cards.map((c) => c.dishId));
     expect(named("swipe_batch_started")).toHaveLength(1);
 
@@ -332,7 +387,7 @@ describe("resume and pending actions (AC-03-05, AC-03-11)", () => {
       batch_id: first.batchId,
       position: 1,
       dish_id: first.cards[0]!.dishId,
-      action: "want",
+      action: "crave",
       input: "gesture",
       meal_role: expect.any(String),
     });
@@ -379,6 +434,7 @@ describe("the detail sheet (AC-03-15, AC-03-16; issue #81)", () => {
     expect(named("swipe_detail_opened")).toEqual([]);
   });
 
+  // Kept in #266 round 2: "I'm eating this now" stays an Eat this (AC-03-16, AC-11-48 table, AC-12-06), never a Crave.
   it("stores I'm eating this now as the card's eat action with input sheet (AC-03-16)", async () => {
     const { deps, named } = setup();
     const state = await getSwipeState(deps);
@@ -406,8 +462,9 @@ describe("undo (AC-03-13, AC-03-14)", () => {
     expect(mem.actions.filter((a) => a.undoneAt !== null).map((a) => a.position)).toEqual([2]);
 
     // The card can be swiped again.
+    // Issue #266: the old Curious button is stored as No impression (coordinator default, AC-11-48 table).
     const redo = await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "curious", input: "button" });
-    expect(redo.kind === "batch" && redo.cards[1]?.action).toBe("curious");
+    expect(redo.kind === "batch" && redo.cards[1]?.action).toBe("no_impression");
   });
 
   it("has nothing to undo before the first swipe", async () => {
@@ -429,7 +486,9 @@ describe("undo (AC-03-13, AC-03-14)", () => {
 describe("apply at the last card (AC-03-17)", () => {
   it("applies the pending actions in one update and returns what changed", async () => {
     const { deps, mem, named } = setup();
-    const { batchId, last, after } = await swipeAll(deps, ["nope", "want", "curious", "eat"]);
+    // Issue #266: answers on the shared scale (AC-03-31). The swipe_actions rows are what the taste model replays
+    // (AC-12-08), so which signals apply writes is not pinned here; the batch is applied once, with a snapshot.
+    const { batchId, last, after } = await swipeAll(deps, ["wouldnt_order", "would_order", "no_impression", "crave"]);
 
     expect(last.kind).toBe("applied");
     if (last.kind !== "applied") return;
@@ -439,25 +498,16 @@ describe("apply at the last card (AC-03-17)", () => {
     expect(Array.isArray(last.refresh.changedDims)).toBe(true);
 
     expect(mem.applied).toHaveLength(1);
-    const call = mem.applied[0]!;
-    // Positions 1..10 cycle nope, want, curious, eat: 3 nope, 3 want (positions 2, 6, 10), 2 curious, 2 eat.
-    expect(call.signals.map((s) => [s.kind, s.source])).toEqual([
-      ["negative", "swipe"],
-      ["positive", "swipe"],
-      ["positive", "card"],
-      ["negative", "swipe"],
-      ["positive", "swipe"],
-      ["positive", "card"],
-      ["negative", "swipe"],
-      ["positive", "swipe"],
-    ]);
-    // The snapshot refers to the signals by the ids they are stored under.
-    expect(call.snapshot.appliedSignalIds).toEqual(call.signals.map((s) => s.id));
-    expect(call.snapshot.engineVersion).toBe(DEFAULT_ENGINE_CONFIG.version);
+    expect(mem.applied[0]!.batchId).toBe(batchId);
+    expect(mem.batches.find((b) => b.id === batchId)?.completedAt).not.toBeNull();
 
     const completed = named("swipe_batch_completed");
     expect(completed).toHaveLength(1);
-    expect(completed[0]?.props).toMatchObject({ batch_id: batchId, counts: { nope: 3, want: 3, curious: 2, eat: 2 } });
+    // Positions 1..10 cycle the four answers: 3 Wouldn't order (1, 5, 9), 3 Would order (2, 6, 10), 2 No impression, 2 Crave.
+    expect(completed[0]?.props).toMatchObject({
+      batch_id: batchId,
+      counts: { wouldnt_order: 3, would_order: 3, no_impression: 2, crave: 2 },
+    });
     expect(typeof completed[0]?.props.duration_ms).toBe("number");
 
     // The next visit starts a new batch with none of the seen dishes.
@@ -484,18 +534,34 @@ describe("apply at the last card (AC-03-17)", () => {
     expect(mem.applied).toHaveLength(1);
   });
 
-  it("counts Curious swipes from applied batches toward the gated unlock (AC-03-03)", async () => {
+  // Issue #266 (AC-03-03 revised): Crave and Would order answers unlock gated dishes; Curious (now No impression)
+  // no longer counts. Exactly 10 ungated mains, so the second batch can only hold gated dishes.
+  const gatedCatalog = () => {
     const gated = [20, 21, 22].map((i) => dish(i, "main", { isGated: true }));
-    const many = Array.from({ length: 20 }, (_, i) => dish(30 + i, (["main", "snack", "dessert"] as const)[i % 3]));
-    const { deps } = setup({ dishes: [...gated, ...many] });
+    const ungated = Array.from({ length: 10 }, (_, i) => dish(30 + i));
+    return { gated, dishes: [...gated, ...ungated] };
+  };
+
+  it("counts Would order answers from applied batches toward the gated unlock (AC-03-03)", async () => {
+    const { gated, dishes } = gatedCatalog();
+    const { deps } = setup({ dishes });
     const first = await getSwipeState(deps);
     if (first.kind !== "batch") throw new Error("expected a batch");
     expect(first.cards.some((c) => gated.some((g) => g.dishId === c.dishId))).toBe(false);
+    await swipeAll(deps, ["would_order"]);
+    const second = await getSwipeState(deps);
+    if (second.kind !== "batch") throw new Error(`expected a batch, got ${second.kind}`);
+    expect(second.cards.length).toBeGreaterThan(0);
+    expect(second.cards.every((c) => gated.some((g) => g.dishId === c.dishId))).toBe(true);
+  });
+
+  it("does not count Curious (No impression) toward the gated unlock (AC-03-03)", async () => {
+    const { dishes } = gatedCatalog();
+    const { deps } = setup({ dishes });
     await swipeAll(deps, ["curious"]);
     const second = await getSwipeState(deps);
-    if (second.kind !== "batch") throw new Error("expected a batch");
-    expect(second.cards.some((c) => gated.some((g) => g.dishId === c.dishId))).toBe(true);
-    expect(second.cards.some((c) => first.cards.some((f) => f.dishId === c.dishId))).toBe(false);
+    // Still locked, and every ungated dish is in its No impression cooldown (AC-03-32).
+    expect(second).toEqual({ kind: "out_of_cards" });
   });
 });
 

@@ -39,8 +39,10 @@ export type StackSlot = "easy_yes" | "coverage" | "twin" | "ceiling" | "crave_ch
 /** What the card stack reads from one catalog version row (structural: any row with these fields works). */
 export interface StackRow extends TasteDish, PopularityRow {
   readonly meal_eligible: boolean;
-  /** The global common version of the concept (AC-12-24). */
+  /** The delivered common version (AC-11-44): kept as data, not read for the shown version (AC-11-53). */
   readonly is_common_version: boolean;
+  /** The version the concept shows without a version_choice (AC-12-24, AC-11-53). */
+  readonly shown_common_version: boolean;
   /** Acquired-taste flag (AC-03-03). */
   readonly gated: boolean;
   /** Layer-3 numbing column, 0 / 1 / 2 (11); read for ladder card picking only (AC-12-10 step 4). */
@@ -225,13 +227,16 @@ interface Pool {
   readonly surprise: readonly Candidate[];
 }
 
-/** The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the common one. */
+/**
+ * The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the
+ * concept's shown_common_version row (AC-11-53), never a row picked by the delivered is_common_version.
+ */
 function shownVersions(catalog: ReadonlyMap<string, StackRow>, p: TasteProfile): StackRow[] {
   const byConcept = new Map<string, StackRow>();
   const rows = [...catalog.values()].sort((a, b) => (a.version_id < b.version_id ? -1 : a.version_id > b.version_id ? 1 : 0));
   for (const row of rows) {
     const choice = p.version_choice[row.concept_id];
-    const chosen = choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id ? row.version_id === choice : row.is_common_version;
+    const chosen = choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id ? row.version_id === choice : row.shown_common_version;
     if (chosen && !byConcept.has(row.concept_id)) byConcept.set(row.concept_id, row);
   }
   return [...byConcept.values()];
@@ -686,7 +691,8 @@ function keepsOrder(seq: readonly Pick[], after: StackRow | null): boolean {
  * default (c): when staples run out, the rest from the normal stack. The family rule (step 6) holds across the whole
  * sequence, counted from the last answered card: no card follows a card of its family. When every staple left shares
  * the family of the card just shown, a normal-stack card goes in between; a normal card that cannot be placed is left
- * out (a short batch rather than two of one family in a row).
+ * out (a short batch rather than two of one family in a row). Null when no eligible home staple is left: the caller
+ * then builds a normal batch (owner answer 2026-12-25, issue 266).
  */
 function stapleModeCards(
   x: ComposeContext,
@@ -694,13 +700,15 @@ function stapleModeCards(
   remaining: number,
   shown: ReadonlySet<string>,
   last: StackRow | null,
-): Pick[] {
+): Pick[] | null {
   const probe = new Composer(x);
   const staples = x.pool.main
     .filter((c) => probe.isStaple(c) && !shown.has(c.row.concept_id))
     .sort((a, b) => a.order - b.order)
     .slice(0, remaining)
     .map((c): Pick => ({ c, slot: "easy_yes" }));
+  // No eligible home staple: a normal batch, never an empty one, with no hint or message (owner answer, 2026-12-25).
+  if (staples.length === 0) return null;
   const stapleIds = new Set(staples.map((k) => k.c.row.version_id));
   const left = normal.filter((k) => !stapleIds.has(k.c.row.version_id));
   const out: Pick[] = [];
@@ -813,9 +821,7 @@ export function buildBatch(input: BuildBatchInput): CardStack {
     const again = arrange(tail, true, lastAnswered);
     if (keepsOrder(again, lastAnswered)) normal = again;
   }
-  const picks = inStapleMode(answerSequence(input))
-    ? stapleModeCards(x, queue, remaining, shown, lastAnswered)
-    : normal;
+  const picks = (inStapleMode(answerSequence(input)) ? stapleModeCards(x, queue, remaining, shown, lastAnswered) : null) ?? normal;
 
   const fresh = (c: Candidate): boolean => !shown.has(c.row.concept_id);
   return {

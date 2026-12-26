@@ -70,7 +70,7 @@ Each question also appears, with its reasoning, in the named file. Defaults appl
 | Q1 | Right-swipe label: "Like" (prototype) or "Want to try" (design.md, PRD)? | **Superseded** 2026-12-23 (decisions.md, shared answer scale): right swipe is ♥ Would order | 03 |
 | Q2 | Ledger lists: Loved / Liked / Curious / Not for me (prototype) or Loved / Want to try / Not for me (design.md)? | **Superseded** 2026-12-23 (decisions.md, My dishes): Liked (★ = Crave) / Want to eat / Not for me; "Save to Want to eat" | 05 |
 | Q3 | Heat: 5 levels + Numbing (prototype) or 4 levels (design.md)? | **Prototype**: Not spicy, Mild, Medium, Hot, Extra hot + No numbing / A little / Bring the tingle | 01, 07 |
-| Q4 | Keep "Easy to find / Findable / Harder to find" on Eat out cards? | **Keep**; hidden until the dish-level field exists (it is empty in today's catalog) | 02, 11 |
+| Q4 | Keep "Easy to find / Findable / Harder to find" on Eat out cards? | **Keep**; hidden for a dish without the dish-level field (`eat_out_us`, from the relabel, AC-11-52) | 02, 11 |
 | Q5 | Tolerance bands (coded but not mounted in the prototype) | **Superseded** 2026-12-23 (decisions.md): tolerance bands are retired; no layer-1 display (05, 12 AC-12-03) | 05 |
 | Q6 | Passport outline stamps: for Curious (prototype) or Want to try (design.md)? | **Want to try** (follows Q2); the list is named Want to eat since 2026-12-23 | 06 |
 | Q7 | Identity tags: LLM-generated (design.md §9.2) or a fixed phrase per flavour (prototype)? | **Superseded** 2026-12-23 (decisions.md): taste-profile tags from fixed naming rules (12, AC-12-19, Appendix A), no AI call | 05, 08 |

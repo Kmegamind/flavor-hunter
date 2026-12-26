@@ -10,6 +10,7 @@ const push = vi.fn();
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 
+import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
 import type { DishCardModel } from "../../dish-card/dish-card";
 import { TIP_SEEN_KEY } from "../states/tip";
 import { SAVE_FAILED, SwipeScreen, type SwipeApi, type SwipeApiResult } from "./swipe-screen";
@@ -87,6 +88,7 @@ const api = (over: Partial<SwipeApi> = {}): SwipeApi => ({
 
 const topName = () => screen.getByTestId("swipe-top-card").getAttribute("data-dish-name");
 const progressNow = () => screen.getByRole("progressbar").getAttribute("aria-valuenow");
+const progressText = () => screen.getByRole("progressbar").getAttribute("aria-valuetext");
 
 describe("Swipe screen: rules empty state (AC-07-16)", () => {
   it("[safety] shows the empty state and no dish card, progress or deck when the rules leave nothing", () => {
@@ -115,7 +117,10 @@ describe("Swipe screen: progress and Undo (AC-03-12, AC-03-13)", () => {
   it("shows the segmented progress under the title, and Undo disabled before the first swipe", () => {
     render(<SwipeScreen initial={batch()} api={api()} />);
     expect(progressNow()).toBe("0");
-    expect(screen.getByText("0 of 2 · Your picks refresh at 2")).toBeTruthy();
+    // AC-03-12 (revised 2026-12-23; #266 round 8): the value is "{n} of {N}" and there is no visible caption.
+    expect(progressText()).toBe("0 of 2");
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+    expect(screen.queryByText(/Your picks refresh/)).toBeNull();
     expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -187,6 +192,63 @@ describe("Swipe screen: Picks Refreshed (issue #82; AC-03-17, AC-03-18)", () => 
     expect(refresh).toHaveBeenCalledOnce();
     expect(push).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner decision 2026-12-25; #266 round 6)", () => {
+  // A user who finished onboarding but has no live answer gets the 10 starter cards (the server half is in
+  // src/server/swipe/swipe-engine.test.ts). In normal Swipe they show with the normal progress bar and the normal
+  // batch recap: no "Step n of m" label and no taste reveal ("…you're a…", 01).
+  const STARTER = K.ONBOARDING_CARDS;
+  const starter = (swiped = 0) =>
+    batch({
+      cards: Array.from({ length: STARTER }, (_, i) => ({ ...deckCard(i + 1, `Starter ${i + 1}`), action: i < swiped ? "would_order" : null })),
+      total: STARTER,
+      swiped,
+      canUndo: swiped > 0,
+    } as Partial<Extract<SwipeView, { kind: "batch" }>>);
+  const noOnboardingChrome = () => {
+    expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull();
+    expect(screen.queryByLabelText(/Step \d+ of \d+/)).toBeNull();
+    expect(screen.queryByText(/you're a/i)).toBeNull();
+  };
+
+  // Round 8: the normal bar has no caption (AC-03-12 revised 2026-12-23); its value reads "0 of ONBOARDING_CARDS".
+  it("shows the normal progress bar (value 0 of ONBOARDING_CARDS, no caption), with no step label and no reveal", () => {
+    render(<SwipeScreen initial={starter()} api={api()} />);
+    expect(progressNow()).toBe("0");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuemax")).toBe(String(STARTER));
+    expect(progressText()).toBe(`0 of ${STARTER}`);
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+    expect(screen.queryByText(/Your picks refresh/)).toBeNull();
+    noOnboardingChrome();
+  });
+
+  it("a later batch reads \"{n} of SWIPE_BATCH_SIZE\", with no caption", () => {
+    render(
+      <SwipeScreen
+        initial={batch({
+          cards: Array.from({ length: K.SWIPE_BATCH_SIZE }, (_, i) => deckCard(i + 1, `Later ${i + 1}`)),
+          total: K.SWIPE_BATCH_SIZE,
+        })}
+        api={api()}
+      />,
+    );
+    expect(progressText()).toBe(`0 of ${K.SWIPE_BATCH_SIZE}`);
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+  });
+
+  it("the last starter card opens the normal batch recap (Picks refreshed), not a taste reveal", async () => {
+    const applied: SwipeApiResult = {
+      ok: true,
+      state: { kind: "applied", refresh: { steady: false, lines: ["More like Starter 3 in your picks."], band: null } },
+    };
+    render(<SwipeScreen initial={starter(STARTER - 1)} api={api({ act: vi.fn(async () => applied) })} />);
+    expect(progressText()).toBe(`${STARTER - 1} of ${STARTER}`);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Want to try" })));
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" })).toBeTruthy();
+    expect(screen.getByText("More like Starter 3 in your picks.")).toBeTruthy();
+    noOnboardingChrome();
   });
 });
 

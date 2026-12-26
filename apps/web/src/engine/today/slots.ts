@@ -42,8 +42,10 @@ export interface TodayRow extends TasteDish, PopularityRow {
   readonly meal_eligible: boolean;
   /** Catalog meal role (AC-02-05). */
   readonly meal_role: MealRole;
-  /** The global common version of the concept (AC-12-24). */
+  /** The delivered common version (AC-11-44): kept as data, not read for the shown version (AC-11-53). */
   readonly is_common_version: boolean;
+  /** The version the concept shows without a version_choice (AC-12-24, AC-11-53). */
+  readonly shown_common_version: boolean;
   /** `china_tier`: chooses the China home slot pool only (AC-12-27); null outside the China region. */
   readonly home_tier: HomeTier | null;
   /** Cuisine region (the home fallback of AC-12-27 / AC-02-11). */
@@ -156,7 +158,10 @@ interface Candidate {
 
 const byId = (a: TodayRow, b: TodayRow): number => (a.version_id < b.version_id ? -1 : a.version_id > b.version_id ? 1 : 0);
 
-/** The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the common one. */
+/**
+ * The version a concept shows (AC-12-24): the user's version_choice when it is a row of the concept, else the
+ * concept's shown_common_version row (AC-11-53), never a row picked by the delivered is_common_version.
+ */
 export function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TasteProfile): TodayRow[] {
   const byConcept = new Map<string, TodayRow>();
   for (const row of [...catalog.values()].sort(byId)) {
@@ -164,7 +169,7 @@ export function shownVersions(catalog: ReadonlyMap<string, TodayRow>, p: TastePr
     const chosen =
       choice !== undefined && catalog.get(choice)?.concept_id === row.concept_id
         ? row.version_id === choice
-        : row.is_common_version;
+        : row.shown_common_version;
     if (chosen && !byConcept.has(row.concept_id)) byConcept.set(row.concept_id, row);
   }
   return [...byConcept.values()];
@@ -176,7 +181,13 @@ function roleAllowed(row: TodayRow, hunger: Hunger): boolean {
   return hunger === "peckish" ? PECKISH_ROLES.has(row.meal_role) : row.meal_eligible;
 }
 
-function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
+type FilterInput = Pick<BuildTodayInput, "hunger" | "catalog" | "isEligible">;
+
+/**
+ * The rows Today may show, in version id order: the version shown (AC-12-24), the hunger level's roles (AC-02-05),
+ * then the shared filters (AC-12-12, AC-12-15). Shared by the six picks and the swaps (issue 286).
+ */
+function shownAndKept(input: FilterInput, p: TasteProfile): TodayRow[] {
   const { catalog } = input;
   const ctx = {
     catalog,
@@ -184,22 +195,61 @@ function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
     isEligible: (d: TasteDish) => input.isEligible(d as TodayRow),
     surface: "today" as const,
   };
+  // Dietary floor (07, via isEligible), avoid ingredients, ceilings, excluded and their twins, bitter gate
+  // (AC-12-12, AC-12-15).
+  return shownVersions(catalog, p).filter((row) => roleAllowed(row, input.hunger) && filterCandidate(row, p, ctx).keep);
+}
+
+function candidates(input: BuildTodayInput, p: TasteProfile): Candidate[] {
   const rand = rng(input.seed);
-  const out: Candidate[] = [];
-  for (const row of shownVersions(catalog, p)) {
-    if (!roleAllowed(row, input.hunger)) continue;
-    // Dietary floor (07, via isEligible), avoid ingredients, ceilings, excluded and their twins, bitter gate
-    // (AC-12-12, AC-12-15).
-    if (!filterCandidate(row, p, ctx).keep) continue;
-    out.push({
-      row,
-      score: scoreDish(row, p, catalog).score,
-      p: pEaten(row, p),
-      preferred: input.hunger === "peckish" && PECKISH_PREFERRED.has(row.meal_role),
-      order: rand(),
-    });
-  }
-  return out;
+  return shownAndKept(input, p).map((row) => ({
+    row,
+    score: scoreDish(row, p, input.catalog).score,
+    p: pEaten(row, p),
+    preferred: input.hunger === "peckish" && PECKISH_PREFERRED.has(row.meal_role),
+    order: rand(),
+  }));
+}
+
+/** What the swaps read: the same inputs as buildToday, without the seed (a swap has no random tie-break). */
+export type SwapScoresInput = Omit<BuildTodayInput, "seed" | "now">;
+
+/**
+ * The dishes a Today swap may offer, with their score (issue 286; AC-02-20, AC-12-12, AC-12-13, AC-12-15,
+ * AC-12-16, AC-12-24): the profile replayed from the same events as buildToday, the same version, role and shared
+ * filters (including the shared eligibility function passed as `isEligible`), P(eaten) >= P_FLOOR, and the same
+ * score. A dish absent from the map
+ * is never a swap.
+ */
+export function swapScores(input: SwapScoresInput): Map<string, number> {
+  const p = replay(
+    createProfile({ home_countries: input.homes.map((h) => h.country) }),
+    input.events.map((e) => e.event),
+    input.catalog,
+  );
+  return new Map(
+    shownAndKept(input, p)
+      .filter((row) => clearsFloor(pEaten(row, p)))
+      .map((row) => [row.version_id, scoreDish(row, p, input.catalog).score]),
+  );
+}
+
+/**
+ * A dish's family (AC-12-23) as buildToday reads it (`TodayRow.family`), for the swaps' "no family twice" rule
+ * (issue 286, Q4): undefined for a dish the catalog lacks.
+ */
+export function familyLookup(catalog: ReadonlyMap<string, TodayRow>): (versionId: string) => string | undefined {
+  return (versionId) => catalog.get(versionId)?.family;
+}
+
+/** P(eaten) at or above P_FLOOR (AC-12-16): best match, explore and every swap (issue 286, Q4). */
+function clearsFloor(p: number): boolean {
+  return p >= K.P_FLOOR;
+}
+
+/** The Cook at home time limit of a hunger level (AC-12-17, AC-02-40), for swaps on a Cook at home card. */
+export function cookTimeLimit(hunger: Hunger): number {
+  return TIME_LIMIT[hunger];
 }
 
 type Key = (c: Candidate) => number;
@@ -421,7 +471,7 @@ export function buildToday(input: BuildTodayInput): TodaySlots {
 
   // Best match: highest score, not answered, P(eaten) >= P_FLOOR; a skipped or empty home slot becomes one more.
   const bestPool = rank(
-    pool.filter((c) => !answered.has(c.row.concept_id) && c.p >= K.P_FLOOR),
+    pool.filter((c) => !answered.has(c.row.concept_id) && clearsFloor(c.p)),
     byScore,
   );
   take(bestPool, "best_match", BEST_MATCH_PICKS + (homeGot === 0 ? 1 : 0));
@@ -433,7 +483,7 @@ export function buildToday(input: BuildTodayInput): TodaySlots {
   };
   take(
     rank(
-      pool.filter((c) => isNew(c) && c.p >= K.P_FLOOR),
+      pool.filter((c) => isNew(c) && clearsFloor(c.p)),
       byScore,
       byP,
     ),
