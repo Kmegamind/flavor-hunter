@@ -255,7 +255,11 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   for (const r of rows.swipeActions) {
     if (r.undone_at !== null || r.batch_completed_at === null) continue;
     if (r.action === "wouldnt_order" && r.version_id !== null && r.reasons.includes("dont_show")) {
-      const own = rows.signals.filter((s) => s.source === "swipe" && s.kind === "negative" && s.dish_id === r.dish_id);
+      // Only the signal apply wrote for this row (same dish, created at the action's time): an older Nope's signal
+      // stays with its own row in the legacy reader below.
+      const own = rows.signals.filter(
+        (s) => s.source === "swipe" && s.kind === "negative" && s.dish_id === r.dish_id && Date.parse(s.created_at) === Date.parse(r.created_at),
+      );
       for (const s of own) nopeSignals.add(s.id);
       if (own.length > 0 && own.every((s) => s.undone_at !== null)) continue;
     }
