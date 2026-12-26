@@ -193,6 +193,17 @@ describe("the Crave star on the card (AC-03-08; DESIGN 5.8 Crave star)", () => {
     expect(api.act).toHaveBeenCalledOnce();
     expect(api.act).toHaveBeenCalledWith({ batchId: "b", position: 1, action: "crave", input: "button" });
   });
+
+  it("after a Crave tap and Undo, the card comes back with the outline star, not the pressed one", async () => {
+    await renderScreen();
+    // Phosphor's fill and regular weights draw different paths, so the svg markup tells a filled star apart.
+    const outline = screen.getByTestId("swipe-crave-star").querySelector("svg")!.innerHTML;
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Crave" })));
+    expect(topName()).toBe("Test pie");
+    await act(async () => fireEvent.keyDown(window, { key: "Backspace" }));
+    expect(topName()).toBe("Test stew");
+    expect(screen.getByTestId("swipe-crave-star").querySelector("svg")!.innerHTML).toBe(outline);
+  });
 });
 
 describe("the keyboard: ← Wouldn't order, → Would order, ↑ Crave, ↓ No impression (AC-03-09)", () => {
@@ -275,5 +286,40 @@ describe("first-batch edge labels (AC-03-35; DESIGN 5.8 Edge labels)", () => {
   it("are not drawn in a later batch", async () => {
     await renderScreen(false);
     expect(screen.queryAllByTestId("swipe-edge-label")).toHaveLength(0);
+  });
+});
+
+describe("Reduce Motion: the committing control holds its pressed state (DESIGN motion 2)", () => {
+  it("ArrowLeft shows only Wouldn't order pressed while the card fades; the pressed state clears after", async () => {
+    const realMatch = window.matchMedia;
+    const realAnimate = Element.prototype.animate;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    // An animation that does not finish until the test says so, so the fade can be observed.
+    let finish = () => {};
+    Element.prototype.animate = function () {
+      const finished = new Promise<void>((resolve) => (finish = resolve));
+      return { finished, cancel: () => {} } as unknown as Animation;
+    };
+    try {
+      await renderScreen();
+      await act(async () => fireEvent.keyDown(window, { key: "ArrowLeft" }));
+      const pressed = () =>
+        within(actionRow())
+          .getAllByRole("button")
+          .filter((b) => b.hasAttribute("data-pressed"))
+          .map((b) => b.getAttribute("aria-label") ?? b.textContent?.replace(/^[^A-Za-z]+/, "").trim());
+      expect(pressed()).toEqual(["Wouldn't order"]);
+      await act(async () => finish());
+      expect(topName()).toBe("Test pie");
+      expect(pressed()).toEqual([]);
+    } finally {
+      window.matchMedia = realMatch;
+      Element.prototype.animate = realAnimate;
+    }
   });
 });
