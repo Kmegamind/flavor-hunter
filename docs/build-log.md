@@ -1805,3 +1805,42 @@ remaining gaps (My Taste lists, unpaged Not for me read) written down.
 
 **Evidence:** `docs/features/03-swipe.md`, `docs/features/12-taste-model.md`,
 `docs/known-issues.md` rows A29 to A33, `docs/decisions.md` row for 2026-12-25 (#266), commits `2ade274` to `52145b7`.
+
+## 54 · 2026-12-26 · One shared ingredient and version picker, with a re-ask (#282)
+Area: product, safety, database
+
+**Q: What was the situation?**
+"How was it?" shipped in #252 without "Has something I don't eat" and "Not the version I know", because neither chip
+could record anything without a picker. The engine could use a version choice, but no table stored one.
+
+**Q: What problems did it raise?**
+A picked ingredient stored as the full phrase ("fresh cilantro") would skip only dishes with that exact phrase. Review
+round 1 found one blocking bug: the new table let a signed-in user update every column, not `undone_at` alone. It also
+found that tapping one ingredient row could write a term from another row, and that a failed Undo after a re-ask could
+leave the answer and the version choice half reverted. The next round found that two rows with the same title could
+write fewer terms than the row promised.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Store the lexicon group's canonical term, and every group's term when there are several: it excludes more, never less.
+Re-ask about the chosen version in the same sheet (coordinator default, pending owner UI sign-off). Keep undone version
+choices, so Undo restores the earlier one. Undo the version choice first and the answer second, so a failure can be
+retried. The eligibility core is unchanged.
+
+**Q: What changed? (before → after, with numbers)**
+| | Before | After |
+|---|---|---|
+| Picker chips in "How was it?" | 0 of 2 (3 reason chips shown) | 2 of 2 (5 reason chips) |
+| Stored version choices | no table | `user_version_choices` (migration `20261226100000_user_version_choices.sql`, live database, owner merges) |
+| Web unit tests, DB tests excluded or skipped | | 5,161 passed, 8 skipped (implementer round 3) |
+| DB tests, picker and feedback | | 48 passed (implementer round 2; not re-run in round 3) |
+| E2E `feedback-answers.spec.ts` | 1 failure in 4 of 5 parallel runs (test setup race) | 9 passed (implementer round 2; not re-run in round 3) |
+| Review rounds | | 3 implementer rounds; correctness CHANGES then PASS, safety PASS, design no blocking finding |
+| Findings | | 1 blocking (fixed), 19 minor counted per review round |
+
+**Q: How would I describe it in one line?**
+Built one picker that turns "I don't eat this" and "not the version I know" into safe, undoable records that Today and
+Swipe use.
+
+**Evidence:** `docs/features/04-feedback.md` (AC-04-07, AC-04-17), `docs/features/11-data-model.md` (AC-11-54),
+`docs/features/12-taste-model.md` (AC-12-32), `docs/DESIGN.md` 5.9a, `docs/known-issues.md` rows dated 2026-12-26,
+commits `b9efe9d` to `f62f481`.
