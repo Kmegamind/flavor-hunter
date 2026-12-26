@@ -1,24 +1,35 @@
-// Issue #280, AC-12-21: the #246 review follow-ups on the regression checks (src/engine/eval/regression.ts).
+// Issue #280, AC-12-21: the #246 review follow-ups on the regression checks (src/engine/eval/regression.ts) and the
+// local runner (scripts/taste-regression.ts, `npm run eval:regression`).
 //
 // 1. Check (c) needs the 7 benchmark dishes (AC-12-21: "the 7 benchmark dishes keep their slots"). Fewer than 7
 //    recorded benchmarks fails (c); today an empty benchmark set passes, so a catalog file without benchmarks would
 //    report PASS without checking anything.
-// 2. A label on a version that is not the shown version of its dish (coordinator default 2026-12-25):
+// 2. A label on a version that is not the shown version of its dish (coordinator default 2026-12-25,
+//    .agent-handoff/280/owner-answers.md answers 1 and 2):
 //    - it counts for the concept's shown version: it takes that version's rank, so it is not "not in pool" and does
 //      not fail check (a), and it enters the medians of check (b) at that rank;
 //    - the shown version is the common version, or the profile's version_choice for the concept when there is one
 //      (AC-12-24, the same rule as shownVersions);
-//    - the result lists those labels, and the report prints first their count, then one line per label
-//      "<labelled version id> -> <shown version id>", so they are not hidden inside the pass rate.
+//    - two labels that map to one shown version count once: the label on the shown version wins, else the first in
+//      file order; the dropped one is listed as "duplicate, not counted";
+//    - the report always prints the count of remapped labels (a line containing "not the shown version"). The
+//      per-label lines "<labelled version id> -> <shown version id>" (catalog dish ids only, never a label value)
+//      print only with the local-only option `showRemapped` (runner flag `--show-remapped`).
 //
 // Interface these tests expect from ./regression, on top of #246:
-//   RegressionResult.remappedLabels: readonly { labelled: string; shown: string }[]   (sorted by labelled id)
-//   formatRegressionReport(result, benchmarkOrder?) prints a line with the count and the words "not the shown
-//   version", followed by one line per remapped label containing "<labelled> -> <shown>".
+//   RegressionResult.remappedLabels:  readonly { labelled: string; shown: string }[]   counted labels moved to the
+//                                     shown version
+//   RegressionResult.duplicateLabels: readonly { labelled: string; shown: string }[]   labels dropped as duplicates
+//   formatRegressionReport(result, benchmarkOrder?, { showRemapped?: boolean })
 //
 // Every row, id and label is synthetic (tests/taste/regression-fixtures.ts). Ranks are the hand-computed ranks of that
-// fixture's header: CR_1 rank 1, CR_2 2, CR_3 23, WO_1..3 24..26, bm_guo_bao_rou/classic 37.
-import { describe, expect, it } from "vitest";
+// fixture's header: CR_1 rank 1, CR_2 2, CR_3 23, WO_1..3 24..26, bm_guo_bao_rou/classic 37, WN_1..3 41..43.
+import { spawnSync } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { eligible } from "../eligibility/eligibility";
 import { makeRules } from "../eligibility/test-fixtures";
@@ -36,14 +47,9 @@ import {
 import { tdish, toTodayEligibilityDish, type TodaySynthetic } from "../../../tests/taste/today-fixtures";
 import { formatRegressionReport, reachablePool, runRegressionChecks, type RegressionInput } from "./regression";
 
-/** A second version of CR_1's concept, identical to CR_1 except that it is not the common version. */
-const CR_1_ALT: TodaySynthetic = tdish({
-  ...LOVE_ARGS,
-  id: "rg_cr_1/alt",
-  family: "rg_cr_1",
-  format: "plate",
-  is_common_version: false,
-});
+/** A second and a third version of CR_1's concept, identical to CR_1 except that they are not the common version. */
+const CR_1_ALT: TodaySynthetic = tdish({ ...LOVE_ARGS, id: "rg_cr_1/alt", family: "rg_cr_1", format: "plate", is_common_version: false });
+const CR_1_ALT2: TodaySynthetic = tdish({ ...LOVE_ARGS, id: "rg_cr_1/alt2", family: "rg_cr_1", format: "plate", is_common_version: false });
 
 function input(
   opts: {
@@ -67,6 +73,9 @@ function input(
 const withoutKey = <T>(o: Readonly<Record<string, T>>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
+const LABEL_VALUE = /crave|would.?order|wouldn.?t.?order/i;
+const ORDER = Object.keys(BENCHMARK_EXPECTED);
+
 /** The report lines from the count line of the remapped labels on. */
 function remapSection(text: string): string[] {
   const lines = text.split("\n");
@@ -74,11 +83,16 @@ function remapSection(text: string): string[] {
   return i < 0 ? [] : lines.slice(i);
 }
 
-describe("AC-12-21 check (c) needs all 7 benchmark dishes", () => {
-  const all = Object.keys(BENCHMARK_EXPECTED);
+/** CR_1's Crave moved to rg_cr_1/alt, plus a Would order on bm_guo_bao_rou/ketchup: 2 remapped labels. */
+const TWO_REMAPPED: Readonly<Record<string, RegressionLabel>> = {
+  ...withoutKey(LABELS, CR_1.version_id),
+  [CR_1_ALT.version_id]: "crave",
+  "bm_guo_bao_rou/ketchup": "would_order",
+};
 
+describe("AC-12-21 check (c) needs all 7 benchmark dishes", () => {
   it("precondition: the fixture records exactly 7 benchmarks, and (c) passes with all 7", () => {
-    expect(all).toHaveLength(7);
+    expect(ORDER).toHaveLength(7);
     expect(runRegressionChecks(input()).benchmarkSlots.pass).toBe(true);
   });
 
@@ -122,6 +136,7 @@ describe("AC-12-21 a label on a version that is not shown counts for the shown v
     expect(r.medianOrder.medians).toEqual({ crave: 2, would_order: 25, wouldnt_order: 42 });
     expect(r.pass).toBe(true);
     expect(r.remappedLabels).toEqual([{ labelled: CR_1_ALT.version_id, shown: CR_1.version_id }]);
+    expect(r.duplicateLabels).toEqual([]);
   });
 
   it("(b) a Would order label on a non-shown benchmark version enters the median at the shown version's rank 37", () => {
@@ -137,6 +152,7 @@ describe("AC-12-21 a label on a version that is not shown counts for the shown v
   it("a label on the shown version is not listed as remapped", () => {
     const r = runRegressionChecks(input({ extra: [CR_1_ALT] }));
     expect(r.remappedLabels).toEqual([]);
+    expect(r.duplicateLabels).toEqual([]);
   });
 
   it("with a version_choice for the concept (AC-12-24), the chosen version is the shown version", () => {
@@ -161,16 +177,52 @@ describe("AC-12-21 a label on a version that is not shown counts for the shown v
     expect(r.topCraves.pass).toBe(true);
     expect(r.remappedLabels).toEqual([{ labelled: CR_1.version_id, shown: CR_1_ALT.version_id }]);
   });
+});
 
-  it("the report lists them: first the count, then one line per label 'labelled -> shown'", () => {
-    const labels = {
-      ...withoutKey(LABELS, CR_1.version_id),
-      [CR_1_ALT.version_id]: "crave" as const,
-      "bm_guo_bao_rou/ketchup": "would_order" as const,
-    };
+describe("AC-12-21 two labels that map to one shown version count once (coordinator default 2026-12-25, answer 2)", () => {
+  it("the label on the shown version wins; the other is a duplicate, not counted", () => {
+    // CR_1 (shown) keeps its Crave; a Would order on rg_cr_1/alt maps to CR_1 too and is dropped.
+    // Counted: Crave 1, 2, 23; Would order 24, 25, 26 (median 25), as on the base fixture.
+    const labels = { [CR_1_ALT.version_id]: "would_order" as const, ...LABELS };
     const r = runRegressionChecks(input({ extra: [CR_1_ALT], labels }));
-    const section = remapSection(formatRegressionReport(r, Object.keys(BENCHMARK_EXPECTED)));
-    expect(section.length).toBeGreaterThanOrEqual(3);
+    expect(r.topCraves.ranks).toEqual([1, 2, 23]);
+    expect(r.medianOrder.medians).toEqual({ crave: 2, would_order: 25, wouldnt_order: 42 });
+    expect(r.remappedLabels).toEqual([]);
+    expect(r.duplicateLabels).toEqual([{ labelled: CR_1_ALT.version_id, shown: CR_1.version_id }]);
+  });
+
+  it("with no label on the shown version, the first in file order wins", () => {
+    // No label on CR_1. File order: rg_cr_1/alt2 (Would order) before rg_cr_1/alt (Crave); both map to CR_1 (rank 1).
+    // Counted: alt2 as Would order at rank 1; alt dropped. Crave ranks 2, 23 (median 12.5);
+    // Would order 1, 24, 25, 26 (median 24.5); Wouldn't order 42.
+    const labels: Record<string, RegressionLabel> = {
+      [CR_1_ALT2.version_id]: "would_order",
+      [CR_1_ALT.version_id]: "crave",
+      ...withoutKey(LABELS, CR_1.version_id),
+    };
+    const r = runRegressionChecks(input({ extra: [CR_1_ALT, CR_1_ALT2], labels }));
+    expect(r.topCraves.ranks).toEqual([2, 23]);
+    expect(r.medianOrder.medians).toEqual({ crave: 12.5, would_order: 24.5, wouldnt_order: 42 });
+    expect(r.remappedLabels).toEqual([{ labelled: CR_1_ALT2.version_id, shown: CR_1.version_id }]);
+    expect(r.duplicateLabels).toEqual([{ labelled: CR_1_ALT.version_id, shown: CR_1.version_id }]);
+  });
+});
+
+describe("AC-12-21 the report: count always, dish-id lines only with the local-only option (answer 1)", () => {
+  it("without showRemapped: the count line only, no 'labelled -> shown' line", () => {
+    const r = runRegressionChecks(input({ extra: [CR_1_ALT], labels: TWO_REMAPPED }));
+    const text = formatRegressionReport(r, ORDER);
+    const section = remapSection(text);
+    expect(section.length).toBeGreaterThan(0);
+    expect(section[0]).toMatch(/\b2\b/);
+    expect(text).not.toContain(" -> ");
+    expect(text).not.toContain(CR_1_ALT.version_id);
+    expect(text).not.toContain("bm_guo_bao_rou/ketchup");
+  });
+
+  it("with showRemapped: the count, then one line per label 'labelled -> shown'", () => {
+    const r = runRegressionChecks(input({ extra: [CR_1_ALT], labels: TWO_REMAPPED }));
+    const section = remapSection(formatRegressionReport(r, ORDER, { showRemapped: true }));
     expect(section[0]).toMatch(/\b2\b/);
     const mapLines = section.filter((l) => l.includes(" -> "));
     expect(mapLines).toHaveLength(2);
@@ -178,8 +230,83 @@ describe("AC-12-21 a label on a version that is not shown counts for the shown v
     expect(mapLines.some((l) => l.includes(`${CR_1_ALT.version_id} -> ${CR_1.version_id}`))).toBe(true);
   });
 
-  it("the report has no remapped-label lines when every label is on its shown version", () => {
-    const text = formatRegressionReport(runRegressionChecks(input()), Object.keys(BENCHMARK_EXPECTED));
+  it("with showRemapped: a dropped duplicate is listed as 'duplicate, not counted'", () => {
+    const labels = { [CR_1_ALT.version_id]: "would_order" as const, ...LABELS };
+    const r = runRegressionChecks(input({ extra: [CR_1_ALT], labels }));
+    const lines = formatRegressionReport(r, ORDER, { showRemapped: true }).split("\n");
+    const dup = lines.filter((l) => l.includes(`${CR_1_ALT.version_id} -> ${CR_1.version_id}`));
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toMatch(/duplicate, not counted/);
+    // without the option the duplicate's id does not print
+    expect(formatRegressionReport(r, ORDER)).not.toContain(CR_1_ALT.version_id);
+  });
+
+  it("no label value is printed next to a dish id in either mode", () => {
+    const labels = { ...TWO_REMAPPED, [CR_1_ALT2.version_id]: "wouldnt_order" as const };
+    const r = runRegressionChecks(input({ extra: [CR_1_ALT, CR_1_ALT2], labels }));
+    for (const showRemapped of [false, true]) {
+      const section = remapSection(formatRegressionReport(r, ORDER, { showRemapped }));
+      expect(section.length, String(showRemapped)).toBeGreaterThan(0);
+      for (const line of section.filter((l) => l.trim() !== "")) {
+        expect(line, `${showRemapped}: ${line}`).not.toMatch(LABEL_VALUE);
+      }
+    }
+  });
+
+  it("no remapped-label line when every label is on its shown version", () => {
+    const text = formatRegressionReport(runRegressionChecks(input()), ORDER, { showRemapped: true });
     expect(text).not.toContain(" -> ");
+  });
+});
+
+// ---- The runner flag: `npm run eval:regression -- ... --show-remapped` (files outside the repo, synthetic) ----
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEB = path.resolve(HERE, "../../..");
+const LABELS_FILE = path.join(tmpdir(), `fh-280-labels-${process.pid}.json`);
+const CATALOG_FILE = path.join(tmpdir(), `fh-280-catalog-${process.pid}.json`);
+
+function writeRunnerFiles(): void {
+  const rows = [...regressionCatalog([CR_1_ALT]).values()].map((row) => ({ ...row, eligibility: toTodayEligibilityDish(row) }));
+  writeFileSync(
+    LABELS_FILE,
+    JSON.stringify({ format: "flavor-hunter-regression-labels/1", homes: HOMES, rules: makeRules([]), events: EVENTS, labels: TWO_REMAPPED }),
+  );
+  writeFileSync(CATALOG_FILE, JSON.stringify({ format: "flavor-hunter-regression-catalog/1", rows, benchmarks: BENCHMARK_EXPECTED }));
+}
+
+function runRunner(extra: readonly string[]) {
+  const r = spawnSync("npm", ["run", "-s", "eval:regression", "--", "--labels", LABELS_FILE, "--catalog", CATALOG_FILE, ...extra], {
+    cwd: WEB,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...process.env, INIT_CWD: WEB },
+  });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+afterAll(() => {
+  rmSync(LABELS_FILE, { force: true });
+  rmSync(CATALOG_FILE, { force: true });
+});
+
+describe("AC-12-21 local runner: --show-remapped", () => {
+  it("without the flag: PASS, the count, and no remapped dish id", () => {
+    writeRunnerFiles();
+    const r = runRunner([]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(remapSection(r.stdout)[0]).toMatch(/\b2\b/);
+    expect(r.stdout).not.toContain(" -> ");
+    expect(r.stdout).not.toContain(CR_1_ALT.version_id);
+  });
+
+  it("with the flag: the two 'labelled -> shown' lines, no label value on them", () => {
+    writeRunnerFiles();
+    const r = runRunner(["--show-remapped"]);
+    expect(r.status, r.stderr).toBe(0);
+    const mapLines = r.stdout.split("\n").filter((l) => l.includes(" -> "));
+    expect(mapLines).toHaveLength(2);
+    expect(mapLines.some((l) => l.includes(`${CR_1_ALT.version_id} -> ${CR_1.version_id}`))).toBe(true);
+    for (const l of mapLines) expect(l).not.toMatch(LABEL_VALUE);
   });
 });
