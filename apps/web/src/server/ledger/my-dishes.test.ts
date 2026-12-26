@@ -1,0 +1,260 @@
+/**
+ * Issue #253: the My dishes lists (docs/features/05-my-taste.md AC-05-17, AC-05-18, AC-05-30; 04 data dependencies;
+ * 11 AC-11-48; DESIGN 6.9 "List").
+ *
+ * My Taste, the ledger and eligibility end with one reader of old and new answers (AC-11-48, coordinator must-fix on
+ * #253): the lists are read from the same rows the taste model replays (`TasteRows`, src/server/taste/taste-input.ts),
+ * shared-scale rows directly and old rows through the legacy reader. Liked holds Crave and Would order answers from
+ * every surface (Crave marked with the star and listed first), Want to eat holds saves, and Not for me holds only
+ * Don't show again. Moving a dish between lists replaces its answer, so a dish is on at most one list.
+ *
+ * Interface these tests pin (src/server/ledger/my-dishes.ts):
+ *
+ *   myDishes(rows: TasteRows, snapshot: CatalogSnapshot): Record<LedgerList, MyDishEntry[]>
+ *     LedgerList keys stay "loved" (shown as Liked), "want_to_try" (shown as Want to eat) and "not_for_me"
+ *     (housekeeping default: internal keys unchanged, the copy changes; see .agent-handoff/253/tests.md).
+ *     MyDishEntry = { dishId: string (the catalog row the answer is about), at: ISO string (when it went on the list),
+ *                     source: where it came from (AC-05-18), crave: boolean (the star; only ever true on Liked) }
+ *     Each list newest first; Liked: Crave entries first, then the rest, each part newest first.
+ *
+ * Synthetic dishes and rows only (tests/taste/route-fixtures.ts); no real catalog row or user answer.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+// `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
+vi.mock("server-only", () => ({}));
+
+import {
+  NO_ROWS,
+  feedbackRow,
+  mains,
+  rowId,
+  signalRow,
+  snapshotFromRows,
+  swipeRow,
+  type DishListRow,
+  type TasteRows,
+} from "../../../tests/taste/route-fixtures";
+import { myDishes } from "./my-dishes";
+
+const DISHES = mains("FHT-MD-", 14);
+const SNAPSHOT = snapshotFromRows(DISHES);
+const D = DISHES.map((r) => r.dish_id);
+
+const T = (day: number) => `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`;
+
+function listRow(dish_id: string, list: DishListRow["list"], at: string, extra: Partial<DishListRow> = {}): DishListRow {
+  return {
+    id: rowId("dl"),
+    list,
+    dish_id,
+    version_id: dish_id,
+    crave: false,
+    source: "my_taste",
+    created_at: at,
+    removed_at: null,
+    ...extra,
+  };
+}
+
+/** A "How was it?" answer as issue 252 writes it: the feedback row and, for Crave / Would order / Don't show again, its list row. */
+function howWasIt(dish: string, answer: "crave" | "would_order" | "wouldnt_order", at: string, reasons: string[] = []) {
+  const fb = feedbackRow(dish, { version_id: dish, answer, reasons, answered_at: at });
+  const lists: DishListRow[] = [];
+  if (answer !== "wouldnt_order") lists.push(listRow(dish, "liked", at, { crave: answer === "crave", source: "feedback" }));
+  else if (reasons.includes("dont_show")) lists.push(listRow(dish, "not_for_me", at, { source: "feedback" }));
+  return { feedback: [fb], lists };
+}
+
+const rows = (r: Partial<TasteRows>): TasteRows => ({ ...NO_ROWS, ...r });
+const ids = (entries: readonly { dishId: string }[]) => entries.map((e) => e.dishId);
+const all = (l: ReturnType<typeof myDishes>) => [...l.loved, ...l.want_to_try, ...l.not_for_me];
+
+describe("Liked (AC-05-17, AC-04-16, AC-03-36)", () => {
+  it("holds Crave and Would order answers from Swipe and from How was it?, Crave first with the star, each part newest first", () => {
+    const fbCrave = howWasIt(D[2]!, "crave", T(3));
+    const fbWould = howWasIt(D[3]!, "would_order", T(5));
+    const lists = myDishes(
+      rows({
+        swipeActions: [swipeRow(D[0]!, "crave", T(1)), swipeRow(D[1]!, "would_order", T(4))],
+        feedback: [...fbCrave.feedback, ...fbWould.feedback],
+        lists: [...fbCrave.lists, ...fbWould.lists],
+      }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.loved)).toEqual([D[2], D[0], D[3], D[1]]);
+    expect(lists.loved.map((e) => e.crave)).toEqual([true, true, false, false]);
+  });
+
+  it("an old Loved it answer is on Liked with the star, read at read time with no list row (04 data dependencies, AC-11-48)", () => {
+    const s = signalRow(D[4]!, "positive", "feedback", { created_at: T(2) });
+    const lists = myDishes(
+      rows({ feedback: [feedbackRow(D[4]!, { rating: "loved", signal_ids: [s.id], answered_at: T(2) })], signals: [s] }),
+      SNAPSHOT,
+    );
+    expect(lists.loved).toEqual([expect.objectContaining({ dishId: D[4], crave: true })]);
+  });
+
+  it("one How was it? answer is one Liked entry, however many rows store it (AC-12-08)", () => {
+    const a = howWasIt(D[5]!, "would_order", T(6));
+    const sig = signalRow(D[5]!, "would_order", "feedback", { version_id: D[5]!, created_at: T(6) });
+    const fb = { ...a.feedback[0]!, signal_ids: [sig.id] };
+    const lists = myDishes(rows({ feedback: [fb], signals: [sig], lists: a.lists }), SNAPSHOT);
+    expect(ids(lists.loved)).toEqual([D[5]]);
+  });
+
+  it("the star is never set on Want to eat or Not for me entries", () => {
+    const nfm = howWasIt(D[6]!, "wouldnt_order", T(2), ["dont_show"]);
+    const lists = myDishes(
+      rows({ swipeActions: [swipeRow(D[7]!, "want", T(1), { version_id: D[7]! })], feedback: nfm.feedback, lists: nfm.lists }),
+      SNAPSHOT,
+    );
+    for (const e of [...lists.want_to_try, ...lists.not_for_me]) expect(e.crave).toBe(false);
+  });
+});
+
+describe("Want to eat (AC-05-17, AC-05-20, AC-11-48; #253 re-enables the Swipe Want to try rows)", () => {
+  it("holds new and old Swipe Want to try answers and saved list rows, newest first", () => {
+    const lists = myDishes(
+      rows({
+        swipeActions: [
+          swipeRow(D[0]!, "want", T(1), { version_id: D[0]! }), // since #266: carries a version_id
+          swipeRow(D[1]!, "want", T(2)), // before the shared scale: version_id null
+        ],
+        signals: [signalRow(D[1]!, "positive", "swipe", { created_at: T(2) })],
+        lists: [listRow(D[2]!, "want_to_eat", T(3), { source: "card" })],
+      }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.want_to_try)).toEqual([D[2], D[1], D[0]]);
+    expect(lists.loved).toEqual([]);
+  });
+
+  it("a Swipe Want to try adds nothing to Liked (no taste weight, AC-03-36)", () => {
+    const lists = myDishes(rows({ swipeActions: [swipeRow(D[3]!, "want", T(1), { version_id: D[3]! })] }), SNAPSHOT);
+    expect(lists.loved).toEqual([]);
+    expect(ids(lists.want_to_try)).toEqual([D[3]]);
+  });
+});
+
+describe("Not for me holds only Don't show again (AC-05-30, AC-04-08, AC-11-48)", () => {
+  it("an old Swipe Nope, a new Swipe Wouldn't order + Don't show again and a How was it? Don't show again are on it", () => {
+    const fb = howWasIt(D[2]!, "wouldnt_order", T(3), ["dont_show"]);
+    const lists = myDishes(
+      rows({
+        swipeActions: [swipeRow(D[0]!, "nope", T(1)), swipeRow(D[1]!, "wouldnt_order", T(2), { reasons: ["dont_show"] })],
+        signals: [signalRow(D[0]!, "negative", "swipe", { created_at: T(1) })],
+        feedback: fb.feedback,
+        lists: fb.lists,
+      }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.not_for_me)).toEqual([D[2], D[1], D[0]]);
+  });
+
+  it("a plain Wouldn't order (Swipe, How was it?, or an old Not for me feedback) is on no list", () => {
+    const fb = howWasIt(D[4]!, "wouldnt_order", T(2), ["too_spicy"]);
+    const old = signalRow(D[5]!, "negative", "feedback", { created_at: T(3) });
+    const lists = myDishes(
+      rows({
+        swipeActions: [swipeRow(D[3]!, "wouldnt_order", T(1))],
+        feedback: [...fb.feedback, feedbackRow(D[5]!, { rating: "not_for_me", signal_ids: [old.id], answered_at: T(3) })],
+        signals: [old],
+        lists: fb.lists,
+      }),
+      SNAPSHOT,
+    );
+    expect(all(lists)).toEqual([]);
+  });
+
+  it("an undone Nope and a removed Not for me row are on no list (AC-05-21, PRD rule 4)", () => {
+    const fb = howWasIt(D[7]!, "wouldnt_order", T(2), ["dont_show"]);
+    const lists = myDishes(
+      rows({
+        swipeActions: [swipeRow(D[6]!, "nope", T(1))],
+        signals: [signalRow(D[6]!, "negative", "swipe", { created_at: T(1), undone_at: T(4) })],
+        feedback: fb.feedback,
+        lists: fb.lists.map((l) => ({ ...l, removed_at: T(5) })),
+      }),
+      SNAPSHOT,
+    );
+    expect(lists.not_for_me).toEqual([]);
+  });
+});
+
+describe("moves replace answers; a dish is on one list at most (AC-05-30, AC-12-08, AC-04-16)", () => {
+  it("a Want to eat dish answered Crave later is on Liked only", () => {
+    const fb = howWasIt(D[8]!, "crave", T(5));
+    const lists = myDishes(
+      rows({ swipeActions: [swipeRow(D[8]!, "want", T(1), { version_id: D[8]! })], feedback: fb.feedback, lists: fb.lists }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.loved)).toEqual([D[8]]);
+    expect(lists.want_to_try).toEqual([]);
+  });
+
+  it("the star toggle on Liked (a my_taste list row replacing the old one) gives one entry with the new answer", () => {
+    const fb = howWasIt(D[9]!, "would_order", T(2));
+    const old = { ...fb.lists[0]!, removed_at: T(6) };
+    const lists = myDishes(
+      rows({ feedback: fb.feedback, lists: [old, listRow(D[9]!, "liked", T(6), { crave: true })] }),
+      SNAPSHOT,
+    );
+    expect(lists.loved).toEqual([expect.objectContaining({ dishId: D[9], crave: true })]);
+  });
+
+  it("a Crave dish toggled back to Would order loses the star", () => {
+    const lists = myDishes(
+      rows({
+        swipeActions: [swipeRow(D[10]!, "crave", T(1))],
+        lists: [listRow(D[10]!, "liked", T(7), { crave: false })],
+      }),
+      SNAPSHOT,
+    );
+    expect(lists.loved).toEqual([expect.objectContaining({ dishId: D[10], crave: false })]);
+  });
+
+  it("an old Loved it dish moved onto Not for me is on Not for me only (rule d: the new record replaces the old reading)", () => {
+    const lists = myDishes(
+      rows({
+        feedback: [feedbackRow(D[11]!, { rating: "loved", answered_at: T(1) })],
+        lists: [listRow(D[11]!, "not_for_me", T(8))],
+      }),
+      SNAPSHOT,
+    );
+    expect(ids(lists.not_for_me)).toEqual([D[11]]);
+    expect(lists.loved).toEqual([]);
+  });
+
+  it("No impression puts a dish on no list (there is no No impression list)", () => {
+    const lists = myDishes(rows({ swipeActions: [swipeRow(D[12]!, "no_impression", T(1))] }), SNAPSHOT);
+    expect(all(lists)).toEqual([]);
+  });
+
+  it("over a mixed history every dish is on at most one list, and every entry has a dish id and a date", () => {
+    const fb = howWasIt(D[2]!, "crave", T(9));
+    const lists = myDishes(
+      rows({
+        swipeActions: [
+          swipeRow(D[0]!, "nope", T(1)),
+          swipeRow(D[1]!, "want", T(2), { version_id: D[1]! }),
+          swipeRow(D[2]!, "want", T(3), { version_id: D[2]! }),
+          swipeRow(D[3]!, "would_order", T(4)),
+        ],
+        signals: [signalRow(D[0]!, "negative", "swipe", { created_at: T(1) })],
+        feedback: fb.feedback,
+        lists: [...fb.lists, listRow(D[3]!, "not_for_me", T(10))],
+      }),
+      SNAPSHOT,
+    );
+    const seen = ids(all(lists));
+    expect(new Set(seen).size).toBe(seen.length);
+    expect([...seen].sort()).toEqual([D[0], D[1], D[2], D[3]].sort());
+    // Data-source rule (CLAUDE.md spec rule 4): the fields the list screen reads are never null.
+    for (const e of all(lists)) {
+      expect(e.dishId).toBeTruthy();
+      expect(Number.isNaN(Date.parse(e.at))).toBe(false);
+      expect(e.source).toBeTruthy();
+    }
+  });
+});

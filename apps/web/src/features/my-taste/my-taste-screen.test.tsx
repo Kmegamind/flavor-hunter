@@ -9,12 +9,34 @@ import { MY_TASTE_CACHE_KEY, saveMyTasteCache } from "./cache";
 import type { MyTasteView } from "./model";
 import { MyTasteScreen } from "./my-taste-screen";
 
+// Issue #253: the card shows up to 2 taste-profile tags (AC-05-01) and the view carries the Taste profile (AC-05-28).
 const VIEW: MyTasteView = {
   displayName: "Maya",
   level: { level: 4, name: "Wanderer" },
   next: { name: "Navigator", placesMissing: 4 },
   progress: 0,
-  tags: ["Warm-spice devotee", "Pickle & tang", "Garlic first"],
+  tags: ["Hot & sour broth", "Crispy & sauced"],
+  tasteProfile: {
+    tags: [
+      {
+        tagId: "t_broth",
+        name: "Hot & sour broth",
+        examples: [
+          { dishId: "A/common", name: "Dish Alpha", crave: true },
+          { dishId: "B/common", name: "Dish Beta", crave: false },
+        ],
+      },
+      {
+        tagId: "t_crisp",
+        name: "Crispy & sauced",
+        examples: [
+          { dishId: "C/common", name: "Dish Gamma", crave: true },
+          { dishId: "D/common", name: "Dish Delta", crave: false },
+        ],
+      },
+    ],
+    startingDishes: [],
+  },
   nDishes: 9,
   nPlaces: 7,
   homes: [{ iso2: "XT", displayName: "Testland", flag: null }],
@@ -36,7 +58,8 @@ describe("My Taste identity card (AC-05-01)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "My Taste" })).toBeTruthy();
     expect(screen.getByText("Level 4 · Wanderer")).toBeTruthy();
     expect(screen.getByText("Maya")).toBeTruthy();
-    for (const tag of VIEW.tags) expect(screen.getByText(tag)).toBeTruthy();
+    const card = screen.getByRole("button", { name: /Share your taste/ });
+    for (const tag of VIEW.tags) expect(card.textContent).toContain(tag);
     expect(screen.getByText("9 dishes · 7 places")).toBeTruthy();
     expect(screen.getByText(/Home:/).textContent).toContain("Testland");
     expect(screen.getByText("4 more places to Navigator")).toBeTruthy();
@@ -56,16 +79,52 @@ describe("My Taste identity card (AC-05-01)", () => {
     expect(screen.queryByText(/more places? to/)).toBeNull();
   });
 
+  it("shows at most 2 tags on the card, even when the Taste profile has more (AC-05-01)", () => {
+    const three = { ...VIEW, tags: ["Hot & sour broth", "Crispy & sauced", "Noodle soups"] };
+    render(<MyTasteScreen result={{ ok: true, data: three }} cacheOwner="o1" />);
+    const card = screen.getByRole("button", { name: /Share your taste/ });
+    expect(card.textContent).not.toContain("Noodle soups");
+  });
+
   it("renders the rules summary row in its slot", () => {
     render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" rulesRow={<p>rules slot</p>} />);
     expect(screen.getByText("rules slot")).toBeTruthy();
   });
+});
 
-  it("hides the comfort zone section before onboarding is done (AC-05-12)", () => {
-    const { rerender } = render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" />);
-    expect(screen.getByRole("heading", { name: "Your comfort zone" })).toBeTruthy();
-    rerender(<MyTasteScreen result={{ ok: true, data: { ...VIEW, onboarded: false } }} cacheOwner="o1" />);
-    expect(screen.queryByRole("heading", { name: "Your comfort zone" })).toBeNull();
+describe("sections (issue #253; AC-05-17, AC-05-28, AC-05-29; DESIGN 6.8)", () => {
+  it("orders the sections: identity card, Taste profile (with Food rules), My dishes, Food passport", () => {
+    render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" rulesRow={<p>rules slot</p>} />);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Taste profile", "My dishes", "Food passport"]);
+    // The Food rules row is part of the Taste profile section, before My dishes (DESIGN 6.8 row 2).
+    const rules = screen.getByText("rules slot");
+    const myDishes = screen.getByRole("heading", { level: 2, name: "My dishes" });
+    expect(rules.compareDocumentPosition(myDishes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Dish Alpha", { exact: false })).toBeTruthy();
+  });
+
+  it("the default My dishes rows are Liked, Want to eat and Not for me; no Loved, Want to try or No impression list", () => {
+    render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" />);
+    const section = screen.getByRole("list", { name: "My dishes" });
+    expect(section.textContent).toContain("Liked");
+    expect(section.textContent).toContain("Want to eat");
+    expect(section.textContent).toContain("Not for me");
+    expect(section.textContent).not.toMatch(/Loved|Want to try|No impression/);
+  });
+
+  it("has no comfort zone, band, sweet spot or All flavors anywhere (AC-05-05 to AC-05-12 retired, AC-12-03)", () => {
+    const { container } = render(<MyTasteScreen result={{ ok: true, data: VIEW }} cacheOwner="o1" />);
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/comfort zone|sweet spot|All flavors|Show all flavors/i);
+    expect(container.querySelector("[role=slider], input[type=range], meter")).toBeNull();
+    // Only the level progress bar (AC-05-01) is a progressbar.
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+  });
+
+  it("hides the Taste profile before onboarding is done (DESIGN 6.8 row 2)", () => {
+    render(<MyTasteScreen result={{ ok: true, data: { ...VIEW, onboarded: false } }} cacheOwner="o1" />);
+    expect(screen.queryByRole("heading", { name: "Taste profile" })).toBeNull();
   });
 });
 
@@ -81,7 +140,7 @@ describe("share (AC-05-04, AC-09-10)", () => {
     });
     expect(share).toHaveBeenCalledTimes(1);
     expect(share.mock.calls[0][0].text).toBe(
-      "I'm a Warm-spice devotee, Pickle & tang eater. Level 4 · Wanderer on Flavor Hunter.",
+      "My taste: Hot & sour broth, Crispy & sauced. Level 4 · Wanderer on Flavor Hunter.",
     );
     expect(fetchMock).toHaveBeenCalledWith("/api/my-taste/shared", expect.objectContaining({ method: "POST" }));
   });

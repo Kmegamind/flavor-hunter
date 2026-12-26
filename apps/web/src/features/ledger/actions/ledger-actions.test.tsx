@@ -65,16 +65,27 @@ const card = (dishId: string, name: string): SwipeDeckCard => ({
   whatGoesIn: { base: [], main: [], finish: [] },
 });
 
-const row = (dishId: string, name: string, withCard: boolean, source: LedgerRowView["source"] = "swipe"): LedgerRowView => ({
+const row = (
+  dishId: string,
+  name: string,
+  withCard: boolean,
+  source: LedgerRowView["source"] = "swipe",
+  crave = false,
+): LedgerRowView => ({
   dishId,
   name,
   place: { name: "Testland", flag: null },
   tileHue: 10,
   at: "2026-12-04T10:00:00.000Z",
   source,
+  crave,
   card: withCard ? card(dishId, name) : null,
 });
 
+/**
+ * Issue #253 adds `setCrave(dishId, crave)` to LedgerActionsApi (POST /api/ledger/crave { dishId, crave }): the star
+ * toggle on Liked moves the dish between Crave and Would order, replacing its answer (AC-05-19, AC-05-30, AC-12-08).
+ */
 function fakeApi(over: Partial<LedgerActionsApi> = {}) {
   const calls: unknown[][] = [];
   const api: LedgerActionsApi = {
@@ -84,6 +95,9 @@ function fakeApi(over: Partial<LedgerActionsApi> = {}) {
     }),
     restore: vi.fn(async (ids: readonly string[]) => {
       calls.push(["restore", [...ids]]);
+    }),
+    setCrave: vi.fn(async (dishId: string, crave: boolean) => {
+      calls.push(["setCrave", dishId, crave]);
     }),
     ...over,
   };
@@ -142,7 +156,9 @@ describe("Loved rows (AC-05-19)", () => {
     await show("loved", [row("L-2", "Test pie", false, "feedback")], fakeApi().api);
     const li = screen.getByRole("listitem");
     expect(within(li).queryByRole("link")).toBeNull();
-    expect(within(li).queryByRole("button")).toBeNull();
+    // #253: the only control left is the star toggle (it changes the answer, never shows the dish as a pick).
+    expect(within(li).queryAllByRole("button")).toHaveLength(1);
+    expect(within(li).getByRole("button", { name: "Crave" })).toBeTruthy();
     expect(li.textContent).toContain("Test pie");
   });
 
@@ -155,7 +171,7 @@ describe("Loved rows (AC-05-19)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
     await settle();
     expect(names()).toEqual(["Test ramen", "Test stew"]);
-    expect(screen.getByText("Removed from Loved.")).toBeTruthy();
+    expect(screen.getByText("Removed from Liked.")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await settle();
@@ -207,7 +223,7 @@ describe("Loved rows (AC-05-19)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove Test ramen" }));
     await settle();
-    expect(screen.getByText("Dishes you loved after eating them show up here.")).toBeTruthy();
+    expect(screen.getByText("Dishes you crave or would order show up here.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^(Edit|Done)$/ })).toBeNull();
   });
 });
@@ -256,7 +272,70 @@ describe("Want to try rows (AC-05-20)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
     await settle();
     expect(calls).toEqual([["remove", "want_to_try", "W-2"]]);
-    expect(screen.getByText("Removed from Want to try.")).toBeTruthy();
+    expect(screen.getByText("Removed from Want to eat.")).toBeTruthy();
+  });
+});
+
+describe("Liked star toggle (issue #253; AC-05-17, AC-05-19, AC-05-30; DESIGN 6.9 List)", () => {
+  const liked = () => [
+    row("C-1", "Test crave one", true, "feedback", true),
+    row("L-1", "Test liked one", true, "swipe", false),
+    row("L-2", "Test liked two", false, "swipe", false),
+  ];
+
+  it('each Liked row has a star button named "Crave", pressed for Crave and not for Would order', async () => {
+    await show("loved", liked(), fakeApi().api);
+    const [c1, l1, l2] = screen.getAllByRole("listitem");
+    expect(within(c1).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(l1).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+    // The star works also on a row whose dish no longer fits the rules (it changes the answer, not the picks).
+    expect(within(l2).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("tapping the star on a Would order row makes it Crave and moves it into the Crave part, above the Would order rows", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", liked(), api);
+    const l2 = screen.getAllByRole("listitem")[2]!;
+    fireEvent.click(within(l2).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(calls).toEqual([["setCrave", "L-2", true]]);
+    expect(names().indexOf("Test liked two")).toBeLessThan(names().indexOf("Test liked one"));
+    const moved = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test liked two"))!;
+    expect(within(moved).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("tapping a lit star makes the dish Would order and moves it below the Crave part", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", liked(), api);
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(calls).toEqual([["setCrave", "C-1", false]]);
+    const moved = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test crave one"))!;
+    expect(within(moved).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a failed toggle puts the star and the row back and says so", async () => {
+    const { api } = fakeApi({
+      setCrave: async () => {
+        throw new Error("offline");
+      },
+    });
+    await show("loved", liked(), api);
+    fireEvent.click(within(screen.getAllByRole("listitem")[1]!).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(names()).toEqual(["Test crave one", "Test liked one", "Test liked two"]);
+    expect(within(screen.getAllByRole("listitem")[1]!).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
+  });
+
+  it("Want to eat and Not for me rows have no star", async () => {
+    await show("want_to_try", [row("W-1", "Test ramen", true)], fakeApi().api);
+    expect(screen.queryByRole("button", { name: "Crave" })).toBeNull();
+    cleanup();
+    await show("not_for_me", [row("N-1", "Test pie", false, "today")], fakeApi().api);
+    expect(screen.queryByRole("button", { name: "Crave" })).toBeNull();
   });
 });
 

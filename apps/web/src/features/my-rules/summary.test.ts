@@ -6,10 +6,21 @@ import { NO_RULES_SUMMARY, isLoosening, summarizeRules, type MyRulesSettings } f
 const base: MyRulesSettings = { rules: [], skipTerms: [], heat: "medium", numbing: "a_little" };
 
 describe("summarizeRules (AC-05-13)", () => {
-  it("reads like the PRD example: heat, then rules, then skips", () => {
-    expect(summarizeRules({ ...base, rules: ["peanut_free"], skipTerms: ["cilantro"] })).toBe(
-      "Medium heat · No peanuts · Skip cilantro",
+  // Issue #253: AC-05-13 rewritten 2026-12-24 (owner decision; the order of AC-05-29, DESIGN 6.8 row 2): safety
+  // first, diet and allergies, then ingredients the user doesn't eat, spice level last.
+  it("reads like the AC-05-13 example: diet and allergies, then skips, heat last", () => {
+    expect(summarizeRules({ ...base, rules: ["vegetarian", "peanut_free"], skipTerms: ["cilantro"] })).toBe(
+      "Vegetarian · No peanuts · Skip cilantro · Medium heat",
     );
+    expect(summarizeRules({ ...base, rules: ["peanut_free"], skipTerms: ["cilantro"] })).toBe(
+      "No peanuts · Skip cilantro · Medium heat",
+    );
+  });
+
+  it("puts heat and No numbing (the spice part) after every rule and skip", () => {
+    const parts = summarizeRules({ rules: ["halal"], skipTerms: ["cilantro"], heat: "mild", numbing: "no_numbing" }).split(" · ");
+    expect(parts.slice(0, 2)).toEqual(["Halal", "Skip cilantro"]);
+    expect([...parts.slice(2)].sort()).toEqual(["Mild heat", "No numbing"].sort());
   });
 
   it('says "No rules set" when there are no dietary rules and no skips', () => {
@@ -26,12 +37,13 @@ describe("summarizeRules (AC-05-13)", () => {
         heat: "not_spicy",
         numbing: "no_numbing",
       }),
-    ).toBe("Not spicy · No numbing · Vegan · No dairy · No sesame");
+    ).toMatch(/^Vegan · No dairy · No sesame · /);
+    expect(summarizeRules({ rules: ["vegan"], skipTerms: [], heat: "medium", numbing: "a_little" })).not.toContain("numbing");
   });
 
   it("names each heat level without doubling the word", () => {
-    const first = (heat: MyRulesSettings["heat"]) => summarizeRules({ ...base, heat, rules: ["halal"] }).split(" · ")[0];
-    expect((["not_spicy", "mild", "medium", "hot", "extra_hot"] as const).map(first)).toEqual([
+    const heatPart = (heat: MyRulesSettings["heat"]) => summarizeRules({ ...base, heat, rules: ["halal"] }).split(" · ").at(-1);
+    expect((["not_spicy", "mild", "medium", "hot", "extra_hot"] as const).map(heatPart)).toEqual([
       "Not spicy",
       "Mild heat",
       "Medium heat",

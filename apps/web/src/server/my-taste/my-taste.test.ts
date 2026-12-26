@@ -3,11 +3,25 @@ import { describe, expect, it, vi } from "vitest";
 // `server-only` throws when imported outside a React Server environment; Vitest is plain Node.
 vi.mock("server-only", () => ({}));
 
-import { snapshot } from "../../engine/bands/test-fixtures";
-import { OPEN_TO_ANYTHING } from "../../engine/templates/identity-tags";
 import { placeIndex } from "../places/places";
 import { summarizePassport, type StampRecord } from "../passport/passport";
 import { loadMyTaste, openMyTaste, type MyTasteDeps } from "./my-taste";
+import type { TasteProfileView } from "./taste-profile";
+
+// Issue #253 (AC-05-01 revised 2026-12-23, AC-05-02 retired): the card's tags are the first two taste-profile tags
+// (AC-05-28, from loadTasteProfile, ./taste-profile.ts), never the layer-1 identity phrases of a profile snapshot.
+// MyTasteDeps pinned here: `tasteProfile(userId): Promise<TasteProfileView>` replaces `latestSnapshot`; the view
+// carries the whole Taste profile as `tasteProfile` next to the card's `tags`.
+const ex = (dishId: string, crave = true) => ({ dishId, name: `Synthetic ${dishId}`, crave });
+const PROFILE: TasteProfileView = {
+  tags: [
+    { tagId: "t_a", name: "Hot & sour broth", examples: [ex("FHT-A/common"), ex("FHT-B/common")] },
+    { tagId: "t_b", name: "Crispy & sauced", examples: [ex("FHT-C/common"), ex("FHT-D/common", false)] },
+    { tagId: "t_c", name: "Noodle soups", examples: [ex("FHT-E/common"), ex("FHT-F/common")] },
+  ],
+  startingDishes: [],
+};
+const NO_PROFILE: TasteProfileView = { tags: [], startingDishes: [] };
 
 // Neutral examples only (PLACE DATA RULE): JP, NL and a made-up code with no flag.
 const PLACES = placeIndex([
@@ -31,7 +45,7 @@ function deps(overrides: Partial<MyTasteDeps> = {}) {
   const d: MyTasteDeps = {
     profile: async () => ({ displayName: "Maya", onboardingCompletedAt: "2026-12-01T00:00:00.000Z" }),
     homes: async () => ["XT", "JP"],
-    latestSnapshot: async () => snapshot({ sour_ferment: { sweetSpot: 0.95 }, allium_pungent: { sweetSpot: 0.9 } }),
+    tasteProfile: async () => PROFILE,
     passport: async () => summarizePassport([stamp("a", "JP"), stamp("b", "NL"), stamp("c", null)], PLACES),
     places: async () => PLACES,
     hasBadge: async () => badge,
@@ -68,8 +82,30 @@ describe("loadMyTaste: the identity card (AC-05-01, AC-05-02)", () => {
       { iso2: "XT", displayName: "Testland", flag: null },
       { iso2: "JP", displayName: "Japan", flag: "\u{1F1EF}\u{1F1F5}" },
     ]);
-    expect(data.tags).toEqual(["Pickle & tang", "Garlic first"]);
+    // Up to 2 taste-profile tags on the card (AC-05-01), the whole profile for the Taste profile section (AC-05-28).
+    expect(data.tags).toEqual(["Hot & sour broth", "Crispy & sauced"]);
+    expect(data.tasteProfile).toEqual(PROFILE);
     expect(data.onboarded).toBe(true);
+  });
+
+  it("has no card tags when no tag qualifies, and passes the starting dishes on (AC-05-01, AC-05-28)", async () => {
+    const starting: TasteProfileView = {
+      tags: [],
+      startingDishes: [{ dishId: "FHT-S/common", name: "Synthetic FHT-S/common", place: { name: "Japan", flag: null }, tileHue: 40 }],
+    };
+    const data = await loadMyTaste(deps({ tasteProfile: async () => starting }).d, "u1");
+    expect(data.tags).toEqual([]);
+    expect(data.tasteProfile).toEqual(starting);
+  });
+
+  it("never reads a profile snapshot's layer-1 identity phrases (AC-05-02 retired, AC-12-03)", async () => {
+    const latestSnapshot = vi.fn(async () => null);
+    const d = { ...deps().d, latestSnapshot } as MyTasteDeps & { latestSnapshot: typeof latestSnapshot };
+    const data = await loadMyTaste(d, "u1");
+    expect(latestSnapshot).not.toHaveBeenCalled();
+    for (const phrase of ["Open to anything", "devotee", "Garlic first", "Pickle & tang"]) {
+      expect(JSON.stringify(data)).not.toContain(phrase);
+    }
   });
 
   it("has no next level and no progress at the top level", async () => {
@@ -98,16 +134,11 @@ describe("loadMyTaste: the identity card (AC-05-01, AC-05-02)", () => {
     expect(data.progress).toBe(0.5);
   });
 
-  it("shows 'Open to anything' when no dimension stands out", async () => {
-    const data = await loadMyTaste(deps({ latestSnapshot: async () => snapshot() }).d, "u1");
-    expect(data.tags).toEqual([OPEN_TO_ANYTHING]);
-  });
-
-  it("has no tags, no name and no homes for a new user without a snapshot", async () => {
+  it("has no tags, no name and no homes for a new user", async () => {
     const data = await loadMyTaste(
       deps({
         profile: async () => ({ displayName: null, onboardingCompletedAt: null }),
-        latestSnapshot: async () => null,
+        tasteProfile: async () => NO_PROFILE,
         homes: async () => [],
         passport: async () => summarizePassport([], PLACES),
       }).d,
