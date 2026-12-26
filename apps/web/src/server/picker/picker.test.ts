@@ -367,6 +367,67 @@ describe("[F3] a pick writes the terms of the row the user tapped, never another
   });
 });
 
+// Safety review round 2, minor (picker.ts:175-185; AC-12-32 "every term confirming this row writes", AC-07-26): two
+// listed rows can share a title but carry different term sets ("Lamb" whose phrase is "lamb liver": lamb + offal;
+// "Lamb" whose phrase is "lamb": lamb). The request names the row by its title only, so the server cannot tell them
+// apart. Safety first: tapping either writes the UNION of the terms of every row with that title, never fewer terms
+// than the tapped row promised, and the pick is never refused.
+describe("[safety] two rows with the same title write the union of their terms (AC-12-32, AC-07-26)", () => {
+  const dish = dishWith("kebab3/common", { body: [{ ingredient: "Lamb" }, { ingredient: "onion" }] }, { country: "TR", main: "lamb_goat" });
+  const base = { dish_id: dish.dish_id, tier: "body", prominence: 0.6, drives: [], is_optional: false } as const;
+  const rows: DishIngredientRow[] = [
+    { ...base, position: 1, ingredient: "Lamb", ingredient_norm: "lamb liver" },
+    { ...base, position: 2, ingredient: "Lamb", ingredient_norm: "lamb" },
+    { ...base, position: 3, ingredient: "onion", ingredient_norm: "onion" },
+  ] as DishIngredientRow[];
+
+  function fakeDeps() {
+    const catalog = snapshotFromRows([dish]);
+    const added: string[][] = [];
+    const deps: PickerDeps = {
+      eligibility: {
+        sessionUserId: async () => USER,
+        userRules: async () => makeRules(),
+        catalog: async () => catalog,
+        events: memoryEvents(),
+        warn: () => {},
+      },
+      catalog: async () => catalog,
+      ingredients: async (dishId) => (dishId === dish.dish_id ? rows : []),
+      addSkipTerms: async (_user, terms) => void added.push([...terms]),
+      insertVersionChoice: async () => {
+        throw new Error("not used");
+      },
+      undoVersionChoice: async () => false,
+    };
+    return { deps, written: () => [...new Set(added.flat())].sort() };
+  }
+
+  it("the premise: two rows titled Lamb are listed, one with lamb and offal, one with lamb only", () => {
+    const lambs = ingredientOptions(rows).filter((o) => o.ingredient === "Lamb");
+    expect(lambs).toHaveLength(2);
+    expect(lambs.map((o) => [...o.terms].sort().join("+")).sort()).toEqual(["lamb", "lamb+offal"]);
+  });
+
+  it.each(ingredientOptions(rows).filter((o) => o.ingredient === "Lamb").map((o) => [[...o.terms].sort().join("+"), o.term] as const))(
+    "tapping the Lamb row with terms %s (sent term %s) writes lamb and offal",
+    async (_terms, term) => {
+      const { deps, written } = fakeDeps();
+      const outcome = await pickIngredient(deps, USER, { versionId: dish.dish_id, term, ingredient: "Lamb" } as never);
+      expect(outcome.ok, "a pick of a listed row is never refused").toBe(true);
+      expect(written()).toEqual(["lamb", "offal"]);
+      if (outcome.ok) expect([...outcome.result.terms].sort()).toEqual(["lamb", "offal"]);
+    },
+  );
+
+  it.each(["lamb", "offal"])("a request for the Lamb row with term %s is never refused and writes lamb and offal", async (term) => {
+    const { deps, written } = fakeDeps();
+    const outcome = await pickIngredient(deps, USER, { versionId: dish.dish_id, term, ingredient: "Lamb" } as never);
+    expect(outcome.ok, "never refused").toBe(true);
+    expect(written()).toEqual(["lamb", "offal"]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------- version picker
 
 describe("[safety] the version picker lists only other versions that pass the user's rules (AC-12-30, AC-12-05, AC-11-49)", () => {

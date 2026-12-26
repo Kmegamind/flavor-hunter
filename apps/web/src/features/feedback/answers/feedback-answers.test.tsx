@@ -533,5 +533,38 @@ describe("How was it? re-asks with the chosen version (#282 Q1; AC-12-05, AC-04-
       expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
       expect(onUndone).toHaveBeenCalledTimes(1);
     });
+
+    // Review finding R2-1 (review-correctness.md Round 2; PRD rule 4, AC-04-09, AC-04-17): a step can commit on the
+    // server while its response is lost. Its retry is then refused with 404 (the choice is already undone, or no live
+    // answer is left). On "Try again", a 404 from a step counts as done, so the flow completes and the toast clears.
+    // The 404 is thrown as the API clients throw it (`<url> answered 404`), with `status: 404` as well.
+    const notFound = (url: string) => Object.assign(new Error(`${url} answered 404`), { status: 404 });
+
+    it("[R2-1] the version undo committed but its response was lost: the retry's 404 counts as done, the answer is reverted and the toast clears", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      pickerApi.undoVersion.mockRejectedValueOnce(new Error("timeout")).mockRejectedValueOnce(notFound("/api/picker/version/undo"));
+      await undo();
+      expect(api.undo).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(2);
+      expect(api.undo, "the retry goes on to revert the answer").toHaveBeenCalledTimes(1);
+      expect(api.undo).toHaveBeenCalledWith("fb-1");
+      expect(onUndone).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Couldn't undo. Try again."), "the failure toast clears").toBeNull();
+    });
+
+    it("[R2-1] the answer undo committed but its response failed: the retry's 404 counts as done, the flow completes and the toast clears", async () => {
+      const { api, pickerApi, onUndone } = await answerCrave();
+      api.undo.mockRejectedValueOnce(new Error("/api/feedback/undo answered 503")).mockRejectedValueOnce(notFound("/api/feedback/undo"));
+      await undo();
+      expect(onUndone).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(await retryButton()));
+      expect(api.undo).toHaveBeenCalledTimes(2);
+      expect(pickerApi.undoVersion).toHaveBeenCalledTimes(1);
+      expect(onUndone).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Couldn't undo. Try again."), "the failure toast clears").toBeNull();
+    });
   });
 });
