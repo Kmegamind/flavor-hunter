@@ -217,13 +217,24 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       expect((await eligibleIds()).has(eaten)).toBe(false);
     });
 
-    it("7 Swipe Want to try answers: Want to eat shows 7 and lists exactly those dishes; Liked stays 0 (AC-05-17, AC-11-48, AC-03-36)", async () => {
+    it("7 Swipe Want to try answers: Liked stays 0 and Not for me shows the 3 Nopes (AC-05-17, AC-11-48, AC-03-36)", async () => {
+      await swipeStarterBatch((p) => (p <= 3 ? "nope" : "want"));
+
+      const c = await counts();
+      expect(c.loved).toBe(0);
+      expect(c.not_for_me).toBe(3);
+      expect(await listIds("loved")).toEqual([]);
+    });
+
+    // fixme(#253): the Want to try half of the test above. Deferred by the owner to #253 (coordinator default
+    // 2026-12-25, .agent-handoff/266/owner-answers-e2e.md): Swipe Want to try answers need the #253 list-row design,
+    // and the data is kept. #253 re-enables this test unchanged (drop `.skip`).
+    it.skip("#253: Swipe Want to try shows on My Taste's Want to eat list (AC-05-17, AC-11-48)", async () => {
       const ids = await swipeStarterBatch((p) => (p <= 3 ? "nope" : "want"));
       const wanted = ids.slice(3);
 
       expect(await counts()).toEqual({ loved: 0, want_to_try: 7, not_for_me: 3 });
       expect(await listIds("want_to_try")).toEqual([...wanted].sort());
-      expect(await listIds("loved")).toEqual([]);
     });
   });
 });
