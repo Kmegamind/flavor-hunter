@@ -50,18 +50,21 @@ const ADDS_SWIPE_VERSION_ID =
 /** A migration that (re)defines one of the version_id insert trigger functions. */
 const DEFINES_FILL_FUNCTION = /create\s+(?:or\s+replace\s+)?function\s+public\.\w*fill_version_id\w*\s*\(/i;
 
-/** Inserts one synthetic catalog row with the given concept and common-version flag. */
+/**
+ * Inserts one synthetic catalog row with the given concept and common-version flag. Every row here is a catalog row,
+ * so the shown common version (`shown_common_version`, AC-11-53, #284: the fill reads it) is the delivered common row.
+ */
 async function seedDish(db: pg.ClientBase, dishId: string, conceptId: string, isCommon: boolean): Promise<void> {
   const flavour = FLAVOUR_DIMENSIONS.map(() => 0.5);
   await db.query(
     `insert into public.dishes (
-        dish_id, concept_id, is_common_version, source, catalog_source, batch, canonical_name, variant_label,
+        dish_id, concept_id, is_common_version, shown_common_version, source, catalog_source, batch, canonical_name, variant_label,
         name_norm, region, subregion, country_code, meal_role, course_group, is_gated, is_eligible_after_consensus,
         rating_source, label_version, ${FLAVOUR_DIMENSIONS.join(", ")}, hidden_ingredient_risks, flavour_grammar,
         numbing_level, numbing_is_optional, numbing_ingredients, numbing_level_source, numbing_level_version,
         make_time_min, make_time_min_source, home_make_difficulty, home_make_difficulty_source, eat_out_us,
         eat_out_us_source, native_name_candidates)
-     values ($1, $2, $3, 'catalog', 'flavor_hunter_catalog', 'test', $1, null, lower($1), 'Version trigger region',
+     values ($1, $2, $3, $3, 'catalog', 'flavor_hunter_catalog', 'test', $1, null, lower($1), 'Version trigger region',
              null, null, 'main', 'main', false, true, 'llm_draft', 'test',
              ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 5}`).join(", ")},
              null, $4::jsonb, 0, false, array[]::text[], 'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null,

@@ -14,11 +14,24 @@ delivery, AC-11-52); `dbt build` runs and the catalog is published again (the "a
   `assert_dim_dish_family_not_null` holds it: it fails when a delivered dish has no family and passes on the clean
   build. A dish without a relabel row has no eat_format or main_ingredient (AC-11-16: never guessed), so the check
   covers the dishes the relabel delivered (`rubric_version` set); the "before" build, with no relabel at all, passes.
-- AC-11-44, AC-12-24, AC-11-48: the error-severity dbt test `assert_dim_dish_one_catalog_common_version_per_concept`:
-  every concept that has a `catalog` row has exactly one `is_common_version` row, and that row is a `catalog` row,
-  not `relabel_pending`. It passes on the clean build (concept T-7 has a pending version row that is not common;
-  concepts T-N1 and T-N2 have only pending rows and are not checked) and fails on a copy of it where the common row of
-  a concept is the pending row, where a concept has no common row, or where a concept has two catalog common rows.
+- AC-11-53 (rewritten 2026-12-25), AC-12-24, AC-11-48: the delivered `is_common_version` is kept as data, unchanged;
+  the derived `shown_common_version` (boolean, not null, `marts.dim_dish` -> `public.dishes`) is true on the delivered
+  common row when it is a `catalog` row, else on the concept's `<concept>/ref` row when that is a `catalog` row, and
+  false elsewhere and on every row of a concept with no catalog row. Scenarios, each a copy of the clean database with
+  one raw edit and a rebuild + publish:
+    * "pending": the delivered common of T-7 is its relabel_pending row `T-7/egg` (raw.relabel_dishes edited): shown
+      on the catalog `T-7/ref`, `is_common_version` unchanged (`T-7/egg` true, `T-7/ref` false);
+    * "flip": then `T-7/egg` becomes a catalog row (a raw.catalog_dishes row, as #264 will add) and the pipeline runs
+      again with no flag edit: shown moves to `T-7/egg`, `T-7/ref` is no longer shown;
+    * "no /ref": the delivered common is pending and the concept has a catalog row but no catalog `/ref` row (the
+      catalog `T-7/ref` renamed `T-7/classic`): no shown row; the error check fails and names the concept and each of
+      its rows (coordinator 2026-12-25: never guess another row).
+- AC-11-53: the error-severity dbt test `assert_dim_dish_one_catalog_common_version_per_concept` tests the derived flag:
+  every concept that has a `catalog` row has exactly one `shown_common_version` row, and it is a `catalog` row. It
+  passes on the clean build and on "pending" (a pending delivered common is not an error), ignores pending-only
+  concepts (T-N1, T-N2), and fails on copies where the shown row is the pending row, where there is none, or two.
+  The warn-severity dbt test `assert_warn_pending_common_version` lists every concept with a catalog row whose
+  delivered `is_common_version` row is `relabel_pending` (4 live today): warn on "pending", pass on the clean build.
 - AC-11-43 [safety]: every dietary status, allergen, composition row and hidden-risk value of an existing dish is
   byte-identical before and after (the snapshot of test_relabel_catalog_safety.py), and no dietary or ingredient
   table has a `family` column.
@@ -50,6 +63,10 @@ VARIES_PENDING = "T-N2/ref"  # delivered with varies; relabel_pending (AC-11-49)
 FAMILY_CHECK = "assert_dim_dish_family_not_null"
 COMMON_CHECK = "assert_dim_dish_one_catalog_common_version_per_concept"
 CHECKS = (FAMILY_CHECK, COMMON_CHECK)
+PENDING_WARN = "assert_warn_pending_common_version"
+# Run on their own after each build (the build excludes them), so a failing or erroring check fails only its tests.
+RUN_ALONE = (*CHECKS, PENDING_WARN)
+SHOWN = "shown_common_version"
 EDITS = {VARIES_CATALOG: "varies", MIXED_CATALOG: "mixed"}
 
 
@@ -121,9 +138,9 @@ def loaded(tmp_path_factory):
         load(url, STAGING_FIXTURES)
         # The two checks run on their own after each build, so a failing check is reported by the test about it
         # instead of stopping the whole module (the build itself must pass without them).
-        code_before = run_dbt(["build", "--exclude", *CHECKS], url)
+        code_before = run_dbt(["build", "--exclude", *RUN_ALONE], url)
         assert code_before == 0, "dbt build failed on the fixture catalog without a relabel (the CI state)"
-        run_dbt(["test", "--select", *CHECKS], url)
+        run_dbt(["test", "--select", *RUN_ALONE], url)
         results_before = _results()
         pub.publish(url, gates_exit_code=0)
         with psycopg.connect(url) as c:
@@ -132,9 +149,9 @@ def loaded(tmp_path_factory):
 
         rl.load_relabel(url, *make_relabel_delivery(tmp_path_factory.mktemp("relabel"),
                                                     edit_dishes=_edit_main_ingredient))
-        code_after = run_dbt(["build", "--exclude", *CHECKS], url)
+        code_after = run_dbt(["build", "--exclude", *RUN_ALONE], url)
         assert code_after == 0, "dbt build failed after the relabel load"
-        run_dbt(["test", "--select", *CHECKS], url)
+        run_dbt(["test", "--select", *RUN_ALONE], url)
         results_after = _results()
         nodes = _test_nodes()
         pub.publish(url, gates_exit_code=0)
@@ -160,6 +177,122 @@ def clone(loaded):
     finally:
         with psycopg.connect(loaded["admin"], autocommit=True) as c:
             c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+# ------------------------------------------------------------------------------- shown common version scenarios
+
+PENDING_COMMON = "T-7/egg"  # relabel_pending version row of concept T-7 (not in the catalog)
+REF = "T-7/ref"  # the catalog row of concept T-7
+RENAMED_REF = "T-7/classic"  # the "no /ref" scenario: the catalog row of T-7 under another id
+
+
+def _make_pending_common(url: str) -> None:
+    """The delivered common version of T-7 becomes its relabel_pending row (a raw relabel edit, like the 4 live
+    concepts AM-US-024, SA-IN-014, SEU-IB-001, SEU-IT-016)."""
+    with psycopg.connect(url, autocommit=True) as c:
+        n = c.execute("update raw.relabel_dishes set is_common_version = (dish_id = %s) where concept_id = 'T-7'",
+                      (PENDING_COMMON,)).rowcount
+        assert n >= 2, "raw.relabel_dishes has no T-7 rows to edit"
+
+
+def _flip_to_catalog(url: str) -> None:
+    """What #264 will do: `T-7/egg` gets a reviewed catalog row (here a copy of the `T-7/ref` catalog row, with its
+    dietary statuses), so it is published with source catalog. No is_common_version or shown flag is edited."""
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("create temp table flip as select * from raw.catalog_dishes where dish_id = %s", (REF,))
+        assert c.execute("update flip set dish_id = %s, variant_label = 'with braised egg'",
+                         (PENDING_COMMON,)).rowcount == 1
+        c.execute("insert into raw.catalog_dishes select * from flip")
+
+
+def _rename_catalog_ref(url: str) -> None:
+    """The catalog row of T-7 is not a `/ref` row: `T-7/ref` in the catalog becomes `T-7/classic` (the delivered
+    `T-7/ref` relabel row then is a relabel_pending row)."""
+    with psycopg.connect(url, autocommit=True) as c:
+        assert c.execute("update raw.catalog_dishes set dish_id = %s where dish_id = %s",
+                         (RENAMED_REF, REF)).rowcount == 1
+
+
+def _versions(url: str, schema: str, table: str) -> dict[str, tuple[str, bool, bool | None]]:
+    """dish_id -> (source, is_common_version, shown_common_version); shown is None when the column is missing."""
+    with psycopg.connect(url) as c:
+        rows = c.execute(sql.SQL(
+            "select dish_id, source, is_common_version, (to_jsonb(d) -> {})::boolean from {} as d").format(
+            sql.Literal(SHOWN), sql.Identifier(schema, table))).fetchall()
+    return {r[0]: (r[1], r[2], r[3]) for r in rows}
+
+
+def _has_shown_column(url: str, schema: str, table: str) -> bool:
+    return SHOWN in _columns(url, schema, table)
+
+
+def _rebuild_and_publish(url: str) -> dict:
+    """`dbt build` (without the checks), then the checks alone, then publish; the build itself must pass."""
+    code = run_dbt(["build", "--exclude", *RUN_ALONE], url)
+    assert code == 0, "dbt build failed"
+    test_code = run_dbt(["test", "--select", *RUN_ALONE], url)
+    results = _results()
+    pub.publish(url, gates_exit_code=0)
+    return {"results": results, "test_code": test_code,
+            "versions": {f"{s}.{t}": _versions(url, s, t) for s, t in LAYERS},
+            "columns": {f"{s}.{t}": _has_shown_column(url, s, t) for s, t in LAYERS}}
+
+
+def _clone_of(loaded, suffix: str):
+    from flavor_pipeline.database import with_dbname
+
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_{suffix}"
+    with psycopg.connect(loaded["admin"], autocommit=True) as c:
+        c.execute(sql.SQL("create database {} template {}").format(
+            sql.Identifier(name), sql.Identifier(loaded["name"])))
+    return name, with_dbname(loaded["admin"], name)
+
+
+def _drop(loaded, name: str) -> None:
+    with psycopg.connect(loaded["admin"], autocommit=True) as c:
+        c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+@pytest.fixture(scope="module")
+def pending_then_flip(loaded):
+    """A copy of the clean database: "pending" state (delivered common of T-7 is the pending T-7/egg), rebuilt and
+    published; then the "flip" (T-7/egg becomes a catalog row), rebuilt and published again."""
+    name, url = _clone_of(loaded, "pending")
+    try:
+        _make_pending_common(url)
+        pending = _rebuild_and_publish(url)
+        _flip_to_catalog(url)
+        flipped = _rebuild_and_publish(url)
+        yield {"pending": pending, "flipped": flipped}
+    finally:
+        _drop(loaded, name)
+
+
+@pytest.fixture(scope="module")
+def no_ref(loaded):
+    """A copy of the clean database where the delivered common of T-7 is pending and T-7 has a catalog row but no
+    catalog `/ref` row; rebuilt. Yields the check results and the rows the error check returns (its compiled SQL)."""
+    name, url = _clone_of(loaded, "noref")
+    try:
+        _make_pending_common(url)
+        _rename_catalog_ref(url)
+        code = run_dbt(["build", "--exclude", *RUN_ALONE], url)
+        assert code == 0, "dbt build failed"
+        test_code = run_dbt(["test", "--select", COMMON_CHECK], url)
+        results = _results()
+        compiled = next(target_dir().glob(f"compiled/**/{COMMON_CHECK}.sql"), None)
+        failing: tuple[list[str], list[tuple]] | None = None
+        if compiled is not None:
+            with psycopg.connect(url) as c:
+                try:
+                    cur = c.execute(compiled.read_text(encoding="utf-8"))
+                    failing = ([d.name for d in cur.description], cur.fetchall())
+                except psycopg.Error as e:
+                    failing = ([f"error: {e}"], [])
+        yield {"url": url, "results": results, "test_code": test_code, "failing": failing,
+               "versions": _versions(url, "marts", "dim_dish")}
+    finally:
+        _drop(loaded, name)
 
 
 def _family(url: str, schema: str, table: str) -> dict[str, str | None]:
@@ -248,17 +381,17 @@ BROKEN = {
     # a delivered relabel_pending dish without a family
     "family_null_on_a_pending_dish": (FAMILY_CHECK, [
         "update marts.dim_dish set family = null where dish_id = 'T-N2/ref'"]),
-    # AC-11-44 / AC-12-24: the common version of T-7 is its relabel_pending version row, not the catalog row
-    "pending_row_is_the_common_version": (COMMON_CHECK, [
-        "update marts.dim_dish set is_common_version = (dish_id = 'T-7/egg') where concept_id = 'T-7'"]),
-    # a concept with a catalog row and a pending row both marked common (two common rows)
-    "pending_and_catalog_both_common": (COMMON_CHECK, [
-        "update marts.dim_dish set is_common_version = true where dish_id = 'T-7/egg'"]),
-    # a concept with a catalog row and no common version at all
-    "no_common_version": (COMMON_CHECK, [
-        "update marts.dim_dish set is_common_version = false where concept_id = 'T-7'"]),
-    # two catalog rows of one concept, both common
-    "two_catalog_common_versions": (COMMON_CHECK, [
+    # AC-11-53 / AC-12-24: the shown common version of T-7 is its relabel_pending version row, not the catalog row
+    "pending_row_is_the_shown_version": (COMMON_CHECK, [
+        "update marts.dim_dish set shown_common_version = (dish_id = 'T-7/egg') where concept_id = 'T-7'"]),
+    # a concept with a catalog row and a pending row both shown (two shown rows)
+    "pending_and_catalog_both_shown": (COMMON_CHECK, [
+        "update marts.dim_dish set shown_common_version = true where dish_id = 'T-7/egg'"]),
+    # a concept with a catalog row and no shown version at all
+    "no_shown_version": (COMMON_CHECK, [
+        "update marts.dim_dish set shown_common_version = false where concept_id = 'T-7'"]),
+    # two catalog rows of one concept, both shown
+    "two_catalog_shown_versions": (COMMON_CHECK, [
         "update marts.dim_dish set concept_id = 'T-2' where dish_id = 'T-3/ref'"]),
 }
 
@@ -276,15 +409,120 @@ def test_check_fails_on_a_broken_copy(clone, case):
 
 
 def test_common_check_ignores_a_concept_with_only_pending_rows(clone):
-    """AC-11-49: a concept with no catalog row (a dish new after the load) is not checked, even when it has no common
-    row: only concepts that have a catalog row must have one catalog common version."""
+    """AC-11-49, AC-11-53: a concept with no catalog row (a dish new after the load) is not checked, even when it has
+    no shown or common row: only concepts that have a catalog row must have one catalog shown common version."""
     with psycopg.connect(clone, autocommit=True) as c:
-        assert c.execute("update marts.dim_dish set is_common_version = false where concept_id = 'T-N1'").rowcount > 0
+        assert c.execute("update marts.dim_dish set is_common_version = false, shown_common_version = false "
+                         "where concept_id = 'T-N1'").rowcount > 0
         assert c.execute("select count(*) from marts.dim_dish where concept_id = 'T-N1' and source = 'catalog'"
                          ).fetchone()[0] == 0
     code = run_dbt(["test", "--select", COMMON_CHECK], clone)
     assert _results().get(COMMON_CHECK, "did not run") == "pass"
     assert code == 0
+
+
+# ------------------------------------------------------------------------------- AC-11-53: shown_common_version
+
+
+@pytest.mark.parametrize(("schema", "table"), LAYERS)
+def test_shown_common_version_is_a_non_null_boolean_column(loaded, schema, table):
+    """AC-11-53, 11 field table (shown_common_version: bool, derived, not null; CLAUDE.md data-source rule): the mart
+    and the app table carry it as boolean, with no null on any row (catalog and relabel_pending) after the load."""
+    cols = _columns(loaded["url"], schema, table)
+    assert SHOWN in cols, f"{schema}.{table} has no {SHOWN} column (AC-11-53)"
+    assert cols[SHOWN] == "boolean"
+    got = _versions(loaded["url"], schema, table)
+    assert set(loaded["ids"]) <= set(got)
+    assert [d for d, v in got.items() if v[2] is None] == []
+
+
+@pytest.mark.parametrize(("schema", "table"), LAYERS)
+def test_clean_build_shows_the_delivered_common_catalog_row(loaded, schema, table):
+    """AC-11-53: when every delivered common row is a catalog row, the shown row is that row (T-7/ref, not the
+    pending T-7/egg); every relabel_pending row (T-7/egg, and the pending-only concepts T-N1, T-N2) is not shown."""
+    got = _versions(loaded["url"], schema, table)
+    expected = {d: (src == "catalog" and common) for d, (src, common, _) in got.items()}
+    assert {d: v[2] for d, v in got.items()} == expected
+    assert got[REF][2] is True and got[PENDING_COMMON][2] is False
+    assert got["T-N1/ref"][2] is False and got["T-N2/ref"][2] is False
+
+
+@pytest.mark.parametrize("layer", ["marts.dim_dish", "public.dishes"])
+def test_pending_delivered_common_shows_the_catalog_ref_row(pending_then_flip, layer):
+    """AC-11-53, AC-12-24: the delivered common of T-7 is the relabel_pending T-7/egg: T-7/ref (catalog) is shown,
+    T-7/egg is not; the delivered is_common_version is kept unchanged (T-7/egg true, T-7/ref false); pending-only
+    concepts have no shown row; every other concept shows its delivered common catalog row."""
+    state = pending_then_flip["pending"]
+    assert state["columns"][layer], f"{layer} has no {SHOWN} column (AC-11-53)"
+    got = state["versions"][layer]
+    assert got[PENDING_COMMON] == ("relabel_pending", True, False)
+    assert got[REF] == ("catalog", False, True)
+    assert [d for d, v in got.items() if d.startswith("T-N") and v[2]] == []
+    others = {d: v for d, v in got.items() if not d.startswith("T-7/")}
+    assert {d: v[2] for d, v in others.items()} == {d: (v[0] == "catalog" and v[1]) for d, v in others.items()}
+    assert [d for d, v in got.items() if v[2] is None] == []
+
+
+@pytest.mark.parametrize("layer", ["marts.dim_dish", "public.dishes"])
+def test_flip_to_catalog_moves_the_shown_version_with_no_flag_edit(pending_then_flip, layer):
+    """AC-11-53: once #264 makes the pending delivered common T-7/egg a catalog row, the next build and publish move
+    shown_common_version to it, with no edit of either flag; T-7/ref is no longer shown; is_common_version is still
+    as delivered."""
+    state = pending_then_flip["flipped"]
+    assert state["columns"][layer], f"{layer} has no {SHOWN} column (AC-11-53)"
+    got = state["versions"][layer]
+    assert got[PENDING_COMMON] == ("catalog", True, True)
+    assert got[REF] == ("catalog", False, False)
+    assert [d for d, v in got.items() if d.startswith("T-7/") and v[2]] == [PENDING_COMMON]
+
+
+def test_error_check_passes_on_a_pending_delivered_common_and_after_the_flip(pending_then_flip):
+    """AC-11-53: a pending delivered common is not an error (the shown row is the catalog /ref row), and the check
+    still passes after the flip."""
+    for state in ("pending", "flipped"):
+        assert pending_then_flip[state]["results"].get(COMMON_CHECK, "did not run") == "pass", state
+
+
+def test_pending_common_warn_is_a_warn_severity_dbt_test(loaded):
+    """AC-11-53: the pending-common list is a singular dbt test of severity warn: it never stops the build."""
+    nodes = loaded["nodes"]
+    assert PENDING_WARN in nodes, f"dbt test not found: {PENDING_WARN}"
+    assert nodes[PENDING_WARN]["config"]["severity"].lower() == "warn"
+    assert nodes[PENDING_WARN]["config"]["enabled"] is True
+
+
+def test_pending_common_warn_lists_the_concept_and_passes_without_one(loaded, pending_then_flip):
+    """AC-11-53: the warn check warns on "pending" (T-7's delivered common is relabel_pending) and passes on the clean
+    build (no relabel_pending delivered common in a concept with a catalog row; the pending-only T-N1 and T-N2 are not
+    listed, since they have nothing to show yet) and after the flip; a warn never fails `dbt test`."""
+    assert pending_then_flip["pending"]["results"].get(PENDING_WARN, "did not run") == "warn"
+    assert loaded["results_after"].get(PENDING_WARN, "did not run") == "pass"
+    assert pending_then_flip["flipped"]["results"].get(PENDING_WARN, "did not run") == "pass"
+
+
+def test_no_catalog_ref_row_means_no_shown_row_and_the_error_check_fails(no_ref):
+    """AC-11-53 (spec assumption, confirmed by the coordinator 2026-12-25): the delivered common of T-7 is pending and
+    T-7 has a catalog row (T-7/classic) but no catalog /ref row: no row is shown (another row is never guessed), and
+    the error check fails, so publish stops."""
+    got = no_ref["versions"]
+    assert got[RENAMED_REF][0] == "catalog"
+    assert got[REF][0] == "relabel_pending" and got[PENDING_COMMON][:2] == ("relabel_pending", True)
+    assert {d: v[2] for d, v in got.items() if d.startswith("T-7/")} == {
+        RENAMED_REF: False, REF: False, PENDING_COMMON: False}
+    assert no_ref["results"].get(COMMON_CHECK, "did not run") == "fail"
+    assert no_ref["test_code"] != 0
+
+
+def test_error_check_rows_name_the_concept_and_each_of_its_rows(no_ref):
+    """Coordinator 2026-12-25: the failing rows of the error check name the concept id and each of its rows (dish_id,
+    source, is_common_version), so the fix (a research reissue or the #264 review) is one step."""
+    assert no_ref["failing"] is not None, "compiled SQL of the error check not found"
+    columns, rows = no_ref["failing"]
+    assert {"concept_id", "dish_id", "source", "is_common_version"} <= set(columns), columns
+    listed = {(r[columns.index("concept_id")], r[columns.index("dish_id")], r[columns.index("source")],
+               r[columns.index("is_common_version")]) for r in rows}
+    assert listed == {("T-7", RENAMED_REF, "catalog", False), ("T-7", REF, "relabel_pending", False),
+                      ("T-7", PENDING_COMMON, "relabel_pending", True)}
 
 
 # ------------------------------------------------------------------------------- AC-11-43 [safety]

@@ -1,15 +1,16 @@
 /**
- * Issue #284: the version_id insert triggers (#265, `fill_version_id_from_dish` and `feedback_fill_version_id`) look
- * up the common version of the dish's concept among `source = catalog` rows only, ignoring `relabel_pending` rows
- * (AC-11-48: a writer that sends no version_id gets the common version of the dish's concept; AC-11-44, AC-12-24: the
- * common version is a catalog row; AC-11-49 [safety]: a relabel_pending dish is never recommended, so no answer may be
- * stored against it by default).
+ * Issue #284: the version_id insert triggers (#265, `fill_version_id_from_dish` and `feedback_fill_version_id`) fill a
+ * missing version_id from the concept's `shown_common_version` row only (AC-11-48 as rewritten 2026-12-25; AC-11-53),
+ * never from the delivered `is_common_version`; a `relabel_pending` row is never chosen (AC-11-49 [safety]).
  *
- *   - a concept with a catalog common row and a relabel_pending row also marked common (the pending id sorts first):
- *     a row written without a version_id, on the catalog common row or on a catalog sibling, stores the catalog
- *     common row, in swipe_actions, feedback (through the meal log dish) and user_signals;
- *   - a concept whose only common row is relabel_pending: the lookup finds no catalog common row, so the trigger
- *     falls back to the dish id itself (never the pending row, never null, AC-12-02).
+ *   - PEND: the delivered common (`is_common_version`) is the relabel_pending row `/a` (it sorts first); the shown
+ *     common version is the catalog `/ref` row (not delivered as common). A row written without a version_id, on
+ *     `/ref` or on the catalog sibling `/street`, stores `/ref`, in swipe_actions, feedback (through the meal log dish)
+ *     and user_signals. A row on the pending dish itself stores its own id (it is not a catalog row; AC-11-48).
+ *   - The flip (#264): `/a` becomes a catalog row and the publish moves `shown_common_version` to it (as the pipeline
+ *     derives it, AC-11-53): the same inserts now store `/a`. Rows written before the flip keep `/ref`.
+ *   - NONE: the delivered common is pending and the concept has no shown row (no catalog `/ref`): the dish id itself
+ *     (never the pending row, never null, AC-12-02).
  *
  * Synthetic catalog rows only (ids starting with FHTEST-VTP-). Each test runs as the `postgres` role inside a
  * transaction that is rolled back. Runs against the local Supabase stack; skipped without one unless
@@ -32,44 +33,46 @@ import { connectDb, hasStack, required, TEST_USERS } from "./helpers";
 const A = TEST_USERS.A.id;
 
 const PREFIX = "FHTEST-VTP-";
-/** A concept with a catalog common row and a pending row also marked common; "/a" sorts before "/ref". */
-const BOTH = `${PREFIX}BOTH`;
-const BOTH_PENDING = `${BOTH}/a`;
-const BOTH_COMMON = `${BOTH}/ref`;
-const BOTH_SIBLING = `${BOTH}/street`;
-/** A concept whose only common row is a pending one. */
-const ONLY = `${PREFIX}ONLY`;
-const ONLY_PENDING = `${ONLY}/a`;
-const ONLY_CATALOG = `${ONLY}/ref`;
+/** Delivered common is the pending "/a" (sorts before "/ref"); shown is the catalog "/ref". */
+const PEND = `${PREFIX}PEND`;
+const PEND_PENDING = `${PEND}/a`;
+const PEND_REF = `${PEND}/ref`;
+const PEND_SIBLING = `${PEND}/street`;
+/** Delivered common is pending and there is no catalog /ref row: no shown row. */
+const NONE = `${PREFIX}NONE`;
+const NONE_PENDING = `${NONE}/a`;
+const NONE_CATALOG = `${NONE}/street`;
 
 type Source = "catalog" | "relabel_pending";
 
-/** Inserts one synthetic dish row with the given concept, common-version flag and source. */
+/** Inserts one synthetic dish row with the given concept, delivered and shown common flags and source. */
 async function seedDish(
   db: pg.ClientBase,
   dishId: string,
   conceptId: string,
   isCommon: boolean,
+  shown: boolean,
   source: Source,
 ): Promise<void> {
   const flavour = FLAVOUR_DIMENSIONS.map(() => 0.5);
   await db.query(
     `insert into public.dishes (
-        dish_id, concept_id, is_common_version, source, catalog_source, batch, canonical_name, variant_label,
-        name_norm, region, subregion, country_code, meal_role, course_group, is_gated, is_eligible_after_consensus,
-        rating_source, label_version, ${FLAVOUR_DIMENSIONS.join(", ")}, hidden_ingredient_risks, flavour_grammar,
-        numbing_level, numbing_is_optional, numbing_ingredients, numbing_level_source, numbing_level_version,
-        make_time_min, make_time_min_source, home_make_difficulty, home_make_difficulty_source, eat_out_us,
-        eat_out_us_source, native_name_candidates)
-     values ($1, $2, $3, $4, 'flavor_hunter_catalog', 'test', $1, null, lower($1), 'Version trigger region',
+        dish_id, concept_id, is_common_version, shown_common_version, source, catalog_source, batch, canonical_name,
+        variant_label, name_norm, region, subregion, country_code, meal_role, course_group, is_gated,
+        is_eligible_after_consensus, rating_source, label_version, ${FLAVOUR_DIMENSIONS.join(", ")},
+        hidden_ingredient_risks, flavour_grammar, numbing_level, numbing_is_optional, numbing_ingredients,
+        numbing_level_source, numbing_level_version, make_time_min, make_time_min_source, home_make_difficulty,
+        home_make_difficulty_source, eat_out_us, eat_out_us_source, native_name_candidates)
+     values ($1, $2, $3, $4, $5, 'flavor_hunter_catalog', 'test', $1, null, lower($1), 'Version trigger region',
              null, null, 'main', 'main', false, true, 'llm_draft', 'test',
-             ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 6}`).join(", ")},
-             null, $5::jsonb, 0, false, array[]::text[], 'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null,
+             ${FLAVOUR_DIMENSIONS.map((_, i) => `$${i + 7}`).join(", ")},
+             null, $6::jsonb, 0, false, array[]::text[], 'ingredient_lexicon', 'test', 20, 'test', 1, 'test', null,
              'unlabelled', '[]'::jsonb)`,
     [
       dishId,
       conceptId,
       isCommon,
+      shown,
       source,
       JSON.stringify({
         base: [],
@@ -81,15 +84,28 @@ async function seedDish(
   );
 }
 
+/** The flags as the pipeline derives them (AC-11-53) for the "pending" state. */
 async function seedCatalog(db: pg.ClientBase): Promise<void> {
-  await seedDish(db, BOTH_PENDING, BOTH, true, "relabel_pending");
-  await seedDish(db, BOTH_COMMON, BOTH, true, "catalog");
-  await seedDish(db, BOTH_SIBLING, BOTH, false, "catalog");
-  await seedDish(db, ONLY_PENDING, ONLY, true, "relabel_pending");
-  await seedDish(db, ONLY_CATALOG, ONLY, false, "catalog");
+  await seedDish(db, PEND_PENDING, PEND, true, false, "relabel_pending");
+  await seedDish(db, PEND_REF, PEND, false, true, "catalog");
+  await seedDish(db, PEND_SIBLING, PEND, false, false, "catalog");
+  await seedDish(db, NONE_PENDING, NONE, true, false, "relabel_pending");
+  await seedDish(db, NONE_CATALOG, NONE, false, false, "catalog");
 }
 
-describe("version_id insert triggers ignore relabel_pending rows (#284, AC-11-48, AC-11-44, AC-12-24)", () => {
+/** What the next publish writes after #264 makes PEND's delivered common a catalog row (AC-11-53). */
+async function flip(db: pg.ClientBase): Promise<void> {
+  await db.query(
+    "update public.dishes set source = 'catalog', shown_common_version = true where dish_id = $1",
+    [PEND_PENDING],
+  );
+  await db.query(
+    "update public.dishes set shown_common_version = false where dish_id = $1",
+    [PEND_REF],
+  );
+}
+
+describe("version_id insert triggers fill from shown_common_version (#284, AC-11-48, AC-11-53, AC-12-24)", () => {
   it.runIf(required)(
     "the local stack is configured when FH_REQUIRE_SUPABASE_TESTS=1",
     () => {
@@ -116,7 +132,7 @@ describe("version_id insert triggers ignore relabel_pending rows (#284, AC-11-48
       if (openBatch === null) {
         const { rows } = await db.query<{ id: string }>(
           "insert into public.swipe_batches (user_id, dish_ids) values ($1, $2) returning id",
-          [A, [BOTH_COMMON, BOTH_SIBLING, ONLY_CATALOG]],
+          [A, [PEND_REF, PEND_SIBLING, NONE_CATALOG]],
         );
         openBatch = rows[0].id;
       }
@@ -151,6 +167,11 @@ describe("version_id insert triggers ignore relabel_pending rows (#284, AC-11-48
       );
       return rows[0].version_id;
     }
+    const all = async (dishId: string): Promise<(string | null)[]> => [
+      await swipeVersion(dishId),
+      await feedbackVersion(dishId),
+      await signalVersion(dishId),
+    ];
 
     beforeEach(async () => {
       openBatch = null;
@@ -168,37 +189,53 @@ describe("version_id insert triggers ignore relabel_pending rows (#284, AC-11-48
       await db.query("rollback");
     });
 
-    it("the seed has a relabel_pending common row that sorts before the catalog common row", async () => {
-      const { rows } = await db.query<{ dish_id: string; source: string }>(
-        `select dish_id, source from public.dishes
+    it("the seed: PEND's delivered common is the pending row and sorts first; its shown row is the catalog /ref", async () => {
+      const { rows } = await db.query<{ dish_id: string; source: string; shown: boolean }>(
+        `select dish_id, source, shown_common_version as shown from public.dishes
           where concept_id = $1 and is_common_version order by dish_id limit 1`,
-        [BOTH],
+        [PEND],
       );
-      expect(rows[0]).toEqual({
-        dish_id: BOTH_PENDING,
-        source: "relabel_pending",
-      });
+      expect(rows[0]).toEqual({ dish_id: PEND_PENDING, source: "relabel_pending", shown: false });
     });
 
-    it("swipe_actions: a row without version_id stores the catalog common row, not the pending one", async () => {
-      expect(await swipeVersion(BOTH_COMMON)).toBe(BOTH_COMMON);
-      expect(await swipeVersion(BOTH_SIBLING)).toBe(BOTH_COMMON);
+    it("a row without version_id on /ref or a catalog sibling stores the shown /ref row (swipe, feedback, signal)", async () => {
+      expect(await all(PEND_REF)).toEqual([PEND_REF, PEND_REF, PEND_REF]);
+      expect(await all(PEND_SIBLING)).toEqual([PEND_REF, PEND_REF, PEND_REF]);
     });
 
-    it("feedback: a row without version_id stores the catalog common row of the meal log dish's concept", async () => {
-      expect(await feedbackVersion(BOTH_COMMON)).toBe(BOTH_COMMON);
-      expect(await feedbackVersion(BOTH_SIBLING)).toBe(BOTH_COMMON);
+    it("never the pending delivered common: a row on the pending dish itself keeps its own id", async () => {
+      expect(await signalVersion(PEND_PENDING)).toBe(PEND_PENDING);
+      expect(await swipeVersion(PEND_SIBLING)).not.toBe(PEND_PENDING);
     });
 
-    it("user_signals: a row without version_id stores the catalog common row, not the pending one", async () => {
-      expect(await signalVersion(BOTH_COMMON)).toBe(BOTH_COMMON);
-      expect(await signalVersion(BOTH_SIBLING)).toBe(BOTH_COMMON);
+    it("after the flip (#264), the same inserts store the formerly pending row; earlier rows keep /ref", async () => {
+      const { rows: earlier } = await db.query<{ id: string; version_id: string }>(
+        `insert into public.user_signals (user_id, kind, dish_id, source)
+         values ($1, 'crave', $2, 'swipe') returning id, version_id`,
+        [A, PEND_SIBLING],
+      );
+      expect(earlier[0].version_id).toBe(PEND_REF);
+      await flip(db);
+      expect(await all(PEND_SIBLING)).toEqual([PEND_PENDING, PEND_PENDING, PEND_PENDING]);
+      expect(await all(PEND_REF)).toEqual([PEND_PENDING, PEND_PENDING, PEND_PENDING]);
+      const { rows } = await db.query<{ version_id: string }>(
+        "select version_id from public.user_signals where id = $1",
+        [earlier[0].id],
+      );
+      expect(rows[0].version_id).toBe(PEND_REF);
     });
 
-    it("a concept whose only common row is pending falls back to the dish id itself, never the pending row", async () => {
-      expect(await swipeVersion(ONLY_CATALOG)).toBe(ONLY_CATALOG);
-      expect(await feedbackVersion(ONLY_CATALOG)).toBe(ONLY_CATALOG);
-      expect(await signalVersion(ONLY_CATALOG)).toBe(ONLY_CATALOG);
+    it("a concept with no shown row falls back to the dish id itself, never the pending row", async () => {
+      expect(await all(NONE_CATALOG)).toEqual([NONE_CATALOG, NONE_CATALOG, NONE_CATALOG]);
+    });
+
+    it("a version_id the writer sends is kept as sent", async () => {
+      const { rows } = await db.query<{ version_id: string }>(
+        `insert into public.user_signals (user_id, kind, dish_id, version_id, source)
+         values ($1, 'crave', $2, $3, 'swipe') returning version_id`,
+        [A, PEND_SIBLING, PEND_SIBLING],
+      );
+      expect(rows[0].version_id).toBe(PEND_SIBLING);
     });
   });
 });
