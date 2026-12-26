@@ -43,6 +43,7 @@ import csv
 import json
 import os
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -523,6 +524,126 @@ def test_error_check_rows_name_the_concept_and_each_of_its_rows(no_ref):
                r[columns.index("is_common_version")]) for r in rows}
     assert listed == {("T-7", RENAMED_REF, "catalog", False), ("T-7", REF, "relabel_pending", False),
                       ("T-7", PENDING_COMMON, "relabel_pending", True)}
+
+
+# ------------------------------------------------------------------------------- AC-11-53: migration backfill
+#
+# Coordinator decision 2026-12-25 (housekeeping default): the live database has public.dishes rows before migration
+# 20261225400000 runs. Without a backfill every row would be shown_common_version = false between the migration and
+# the next publish, so Today and Swipe would show no dish. The migration must derive the flag for the existing rows
+# with exactly the dbt rule of AC-11-53, from `source = 'catalog'` rows only, and be safe to run twice.
+
+SHOWN_MIGRATION = "20261225400000"
+ALL_PENDING_CONCEPT = "T-N1"  # every row relabel_pending (a dish new after the load, AC-11-49)
+
+
+def _shown_migration_file() -> Path:
+    from flavor_pipeline.migrate import find_migrations
+
+    found = [m.path for m in find_migrations() if m.version == SHOWN_MIGRATION]
+    assert found, f"no migration {SHOWN_MIGRATION} in supabase/migrations/"
+    return found[0]
+
+
+def _expected_shown(rows: list[tuple[str, str, str, bool]]) -> dict[str, bool]:
+    """AC-11-53, written out from the AC text, over (dish_id, concept_id, source, is_common_version) rows: per concept,
+    the delivered common row when it is a catalog row, else the concept's catalog `<concept>/ref` row, else none
+    (a concept with no catalog row has no shown row)."""
+    by_concept: dict[str, list[tuple[str, str, str, bool]]] = {}
+    for r in rows:
+        by_concept.setdefault(r[1], []).append(r)
+    shown: dict[str, bool] = {r[0]: False for r in rows}
+    for concept, members in by_concept.items():
+        catalog = [r for r in members if r[2] == "catalog"]
+        common = [r[0] for r in catalog if r[3]]
+        ref = [r[0] for r in catalog if r[0] == f"{concept}/ref"]
+        pick = common[0] if len(common) == 1 else (ref[0] if ref else None)
+        if pick is not None:
+            shown[pick] = True
+    return shown
+
+
+def _app_rows(url: str) -> list[tuple]:
+    with psycopg.connect(url) as c:
+        return c.execute(
+            "select dish_id, concept_id, source, is_common_version, (to_jsonb(d) -> %s)::boolean "
+            "from public.dishes d order by dish_id", (SHOWN,)).fetchall()
+
+
+def _app_snapshot(url: str) -> list:
+    with psycopg.connect(url) as c:
+        return [r[0] for r in c.execute("select to_jsonb(d) from public.dishes d order by dish_id").fetchall()]
+
+
+@pytest.fixture(scope="module")
+def backfilled(loaded):
+    """A copy of the clean database in the "pending" state (T-7's delivered common is the pending `T-7/egg`, published),
+    taken back to the state before migration 20261225400000 (its two columns dropped, its ledger row removed), with
+    the published rows still in public.dishes; then `migrate` runs it, as on live. Then the migration file runs a
+    second time on the same database."""
+    name, url = _clone_of(loaded, "backfill")
+    try:
+        _make_pending_common(url)
+        _rebuild_and_publish(url)
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute("alter table public.dishes drop column if exists family, "
+                      "drop column if exists shown_common_version")
+            c.execute("delete from supabase_migrations.schema_migrations where version = %s", (SHOWN_MIGRATION,))
+        before = [r[:4] for r in _app_rows(url)]
+        applied = [m.version for m in migrate(url)]
+        after_first = _app_rows(url)
+        snap_first = _app_snapshot(url)
+        rerun_error = None
+        try:
+            with psycopg.connect(url) as c:
+                c.execute(_shown_migration_file().read_text(encoding="utf-8"))  # type: ignore[arg-type]
+        except psycopg.Error as e:
+            rerun_error = str(e)
+        yield {"before": before, "applied": applied, "after": after_first, "snap_first": snap_first,
+               "rerun_error": rerun_error, "snap_second": _app_snapshot(url)}
+    finally:
+        _drop(loaded, name)
+
+
+def test_backfill_fixture_has_the_three_concept_kinds(backfilled):
+    """Guard: the existing rows cover a normal concept (catalog common), a pending delivered common with a catalog
+    /ref (the 4 live cases) and an all-pending concept, and only the #284 migration was re-applied."""
+    assert backfilled["applied"] == [SHOWN_MIGRATION]
+    rows = {r[0]: r for r in backfilled["before"]}
+    assert rows["T-1/ref"][2:] == ("catalog", True)
+    assert rows[REF][2:] == ("catalog", False) and rows[PENDING_COMMON][2:] == ("relabel_pending", True)
+    pending_only = [r for r in rows.values() if r[1] == ALL_PENDING_CONCEPT]
+    assert pending_only and all(r[2] == "relabel_pending" for r in pending_only)
+
+
+def test_migration_backfills_shown_common_version_on_existing_rows(backfilled):
+    """AC-11-53 (backfill): right after the migration, before any publish, every existing row's shown_common_version
+    equals the derived rule, so Today and Swipe are not empty until the next publish."""
+    after = backfilled["after"]
+    got = {r[0]: r[4] for r in after}
+    expected = _expected_shown([r[:4] for r in after])
+    assert got["T-1/ref"] is True, "a normal concept's catalog common row is not shown after the migration"
+    assert (got[REF], got[PENDING_COMMON]) == (True, False), \
+        "a pending delivered common with a catalog /ref: the /ref row must be shown, never the pending row"
+    assert all(got[d] is False for d, c in ((r[0], r[1]) for r in after) if c == ALL_PENDING_CONCEPT)
+    assert got == expected
+
+
+def test_backfill_shows_exactly_one_catalog_row_per_catalog_concept_and_no_pending_row(backfilled):
+    """AC-11-53, AC-11-49 [safety] (coordinator 2026-12-25): after the migration every concept with a catalog row has
+    exactly one shown row and it is a catalog row; no relabel_pending row is shown."""
+    after = backfilled["after"]
+    assert [r[0] for r in after if r[4] and r[2] != "catalog"] == [], "a non-catalog row is shown"
+    concepts = {r[1] for r in after if r[2] == "catalog"}
+    shown_per = {c: [r[0] for r in after if r[1] == c and r[4]] for c in concepts}
+    assert {c: v for c, v in shown_per.items() if len(v) != 1} == {}
+
+
+def test_backfill_migration_is_idempotent(backfilled):
+    """Coordinator 2026-12-25: running the migration file a second time does not fail and changes no row of
+    public.dishes."""
+    assert backfilled["rerun_error"] is None, f"second run failed: {backfilled['rerun_error']}"
+    assert backfilled["snap_second"] == backfilled["snap_first"]
 
 
 # ------------------------------------------------------------------------------- AC-11-43 [safety]
