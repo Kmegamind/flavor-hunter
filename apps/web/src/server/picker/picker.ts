@@ -146,9 +146,10 @@ export async function listIngredients(
 
 /**
  * Stores a picked ingredient as skip terms (AC-07-26, AC-12-32). The request names the dish, the tapped row by its
- * `ingredient` (as `listIngredients` returned it) and that row's term; the server writes that row's terms only, mapped
- * through the lexicon here, so a raw phrase from the client is stored as the group term. An `ingredient` that is not
- * a row of the dish, or a term that is not one of that row's, is refused and nothing is written.
+ * `ingredient` (as `listIngredients` returned it) and that row's term; the server writes the terms of every row with
+ * that title (their union: two rows can share a title), mapped through the lexicon here, so a raw phrase from the
+ * client is stored as the group term. An `ingredient` that is not a row of the dish, or a term that none of those
+ * rows hold, is refused and nothing is written.
  *
  * Without `ingredient` the term alone names the rows: rows whose phrase it is win; otherwise every row holding it is a
  * candidate and only the terms all candidates share are written, so a term shared by two rows ("lamb" in "lamb
@@ -175,14 +176,18 @@ export async function pickIngredient(
   if (input.ingredient !== undefined) {
     const tapped = norm(input.ingredient);
     candidates = rows.filter((r) => tapped !== "" && (norm(r.row.ingredient) === tapped || norm(r.row.ingredient_norm) === tapped));
-    if (candidates.length === 0 || !candidates.every((r) => r.names.includes(asked))) return { ok: false, error: "not_allowed" };
+    if (candidates.length === 0 || !candidates.some((r) => r.names.includes(asked))) return { ok: false, error: "not_allowed" };
   } else {
     const byPhrase = rows.filter((r) => r.phrases.includes(asked));
     candidates = byPhrase.length > 0 ? byPhrase : rows.filter((r) => r.terms.includes(asked));
   }
   if (candidates.length === 0) return { ok: false, error: "not_allowed" };
-  // The terms every candidate row holds; one row (the usual case) gives exactly that row's terms.
-  const written = candidates[0]!.terms.filter((t) => candidates.every((r) => r.terms.includes(t)));
+  // A tapped title writes the union of the terms of every row with that title, so the pick never covers less than
+  // a listed row promises. A bare term writes only the terms every candidate shares; one row gives exactly its terms.
+  const written =
+    input.ingredient !== undefined
+      ? [...new Set(candidates.flatMap((r) => r.terms))]
+      : candidates[0]!.terms.filter((t) => candidates.every((r) => r.terms.includes(t)));
   if (written.length === 0) return { ok: false, error: "not_allowed" };
   await deps.addSkipTerms(userId, written);
   return { ok: true, result: { term: written[0]!, terms: written } };

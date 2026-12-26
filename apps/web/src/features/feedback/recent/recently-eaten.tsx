@@ -59,15 +59,15 @@ export function RecentlyEaten({
     Object.fromEntries(meals.map((m) => [m.mealLogId, m.answer ? { answer: m.answer.answer } : null])),
   );
   const [open, setOpen] = useState<RecentMealView | null>(null);
-  /** The sheet re-asks about a chosen version (AC-04-17): its content draws the new title. */
-  const [reasking, setReasking] = useState(false);
+  /** The sheet re-asks about a chosen version (AC-04-17): the id of the new title its content draws, which names it. */
+  const [reaskTitleId, setReaskTitleId] = useState<string | null>(null);
 
   if (meals.length === 0) return null;
   const today = now();
 
   function ask(meal: RecentMealView) {
     api.opened(meal.mealLogId).catch(() => {});
-    setReasking(false);
+    setReaskTitleId(null);
     setOpen(meal);
   }
 
@@ -98,7 +98,8 @@ export function RecentlyEaten({
         open={open !== null}
         onClose={() => setOpen(null)}
         title={open ? `How was the ${open.dishName}?` : ""}
-        titleHidden={reasking}
+        titleHidden={reaskTitleId !== null}
+        labelledBy={reaskTitleId ?? undefined}
       >
         {open && (
           <FeedbackAnswers
@@ -106,7 +107,7 @@ export function RecentlyEaten({
             versionId={open.dishId}
             api={api}
             pickerApi={pickerApi}
-            onReask={() => setReasking(true)}
+            onReask={setReaskTitleId}
             onAnswered={({ answer }) => {
               const id = open.mealLogId;
               setAnswers((a) => ({ ...a, [id]: { answer } }));

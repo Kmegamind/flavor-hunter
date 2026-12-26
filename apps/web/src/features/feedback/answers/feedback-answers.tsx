@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button, Icon, useToast } from "../../../ui";
 import { pickerApi as realPickerApi, versionName, type PickerApi } from "../../picker/api";
@@ -39,6 +39,12 @@ const CHIPS: readonly Chip[] = [
   { reason: "dont_show", label: "Don't show again" },
 ];
 /** The re-ask's chips: no "Not the version I know" (AC-04-17, S3). */
+/** A step error that means "already gone": the API clients throw `<url> answered 404`; some errors carry `status`. */
+function isNotFound(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (error as Error & { status?: unknown }).status === 404 || / answered 404$/.test(error.message);
+}
+
 const REASK_CHIPS = CHIPS.filter((c) => c.reason !== "other_version");
 
 const ANSWERS: readonly { readonly answer: FeedbackAnswerKind; readonly label: string }[] = [
@@ -71,8 +77,11 @@ export function FeedbackAnswers({
   pickerApi?: PickerApi;
   onAnswered: (answer: { answer: FeedbackAnswerKind; feedbackId: string }) => void;
   onUndone?: () => void;
-  /** The re-ask started (AC-04-17): this component now draws the title "How was the {chosen version}?". */
-  onReask?: () => void;
+  /**
+   * The re-ask started (AC-04-17): this component now draws the title "How was the {chosen version}?"; `titleId` is
+   * that heading's id, so the host sheet can take its name from it.
+   */
+  onReask?: (titleId: string) => void;
 }) {
   const toast = useToast();
   const [askingWhy, setAskingWhy] = useState(false);
@@ -85,6 +94,7 @@ export function FeedbackAnswers({
   const [reaskAnswer, setReaskAnswer] = useState<FeedbackAnswerKind | null>(null);
   const reasonsBox = useRef<HTMLDivElement>(null);
   const reaskTitle = useRef<HTMLHeadingElement>(null);
+  const reaskTitleId = useId();
 
   const showingWhy = chosen ? reaskAnswer === "wouldnt_order" : askingWhy;
 
@@ -117,21 +127,26 @@ export function FeedbackAnswers({
         ...(choice ? [() => pickerApi.undoVersion(choice.choiceId)] : []),
         () => api.undo(feedbackId),
       ];
-      const runUndo = async (): Promise<void> => {
+      // On Try again a step that answers 404 counts as done: the first attempt may have landed before its reply was lost.
+      const runUndo = async (retry: boolean): Promise<void> => {
         try {
           while (steps.length > 0) {
-            await steps[0]!();
+            try {
+              await steps[0]!();
+            } catch (error) {
+              if (!(retry && isNotFound(error))) throw error;
+            }
             steps.shift();
           }
           onUndone?.();
         } catch {
-          toast.show({ message: "Couldn't undo. Try again.", undoLabel: "Try again", onUndo: runUndo });
+          toast.show({ message: "Couldn't undo. Try again.", undoLabel: "Try again", onUndo: () => runUndo(true) });
         }
       };
       toast.show({
         message: TOAST[answer],
         // Returning the promise makes the toast hold the next toast until this Undo is done (issue 252, R2-1).
-        onUndo: runUndo,
+        onUndo: () => runUndo(false),
       });
     } catch {
       setFailed(true);
@@ -161,7 +176,7 @@ export function FeedbackAnswers({
     }
     // AC-04-17: the version choice is stored; the Wouldn't order and its chips are dropped; the sheet asks again.
     setChosen(pick);
-    onReask?.();
+    onReask?.(reaskTitleId);
     setReaskAnswer(null);
     setReasons([]);
     setAskingWhy(false);
@@ -198,7 +213,7 @@ export function FeedbackAnswers({
     <div className="flex flex-col gap-3">
       {chosen ? (
         <>
-          <h3 ref={reaskTitle} tabIndex={-1} className="-mt-3 text-title-2 text-label outline-none">
+          <h3 id={reaskTitleId} ref={reaskTitle} tabIndex={-1} className="-mt-3 text-title-2 text-label outline-none">
             How was the {versionName(chosen)}?
           </h3>
           <p className="-mt-2 mb-1 text-subheadline text-label-secondary">It helps us pick better next time.</p>
