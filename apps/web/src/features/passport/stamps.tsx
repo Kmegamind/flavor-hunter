@@ -40,7 +40,7 @@ export function Stamp({ stamp }: { stamp: StampView }) {
         >
           <PlaceMark flag={stamp.place.flag} />
           {stamp.count >= 2 && (
-            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-capsule bg-tint px-1 text-caption-2 font-bold text-on-tint">
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-capsule bg-label px-1 text-caption-2 font-bold text-surface">
               ×{stamp.count}
             </span>
           )}
