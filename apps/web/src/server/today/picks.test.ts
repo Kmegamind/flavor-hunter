@@ -538,6 +538,16 @@ describe("dishView origin (option B)", () => {
   });
 });
 
+describe("dishView eat_format (#285, AC-02-38, AC-11-42)", () => {
+  it("passes the catalog eat_format (from the taste fields) to the card, for its dish-form icon", () => {
+    expect(dishView(withTaste(makeDish(), { eatFormat: "skewer_handheld" })).eatFormat).toBe("skewer_handheld");
+  });
+
+  it("is null, not undefined or a guess, for a dish without the taste fields", () => {
+    expect(dishView(makeDish()).eatFormat).toBeNull();
+  });
+});
+
 describe("buildTodayPicks: every batch can be replayed from its log (issue 215, AC-11-23)", () => {
   const SNAPSHOT_ID = "22222222-2222-4222-8222-222222222222";
   const homeCtx = { homes: [{ countryCode: "JP", cuisineRegion: "East Asia" }], profileSnapshotId: SNAPSHOT_ID };

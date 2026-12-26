@@ -33,6 +33,7 @@ export function TodayCard({
     <div className="transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
       <DishCard
         card={card}
+        wideTile
         slots={{
           reason: <TodayReason pick={pick} place={card.place.name} />,
           menu,

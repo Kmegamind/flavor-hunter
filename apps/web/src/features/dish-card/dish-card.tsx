@@ -1,8 +1,10 @@
+import Image from "next/image";
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { CONTEXT_TAG_LABELS, type ContextTag } from "../../engine/today/tags";
 import { Icon } from "../../ui";
 
+import { dishFormIconSrc } from "./dish-form-icon";
 import type { MetaLine } from "./meta";
 import { OriginLine } from "./origin";
 import type { CardOrigin } from "./origin-model";
@@ -34,8 +36,13 @@ export interface DishCardModel extends Partial<CardOrigin> {
   /** Native-script name and its BCP 47 language, when the catalog knows it. */
   readonly nativeName: { readonly text: string; readonly lang: string } | null;
   readonly description: string;
-  /** Food emoji for the image tile; null shows a neutral fork and knife. */
+  /** Food emoji for the image tile, shown only while `eatFormat` is not known (DESIGN 4.6 fallback order). */
   readonly emoji: string | null;
+  /**
+   * The dish's catalog `eat_format` (AC-11-42) for the tile's dish-form icon (AC-02-38, DESIGN 4.6); null or absent
+   * until it is published. A value outside the 14 draws the plate icon.
+   */
+  readonly eatFormat?: string | null;
   /** 0-360, from the dish's cuisine region (DESIGN 4.6). */
   readonly tileHue: number;
   /** From the places table: display name, and the flag (null when the table gives none). */
@@ -72,16 +79,27 @@ const TAG_LOOK: Readonly<Record<ContextTag, string>> = {
   new_for_you: "bg-pea-soft text-pea-text",
 };
 
-/** Image tile (DESIGN 4.6): the dish's emoji on a tint from its cuisine region, until real photos exist. */
-function Tile({ emoji, hue }: { emoji: string | null; hue: number }) {
+/**
+ * Image tile (DESIGN 4.6, AC-02-38): a soft tint from the dish's cuisine region and one decorative picture, 55 % of
+ * the tile's shorter side (its height: the tile is square or wider than tall). Picture order: the dish-form icon of
+ * its `eat_format`; else (not published yet) the food emoji; else the plate icon. `wide` is the Today card's tile:
+ * full card width, `--spacing-tile-lg` high (DESIGN 4.6 tile sizes, 5.7 item 1); every other surface keeps tile-md.
+ */
+function Tile({ emoji, eatFormat, hue, wide }: { emoji: string | null; eatFormat: string | null; hue: number; wide: boolean }) {
+  const icon = eatFormat != null || emoji == null ? dishFormIconSrc(eatFormat) : null;
   return (
     <div
       data-part="tile"
       aria-hidden="true"
-      className="flex size-tile-md shrink-0 items-center justify-center rounded-control text-large-title text-label-secondary"
+      className={`flex ${wide ? "h-tile-lg w-full" : "size-tile-md"} shrink-0 items-center justify-center rounded-control text-large-title text-label-secondary`}
       style={{ "--tile-hue": hue, background: "hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))" } as CSSProperties}
     >
-      {emoji ?? <Icon name="fork.knife" className="size-6" />}
+      {icon ? (
+        // Tiny vendored SVGs: served as they are, loaded at once (the card is on screen when it is drawn).
+        <Image src={icon} alt="" width={32} height={32} unoptimized loading="eager" className="aspect-square h-11/20 w-auto" />
+      ) : (
+        emoji
+      )}
     </div>
   );
 }
@@ -112,36 +130,57 @@ function FlavourRows({ rows }: { rows: readonly FlavourRowModel[] }) {
   );
 }
 
-export function DishCard({ card, slots = {} }: { card: DishCardModel; slots?: Partial<DishCardSlots> }) {
+export function DishCard({
+  card,
+  slots = {},
+  wideTile = false,
+}: {
+  card: DishCardModel;
+  slots?: Partial<DishCardSlots>;
+  /** The Today card's header (DESIGN 5.7 item 1): the wide tile, then the origin line under it. */
+  wideTile?: boolean;
+}) {
   const nameId = useId();
   const menu = slots.menu ?? <MenuStub dishName={card.name} />;
+  const tile = <Tile emoji={card.emoji} eatFormat={card.eatFormat ?? null} hue={card.tileHue} wide={wideTile} />;
+  const originAndTag = (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {/* One line whatever the origin kind: the kind adds a word, a shared dish lists its places, inline. */}
+      <p data-part="origin" className="max-w-full truncate text-footnote text-label-secondary">
+        <OriginLine
+          origin={{
+            place: card.place,
+            originKind: card.originKind ?? null,
+            inspiredBy: card.inspiredBy ?? [],
+            originStory: null,
+          }}
+          spoken
+        />
+      </p>
+      {card.tag && (
+        <span
+          data-part="tag"
+          className={`inline-flex h-6 items-center rounded-capsule px-2 text-caption-1 font-semibold ${TAG_LOOK[card.tag]}`}
+        >
+          {CONTEXT_TAG_LABELS[card.tag]}
+        </span>
+      )}
+    </div>
+  );
   return (
     <article aria-labelledby={nameId} className="flex flex-col gap-3 rounded-card bg-surface p-4">
-      <div className="flex items-start gap-3">
-        <Tile emoji={card.emoji} hue={card.tileHue} />
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          {/* One line whatever the origin kind: the kind adds a word, a shared dish lists its places, inline. */}
-          <p data-part="origin" className="max-w-full truncate text-footnote text-label-secondary">
-            <OriginLine
-              origin={{
-                place: card.place,
-                originKind: card.originKind ?? null,
-                inspiredBy: card.inspiredBy ?? [],
-                originStory: null,
-              }}
-              spoken
-            />
-          </p>
-          {card.tag && (
-            <span
-              data-part="tag"
-              className={`inline-flex h-6 items-center rounded-capsule px-2 text-caption-1 font-semibold ${TAG_LOOK[card.tag]}`}
-            >
-              {CONTEXT_TAG_LABELS[card.tag]}
-            </span>
-          )}
+      {wideTile ? (
+        // Wide tile across the card, the origin line 12 under it (the card's gap).
+        <>
+          {tile}
+          {originAndTag}
+        </>
+      ) : (
+        <div className="flex items-start gap-3">
+          {tile}
+          {originAndTag}
         </div>
-      </div>
+      )}
 
       <div className="flex flex-col gap-0.5">
         <h3 id={nameId} data-part="name" className="text-title-2 text-label">
