@@ -80,6 +80,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `meal_eligible` | boolean | yes | #281 (AC-11-52, AC-02-05): whether the dish is a meal on its own, from the relabel row (newest rubric version, AC-11-50); null for a dish the relabel does not deliver (never guessed). A split input for Today, not a dietary field |
 | `needs_advance_prep` | boolean | yes | #281 (AC-11-52): needs prep ahead of the cooking day, as delivered by the relabel row; null without one |
 | `special_equipment` | jsonb | yes | #281 (AC-11-52): JSON array of equipment needed at home, as delivered by the relabel row (a one-item `["none"]` stays as is); null without one |
+| `family` | text | yes | #284 (AC-12-23): `eat_format` + "·" (U+00B7) + `main_ingredient`, or `eat_format` alone when `main_ingredient` is `varies` (`mixed` keeps the suffix); null when `eat_format` is null (no relabel row). Ranking input only, not a dietary field |
 
 ## `dish_dietary`
 
