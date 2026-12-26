@@ -60,9 +60,6 @@ const ALLOWED: Record<string, string> = {
   "features/onboarding/flow/onboarding-flow.tsx|bg-tint": "onboarding progress fill (4.2 tint role)",
   "features/study/rating/rating-flow.tsx|bg-tint": "study progress fill (same pattern as onboarding progress)",
   "features/study/annotation/band-rank-flow.tsx|bg-tint": "study progress fill (same pattern as onboarding progress)",
-  // Open: DESIGN 5.8 still says done segments are --color-tint while 4.2.1 rule 3 says the Swipe progress moves off
-  // it; no target token is specified. Owned by the Swipe progress work (#248); see .agent-handoff/231/tests.md.
-  "features/swipe/progress/progress.tsx|bg-tint": "Swipe progress (open question, #248)",
   // Mango roles (4.2).
   "features/dish-card/dish-card.tsx|bg-mango": "Taste of home tag",
   "ui/segmented-control.tsx|bg-mango": "Taste of home segment dot",

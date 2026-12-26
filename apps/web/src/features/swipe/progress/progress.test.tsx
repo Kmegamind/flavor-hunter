@@ -47,6 +47,23 @@ describe("SwipeProgress (AC-03-12)", () => {
     expectNoCaption(container);
   });
 
+  it("done segments use the label colour and to-do segments the fill, never Ube (DESIGN 5.8, 4.2.1 rule 3; #231)", () => {
+    render(<SwipeProgress swiped={3} total={N} />);
+    const segments = [...screen.getByRole("progressbar").querySelectorAll("[data-segment]")];
+    for (const s of segments) {
+      const classes = s.className.split(/\s+/);
+      expect(classes).not.toContain("bg-tint");
+      if (s.getAttribute("data-segment") === "done") {
+        expect(classes).toContain("bg-label");
+        expect(classes).not.toContain("bg-fill");
+      } else {
+        expect(classes).toContain("bg-fill");
+        expect(classes).not.toContain("bg-label");
+      }
+    }
+    expect(segments.filter((s) => s.getAttribute("data-segment") === "done")).toHaveLength(3);
+  });
+
   it("counts a shorter batch (cards a new rule removed) by its own size", () => {
     const { container } = render(<SwipeProgress swiped={0} total={N - 1} />);
     const bar = screen.getByRole("progressbar");
