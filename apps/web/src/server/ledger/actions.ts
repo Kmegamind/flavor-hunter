@@ -40,7 +40,8 @@ export interface LedgerActionDeps {
   /**
    * Issue 253: records that a Liked or Want to eat entry with nothing left to undo (an answer stored only in an
    * applied Swipe batch, which is never updated, AC-03-14) was removed: a list row created at the entry's time and
-   * removed now, which withdraws that answer (src/server/taste/taste-input.ts). Its id, for the toast's Undo.
+   * removed now with `removal_reason` `remove`, which withdraws that answer (AC-11-58, src/server/taste/taste-input.ts).
+   * Its id, for the toast's Undo.
    */
   markRemoved?(userId: string, entry: { list: Exclude<LedgerList, "not_for_me">; entry: MyDishEntry }): Promise<string>;
   /**

@@ -140,8 +140,9 @@ export function supabaseLedgerActionDeps(client: SupabaseClient): LedgerActionDe
     signals: (userId) => ledgerSignals(client, userId),
     lists: supabaseMyDishes(client),
     async markRemoved(userId, { list, entry }) {
-      // Created at the entry's time and removed now: it withdraws the answers up to that time (taste-input.ts); the
-      // toast's Undo clears removed_at, which makes it a live row with the same list and star.
+      // Created at the entry's time and removed now as the user's Remove (AC-11-58): it withdraws the answers up to its
+      // removed_at (taste-input.ts); the toast's Undo clears removed_at and removal_reason, which makes it a live row
+      // with the same list and star.
       const removedAt = new Date(Math.max(Date.now(), Date.parse(entry.at) + 1)).toISOString();
       const { data, error } = await client
         .from("user_dish_lists")
@@ -154,6 +155,7 @@ export function supabaseLedgerActionDeps(client: SupabaseClient): LedgerActionDe
           source: "my_taste",
           created_at: entry.at,
           removed_at: removedAt,
+          removal_reason: "remove",
         })
         .select("id")
         .single();
@@ -173,7 +175,8 @@ export function supabaseLedgerActionDeps(client: SupabaseClient): LedgerActionDe
         const removedAt = new Date(Math.max(Date.now(), Date.parse(row.created_at) + 1)).toISOString();
         const { error } = await client
           .from("user_dish_lists")
-          .update({ removed_at: removedAt })
+          // A star change ends the row as a move (AC-11-58): it withdraws nothing beyond the answer it replaces.
+          .update({ removed_at: removedAt, removal_reason: "move" })
           .eq("user_id", userId)
           .eq("id", row.id)
           .is("removed_at", null);

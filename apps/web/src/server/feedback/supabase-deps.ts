@@ -279,7 +279,7 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
           crave: desired.crave,
           source: "feedback",
           // Dated at the deciding answer (round 4, AC-12-08): the row is that answer's own list move, so the taste
-          // reader counts the answer once and reads the row's later Undo as an Undo, never as a Remove.
+          // reader counts the answer once (a later removal says itself why it happened, AC-11-58).
           created_at: desired.answeredAt,
         });
         if (error) throw new Error(`putting the dish on ${desired.list} failed: ${error.message}`);

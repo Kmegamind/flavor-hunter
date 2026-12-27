@@ -73,6 +73,11 @@ export interface DishListRow {
   readonly source: string;
   readonly created_at: string;
   readonly removed_at: string | null;
+  /**
+   * Why the row was taken off its list (AC-11-58): `remove` (the user's Remove in My dishes), `move` or `undo`; null
+   * on a live row. The loader always reads it; a fixture that leaves it out reads as not a Remove.
+   */
+  readonly removal_reason?: "remove" | "move" | "undo" | null;
 }
 
 export interface MealLogRow {
@@ -291,34 +296,19 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   const resolve = (dishId: string, versionId: string | null): string => versionId ?? commonOf.get(dishId) ?? dishId;
   const out: TimedEvent[] = [];
   const current = new Set<string>();
-  // Remove on Liked or Want to eat (AC-05-19, AC-05-20; issue 253): a removed Liked or Want to eat row withdraws every
-  // answer and save of its version made up to the row's creation (the answer the row stood for, and any older one it
-  // had replaced), so the dish leaves every list and the profile is the one without that answer (AC-12-08, PRD rule
-  // 4). Live list rows, favourites and meals are never withdrawn. A move writes its new row after removing the old
-  // one, so only what came before the move is withdrawn.
-  // Only the user's Remove withdraws (rounds 3 and 4): a `feedback` row stands for the newest "How was it?" answer on
-  // its version answered at or before the row's creation (the answer that moved it, or, for a row `syncList` put
-  // back during an Undo, the answer still deciding then; such a row may be dated at its answer or, as stored before
-  // round 4, at the Undo). When that answer is undone, the row went with the "How was it?" Undo (AC-04-09): it
-  // withdraws nothing older, so the Undo gives back exactly the state before the answer (the undone answer itself is
-  // skipped below). A user Remove leaves the answer live. Told apart from existing columns; no migration.
+  // Remove on Liked or Want to eat (AC-05-19, AC-05-20; issue 253): only a row the user removed, stored with
+  // `removal_reason` `remove` (AC-11-58), withdraws every answer and save of its version made up to its `removed_at`,
+  // so the dish leaves every list and the profile is the one without those answers (AC-12-08, PRD rule 4). A `move`
+  // or `undo` row withdraws nothing beyond its own answer (an undone answer is skipped below). An explicit Remove wins:
+  // a later Undo of an answer it withdrew brings nothing back; only the Remove's own toast Undo (both columns cleared)
+  // does. Live list rows, favourites and meals are never withdrawn. The Not for me row's Remove leaves a plain
+  // Wouldn't order (AC-05-21, below), so it withdraws nothing here.
   const moveKey = (v: string, at: string) => `${v}|${Date.parse(at)}`;
-  const answersOf = new Map<string, { at: number; undone: boolean }[]>();
-  for (const r of rows.feedback) {
-    const v = resolve(r.dish_id, r.version_id);
-    answersOf.set(v, [...(answersOf.get(v) ?? []), { at: Date.parse(r.answered_at), undone: r.undone_at !== null }]);
-  }
-  const undoRow = (v: string, createdAt: string): boolean => {
-    const t = Date.parse(createdAt);
-    const standing = (answersOf.get(v) ?? []).filter((a) => a.at <= t).sort((a, b) => b.at - a.at)[0];
-    return standing !== undefined && standing.undone;
-  };
   const withdrawnUntil = new Map<string, number>();
   for (const l of rows.lists) {
-    if (l.removed_at === null || l.list === "not_for_me") continue;
+    if (l.removed_at === null || l.removal_reason !== "remove" || l.list === "not_for_me") continue;
     const v = resolve(l.dish_id, l.version_id);
-    if (l.source === "feedback" && undoRow(v, l.created_at)) continue;
-    const t = Date.parse(l.created_at);
+    const t = Date.parse(l.removed_at);
     if (!(t <= (withdrawnUntil.get(v) ?? Number.NEGATIVE_INFINITY))) withdrawnUntil.set(v, t);
   }
   const withdrawn = (v: string, at: string): boolean => {
@@ -368,6 +358,14 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   // attributes; its signals and its list move add no event of their own.
   const answerSignalIds = new Set(rows.feedback.flatMap((r) => r.signal_ids));
   const answerMoves = new Set(rows.feedback.map((r) => moveKey(resolve(r.dish_id, r.version_id), r.answered_at)));
+  // A Liked row `syncList` put back during an Undo, stored before round 4 at the Undo time, is still the list move of
+  // the live answer that decides it (same Crave or Would order, answered before the row): it adds no second event.
+  const liveLikedAnswers = rows.feedback
+    .filter((r) => r.undone_at === null && (r.answer === "crave" || r.answer === "would_order"))
+    .map((r) => ({ v: resolve(r.dish_id, r.version_id), at: Date.parse(r.answered_at), crave: r.answer === "crave" }));
+  const putBackMove = (l: DishListRow, v: string): boolean =>
+    l.list === "liked" &&
+    liveLikedAnswers.some((a) => a.v === v && a.crave === l.crave && a.at <= Date.parse(l.created_at));
   // Don't show again stands while its Not for me list row does: Undo there (AC-05-21) leaves a plain Wouldn't order.
   const feedbackMoves = rows.lists.filter((l) => l.source === "feedback");
   const liveMoves = new Set(feedbackMoves.filter((l) => l.removed_at === null).map((l) => moveKey(l.version_id, l.created_at)));
@@ -387,7 +385,7 @@ export function tasteEvents(rows: TasteRows, snapshot: CatalogSnapshot): TimedEv
   for (const l of rows.lists) {
     if (l.removed_at !== null) continue;
     const v = resolve(l.dish_id, l.version_id);
-    if (l.source === "feedback" && answerMoves.has(moveKey(v, l.created_at))) continue;
+    if (l.source === "feedback" && (answerMoves.has(moveKey(v, l.created_at)) || putBackMove(l, v))) continue;
     const source = listSource(l.source);
     if (l.list === "liked") shared(l.created_at, { kind: "list_move", version_id: v, to: l.crave ? "crave" : "would_order" }, source, true);
     else if (l.list === "want_to_eat") shared(l.created_at, { kind: "saved", version_id: v }, source, true);
@@ -497,7 +495,7 @@ export function supabaseTasteRows(client: SupabaseClient): (userId: string) => P
         q("feedback", "id, meal_log_id, version_id, rating, answer, reasons, signal_ids, undone_at, answered_at", "answered_at"),
       ),
       readAll<SignalRow>("signals", q("user_signals", "id, kind, dish_id, version_id, dimension, chip, source, undone_at, created_at", "created_at")),
-      readAll<DishListRow>("dish lists", q("user_dish_lists", "id, list, dish_id, version_id, crave, source, created_at, removed_at", "created_at")),
+      readAll<DishListRow>("dish lists", q("user_dish_lists", "id, list, dish_id, version_id, crave, source, created_at, removed_at, removal_reason", "created_at")),
       readAll<MealLogRow>("meal logs", q("meal_logs", "id, dish_id, eaten_at, undone_at", "eaten_at")),
       readAll<VersionChoiceRow>(
         "version choices",
