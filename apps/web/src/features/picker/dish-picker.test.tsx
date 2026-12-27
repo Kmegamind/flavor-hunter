@@ -207,3 +207,33 @@ describe("the picker shows no numbers or scores (AC-04-14, product rule 3)", () 
     expect(dialog.textContent).not.toMatch(/\d|%/);
   });
 });
+
+describe("version rows show the version note as a subtitle (DESIGN 5.9a, AC-11-59; #300 in the Today batch #251)", () => {
+  const NOTED = [
+    { versionId: "pho/chicken", name: "Pho", variantLabel: "Chicken", versionNote: "Clear chicken broth with herbs." },
+    { versionId: "pho/vegan", name: "Pho", variantLabel: "Vegan", versionNote: null },
+  ];
+
+  it("a row with a note shows it as a footnote secondary subtitle under the name", async () => {
+    setup("version", { versions: NOTED as never });
+    const row = await screen.findByRole("button", { name: /Chicken/ });
+    const note = within(row).getByText("Clear chicken broth with herbs.");
+    expect(note.className).toContain("text-footnote");
+    expect(note.className).toContain("text-label-secondary");
+  });
+
+  it("the screen reader reads the name, then the note", async () => {
+    setup("version", { versions: NOTED as never });
+    const row = await screen.findByRole("button", { name: /Chicken/ });
+    const text = (row.textContent ?? "").replace(/\s+/g, " ");
+    expect(text.indexOf("Pho (Chicken)")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Clear chicken broth with herbs.")).toBeGreaterThan(text.indexOf("Pho (Chicken)"));
+  });
+
+  it("a row without a note has no subtitle element", async () => {
+    setup("version", { versions: NOTED as never });
+    const row = await screen.findByRole("button", { name: /Vegan/ });
+    expect(row.querySelector(".text-footnote")).toBeNull();
+    expect((row.textContent ?? "").trim()).toBe("Pho (Vegan)");
+  });
+});

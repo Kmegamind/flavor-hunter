@@ -72,6 +72,8 @@ describe("dishFromRow", () => {
       batch: "b01",
       canonicalName: "Oyakodon",
       variantLabel: null,
+      // Issue #300 (AC-11-44, AC-02-14): read once into the snapshot; null when the catalog has no note.
+      versionNote: null,
       region: "Japan",
       subregion: "National",
       countryCode: "JP",

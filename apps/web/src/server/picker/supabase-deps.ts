@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCatalogSnapshot, type CatalogSnapshot } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { createServerSupabaseClient } from "../supabase/server";
+import { supabaseTodayUserContext } from "../today/supabase-deps";
 import type { DishIngredientRow, PickerDeps } from "./picker";
 
 /**
@@ -19,6 +20,8 @@ export function supabasePickerDeps(
   return {
     eligibility: supabaseEligibilityDeps(client, catalog),
     catalog,
+    // The Taste of home flag of a version picked on a Today card (AC-02-36).
+    userContext: supabaseTodayUserContext(client, catalog),
     async ingredients(dishId) {
       const { data, error } = await client
         .from("dish_ingredients")
