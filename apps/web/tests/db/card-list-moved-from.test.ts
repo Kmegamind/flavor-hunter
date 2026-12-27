@@ -223,5 +223,116 @@ describe("user_dish_lists.moved_from: Undo of Not for me restores the moved-off 
       expect(aRowAfter!.removed_at, "A's row stays ended").not.toBeNull();
       expect(aRowAfter!.removal_reason).toBe("move");
     });
+
+    /**
+     * #346 round 2: the rollback of a Not for me whose add committed but lost its reply ends the row that add wrote:
+     * `endWrittenFor(userId, versionId, movedFrom)` (name proposed by the coordinator; a rename goes through a test change
+     * request) ends as `undo` only the user's live card-sourced not_for_me row of that version with that moved_from.
+     */
+    const endWrittenFor = (client: SupabaseClient, user: string, version: string, movedFrom: string) =>
+      (
+        supabaseCardListStore(client) as unknown as {
+          endWrittenFor(u: string, v: string, m: string): Promise<unknown>;
+        }
+      ).endWrittenFor(user, version, movedFrom);
+
+    it("endWrittenFor ends the live card Not for me row of the version with that moved_from, as undo", async () => {
+      const liked = await insertRow({ dish: d(8), list: "liked", createdAt: "2026-12-20T09:00:00Z", removedAt: NFM_AT, reason: "move" });
+      const nfm = await insertRow({ dish: d(8), list: "not_for_me", createdAt: NFM_AT, movedFrom: liked });
+      await endWrittenFor(asA, A, d(8), liked);
+      const row = await rowOf(nfm);
+      expect(row!.removed_at, "the written Not for me row is ended").not.toBeNull();
+      expect(row!.removal_reason).toBe("undo");
+    });
+
+    it("endWrittenFor ends nothing when no row matches: another moved_from, moved_from null, another version", async () => {
+      const liked = await insertRow({ dish: d(9), list: "liked", createdAt: "2026-12-20T09:00:00Z", removedAt: NFM_AT, reason: "move" });
+      const other = await insertRow({ dish: d(9), list: "liked", createdAt: "2026-12-19T09:00:00Z", removedAt: "2026-12-19T10:00:00Z", reason: "move" });
+      const nfm = await insertRow({ dish: d(9), list: "not_for_me", createdAt: NFM_AT, movedFrom: other });
+      const nullNfm = await insertRow({ dish: d(10), list: "not_for_me", createdAt: NFM_AT, movedFrom: null });
+      await endWrittenFor(asA, A, d(9), liked);
+      await endWrittenFor(asA, A, d(10), liked);
+      await endWrittenFor(asA, A, d(11), other);
+      expect((await rowOf(nfm))!.removed_at, "moved_from names another row").toBeNull();
+      expect((await rowOf(nullNfm))!.removed_at, "moved_from null").toBeNull();
+    });
+
+    it("endWrittenFor does not end a Not for me row of another source", async () => {
+      const liked = await insertRow({ dish: d(12), list: "liked", createdAt: "2026-12-20T09:00:00Z", removedAt: NFM_AT, reason: "move" });
+      const nfm = await insertRow({ dish: d(12), list: "not_for_me", createdAt: NFM_AT, movedFrom: liked });
+      await db.query("update public.user_dish_lists set source = 'swipe' where id = $1", [nfm]);
+      await endWrittenFor(asA, A, d(12), liked);
+      expect((await rowOf(nfm))!.removed_at).toBeNull();
+    });
+
+    it("[RLS] endWrittenFor never ends another user's row, whichever user id is passed", async () => {
+      const bLiked = await insertRow({ dish: d(13), list: "liked", createdAt: "2026-12-20T09:00:00Z", removedAt: NFM_AT, reason: "move", user: B });
+      const bNfm = await insertRow({ dish: d(13), list: "not_for_me", createdAt: NFM_AT, movedFrom: bLiked, user: B });
+      await endWrittenFor(asA, A, d(13), bLiked);
+      await endWrittenFor(asA, B, d(13), bLiked).catch(() => undefined);
+      const row = await rowOf(bNfm);
+      expect(row!.user_id).toBe(B);
+      expect(row!.removed_at, "B's Not for me row stays live").toBeNull();
+    });
+
+    /**
+     * #346 round 2, item 2 (card-signals-deps.ts restoreMoved): another row of the version can only become live between
+     * the Not for me row's end and the restore (one live row per version). A second session holds the moved row's lock,
+     * waits until the Undo's restore is blocked on it, then writes a live row of the version and commits. The Undo must
+     * still succeed (no throw, true), the Not for me row is ended as undo, and the moved_from row stays ended.
+     */
+    it("Undo does not revive the moved_from row while another row of the version is live, and still succeeds", async () => {
+      const liked = await insertRow({ dish: d(14), list: "liked", createdAt: "2026-12-20T09:00:00Z", removedAt: NFM_AT, reason: "move" });
+      const nfm = await insertRow({ dish: d(14), list: "not_for_me", createdAt: NFM_AT, movedFrom: liked });
+      const other = await connectDb();
+      let otherLive: string | undefined;
+      let undo: Promise<unknown> | undefined;
+      try {
+        await other.query("begin");
+        await other.query("select id from public.user_dish_lists where id = $1 for update", [liked]);
+        undo = supabaseCardListStore(asA)
+          .end(A, nfm, "undo")
+          .then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          );
+        // Wait until the Not for me row is ended and a statement is blocked on the moved row's lock (the restore), or
+        // until the Undo has already answered (a restore that never reaches the row).
+        let settled = false;
+        void undo.then(() => (settled = true));
+        for (let i = 0; i < 100 && !settled; i++) {
+          const ended = (await rowOf(nfm))!.removed_at !== null;
+          const waiting = await db.query<{ n: number }>(
+            `select count(*)::int as n from pg_stat_activity
+              where wait_event_type = 'Lock' and query ilike '%user_dish_lists%' and pid <> pg_backend_pid()`,
+          );
+          if (ended && waiting.rows[0]!.n > 0) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        otherLive = (
+          await other.query<{ id: string }>(
+            `insert into public.user_dish_lists (user_id, list, dish_id, version_id, source)
+             values ($1, 'want_to_eat', $2, $2, 'my_taste') returning id`,
+            [A, d(14)],
+          )
+        ).rows[0]!.id;
+        await other.query("commit");
+      } catch (err) {
+        await other.query("rollback").catch(() => undefined);
+        throw err;
+      } finally {
+        await other.end();
+      }
+      const outcome = (await undo!) as { value?: unknown; error?: unknown };
+      expect(outcome.error, `the Undo itself succeeds: ${String(outcome.error)}`).toBeUndefined();
+      expect(outcome.value).toBe(true);
+      const nfmRow = await rowOf(nfm);
+      expect(nfmRow!.removed_at).not.toBeNull();
+      expect(nfmRow!.removal_reason).toBe("undo");
+      const likedRow = await rowOf(liked);
+      expect(likedRow!.removed_at, "the moved_from row is not revived").not.toBeNull();
+      expect(likedRow!.removal_reason).toBe("move");
+      expect(await liveIds(d(14))).toEqual([otherLive]);
+    });
   });
 });
