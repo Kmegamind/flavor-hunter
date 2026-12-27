@@ -148,6 +148,7 @@ export function SwipeScreen({
   pickerApi = fetchPickerApi,
   progressLabel,
   onApplied,
+  bottomInset,
 }: {
   initial: SwipeView;
   api?: SwipeApi;
@@ -159,7 +160,10 @@ export function SwipeScreen({
   return (
     // Onboarding (onApplied) has no tab bar, so its toasts sit at the bottom; on every Swipe screen they sit above the
     // answer buttons, the screen's bottom action bar, so a failed save or Undo can be read and tried again (DESIGN 5.11).
-    <ToastProvider placement={onApplied ? "bottom" : "tabbar"} offset={SWIPE_BUTTONS_HEIGHT}>
+    <ToastProvider
+      placement={onApplied ? "bottom" : "tabbar"}
+      offset={bottomInset ? `calc(${SWIPE_BUTTONS_HEIGHT} + ${bottomInset})` : SWIPE_BUTTONS_HEIGHT}
+    >
       <EatThisProvider api={eatApi}>
         <SwipeScreenBody
           initial={initial}
@@ -182,6 +186,8 @@ interface StackMode {
    * (AC-01-25; AC-03-17 "after the onboarding batch the reveal shows instead").
    */
   onApplied?: () => void;
+  /** Room the page keeps under the screen besides the safe area (a CSS length from tokens), so toasts clear the buttons. */
+  bottomInset?: string;
 }
 
 function SwipeScreenBody({

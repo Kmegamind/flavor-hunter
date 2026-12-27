@@ -54,23 +54,37 @@ export async function backOnboardingStep(from: StepNumber): Promise<void> {
 /**
  * "Build my taste", after step 4 is saved: build the first profile and return the reveal (AC-01-21, AC-01-22) and the
  * onboarding stack of step 5 (AC-01-24), built by the Swipe service from getEligibleDishes like every Swipe batch.
- * When no stack can be shown (nothing eligible, or it fails to load) the answer has no stack and the reveal shows at once.
+ * The stack is `rules_empty` or `out_of_cards` when nothing is eligible (the reveal shows at once) and `unavailable`
+ * when it failed to load (the flow shows Try again, which calls loadOnboardingStackAction).
  */
-export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealData; stack?: SwipeView } | { ok: false }> {
+export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealData; stack: SwipeView } | { ok: false }> {
   try {
     const session = await signedIn();
     if (!session) return { ok: false };
     const result = await buildMyTaste(supabaseFinishDeps(session.supabase, session.userId), session.userId);
     if (!result.ok) return { ok: false };
-    const stack = await loadSwipeView(session.supabase).catch((err: unknown) => {
-      console.error("the onboarding stack did not load:", err instanceof Error ? err.message : err);
-      return null;
-    });
-    return stack?.kind === "batch" ? { ok: true, reveal: result.reveal, stack } : { ok: true, reveal: result.reveal };
+    return { ok: true, reveal: result.reveal, stack: await onboardingStack(session.supabase) };
   } catch (err) {
     console.error("the profile was not built:", err instanceof Error ? err.message : err);
     return { ok: false };
   }
+}
+
+/** The step-5 stack; `unavailable` when it cannot load. */
+async function onboardingStack(client: Awaited<ReturnType<typeof createServerSupabaseClient>>): Promise<SwipeView> {
+  try {
+    return await loadSwipeView(client);
+  } catch (err) {
+    console.error("the onboarding stack did not load:", err instanceof Error ? err.message : err);
+    return { kind: "unavailable" };
+  }
+}
+
+/** Try again after the step-5 stack failed to load (coordinator default 2026-12-27). */
+export async function loadOnboardingStackAction(): Promise<SwipeView> {
+  const session = await signedIn().catch(() => null);
+  if (!session) return { kind: "unavailable" };
+  return onboardingStack(session.supabase);
 }
 
 /** "Show my picks": mark onboarding finished and log onboarding_completed (AC-01-04, AC-01-23). */

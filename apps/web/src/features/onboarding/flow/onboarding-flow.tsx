@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Button, Icon } from "../../../ui";
+import { Button, ErrorState, Icon } from "../../../ui";
 
 import { SwipeScreen, type SwipeApi } from "../../swipe/stack/swipe-screen";
 import type { SwipeView } from "../../swipe/stack/types";
@@ -32,10 +32,14 @@ export interface OnboardingFlowActions {
   /**
    * After step 4 is saved ("Build my taste"): build the first profile and return the reveal (AC-01-21). A flow with
    * no reveal (the rating study, AC-11-30) returns `{ ok: true }` without one and goes straight to `onFinished`.
-   * With `stack` (the onboarding batch, AC-01-24) step 5 shows it first and the reveal opens after its Done
-   * (AC-01-25); without one (no eligible card) the reveal shows at once.
+   * With a `batch` stack (the onboarding batch, AC-01-24) step 5 shows it first and the reveal opens after its Done
+   * (AC-01-25). An `unavailable` stack (it failed to load) shows a failure state with Try again (`loadStack`); no
+   * stack, or nothing eligible (`rules_empty`, `out_of_cards`), shows the reveal at once (coordinator defaults
+   * 2026-12-27).
    */
   finish(): Promise<{ ok: true; reveal?: RevealData; stack?: SwipeView } | { ok: false }>;
+  /** Loads the onboarding stack again after a load error (Try again); may throw. */
+  loadStack?(): Promise<SwipeView>;
   /** The Swipe API the step-5 stack uses (act, undo, done); the app passes `fetchSwipeApi`. */
   swipeApi?: SwipeApi;
   /** The rows for the saved favourites, shown on the reveal (null where a dish is gone). Throws when it fails. */
@@ -45,6 +49,9 @@ export interface OnboardingFlowActions {
   /** Called once onboarding is finished (the app goes to Today). */
   onFinished(): void;
 }
+
+/** What the reveal shows once step 5 is done (or skipped when nothing is eligible). */
+type AfterBuild = { reveal: RevealData; favourites: FavouriteCard[] };
 
 /** Step 4's button while the profile is being built (DESIGN 6.2: no overlay, option A). */
 export const BUILDING_LABEL = "Building your taste…";
@@ -76,10 +83,10 @@ export function OnboardingFlow({
   // Set once "Build my taste" succeeded: the reveal replaces the steps (AC-01-21).
   const [revealed, setRevealed] = useState<{ reveal: RevealData; favourites: FavouriteCard[] } | null>(null);
   // Step 5 (AC-01-24): the onboarding batch after "Build my taste"; its applied Done opens the reveal (AC-01-25).
-  const [stack, setStack] = useState<{
-    view: SwipeView;
-    then: { reveal: RevealData; favourites: FavouriteCard[] };
-  } | null>(null);
+  const [stack, setStack] = useState<{ view: SwipeView; then: AfterBuild } | null>(null);
+  // The step-5 stack failed to load: a failure state with Try again, never a silent skip to the reveal.
+  const [stackFailed, setStackFailed] = useState<AfterBuild | null>(null);
+  const [stackLoading, setStackLoading] = useState(false);
   // When the current step appeared, for onboarding_step_completed.duration_ms.
   const shownAt = useRef(0);
   useEffect(() => {
@@ -118,8 +125,7 @@ export function OnboardingFlow({
           return;
         }
         const then = { reveal: built.reveal, favourites: cards.filter((c): c is FavouriteCard => c !== null) };
-        if (built.stack?.kind === "batch") setStack({ view: built.stack, then });
-        else setRevealed(then);
+        showAfterBuild(built.stack, then);
         return;
       }
       setStep(result.step);
@@ -128,6 +134,32 @@ export function OnboardingFlow({
       setFailed(true);
     } finally {
       setSaving(false);
+    }
+  }
+
+  /** After the build: step 5 with a batch; the failure state on a load error; else the reveal at once. */
+  function showAfterBuild(view: SwipeView | undefined, then: AfterBuild) {
+    if (view?.kind === "batch") {
+      setStackFailed(null);
+      setStack({ view, then });
+    } else if (view?.kind === "unavailable" && actions.loadStack) {
+      setStackFailed(then);
+    } else {
+      setStackFailed(null);
+      setRevealed(then);
+    }
+  }
+
+  /** Try again on the failure state: load the stack again; a new failure keeps the state. */
+  async function retryStack() {
+    if (!stackFailed || !actions.loadStack || stackLoading) return;
+    setStackLoading(true);
+    try {
+      showAfterBuild(await actions.loadStack(), stackFailed);
+    } catch {
+      // Still failed: the failure state stays, and Try again can be tapped again.
+    } finally {
+      setStackLoading(false);
     }
   }
 
@@ -156,6 +188,16 @@ export function OnboardingFlow({
     );
   }
 
+  if (stackFailed) {
+    // The stack did not load: the shared failure state; Try again loads it again (coordinator default 2026-12-27).
+    return (
+      <>
+        <div aria-hidden="true" className="h-navbar" />
+        <ErrorState onRetry={() => void retryStack()} />
+      </>
+    );
+  }
+
   if (stack) {
     // Step 5: the Swipe screen as is, its progress bar labelled as the last onboarding step and the only bar on screen
     // (DESIGN 6.2 "Step 5 progress"); Done on the recap opens the reveal, never Picks Refreshed (AC-01-25, AC-03-17).
@@ -165,6 +207,8 @@ export function OnboardingFlow({
         api={actions.swipeApi}
         progressLabel={`Step ${STEP_COUNT + 1} of ${STEP_COUNT + 1}`}
         onApplied={() => setRevealed(stack.then)}
+        // The onboarding layout keeps room for its bottom action bar under the screen (src/app/onboarding/layout.tsx).
+        bottomInset="calc(var(--spacing-button) + var(--spacing-touch))"
       />
     );
   }
