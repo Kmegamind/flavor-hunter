@@ -10,16 +10,6 @@
             "timeout": 10
           }
         ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/ask-live-db.mjs\"",
-            "timeout": 10
-          }
-        ]
       }
     ],
     "SubagentStop": [
