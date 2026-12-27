@@ -20,9 +20,12 @@ after every merge and into waiting for a merge click.
 1. **Auto-merge.** The coordinator turns on auto-merge when it opens a PR (`gh pr merge N --auto --merge`). GitHub
    merges it by itself once all four required checks (`web`, `pipeline`, `secrets`, `docs`) are green. The owner
    reads the PR in the meantime and can turn auto-merge off on the PR page to stop it.
-2. **Not auto-merged** (the owner clicks merge after reading): PRs that change the eligibility (dietary safety)
-   core, and PRs whose merge itself changes the live database. Applying a migration to the live database always needs the
-   owner's explicit approval, auto-merge or not.
+2. **Not auto-merged:** PRs that change the eligibility (dietary safety) core, and PRs whose merge itself changes
+   the live database. Under owner authority v3 (owner decision 2026-12-26) the coordinator merges them by hand
+   (`gh pr merge N --merge --match-head-commit <sha>`) once CI is green and reviewer-safety has passed, and runs the
+   live database step itself: back up the affected tables outside the repo first, run a read-only pre-check, use only
+   reviewed helper scripts, and stop and report to the coordinator chat on any mismatch. Live migrations apply before
+   the PR that reads the new columns merges.
 3. **No "up to date with main" requirement.** A PR merges when its checks were green, even if `main` moved since.
    Every push to `main` runs all checks again, so a rare clash of two green PRs (as with #138 + #139) shows up on
    `main` within one run; the coordinator fixes it at once with a small PR.
@@ -50,7 +53,7 @@ update and a fresh CI run.
 3. The coordinator runs the full checks on the wave branch. An issue that breaks them is taken out of the wave
    and goes into the next one; it never holds the others back.
 4. One PR from the wave branch: "Closes #a, #b, …", one section per issue (what was built, evidence, decisions
-   for the owner, known issues). The owner merges it once.
+   for the owner, known issues). It merges once (auto-merge, or by hand under rule 2).
 5. **Not in a wave, own PR:** live database changes (for example the first catalog load) and changes to the
    eligibility core (`apps/web/src/engine/eligibility/`). These need the owner's full attention.
 
