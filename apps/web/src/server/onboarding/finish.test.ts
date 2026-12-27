@@ -12,6 +12,7 @@ import { makeDish, makeRules } from "../../engine/eligibility/test-fixtures";
 import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import { flavour } from "../../engine/profile/test-fixtures";
 import type { ProfileSnapshot } from "../../engine/profile/types";
+import { TASTE_CONSTANTS } from "../../engine/config/taste-constants";
 import { OPEN_TO_ANYTHING } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourVector } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
@@ -22,6 +23,7 @@ import type { SnapshotTrigger, StoredSnapshot } from "../repos/onboarding";
 import type { OnboardingStore } from "./flow";
 import { buildMyTaste, completeOnboarding, type FinishDeps } from "./finish";
 
+const TAG_MAX_SHOWN = TASTE_CONSTANTS.TAG_MAX_SHOWN;
 const USER = "11111111-1111-4111-8111-111111111111";
 const PORK = "SEA-PH-001/ref";
 const RAMEN = "EA-JP-044/ref";
@@ -142,6 +144,47 @@ describe("buildMyTaste (Build my taste, AC-01-21)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.reveal.tags).not.toContain(OPEN_TO_ANYTHING);
+  });
+
+  // AC-01-21 (DESIGN 6.2 Reveal) and AC-12-19: the reveal's tags are the Taste profile's tags that meet the evidence
+  // rule, ranked, at most TAG_MAX_SHOWN; read through `tasteTags` (the reader My Taste uses), after the profile is
+  // stored. A failed read never fails Build my taste: the reveal shows no tags.
+  it("with tasteTags set, the reveal carries those Taste profile tags, at most TAG_MAX_SHOWN, read after the snapshot", async () => {
+    const ranked = ["Tag 1", "Tag 2", "Tag 3", "Tag 4", "Tag 5", "Tag 6", "Tag 7"];
+    let snapshotsAtRead = -1;
+    const { deps: d, profile } = deps({
+      tasteTags: vi.fn(async () => {
+        snapshotsAtRead = profile.snapshots.length;
+        return ranked;
+      }),
+    });
+    const result = await buildMyTaste(d, USER);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(d.tasteTags).toHaveBeenCalledWith(USER);
+    expect(snapshotsAtRead).toBe(1);
+    expect(result.reveal.tags).toEqual(ranked.slice(0, TAG_MAX_SHOWN));
+    expect(result.reveal.tags).not.toContain(OPEN_TO_ANYTHING);
+  });
+
+  it("with tasteTags set, two qualifying tags are passed through as they are", async () => {
+    const { deps: d } = deps({ tasteTags: vi.fn(async () => ["Sweet-savory sauce", "Crispy & sauced"]) });
+    const result = await buildMyTaste(d, USER);
+    expect(result.ok && result.reveal.tags).toEqual(["Sweet-savory sauce", "Crispy & sauced"]);
+  });
+
+  it("a failed tag read still builds the profile and returns the reveal with no tags", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps: d, profile } = deps({
+      tasteTags: vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    });
+    const result = await buildMyTaste(d, USER);
+    errors.mockRestore();
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.reveal.tags).toEqual([]);
+    expect(profile.snapshots).toHaveLength(1);
   });
 
   it("a failure returns no reveal, logs onboarding_failed and stores nothing (AC-01-22)", async () => {

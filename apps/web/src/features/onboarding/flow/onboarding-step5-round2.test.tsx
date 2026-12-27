@@ -403,3 +403,73 @@ describe("the reveal (AC-01-21; DESIGN 6.2 Reveal; review-design 3)", () => {
     expect(screen.queryByText("Taste profile")).toBeNull();
   });
 });
+
+/**
+ * Round-2 design review blocker (AC-01-21; DESIGN 6.2 Reveal): after step 5's Done the answers are applied, and only
+ * then does the reveal list the taste-profile tags that meet the evidence rule (AC-12-19). Tags read at Build my taste
+ * (before step 5) are out of date: a step-5 Crave can make a tag qualify, and step-5 answers can make one drop out.
+ *
+ * Pinned interface (see .agent-handoff/329/tests.md): `OnboardingFlowActions.revealTags(): Promise<readonly string[]>`,
+ * called once after Done is applied (a server action reading the Taste profile tags, as Build my taste does). Its
+ * answer replaces the step-4 tags on the reveal. When it fails, or has not answered within the 2 s budget of AC-01-21,
+ * the reveal still shows (favourites and Crave rows) with no "Taste profile" section, never the step-4 tags.
+ */
+describe("the reveal's tags are read after step 5's Done (AC-01-21; round-2 design blocker)", () => {
+  const answered: SwipeStoredAction[] = Array.from({ length: N }, (_, i) => (i === 2 ? "crave" : "would_order"));
+  function withTags(revealTags: () => Promise<readonly string[]>) {
+    const server = fakeServer(answered);
+    const a = actionsFor(server) as unknown as Record<string, unknown>;
+    a.finish = vi.fn(async () => ({
+      ok: true as const,
+      reveal: { displayName: "Mei", tags: ["Step-4 tag"] },
+      stack: server.view(),
+    }));
+    a.revealTags = vi.fn(revealTags);
+    return { server, a: a as unknown as OnboardingFlowActions & { revealTags: ReturnType<typeof vi.fn> } };
+  }
+  const startWith = async (a: OnboardingFlowActions) => {
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+  };
+
+  it("a tag that qualifies through the step-5 answers appears, and a step-4 tag they disqualify is gone", async () => {
+    const { server, a } = withTags(async () => ["Crave-made tag"]);
+    await startWith(a);
+    expect(a.revealTags).not.toHaveBeenCalled();
+    await tap("Done");
+    expect(server.s.applied).toBe(true);
+    expect(a.revealTags).toHaveBeenCalledTimes(1);
+    // Read after the apply, not before.
+    expect((server.api.done as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]).toBeLessThan(
+      a.revealTags.mock.invocationCallOrder[0]!,
+    );
+    expect(revealShown()).toBe(true);
+    expect(screen.getByText("Taste profile")).toBeTruthy();
+    expect(screen.getByText("Crave-made tag")).toBeTruthy();
+    expect(screen.queryByText("Step-4 tag")).toBeNull();
+  });
+
+  it("when the read fails, the reveal shows with the favourites and Crave rows and no Taste profile section", async () => {
+    const { a } = withTags(async () => {
+      throw new Error("offline");
+    });
+    await startWith(a);
+    await tap("Done");
+    expect(revealShown()).toBe(true);
+    for (const name of ["Dish 1", "Dish 2", "Dish 3", "Starter 3"]) expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.queryByText("Taste profile")).toBeNull();
+    expect(screen.queryByText("Step-4 tag")).toBeNull();
+  });
+
+  it("when the read does not answer, the reveal still shows within the 2 s budget, with no Taste profile section", async () => {
+    const { a } = withTags(() => new Promise<readonly string[]>(() => {}));
+    await startWith(a);
+    const started = Date.now();
+    await tap("Done");
+    await screen.findByRole("button", { name: "Show my picks" }, { timeout: 2000 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(screen.getByText("Starter 3")).toBeTruthy();
+    expect(screen.queryByText("Taste profile")).toBeNull();
+    expect(screen.queryByText("Step-4 tag")).toBeNull();
+  });
+});
