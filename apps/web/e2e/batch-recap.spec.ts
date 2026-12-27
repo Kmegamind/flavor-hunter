@@ -432,4 +432,43 @@ test.describe("batch recap on the local stack", () => {
     // + Want to eat adds exactly one Want to eat entry (AC-03-34); Too spicy puts nothing on a list.
     expect(lists.filter((l) => l.list === "want_to_eat")).toHaveLength(1);
   });
+
+  test("leaving the recap with browser back shows the tab bar again on the previous tab; on the recap it stays hidden (DESIGN 5.1, 5.8a Bars)", async ({
+    page,
+  }) => {
+    // Round 2, review-design finding R1: with cacheComponents the hidden Swipe route stays in the DOM after
+    // navigation, so a static `data-hides-tab-bar` marker kept hiding the bar on Today.
+    await newUser(page);
+    await page.goto("/today");
+    const tabs = page.getByRole("navigation", { name: "Tabs" });
+    await expect(tabs).toBeVisible();
+    // Wait for hydration, then mark the window: the bug only shows on client-side navigations (a full reload drops
+    // the cached Swipe route), so the marker proves Swipe and back stayed in the same document.
+    await page.waitForLoadState("networkidle");
+    const sameDocument = () => page.evaluate(() => (window as unknown as { __fhSameDoc?: boolean }).__fhSameDoc === true);
+    await page.evaluate(() => ((window as unknown as { __fhSameDoc?: boolean }).__fhSameDoc = true));
+    // Client-side navigation to Swipe through the tab bar (the way a user gets there).
+    await tabs.getByRole("link", { name: /^Swipe/ }).click();
+    await expect(page).toHaveURL(/\/swipe$/);
+    const progress = page.getByRole("progressbar", { name: "Batch progress" });
+    await expect(progress).toHaveAttribute("aria-valuenow", "0");
+    for (let i = 1; i <= 10; i += 1) {
+      await page.getByRole("group", { name: "Swipe actions" }).getByRole("button", { name: "Would order" }).click();
+      if (i < 10) await expect(progress).toHaveAttribute("aria-valuenow", String(i));
+    }
+    await expect(done(page)).toBeVisible();
+    await expect(tabs).toBeHidden();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/today$/);
+    expect(await sameDocument(), "back reloaded the page; the test needs a client-side back").toBe(true);
+    await expect(tabs, "Today has no tab bar after leaving the recap with back").toBeVisible();
+    await expect(tabs.getByRole("link", { name: /^Today/ })).toHaveAttribute("aria-current", "page");
+
+    // Forward to the recap again: the bar hides again while the recap shows.
+    await page.goForward();
+    await expect(page).toHaveURL(/\/swipe$/);
+    await expect(done(page)).toBeVisible();
+    await expect(tabs).toBeHidden();
+  });
 });
