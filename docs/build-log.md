@@ -2134,24 +2134,6 @@ commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
 
 ---
 
-## 63 · 2026-12-27 · Composition spot check: split sheet, expansion rules and owner review (#264)
-Area: data engineering
-
-**Q: What was the situation?**
-The draft composition of the dishes new after the relabel load stays hidden until an owner spot check passes. On the
-live data every flagged dish was forced onto the sheet: 81 flagged dishes, 83 rows and no random sample. The owner
-reviewed all 83 rows: 77 `ok`, 6 `wrong` (five missing wheat, one of them also egg, and one missing sesame).
-
-**Q: What problems did it raise?**
-A sheet made only of flagged rows says nothing about the unflagged dishes. Drafts missed ingredients implied by a
-form, such as wheat in a wonton wrapper. An owner's `ok` had to apply to exactly the draft she read, and review found
-that the sheet-wide pass approved a dish's current draft even when no sheet had covered it.
-
-**Q: What options did we weigh, and what did we decide? Why?**
-Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, option B). Expansion rules in one seed
-file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
-pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
-alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).
 ## 63 · 2026-12-27 · Swipe batch recap: answers apply at Done, then Picks Refreshed (#249, #227, #234, #231 part 2)
 Area: product
 
@@ -2169,7 +2151,7 @@ Done runs `finish_swipe_batch` in one transaction. After it commits, the recap i
 over the next Swipe state, never over the recap. A confirmed "Not the version I know" and "Don't show again" turn each
 other off (last tap wins) and the server refuses both. The recap version pick waits for Done. Undo keeps the
 replacement when the old dish is no longer eligible.
-## 63 · 2026-12-27 · Homes are saved in one transaction (#320)
+## 64 · 2026-12-27 · Homes are saved in one transaction (#320)
 Area: platform
 
 **Q: What was the situation?**
@@ -2205,7 +2187,7 @@ Built a hash-pinned human approval gate for LLM-drafted ingredient data, so only
 live and flagged ones stay hidden.
 
 **Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `data/seed/draft_expansion_rules.json`,
-`supabase/migrations/20261227330000_draft_expansion_and_owner_review.sql`, `docs/features/11-data-model.md`
+`supabase/migrations/20261227410000_draft_expansion_and_owner_review.sql`, `docs/features/11-data-model.md`
 AC-11-55 and AC-11-56, `docs/decisions.md` (2026-12-27 rows), commits `ca2a0eb` to `dfa19cb`.
 | End of a batch | applied on the last card | recap with four piles; applied once at Done |
 | Picks Refreshed | band row | full-width hero band over the next Swipe state |
@@ -2245,3 +2227,22 @@ concurrency tests.
 **Evidence:** `supabase/migrations/20261227320000_save_homes.sql`, `apps/web/tests/db/save-homes.test.ts`,
 `apps/web/src/server/onboarding/save-homes.test.ts`, `docs/features/05-my-taste.md` (AC-05-39, AC-05-40), commits
 `9ae3bb8`, `6864a18`, `2846c0a`.
+
+## 66 · 2026-12-27 · Composition spot check: split sheet, expansion rules and owner review (#264)
+Area: data engineering
+
+**Q: What was the situation?**
+The draft composition of the dishes new after the relabel load stays hidden until an owner spot check passes. On the
+live data every flagged dish was forced onto the sheet: 81 flagged dishes, 83 rows and no random sample. The owner
+reviewed all 83 rows: 77 `ok`, 6 `wrong` (five missing wheat, one of them also egg, and one missing sesame).
+
+**Q: What problems did it raise?**
+A sheet made only of flagged rows says nothing about the unflagged dishes. Drafts missed ingredients implied by a
+form, such as wheat in a wonton wrapper. An owner's `ok` had to apply to exactly the draft she read, and review found
+that the sheet-wide pass approved a dish's current draft even when no sheet had covered it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, option B). Expansion rules in one seed
+file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
+pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
+alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).

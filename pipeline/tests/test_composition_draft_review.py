@@ -6,7 +6,7 @@ of the owner's 2026-12-27 review (REGRESSION, invented grammars, no real file in
 trigger (TRIGGER_ROWS), built and published. Then:
 
 - Expansion rules: `data/seed/draft_expansion_rules.json` -> `raw.draft_expansion_rules` (migration
-  20261227330000); each trigger appends its ingredients to the matching item's tier (non-optional, no duplicate, the
+  20261227410000); each trigger appends its ingredients to the matching item's tier (non-optional, no duplicate, the
   original item kept); a draft no trigger touches is the relabel grammar byte for byte and keeps the draft_sha256 it
   had before this change (the sha256 of the relabel grammar's canonical jsonb text), so an owner `ok` on it carries
   over; draft statuses never permissive.
@@ -51,7 +51,7 @@ REPO = Path(__file__).resolve().parents[2]
 RUN_ALONE = ("assert_composition_draft_complete", "assert_dietary_draft_never_permissive",
              "assert_catalog_dish_has_country")
 REVIEW_FILE = "spot_check_composition_owner_reviewed_2026-12-27.csv"
-MIGRATION_VERSION = "20261227330000"
+MIGRATION_VERSION = "20261227410000"
 SEED = 264
 PERMISSIVE = ("compatible", "omit_on_request", "variant_only")
 
@@ -310,7 +310,7 @@ def test_expansion_rules_seed_file_holds_the_2026_12_27_rules():
 
 
 def test_expansion_rules_migration_exists():
-    """AC-11-55, AC-11-56 Switch: migration 20261227330000 adds raw.draft_expansion_rules and the approvals'
+    """AC-11-55, AC-11-56 Switch: migration 20261227410000 adds raw.draft_expansion_rules and the approvals'
     approval_kind / review_id."""
     files = sorted(MIGRATIONS_DIR.glob(f"{MIGRATION_VERSION}_*.sql"))
     assert len(files) == 1, f"expected one migration {MIGRATION_VERSION}_*.sql, found {[f.name for f in files]}"

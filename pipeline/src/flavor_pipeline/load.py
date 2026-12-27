@@ -72,7 +72,7 @@ TABLES: tuple[Table, ...] = (
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
     Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
     # #264 (AC-11-56): append-only by (dish_id, review_id); a file with the older 5-column header is a sheet's
-    # approvals (approval_kind `sheet`, review_id = its sheet_sha256, as the 20261227330000 migration backfilled)
+    # approvals (approval_kind `sheet`, review_id = its sheet_sha256, as the 20261227410000 migration backfilled)
     Table("composition_draft_approvals", OUT["composition_draft_approvals"],
           tuple(composition_draft.APPROVAL_COLUMNS), append_key=("dish_id", "review_id"),
           legacy_columns=tuple(composition_draft.APPROVAL_COLUMNS_V1),
