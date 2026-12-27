@@ -1,5 +1,6 @@
 import "server-only";
 
+import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
 import type { RevealData } from "../../features/onboarding/reveal/reveal-data";
 import { type EventStore, logEvent } from "../events/log-event";
 import { rebuildProfile, type ProfileCatalog, type ProfileStore } from "../profile/profile-service";
@@ -51,7 +52,7 @@ async function tryLog(events: EventStore, userId: string, eventName: string, pro
 async function revealTags(deps: FinishDeps, userId: string): Promise<readonly string[]> {
   if (!deps.tasteTags) return [];
   try {
-    return await deps.tasteTags(userId);
+    return (await deps.tasteTags(userId)).slice(0, K.TAG_MAX_SHOWN);
   } catch (err) {
     console.error("the reveal's taste-profile tags were not read:", err instanceof Error ? err.message : err);
     return [];

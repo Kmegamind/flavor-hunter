@@ -42,6 +42,11 @@ export interface OnboardingFlowActions {
   finish(): Promise<{ ok: true; reveal?: RevealData; stack?: SwipeView } | { ok: false }>;
   /** Loads the onboarding stack again after a load error (Try again); may throw. */
   loadStack?(): Promise<SwipeView>;
+  /**
+   * The reveal's Taste profile tags (AC-01-21, AC-12-19), read once after step 5's Done is applied so the step-5 answers
+   * count; its answer replaces the tags of `finish`. Throws when it fails.
+   */
+  revealTags?(): Promise<readonly string[]>;
   /** The Swipe API the step-5 stack uses (act, undo, done); the app passes `fetchSwipeApi`. */
   swipeApi?: SwipeApi;
   /** The rows for the saved favourites, shown on the reveal (null where a dish is gone). Throws when it fails. */
@@ -65,6 +70,9 @@ function revealDishOf(card: SwipeDeckCard): RevealDish {
     tileHue: card.card.tileHue,
   };
 }
+
+/** AC-01-21: the reveal is complete within 2 s of Done; tags that answer later are not added. */
+const REVEAL_BUDGET_MS = 2000;
 
 /** Step 4's button while the profile is being built (DESIGN 6.2: no overlay, option A). */
 export const BUILDING_LABEL = "Building your taste…";
@@ -201,6 +209,29 @@ export function OnboardingFlow({
     return view;
   }
 
+  /**
+   * Step 5's Done is applied (AC-01-21, AC-01-25): the reveal shows at once with the favourites and Crave rows and no
+   * tags; the Taste profile tags are read now, so the step-5 answers count, and join it when they arrive within the 2 s
+   * budget. A failed or late read leaves no Taste profile section (never the tags read before step 5).
+   */
+  function showRevealAfterDone(after: AfterBuild) {
+    if (!actions.revealTags) {
+      setRevealed(after);
+      return;
+    }
+    setRevealed({ ...after, reveal: { ...after.reveal, tags: [] } });
+    const started = Date.now();
+    actions.revealTags().then(
+      (tags) => {
+        if (Date.now() - started > REVEAL_BUDGET_MS) return;
+        setRevealed((r) => (r ? { ...r, reveal: { ...r.reveal, tags: [...tags] } } : r));
+      },
+      () => {
+        // No tags: the reveal keeps its rows only.
+      },
+    );
+  }
+
   function onBack() {
     if (step === 1 || saving) return;
     const from = step;
@@ -247,7 +278,7 @@ export function OnboardingFlow({
           initial={stack.view}
           api={actions.swipeApi}
           progressLabel={`Step ${SHOWN_STEP_COUNT} of ${SHOWN_STEP_COUNT}`}
-          onApplied={(craves) => setRevealed({ ...stack.then, craves: craves.map(revealDishOf) })}
+          onApplied={(craves) => showRevealAfterDone({ ...stack.then, craves: craves.map(revealDishOf) })}
           // "{n} of 10": a No impression does not count and draws a replacement card (AC-01-24).
           countedTotal={K.ONBOARDING_CARDS}
           reloadView={reloadStack}

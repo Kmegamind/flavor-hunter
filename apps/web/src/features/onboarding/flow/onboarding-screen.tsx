@@ -12,6 +12,7 @@ import {
   buildMyTasteAction,
   completeOnboardingAction,
   loadOnboardingStackAction,
+  revealTagsAction,
   saveOnboardingStep,
 } from "./actions";
 import type { OnboardingAnswers, StepNumber } from "./answers";
@@ -37,6 +38,7 @@ export function OnboardingScreen({
       // The step-5 stack (AC-01-24) talks to /api/swipe like the Swipe tab.
       swipeApi: fetchSwipeApi,
       loadStack: loadOnboardingStackAction,
+      revealTags: revealTagsAction,
       cards: (favourites) => httpFavouritesApi.cards(favourites),
       complete: completeOnboardingAction,
       // Today opens with Hungry selected (its default, AC-02-01) and starts loading picks at once (AC-02-03).
