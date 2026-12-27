@@ -836,7 +836,7 @@ a No impression answer fills no segment, as it does not count toward the 10) wit
 
 **Step 5 shell** (AC-01-26; coordinator default 2026-12-27): the Swipe screen of 6.5 showing the onboarding stack
 (AC-12-11): inline title "Swipe", trailing Undo bar button, the one progress bar described above; no Back and no tab bar.
-Empty stack, load error and resume: AC-01-26 (the error uses the 5.12 content unavailable view).
+Empty stack, load error, resume and an already applied batch: AC-01-26 (the error uses the 5.12 content unavailable view).
 
 | Step | Elements (top to bottom) | States | Reference |
 |---|---|---|---|
