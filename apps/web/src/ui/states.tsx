@@ -26,7 +26,8 @@ export function PlaceholderCard({ lines = 3, tile = true }: { lines?: number; ti
   );
 }
 
-export type StateAction = { label: string; onClick: () => void; prominent?: boolean };
+/** `busy`: the action is working (a retry loading); the button shows it and ignores taps (DESIGN 5.12). */
+export type StateAction = { label: string; onClick: () => void; prominent?: boolean; busy?: boolean };
 
 export function ContentUnavailable({
   icon = "tray",
@@ -48,7 +49,13 @@ export function ContentUnavailable({
       <h2 className="mt-3 text-title-3 text-label">{title}</h2>
       {message && <p className="mt-1 text-subheadline text-label-secondary">{message}</p>}
       {action && (
-        <Button variant={action.prominent ? "prominent" : "bordered"} onClick={action.onClick} className="mt-4">
+        <Button
+          variant={action.prominent ? "prominent" : "bordered"}
+          onClick={action.onClick}
+          disabled={action.busy}
+          aria-busy={action.busy || undefined}
+          className="mt-4"
+        >
           {action.label}
         </Button>
       )}
@@ -61,17 +68,20 @@ export function ErrorState({
   title = "Something went wrong",
   message = "We couldn't load this. Check your connection and try again.",
   onRetry,
+  retrying = false,
 }: {
   title?: string;
   message?: ReactNode;
   onRetry: () => void;
+  /** Try again is loading: the button is busy and ignores taps. */
+  retrying?: boolean;
 }) {
   return (
     <ContentUnavailable
       icon="exclamationmark.triangle"
       title={title}
       message={message}
-      action={{ label: "Try again", onClick: onRetry }}
+      action={{ label: "Try again", onClick: onRetry, busy: retrying }}
     />
   );
 }

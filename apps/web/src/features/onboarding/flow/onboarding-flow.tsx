@@ -6,9 +6,9 @@ import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
 import { Button, ErrorState, Icon } from "../../../ui";
 
 import { SwipeScreen, type SwipeApi } from "../../swipe/stack/swipe-screen";
-import type { SwipeView } from "../../swipe/stack/types";
+import type { SwipeDeckCard, SwipeView } from "../../swipe/stack/types";
 import type { FavouriteCard } from "../favourites/card";
-import { Reveal } from "../reveal/reveal";
+import { Reveal, type RevealDish } from "../reveal/reveal";
 import type { RevealData } from "../reveal/reveal-data";
 
 import {
@@ -52,8 +52,19 @@ export interface OnboardingFlowActions {
   onFinished(): void;
 }
 
-/** What the reveal shows once step 5 is done (or skipped when nothing is eligible). */
-type AfterBuild = { reveal: RevealData; favourites: FavouriteCard[] };
+/** What the reveal shows once step 5 is done (or skipped when nothing is eligible); `craves` from step 5's Done. */
+type AfterBuild = { reveal: RevealData; favourites: FavouriteCard[]; craves?: RevealDish[] };
+
+/** A step-5 card answered Crave, as a reveal row (AC-01-21): its name, place and tile as the card showed them. */
+function revealDishOf(card: SwipeDeckCard): RevealDish {
+  const place = card.card.place;
+  return {
+    key: card.dishId,
+    name: card.card.name,
+    place: place ? { displayName: place.name, flag: place.flag } : null,
+    tileHue: card.card.tileHue,
+  };
+}
 
 /** Step 4's button while the profile is being built (DESIGN 6.2: no overlay, option A). */
 export const BUILDING_LABEL = "Building your taste…";
@@ -86,7 +97,7 @@ export function OnboardingFlow({
   // A one-line note for the step just reached (step 2 after "Skip for now", AC-01-09); cleared on the next move.
   const [note, setNote] = useState<string | null>(null);
   // Set once "Build my taste" succeeded: the reveal replaces the steps (AC-01-21).
-  const [revealed, setRevealed] = useState<{ reveal: RevealData; favourites: FavouriteCard[] } | null>(null);
+  const [revealed, setRevealed] = useState<AfterBuild | null>(null);
   // Step 5 (AC-01-24): the onboarding batch after "Build my taste"; its applied Done opens the reveal (AC-01-25).
   const [stack, setStack] = useState<{ view: SwipeView; then: AfterBuild } | null>(null);
   // The step-5 stack failed to load: a failure state with Try again, never a silent skip to the reveal.
@@ -142,9 +153,13 @@ export function OnboardingFlow({
     }
   }
 
-  /** After the build: step 5 with a batch; the failure state on a load error; else the reveal at once. */
+  /**
+   * After the build: step 5 with the user's first batch; the failure state on a load error; else the reveal at once. A
+   * later batch (`firstBatch` false: the onboarding batch was already applied, e.g. on another device or before leaving
+   * on the reveal) is never shown as step 5: the reveal shows (coordinator default 2026-12-27).
+   */
   function showAfterBuild(view: SwipeView | undefined, then: AfterBuild) {
-    if (view?.kind === "batch") {
+    if (view?.kind === "batch" && view.firstBatch !== false) {
       setStackFailed(null);
       setStack({ view, then });
     } else if (view?.kind === "unavailable" && actions.loadStack) {
@@ -168,6 +183,24 @@ export function OnboardingFlow({
     }
   }
 
+  /**
+   * Step 5's reload (a stale answer, or a replacement card's text, AC-01-24, AC-01-26): the stack again through
+   * `loadStack`. A load that fails shows the failure state with Try again; a stack that is no longer the first batch,
+   * or nothing eligible, opens the reveal. The Swipe screen takes a first batch in place.
+   */
+  async function reloadStack(): Promise<SwipeView> {
+    const then = stack?.then;
+    if (!actions.loadStack || !then) return { kind: "unavailable" };
+    let view: SwipeView;
+    try {
+      view = await actions.loadStack();
+    } catch {
+      view = { kind: "unavailable" };
+    }
+    if (view.kind !== "batch" || view.firstBatch === false) showAfterBuild(view, then);
+    return view;
+  }
+
   function onBack() {
     if (step === 1 || saving) return;
     const from = step;
@@ -183,6 +216,7 @@ export function OnboardingFlow({
       <Reveal
         reveal={revealed.reveal}
         favourites={revealed.favourites}
+        craves={revealed.craves}
         errorMessage={SAVE_FAILED}
         onShowPicks={async () => {
           const done = actions.complete ? await actions.complete() : { ok: true };
@@ -196,28 +230,29 @@ export function OnboardingFlow({
   if (stackFailed) {
     // The stack did not load: the shared failure state; Try again loads it again (coordinator default 2026-12-27).
     return (
-      <>
+      <div data-no-bottom-bar className="flex flex-1 flex-col">
         <div aria-hidden="true" className="h-navbar" />
-        <ErrorState onRetry={() => void retryStack()} />
-      </>
+        <ErrorState onRetry={() => void retryStack()} retrying={stackLoading} />
+      </div>
     );
   }
 
   if (stack) {
     // Step 5: the Swipe screen as is, its progress bar labelled as the last onboarding step and the only bar on screen
     // (DESIGN 6.2 "Step 5 progress"); Done on the recap opens the reveal, never Picks Refreshed (AC-01-25, AC-03-17).
+    // It has no onboarding bottom action bar, so the layout keeps no room for one (data-no-bottom-bar, DESIGN 6.5).
     return (
-      <SwipeScreen
-        initial={stack.view}
-        api={actions.swipeApi}
-        progressLabel={`Step ${SHOWN_STEP_COUNT} of ${SHOWN_STEP_COUNT}`}
-        onApplied={() => setRevealed(stack.then)}
-        // The onboarding layout keeps room for its bottom action bar under the screen (src/app/onboarding/layout.tsx).
-        bottomInset="calc(var(--spacing-button) + var(--spacing-touch))"
-        // "{n} of 10": a No impression does not count and draws a replacement card (AC-01-24).
-        countedTotal={K.ONBOARDING_CARDS}
-        reloadView={actions.loadStack}
-      />
+      <div data-no-bottom-bar className="flex min-h-0 flex-1 flex-col">
+        <SwipeScreen
+          initial={stack.view}
+          api={actions.swipeApi}
+          progressLabel={`Step ${SHOWN_STEP_COUNT} of ${SHOWN_STEP_COUNT}`}
+          onApplied={(craves) => setRevealed({ ...stack.then, craves: craves.map(revealDishOf) })}
+          // "{n} of 10": a No impression does not count and draws a replacement card (AC-01-24).
+          countedTotal={K.ONBOARDING_CARDS}
+          reloadView={reloadStack}
+        />
+      </div>
     );
   }
 

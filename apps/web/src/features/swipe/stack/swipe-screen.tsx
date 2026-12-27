@@ -190,7 +190,7 @@ interface StackMode {
    * Called once Done is applied, instead of Picks Refreshed and the next batch: onboarding opens the reveal there
    * (AC-01-25; AC-03-17 "after the onboarding batch the reveal shows instead").
    */
-  onApplied?: () => void;
+  onApplied?: (craves: readonly SwipeDeckCard[]) => void;
   /** Room the page keeps under the screen besides the safe area (a CSS length from tokens), so toasts clear the buttons. */
   bottomInset?: string;
   /**
@@ -230,7 +230,23 @@ function SwipeScreenBody({
     if (initial.kind === "applied") setSheet(initial.refresh);
   }
 
-  const reload = useCallback(() => router.refresh(), [router]);
+  // The server's state again: the page on the Swipe tab; in onboarding step 5 the view the flow holds is loaded again
+  // through `reloadView` and replaces this one as it is (a stale answer, AC-01-26, AC-03-23); the flow handles a load
+  // that fails or brings no first batch.
+  const reload = useCallback(() => {
+    if (!reloadView) {
+      router.refresh();
+      return;
+    }
+    reloadView().then(
+      (next) => {
+        if (next.kind === "batch") setView(next);
+      },
+      () => {
+        // The flow shows the error view with Try again.
+      },
+    );
+  }, [reloadView, router]);
 
   // A new view from the server answers the reload Done asked for.
   useEffect(() => {
@@ -239,6 +255,8 @@ function SwipeScreenBody({
 
   // How many API answers have gone through: an old "Try again" for a failed Undo is void once this moves (AC-03-38).
   const takenCount = useRef(0);
+  // The cards that end Done in the Crave pile, in batch order: onboarding's reveal lists them (AC-01-21).
+  const doneCraves = useRef<readonly SwipeDeckCard[]>([]);
 
   /** Applies an API answer to the view; false when the action did not go through. */
   const take = useCallback(
@@ -252,7 +270,7 @@ function SwipeScreenBody({
       const state = result.state;
       if (state.kind === "applied" && onApplied) {
         // The onboarding batch: the reveal shows instead of Picks Refreshed; no next batch is built here (AC-01-25).
-        onApplied();
+        onApplied(doneCraves.current);
         return true;
       }
       if (state.kind === "applied") {
@@ -392,6 +410,8 @@ function SwipeScreenBody({
   const onDone = useCallback(
     async (answers: RecapAnswer[]): Promise<boolean> => {
       if (!batch || !api.done) return false;
+      const final = new Map(answers.map((a) => [a.position, a.action as string]));
+      doneCraves.current = batch.cards.filter((c) => (final.get(c.position) ?? c.action) === "crave");
       const result = await api.done({ batchId: batch.batchId, answers });
       if (!result.ok) {
         if (result.stale) reload();
@@ -449,13 +469,12 @@ function SwipeScreenBody({
         </div>
       </div>
 
+      {/* Step 5's bar stays on the recap, full after the 10th counted answer (AC-01-24, DESIGN 6.2 "Step 5 progress"). */}
+      {batch && (remaining.length > 0 || counted !== null) && (
+        <SwipeProgress swiped={counted ?? batch.swiped} total={countedTotal ?? batch.total} label={progressLabel} />
+      )}
       {batch && remaining.length > 0 && (
         <>
-          <SwipeProgress
-            swiped={counted ?? batch.swiped}
-            total={countedTotal ?? batch.total}
-            label={progressLabel}
-          />
           <div className="mt-4 flex min-h-0 flex-1 flex-col">
             <SwipeStack
               cards={remaining}
