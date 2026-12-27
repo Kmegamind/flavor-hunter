@@ -478,7 +478,7 @@ UITableView `.insetGrouped` / SwiftUI `List` with `.insetGrouped` (O3, O6, O7, M
 - Section header, form style: footnote `--color-label-secondary`, sentence case, padding 0 16 6 (aligned with row text).
 - Section header, prominent (My Taste, Today, Passport): title-3 `--color-label`, padding 0 4 8 relative to the group, optional trailing plain button ("See all").
 - Section footer: footnote secondary, padding 6 16 0.
-- Selection rows: multi-select (rules) and single-select (heat, home list) show a trailing checkmark when on; `role="checkbox"` / `role="radio"` with `aria-checked`; the whole row toggles.
+- Selection rows: multi-select (rules, home place list: AC-01-07, AC-05-32; corrected 2026-12-26, #288) and single-select (heat) show a trailing checkmark when on; `role="checkbox"` / `role="radio"` with `aria-checked`; the whole row toggles.
 - Swipe actions (Remove): trailing action 80 wide, `--color-destructive` fill, `--color-surface` text; always duplicated by a visible control or Edit mode (AC-01-11, AC-05-19).
 
 ### 5.5 Text and search fields
@@ -968,7 +968,7 @@ Large title "My Taste"; trailing bar button Settings (gear, "Settings"). Order:
 | Order | Section | Spec | AC / ref |
 |---|---|---|---|
 | 1 | Identity card | `--color-tint-block` card (deep Ube in both themes), `--radius-card`, padding 20, text `--color-on-tint-block` (colours: 4.2.1 C3). Level capsule (height 24, `--color-on-tint-block-soft` with `--color-on-tint-block` text, caption-1 600) "Level 4 · Wanderer"; name title-1 (`--font-rounded` only if the owner picks it, 4.2.1 rule 7; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint-block` text on `--color-on-tint-block-soft`, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}" (one entry per home, in the user's order, separated by " · "; AC-05-01); progress bar (track `--color-on-tint-block-track`, fill `--color-on-tint-block`) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
-| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-12-19, AC-12-20 |
+| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". **Home part** (proposed, needs owner sign-off; added 2026-12-26, #288): form-style header "Home" (8 below the Food rules group), then a group with one row: title the homes per AC-05-31, body, wraps to 2 lines; chevron → Home screen (6.9a); name "Home: {places}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-05-31, AC-12-19, AC-12-20 |
 | 3 | My dishes | Prominent header "My dishes". Group of 3 rows: Liked (heart, `--color-matcha-text`), Want to eat (bookmark, `--color-tint`), Not for me (xmark, `--color-chili-text`); trailing count (body secondary) + chevron → List screen. No No impression row. | AC-05-17 · [ledger](design/reference/light/mytaste-ledger-open.png) (content only) |
 | 4 | Food passport | Prominent header with trailing "See all" (when > 8 stamps); stamp grid of the latest 8, then at most one row of empty slots; empty: footnote "Tap Eat this on a pick to collect your first stamp." + one empty row | AC-06-07, AC-06-08 · [passport](design/reference/light/mytaste-passport.png) |
 
@@ -989,6 +989,34 @@ No first-use tip (AC-05-27 retired 2026-12-24). New stamps play
 | Account | Inline "Account" | Rows: "Email" with the address, "Signed in with" Google / Email link; group with centred destructive "Sign out" | AC-09-06 |
 
 Deletion in progress or failed (AC-09-15): full-screen content unavailable "We couldn't finish deleting your account. We'll keep trying." with no actions.
+
+### 6.9a Home screen (proposed, needs owner sign-off; added 2026-12-26, #288)
+
+A pushed screen from the Home row of My Taste (6.8 row 2, AC-05-31). Behaviour, limits and copy are set in 05
+(AC-05-31–AC-05-38); this section only sets the look. It reuses existing components and adds no token.
+- Navigation bar: inline title "Home", Back, trailing plain "Edit" / "Done" (shown with one or more homes; the grip only with two or more).
+- **Your homes**: form-style header "Your homes" (5.4), then one inset grouped group, one row per home in stored
+  order: the place mark and display name as on onboarding step 1 (5.15 place marks, AC-06-12), body `--color-label`.
+  Remove by the 5.4 swipe action, duplicated in Edit mode by a leading remove control (`--color-destructive`,
+  44 target, named "Remove {place}"). Empty (AC-05-36): the group is replaced by the AC-01-09 note as a footnote line
+  in `--color-label-secondary`, padding 16, the same look as the onboarding skipped note.
+- **Reorder** (Edit mode, AC-05-34): a trailing grip icon (`line.3.horizontal` style, 5.15, `--color-label-secondary`,
+  44 target) on each row lifts it, with the look and pointer rules of the recap's "Moving by drag" (5.8a: `--shadow-float`
+  on `--color-surface`, follows the pointer vertically, Escape returns it); the drop target is the gap between rows,
+  not a pile. Without drag (keyboard, screen readers, taps): the grip is a button named "Reorder {place}" that opens a
+  menu (5.10) with "Move up" and "Move down" (the one that cannot apply is left out); after a move, focus stays on the
+  moved row and a visually hidden polite live region says "{place} moved to position {n}".
+- **Add a place**: below, the onboarding step-1 picker (6.2 step 1) without the name field: search field "Search
+  places" (5.5) and the place list with multi-select rows (5.4); a home's row shows the trailing checkmark
+  (`--color-tint`, a selection checkmark under 4.2.1 C1); tapping toggles it (AC-05-32, AC-05-33).
+- Feedback: the toasts of AC-05-33 and AC-05-35 (5.11); the save error as an inline error (5.5) under the homes group.
+- Colour: no accent on this screen or on the Home row. Rule C2 (4.2.1) lists every place the accent may appear and this
+  screen adds none; checkmarks and the Edit button are Ube controls (C1). The identity card's home line is unchanged
+  (6.8 row 1, C3).
+- Motion: rows added or removed cross-fade over `--duration-base` (fade only under Reduce Motion, section 7); no
+  other motion.
+- States: loading (placeholder group), load error (5.12 error view with Try again), empty, one home (no Edit), several
+  homes, Edit mode, saving error. Visual PR gate (section 10): screenshots of each state, light and dark.
 
 ### 6.10 Group recommendations (placeholder; built next round, feature 10)
 

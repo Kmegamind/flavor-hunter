@@ -103,4 +103,4 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 3. **Skip field** (Q14): keep free-text ingredient skips? *Default: keep, as flexible no-gos (07).*
 4. **Sign-in before onboarding** (Q20)? *Default: yes; the cover's button leads to sign-in, then step 1.*
 5. Should numbing default to "A little" or to "Bring the tingle" (the prototype default)? *Default: "A little", the safer starting point; the user can change it.*
-6. ~~Adding a home later~~: closed 2026-12-25 (owner): the "You can add one in My Taste." sentence is removed from AC-01-09; editing homes after onboarding is a separate P2 issue, not v1 scope here.
+6. ~~Adding a home later~~: closed 2026-12-25 (owner): the "You can add one in My Taste." sentence is removed from AC-01-09; editing homes after onboarding is a separate P2 issue, not v1 scope here (specified 2026-12-26 in 05, AC-05-31–AC-05-38, #288).
