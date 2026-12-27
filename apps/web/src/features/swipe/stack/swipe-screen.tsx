@@ -492,8 +492,10 @@ function SwipeScreenBody({
       {sheet && <PicksRefreshedSheet refresh={sheet} onChoose={onRefreshedChoice} />}
       {recap && (
         // Every card answered: the recap, before anything is applied (AC-03-17, AC-03-33). Keyed by batch, so a new
-        // batch starts a fresh recap; once Done commits it is gone for good.
-        <BatchRecap key={recap.batchId} cards={recap.cards} pickerApi={pickerApi} onDone={onDone} />
+        // batch starts a fresh recap; once Done commits it is gone for good. Under step 5's bar it keeps the stack's gap.
+        <div className={counted !== null ? "mt-4 flex min-h-0 flex-1 flex-col" : "contents"}>
+          <BatchRecap key={recap.batchId} cards={recap.cards} pickerApi={pickerApi} onDone={onDone} />
+        </div>
       )}
       {view.kind === "out_of_cards" && <SwipeOutOfCards onBack={() => router.push("/today")} />}
       {view.kind === "rules_empty" && <SwipeRulesEmpty onReview={() => router.push(MY_RULES_HREF)} />}
