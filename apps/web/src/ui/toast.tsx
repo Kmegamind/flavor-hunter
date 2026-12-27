@@ -34,7 +34,19 @@ export function useToast(): ToastApi {
   return api;
 }
 
-export function ToastProvider({ children, placement = "tabbar" }: { children: ReactNode; placement?: "tabbar" | "bottom" }) {
+export function ToastProvider({
+  children,
+  placement = "tabbar",
+  offset,
+}: {
+  children: ReactNode;
+  placement?: "tabbar" | "bottom";
+  /**
+   * The height (a CSS length built from tokens) of what is fixed at the bottom of the screen above the tab bar or the
+   * safe area, such as a bottom action bar: the toast sits 8 above it (DESIGN 5.11).
+   */
+  offset?: string;
+}) {
   const [queue, setQueue] = useState<QueuedToast[]>([]);
   const nextId = useRef(1);
 
@@ -58,6 +70,16 @@ export function ToastProvider({ children, placement = "tabbar" }: { children: Re
             ? "bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+var(--spacing)*2)]"
             : "bottom-[calc(env(safe-area-inset-bottom)+var(--spacing)*4)]"
         }`}
+        style={
+          offset === undefined
+            ? undefined
+            : {
+                bottom:
+                  placement === "tabbar"
+                    ? `calc(var(--spacing-tabbar) + env(safe-area-inset-bottom) + ${offset} + var(--spacing) * 2)`
+                    : `calc(env(safe-area-inset-bottom) + ${offset} + var(--spacing) * 2)`,
+              }
+        }
       >
         {current && <ToastView key={current.id} toast={current} onDone={() => dismiss(current.id)} />}
       </div>

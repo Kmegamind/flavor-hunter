@@ -18,7 +18,7 @@ import { freshTodayStartHref } from "../../today/start";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
 import { PicksRefreshedSheet } from "../refreshed/picks-refreshed-sheet";
 import { UnavailableStub } from "./slots";
-import { SwipeStack } from "./swipe-stack";
+import { SWIPE_BUTTONS_HEIGHT, SwipeStack } from "./swipe-stack";
 import type { SwipeActionKind, SwipeDeckCard, SwipeInputKind, SwipeView } from "./types";
 
 /**
@@ -157,8 +157,9 @@ export function SwipeScreen({
   pickerApi?: PickerApi;
 } & StackMode) {
   return (
-    // Onboarding (onApplied) has no tab bar, so its toasts sit at the bottom (DESIGN 5.11).
-    <ToastProvider placement={onApplied ? "bottom" : "tabbar"}>
+    // Onboarding (onApplied) has no tab bar, so its toasts sit at the bottom; on every Swipe screen they sit above the
+    // answer buttons, the screen's bottom action bar, so a failed save or Undo can be read and tried again (DESIGN 5.11).
+    <ToastProvider placement={onApplied ? "bottom" : "tabbar"} offset={SWIPE_BUTTONS_HEIGHT}>
       <EatThisProvider api={eatApi}>
         <SwipeScreenBody
           initial={initial}
