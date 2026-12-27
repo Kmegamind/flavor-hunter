@@ -205,12 +205,16 @@ describe("editing homes (issue #288)", () => {
       });
 
       it("saveMyHomes with A's session and B's id changes nothing of B's", async () => {
-        const r = await saveMyHomes(supabaseOnboardingStore(asA), supabaseEventStore(asA), B, {
+        // Since #320 the save acts on the session's user only (save_homes takes no user id, AC-05-40), so the call
+        // may succeed on A's own rows; what must hold is that B's rows stay exactly as they were.
+        await saveMyHomes(supabaseOnboardingStore(asA), supabaseEventStore(asA), B, {
           homes: ["XK"],
           action: "add",
         }, () => getPlaces(asA));
-        expect(r.ok).toBe(false);
-        expect((await stored(B)).map((r2) => r2.place_code)).toEqual(["XH", "XJ"]);
+        expect(await stored(B)).toEqual([
+          { place_code: "XH", position: 1 },
+          { place_code: "XJ", position: 2 },
+        ]);
       });
     });
   });
