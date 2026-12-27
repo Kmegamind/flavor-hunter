@@ -673,15 +673,17 @@ def test_gate_approval_rows_carry_the_draft_and_the_sheet(base, passed):
 
 def test_approvals_staging_file_and_raw_table_are_wired():
     """AC-11-56: the gate's staging file is `composition_draft_approvals.csv`, loaded into
-    raw.composition_draft_approvals with the named columns."""
+    raw.composition_draft_approvals with the named columns. AC-11-56 Switch: a later migration adds
+    `approval_kind` and `review_id`, so the staging file and the raw table carry 7 columns."""
     from flavor_pipeline import load as ld
     from flavor_pipeline import run
 
     cd = _cd()
+    expected = [*APPROVAL_COLUMNS, "approval_kind", "review_id"]
     assert run.OUT.get("composition_draft_approvals") == "composition_draft_approvals.csv"
-    assert list(cd.APPROVAL_COLUMNS) == APPROVAL_COLUMNS
+    assert list(cd.APPROVAL_COLUMNS) == expected
     t = next((t for t in ld.TABLES if t.table == "composition_draft_approvals"), None)
-    assert t is not None and list(t.columns) == APPROVAL_COLUMNS
+    assert t is not None and list(t.columns) == expected
 
 
 # ------------------------------------------------------------------------------- the switch

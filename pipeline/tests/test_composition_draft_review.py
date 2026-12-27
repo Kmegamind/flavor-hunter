@@ -406,18 +406,49 @@ def test_each_trigger_adds_its_ingredients_to_the_items_tier(rbase, dish_id):
     assert _hashes(url)[dish_id] != old
 
 
+def test_draft_sha256_covers_the_expansion_output(rbase):
+    """AC-11-55 / AC-11-56 [carrying owner oks over]: draft_sha256 is the sha256 of the expanded draft (the jsonb
+    text of flavour_grammar_draft), for every draft, so an owner `ok` carries over only while the expanded draft
+    is unchanged."""
+    url = rbase["url"]
+    rows = _rows(url, """
+        select dish_id, draft_sha256, encode(sha256(convert_to(flavour_grammar_draft::jsonb::text, 'UTF8')), 'hex')
+        from intermediate.int_composition_draft""")
+    assert rows
+    assert [(d, h) for d, h, e in rows if h != e] == []
+    expanded = dict(_rows(url, "select dish_id, flavour_grammar_draft::jsonb::text "
+                               "from intermediate.int_composition_draft"))
+    for d, (trigger, _) in TRIGGER_ROWS.items():
+        for added in EXPANSION[trigger]:
+            assert f'"{added}"' in expanded[d], f"{d}: the hashed draft lacks {added}"
+
+
+def test_owner_ok_on_the_pre_expansion_hash_approves_nothing(clone, tmp_path):
+    """AC-11-56 Owner review (case 2): an `ok` on the hash of the relabel grammar before expansion does not approve
+    a dish whose draft an expansion rule changed."""
+    d = "T-X4/ref"
+    old = hashlib.sha256(_jsonb_text(json.loads(TRIGGER_ROWS[d][1])).encode()).hexdigest()
+    assert _hashes(clone)[d] != old, "the scenario needs the expansion to change the draft"
+    path = _write_review(tmp_path / "pre", [{"dish_id": d, "draft_sha256": old, "verdict": "ok"}])
+    rows, _ = _gate(path.parent, clone)
+    assert _owner_rows(rows) == []
+
+
 def test_expansion_adds_no_duplicate(rbase):
     """AC-11-55: an ingredient the tier already names is not added twice."""
     body = [i for t, i, _ in _draft_ing(rbase["url"], DUP) if t == "body"]
     assert body.count("wheat") == 1, body
 
 
-def test_expansion_makes_gluten_not_compatible_and_never_permissive(rbase):
-    """AC-11-55 [safety]: rules only add ingredients, so a draft status can only become not_compatible; no draft row
-    is permissive (assert_dietary_draft_never_permissive passes)."""
+def test_expansion_keeps_gluten_hidden_and_never_permissive(rbase):
+    """AC-11-55 [safety]: rules only add ingredients, so no draft row is permissive
+    (assert_dietary_draft_never_permissive passes). Gluten has no ingredient-evidence step in AC-11-13, so a draft
+    naming wheat keeps gluten_free unknown or not_compatible, never compatible (hidden from gluten-free users either
+    way; coordinator default 2026-12-27, option A). Egg has ingredient evidence, so breaded gives egg_free
+    not_compatible."""
     st = _status(rbase["url"])
     for d in TRIGGER_ROWS:
-        assert st[(d, "gluten_free")] == "not_compatible", d
+        assert st[(d, "gluten_free")] in ("unknown", "not_compatible"), (d, st[(d, "gluten_free")])
     assert st[("T-X7/ref", "egg_free")] == "not_compatible"
     assert [k for k, v in st.items() if v in PERMISSIVE] == []
     assert run_dbt(["test", "--select", "assert_dietary_draft_never_permissive"], rbase["url"]) == 0
@@ -438,24 +469,28 @@ def sheet_approved(rbase, tmp_path_factory):
 
 
 @pytest.mark.parametrize("dish_id", sorted(REGRESSION))
-def test_regression_row_is_not_compatible_or_flagged(rbase, sheet_approved, dish_id):
-    """AC-11-56 Owner review, the 6 `wrong` rows of 2026-12-27 [safety]: after the fix the dish is `not_compatible`
-    for each rule it was wrong about, or flagged (no sheet approval), never unknown-and-unflagged-and-approved."""
+def test_regression_row_is_hidden_for_the_rule_it_broke(rbase, sheet_approved, dish_id):
+    """AC-11-56 Owner review, the 6 `wrong` rows of 2026-12-27 [safety]: after the fix each dish is hidden for each
+    rule it was wrong about: its status for that rule is not permissive (`not_compatible`, or `unknown` for gluten
+    from wheat, AC-11-13 has no gluten ingredient step; coordinator default 2026-12-27, option A), or it is flagged
+    (no sheet approval, so it stays relabel_pending and hidden from every user). Never permissive and approved."""
     st = _status(rbase["url"])
     for rule in REGRESSION[dish_id][5]:
-        ok = st[(dish_id, rule)] == "not_compatible" or dish_id not in sheet_approved
+        ok = st[(dish_id, rule)] not in PERMISSIVE or dish_id not in sheet_approved
         assert ok, f"{dish_id}: {rule} is {st[(dish_id, rule)]} and the dish is approved sheet-wide"
 
 
 @pytest.mark.parametrize("dish_id", ["T-AM-MX-N005/ref", WONTON, "T-EA-CN-N013/ref", "T-EA-JP-N006/ref",
                                      "T-SEU-IT-030/italian_american"])
-def test_regression_wheat_rows_are_gluten_not_compatible(rbase, dish_id):
+def test_regression_wheat_rows_name_wheat_and_gluten_is_hidden(rbase, dish_id):
     """AC-11-55: flour tortilla bowl, wonton wrappers, chaoshou wrappers, ramen and breaded give wheat (flour) in the
-    draft, so gluten_free is not_compatible; breaded also gives egg and breadcrumbs."""
+    draft, so gluten_free is unknown or not_compatible, never compatible (AC-11-13 has no gluten ingredient step;
+    coordinator default 2026-12-27, option A); breaded also gives egg and breadcrumbs, so egg_free is
+    not_compatible (AC-11-13 egg ingredient evidence)."""
     url = rbase["url"]
     names = {i for _, i, _ in _draft_ing(url, dish_id)}
     assert names & {"wheat", "wheat flour"}, (dish_id, names)
-    assert _status(url)[(dish_id, "gluten_free")] == "not_compatible"
+    assert _status(url)[(dish_id, "gluten_free")] in ("unknown", "not_compatible")
     if dish_id == "T-SEU-IT-030/italian_american":
         assert {"wheat flour", "egg", "breadcrumbs"} <= names
         assert _status(url)[(dish_id, "egg_free")] == "not_compatible"

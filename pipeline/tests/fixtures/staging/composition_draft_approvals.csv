@@ -1,1 +1,1 @@
-dish_id,label_version,draft_sha256,sheet_sha256,approved_at
+dish_id,label_version,draft_sha256,sheet_sha256,approved_at,approval_kind,review_id
