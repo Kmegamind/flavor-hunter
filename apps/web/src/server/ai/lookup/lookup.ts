@@ -216,6 +216,8 @@ async function catalogMatches(deps: LookupDeps, query: string, homes: string[]):
         variantLabel: dish.variant_label,
         place: place ? { iso2: place.iso2, displayName: place.display_name, flag: place.flag_emoji } : null,
         tier,
+        // the suggestion row's tile hue (AC-11-41); absent without one
+        ...(dish.region_tile_hue != null ? { regionTileHue: dish.region_tile_hue } : {}),
       };
     });
 }

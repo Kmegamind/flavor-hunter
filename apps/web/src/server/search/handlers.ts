@@ -29,6 +29,11 @@ export interface DishSearchItem {
   /** From the `places` table only (AC-06-12); null for a dish with no country. */
   place: PlaceHit | null;
   tier: DishTier;
+  /**
+   * The catalog region's tile hue (AC-11-41), for the suggestion row's tile; absent without one (the row then hashes
+   * the place).
+   */
+  regionTileHue?: number | null;
   /** The native name as written, present only when the typed text matched it or a variant of it (issue 176). */
   native?: NativeName;
 }
@@ -74,6 +79,7 @@ export async function dishSearchResponse(url: URL, deps: SearchDeps): Promise<Re
         place: place ? { iso2: place.iso2, displayName: place.display_name, flag: place.flag_emoji } : null,
         tier,
       };
+      if (dish.region_tile_hue != null) item.regionTileHue = dish.region_tile_hue;
       if (native) item.native = native;
       return item;
     });
