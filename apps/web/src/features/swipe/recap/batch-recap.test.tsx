@@ -348,13 +348,14 @@ describe("reason chips under Wouldn't order and + Want to eat under No impressio
     await act(async () => fireEvent.click(within(pile(NONE)).getByRole("button", { name: /Want to eat/ })));
     await moveByMenu("Test soup", "Wouldn't order", WOULD);
     await moveByMenu("Test bake", "No impression", CRAVE);
-    await act(async () => fireEvent.click(doneButton()));
-    const answers = lastDone(api).answers;
-    expect(answers.find((a) => a.position === 3)).toMatchObject({ action: "would_order", chips: [], wantToEat: false });
-    expect(answers.find((a) => a.position === 4)).toMatchObject({ action: "crave", chips: [], wantToEat: false });
-
+    // Move back before Done: Done dismisses the recap (AC-03-17, pinned interface 9).
     await moveByMenu("Test soup", "Would order", WOULDNT);
     expect(within(pile(WOULDNT)).getByRole("button", { name: "Too spicy" }).getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => fireEvent.click(doneButton()));
+    const answers = lastDone(api).answers;
+    expect(answers.find((a) => a.position === 3)).toMatchObject({ action: "wouldnt_order", chips: [], wantToEat: false });
+    expect(answers.find((a) => a.position === 4)).toMatchObject({ action: "crave", chips: [], wantToEat: false });
   });
 
   it("Has something I don't eat opens the ingredient picker; a confirmed pick travels with Done, not before (03 open question 6)", async () => {
