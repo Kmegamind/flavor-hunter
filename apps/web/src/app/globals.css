@@ -42,6 +42,14 @@ body {
   animation: confirm-draw var(--duration-confirm) var(--ease-emphasized) both;
 }
 
+/*
+ * - `stamp-press` (motion 11, AC-06-18): the small stamp mark on the Today card's Stamped line lands with one press,
+ *   scaling 1.15 -> 1 while its accent ring comes in, once, only for a first stamp from a new place or a level-up.
+ */
+.motion-stamp-press {
+  animation: stamp-press var(--duration-press) var(--ease-emphasized) both;
+}
+
 .motion-stamp-in {
   stroke-dasharray: 1;
   animation: stamp-ring-draw var(--duration-stamp) var(--ease-emphasized) both;
@@ -57,6 +65,16 @@ body {
   }
   to {
     clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes stamp-press {
+  from {
+    scale: 1.15;
+    border-color: transparent;
+  }
+  to {
+    scale: 1;
   }
 }
 

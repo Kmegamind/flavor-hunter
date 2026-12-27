@@ -2087,3 +2087,47 @@ safety tests on the return path and a design review that caught truncated place 
 
 **Evidence:** `apps/web/src/features/swipe/`, `docs/features/03-swipe.md` AC-03-07, -08, -09, -31, -32, -35,
 `docs/DESIGN.md` 5.8 and 7, commits `fe3ca0d` to `6c084dd`.
+
+---
+
+## 62 · 2026-12-27 · My Taste batch: taste tags and lists, editable homes, a milestone moment (#253, #288, #230)
+Area: product
+
+**Q: What was the situation?**
+My Taste still showed tolerance bands and identity phrases, two readers of old answers disagreed, homes could only be
+set during onboarding, and a first stamp or level-up looked like any other meal.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+Users can only correct the model through what they see, so the lists and the model must read the same answers. Homes
+drive the Taste of home pick, so editing them is a new write path to safety-neutral but ranking-critical data: queued
+saves and a two-step delete-and-upsert can lose it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Onboarding favourites are listed in Liked for display only and stay out of replay and scoring. `user_homes` stays the
+only stored copy and places come only from the places table. A failed save drops every change queued before the
+failure and shows the stored list. The non-atomic write is left to its own migration PR (#320).
+
+**Q: What changed? (before → after, with numbers)**
+
+| | Before | After |
+|---|---|---|
+| My Taste profile | tolerance bands and identity phrases | taste tags with Not right and Undo, a Food rules row, Liked / Want to eat / Not for me |
+| Readers of old answers | 2 that disagreed | 1 |
+| Homes after onboarding | cannot be changed | add, remove with Undo, Move up / down |
+| First stamp from a place, or level-up | no motion, no Share | one 400 ms stamp press; Share on the level-up toast |
+| Unit tests (#288/#230 round 1 → round 2) | 5,627 passed, 8 skipped | 5,645 passed, 8 skipped |
+| DB tests (round 2) | 567 passed, 5 failed | 572 passed |
+| End-to-end tests run for #288/#230 | 36 passed | 37 passed |
+
+Reviews: #253 safety PASS (its design and correctness reviews asked for changes, fixed in later rounds). #288/#230
+round 1: safety PASS; correctness CHANGES (a queued save after a failed one could rewrite the database while the
+screen showed otherwise, data loss); design CHANGES (the Move menu was clipped by its list group, and the screenshot
+gate for the motion was incomplete). Round 2 fixed both; no re-review is on file. No migration in this batch's #288
+and #230 work.
+
+**Q: How would I describe it in one line?**
+Shipped editable taste lists and home countries, with a review that caught a queued-save data-loss bug before merge.
+
+**Evidence:** `apps/web/src/server/my-taste/`, `apps/web/src/features/my-taste/home-screen.tsx`,
+`docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
+commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.

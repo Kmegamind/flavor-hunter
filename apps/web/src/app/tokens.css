@@ -131,6 +131,7 @@
   --duration-toast: 5000ms;
   --duration-confirm: 300ms;
   --duration-stamp: 450ms;
+  --duration-press: 400ms;
   --tile-saturation: 92%;
   --tile-lightness: 95%;
 }

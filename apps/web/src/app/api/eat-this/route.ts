@@ -1,12 +1,16 @@
+import { supabaseIdentityTags } from "../../../server/my-taste/supabase-deps";
 import { eatThisResponse, todaysMealsResponse } from "../../../server/passport/eat-this";
-import { requestEatThisDeps } from "../../../server/passport/supabase-deps";
+import { requestEatThisDeps, supabaseEatThisDeps } from "../../../server/passport/supabase-deps";
+import { createServerSupabaseClient } from "../../../server/supabase/server";
 
 /**
  * POST /api/eat-this with `{ dishId, source, today? }`: log one meal (the only way to log a meal and earn a stamp,
- * AC-06-01) and return what it changed in the Passport. Signed-in users only. See src/server/passport/.
+ * AC-06-01) and return what it changed in the Passport. Signed-in users only. See src/server/passport/. A level-up
+ * also carries the identity-card share text, built from the card's tags (AC-06-15, AC-05-04; issue 230).
  */
 export async function POST(request: Request) {
-  return eatThisResponse(request, await requestEatThisDeps());
+  const client = await createServerSupabaseClient();
+  return eatThisResponse(request, { ...supabaseEatThisDeps(client), identityTags: supabaseIdentityTags(client) });
 }
 
 /**

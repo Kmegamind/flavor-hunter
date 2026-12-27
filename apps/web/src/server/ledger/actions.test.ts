@@ -10,6 +10,7 @@ vi.mock("server-only", () => ({}));
 import type { ProfileSignal, SignalKind, SignalSource } from "../../engine/profile/types";
 import {
   RESTORE_WINDOW_MS,
+  ledgerCraveResponse,
   ledgerRemoveResponse,
   ledgerRestoreResponse,
   removeFromLedger,
@@ -201,5 +202,114 @@ describe("ledgerRemoveResponse and ledgerRestoreResponse", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await ledgerRemoveResponse(post({ list: "loved", dishId: "A/ref" }), deps)).status).toBe(503);
     error.mockRestore();
+  });
+});
+
+/**
+ * Round 3, safety review minor 2: the star toggle route (POST /api/ledger/crave, issue 253; AC-05-19, AC-05-30,
+ * AC-12-08; PRD rule 4). Contract from src/server/ledger/actions.ts: 401 signed out (before the body is read or any
+ * list is touched), 400 bad body, 404 when the dish is not on Liked or is an onboarding favourite (no star, AC-05-17),
+ * 503 when the lists cannot be read or changed; 200 { crave }.
+ */
+describe("ledgerCraveResponse (round 3, safety minor 2)", () => {
+  const liked = (entries: { dishId: string; crave: boolean; favourite?: boolean }[]) => async () => ({
+    loved: entries.map((e) => ({ ...e, at: "2026-12-10T10:00:00.000Z", source: "swipe" as const, favourite: e.favourite ?? false })),
+    want_to_try: [],
+    not_for_me: [],
+  });
+
+  function craveDeps(over: Partial<LedgerActionDeps> = {}) {
+    const lists = vi.fn(liked([{ dishId: "A/ref", crave: false }, { dishId: "F/ref", crave: false, favourite: true }]));
+    const setCrave = vi.fn(async () => {});
+    const { deps, events } = fakeDeps([], { lists, setCrave, ...over });
+    return { deps, lists, setCrave, events };
+  }
+
+  it("answers 401 when signed out, and reads and writes nothing", async () => {
+    const { deps, lists, setCrave } = craveDeps({ sessionUserId: async () => null });
+    expect((await ledgerCraveResponse(post({ dishId: "A/ref", crave: true }), deps)).status).toBe(401);
+    expect(lists).not.toHaveBeenCalled();
+    expect(setCrave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["no dish id", { crave: true }],
+    ["a bad dish id", { dishId: "../x", crave: true }],
+    ["a non-boolean crave", { dishId: "A/ref", crave: "yes" }],
+    ["no crave", { dishId: "A/ref" }],
+  ])("answers 400 to %s, and writes nothing", async (_name, body) => {
+    const { deps, setCrave } = craveDeps();
+    expect((await ledgerCraveResponse(post(body), deps)).status).toBe(400);
+    expect(setCrave).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when the lists cannot be read", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps, setCrave } = craveDeps({
+      lists: async () => {
+        throw new Error("down");
+      },
+    });
+    expect((await ledgerCraveResponse(post({ dishId: "A/ref", crave: true }), deps)).status).toBe(503);
+    expect(setCrave).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("answers 503 when the store fails to write", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps } = craveDeps({
+      setCrave: async () => {
+        throw new Error("down");
+      },
+    });
+    expect((await ledgerCraveResponse(post({ dishId: "A/ref", crave: true }), deps)).status).toBe(503);
+    error.mockRestore();
+  });
+
+  it("answers 404 for a dish not on Liked and for an onboarding favourite (AC-05-17), writing nothing; 200 otherwise", async () => {
+    const { deps, setCrave } = craveDeps();
+    expect((await ledgerCraveResponse(post({ dishId: "Z/ref", crave: true }), deps)).status).toBe(404);
+    expect((await ledgerCraveResponse(post({ dishId: "F/ref", crave: true }), deps)).status).toBe(404);
+    expect(setCrave).not.toHaveBeenCalled();
+    const ok = await ledgerCraveResponse(post({ dishId: "A/ref", crave: true }), deps);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ crave: true });
+    expect(setCrave).toHaveBeenCalledWith(USER, "A/ref", true);
+  });
+});
+
+/**
+ * Round 3, correctness review blocking 2 (AC-05-17, AC-05-19, PRD rule 4): Remove on a Liked row whose dish is also an
+ * onboarding favourite. Undoing the answer's list row leaves the favourite entry on Liked (favourites are never
+ * withdrawn); that favourite entry must not be "withdrawn" with a second removed list row, because the toast's Undo
+ * would then make two live rows for one dish (`user_dish_lists_one_live_idx`) and fail with 503.
+ */
+describe("removeFromLedger on an answered onboarding favourite (round 3, correctness blocking 2)", () => {
+  it("undoes only the answer's own row: no markRemoved row for the favourite, so Undo restores exactly one row", async () => {
+    const answerRow = signal("positive", "F/ref", "feedback", "2026-12-10T10:00:00.000Z");
+    const answered = { dishId: "F/ref", at: "2026-12-10T10:00:00.000Z", source: "feedback" as const, crave: true, favourite: false };
+    const favouriteEntry = { dishId: "F/ref", at: "2026-11-01T10:00:00.000Z", source: "my_taste" as const, crave: false, favourite: true };
+    let removed = false;
+    const markRemoved = vi.fn(async () => "00000000-0000-4000-8000-0000000000ff");
+    const { deps, store } = fakeDeps([answerRow], {
+      lists: async () => ({ loved: [removed ? favouriteEntry : answered], want_to_try: [], not_for_me: [] }),
+      markRemoved,
+    });
+    const undo = deps.undoSignals;
+    deps.undoSignals = async (u, ids) => {
+      const done = await undo(u, ids);
+      removed = true;
+      return done;
+    };
+
+    const result = await removeFromLedger(deps, USER, "loved", "F/ref");
+
+    expect(markRemoved).not.toHaveBeenCalled();
+    expect(result).toEqual({ signalIds: [answerRow.id] });
+    // The toast's Undo restores exactly that one row.
+    const restored = await restoreToLedger(deps, USER, result!.signalIds);
+    expect(restored.restored).toEqual([answerRow.id]);
+    expect(standing(store)).toEqual([answerRow.id]);
   });
 });

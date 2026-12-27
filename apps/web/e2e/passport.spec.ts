@@ -255,7 +255,7 @@ test.describe("Passport", () => {
     await page.screenshot({ path: testInfo.outputPath("my-taste-new-stamp-dark.png") });
   });
 
-  test("Want to try dishes are outline stamps; tapping one opens the dish with Eat this (AC-06-10)", async ({
+  test("Want to eat dishes are outline stamps; tapping one opens the dish with Eat this (AC-06-10)", async ({
     page,
   }) => {
     const userId = await newUser(page);
@@ -265,8 +265,8 @@ test.describe("Passport", () => {
 
     await page.goto("/my-taste/passport");
     const outline = page
-      .getByRole("list", { name: "Want to try" })
-      .getByRole("button", { name: `${dish.name}, ${dish.place}, want to try` });
+      .getByRole("list", { name: "Want to eat" })
+      .getByRole("button", { name: `${dish.name}, ${dish.place}, want to eat` });
     await expect(outline).toBeVisible();
     await outline.click();
     const sheet = page.getByRole("dialog", { name: dish.name });
@@ -285,7 +285,7 @@ test.describe("Passport", () => {
       .toEqual([{ source: "want_to_try" }]);
   });
 
-  test("a Want to try dish whose composition is unknown for one of the user's rules is never offered (AC-07-17)", async ({
+  test("a Want to eat dish whose composition is unknown for one of the user's rules is never offered (AC-07-17)", async ({
     page,
   }) => {
     const userId = await newUser(page);
@@ -298,6 +298,7 @@ test.describe("Passport", () => {
 
     await page.goto("/my-taste/passport");
     await expect(page.getByRole("heading", { level: 1, name: "Passport" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Want to eat" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Want to try" })).toHaveCount(0);
     await expect(page.getByText(dish.name)).toHaveCount(0);
   });

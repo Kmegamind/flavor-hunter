@@ -448,3 +448,72 @@ describe("idempotency key (issue #193; AC-02-23, AC-02-24, AC-06-04)", () => {
     expect(mealLogs.logs).toHaveLength(0);
   });
 });
+
+/**
+ * Issue #230 (06 AC-06-15, 05 AC-05-04, AC-09-10): the level-up toast's Share sends the identity-card text. The eat
+ * answer carries it as `levelUp.shareText`, built by identityShareText (src/features/my-taste/share.ts) from the
+ * identity card's tags (the first CARD_TAGS visible taste-profile tags, AC-05-01) and the new level, and nothing else.
+ * Interface expected: EatThisDeps gains `identityTags(userId): Promise<readonly string[]>`.
+ */
+describe("level-up share text (issue #230; AC-06-15, AC-05-04)", () => {
+  const withTags = (tags: readonly string[]) => {
+    (deps as unknown as { identityTags: (u: string) => Promise<readonly string[]> }).identityTags = async (u) => {
+      expect(u).toBe(USER);
+      return tags;
+    };
+  };
+
+  it("a level-up carries the identity share text of the new level", async () => {
+    withTags(["Hot & sour broth", "Crispy & sauced"]);
+    await eat("EA-JP-001/ref");
+    const r = await eat("WE-NL-001/ref");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.result.levelUp).toEqual({
+      level: 2,
+      name: "Taster",
+      shareText: "My taste: Hot & sour broth, Crispy & sauced. Level 2 · Taster on Flavor Hunter.",
+    });
+  });
+
+  it("with no tag the text has no tag part; never more than two tags", async () => {
+    withTags([]);
+    await eat("EA-JP-001/ref");
+    const r = await eat("WE-NL-001/ref");
+    expect(r.ok && r.result.levelUp).toMatchObject({ shareText: "Level 2 · Taster on Flavor Hunter." });
+
+    mealLogs = fakeMealLogs();
+    deps.mealLogs = mealLogs;
+    withTags(["A tag", "B tag", "C tag"]);
+    await eat("EA-JP-001/ref");
+    const r2 = await eat("WE-NL-001/ref");
+    expect(r2.ok && r2.result.levelUp).toMatchObject({ shareText: "My taste: A tag, B tag. Level 2 · Taster on Flavor Hunter." });
+  });
+
+  it("the share text holds nothing else about the user: no place, dish, id or count", async () => {
+    withTags(["Hot & sour broth"]);
+    await eat("EA-JP-001/ref");
+    const r = await eat("WE-NL-001/ref");
+    const text = (r.ok && (r.result.levelUp as { shareText?: string } | null)?.shareText) || "";
+    expect(text).toBe("My taste: Hot & sour broth. Level 2 · Taster on Flavor Hunter.");
+    for (const leak of ["Netherlands", "Japan", "NL", "JP", "WE-NL-001", USER]) expect(text).not.toContain(leak);
+  });
+
+  it("no level-up: levelUp stays null (no share)", async () => {
+    withTags(["Hot & sour broth"]);
+    const r = await eat("EA-JP-001/ref");
+    expect(r.ok && r.result.levelUp).toBeNull();
+  });
+
+  it("a failed tag read never fails the meal", async () => {
+    (deps as unknown as { identityTags: () => Promise<never> }).identityTags = async () => {
+      throw new Error("down");
+    };
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    await eat("EA-JP-001/ref");
+    const r = await eat("WE-NL-001/ref");
+    expect(r.ok).toBe(true);
+    expect(mealLogs.logs).toHaveLength(2);
+    warn.mockRestore();
+  });
+});

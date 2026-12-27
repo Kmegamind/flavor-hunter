@@ -72,7 +72,7 @@ async function newUser(page: Page): Promise<string> {
   return email;
 }
 
-/** A finished onboarding with a name, one home (a made-up place with no flag), a snapshot with two standout tags and two meals. */
+/** A finished onboarding with a name, one home (a made-up place with no flag), a snapshot with two strong layer-1 dimensions, no answered dishes and two meals. */
 async function seedUser(email: string): Promise<string> {
   return withDb(async (db) => {
     const { rows } = await db.query<{ id: string }>("select id from auth.users where email = $1", [email]);
@@ -97,7 +97,8 @@ async function seedUser(email: string): Promise<string> {
   });
 }
 
-const SHARE_TEXT = "I'm a Pickle & tang, Garlic first eater. Level 1 · Homebody on Flavor Hunter.";
+// AC-05-04 (revised 2026-12-23): no tag has enough evidence (no answered dishes), so the text has no tag part.
+const SHARE_TEXT = "Level 1 · Homebody on Flavor Hunter.";
 
 test.describe("My Taste screen", () => {
   test.skip(!hasStack && !required, "local Supabase stack not configured");
@@ -141,8 +142,11 @@ test.describe("My Taste screen", () => {
     const card = page.getByRole("button", { name: /Share your taste/ });
     await expect(card.getByText("Level 1 · Homebody")).toBeVisible();
     await expect(card.getByText("Maya")).toBeVisible();
-    await expect(card.getByText("Pickle & tang")).toBeVisible();
-    await expect(card.getByText("Garlic first")).toBeVisible();
+    // Tags come from answered dishes (AC-05-28); this user answered none, so the card shows no tag. The strong layer-1
+    // snapshot must not turn into a person label (AC-05-02 retired, AC-05-29: no layer-1 dimension shows).
+    await expect(card.getByText("Pickle & tang")).toHaveCount(0);
+    await expect(card.getByText("Garlic first")).toHaveCount(0);
+    expect(SHARE_TEXT).not.toMatch(/^My taste:/);
     await expect(card.getByText("2 dishes · 0 places")).toBeVisible();
     await expect(card.getByText(/Home:/)).toContainText("Testland, North");
     await expect(card.getByText("2 more places to Taster")).toBeVisible();
@@ -194,5 +198,31 @@ test.describe("My Taste screen", () => {
     expect(await card.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
     const dark = await page.screenshot({ path: testInfo.outputPath("my-taste-dark.png") });
     await testInfo.attach("my-taste-dark", { body: dark, contentType: "image/png" });
+  });
+  test("the retired All flavors screen is gone: /my-taste/flavors redirects to My Taste with no band row and no all_flavors_opened; bands-help answers 404 (AC-05-29, DESIGN 5.13, 6.9)", async ({
+    page,
+  }) => {
+    // Round 3, design review blocking 1. The user has a profile snapshot, so the old screen would draw band rows.
+    const email = await newUser(page);
+    const userId = await seedUser(email);
+
+    await page.goto("/my-taste/flavors");
+    await expect(page).toHaveURL(/\/my-taste$/);
+    await expect(page.getByRole("heading", { level: 1, name: "All flavors" })).toHaveCount(0);
+    await expect(page.locator("[data-testid='band'], [data-testid='sweet-spot'], [data-testid='band-previous']")).toHaveCount(0);
+    await expect(page.getByText(/sweet spot|comfort zone/i)).toHaveCount(0);
+
+    const help = await page.request.post("/api/my-taste/bands-help");
+    expect(help.status()).toBe(404);
+
+    const events = await withDb(async (db) =>
+      (
+        await db.query(
+          "select event_name from public.app_events where user_id = $1 and event_name in ('all_flavors_opened', 'bands_help_opened')",
+          [userId],
+        )
+      ).rows,
+    );
+    expect(events).toEqual([]);
   });
 });

@@ -77,6 +77,7 @@ export function ListRow({
   href,
   onClick,
   selection,
+  label,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -88,6 +89,8 @@ export function ListRow({
   href?: string;
   onClick?: () => void;
   selection?: ListRowSelection;
+  /** The accessible name of a push or button row when it should differ from its visible title. */
+  label?: string;
 }) {
   const inRadioGroup = useContext(InRadioGroup);
   const tile = leadingSize === "tile";
@@ -126,13 +129,13 @@ export function ListRow({
     );
   } else if (href) {
     row = (
-      <Link href={href} className={rowClass}>
+      <Link href={href} aria-label={label} className={rowClass}>
         {content}
       </Link>
     );
   } else if (onClick) {
     row = (
-      <button type="button" onClick={onClick} className={rowClass}>
+      <button type="button" onClick={onClick} aria-label={label} className={rowClass}>
         {content}
       </button>
     );

@@ -248,7 +248,10 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
         .filter((f) => f.undone_at === null && f.id !== version.excludeFeedbackId && f.answer !== null)
         .filter((f) => Date.parse(f.answered_at) > withdrawnUntil)
         .sort((x, y) => Date.parse(y.answered_at) - Date.parse(x.answered_at))
-        .map((f) => listMoveFor(f.answer!, f.reasons))
+        .map((f) => {
+          const move = listMoveFor(f.answer!, f.reasons);
+          return move && { ...move, answeredAt: f.answered_at };
+        })
         .find((m) => m !== null);
       const live = lists.find((r) => r.removed_at === null);
       // A list entry made elsewhere after the answers stands.
@@ -275,6 +278,9 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
           version_id: version.versionId,
           crave: desired.crave,
           source: "feedback",
+          // Dated at the deciding answer (round 4, AC-12-08): the row is that answer's own list move, so the taste
+          // reader counts the answer once (a later removal says itself why it happened, AC-11-58).
+          created_at: desired.answeredAt,
         });
         if (error) throw new Error(`putting the dish on ${desired.list} failed: ${error.message}`);
         return;

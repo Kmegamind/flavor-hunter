@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * "New motion tokens" and 4.5 (AC-02-35, AC-06-05). Each is defined once in tokens.css with the DESIGN value, has one
  * value for light and dark (motion does not change with the theme), and is listed in docs/design/token-map.json and
  * in a DESIGN 4.5 table row, so `node docs/design/check_tokens.mjs` (tokens.test.ts) keeps all four in step.
- * `--duration-press` (`stamp-press`, AC-06-18) belongs to the milestone press issue and is not required here.
+ * Issue #230 adds `--duration-press` (400ms, motion 11 `stamp-press`, AC-06-18) to the same checks.
  */
 const root = path.resolve(__dirname, "../../../..");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
@@ -16,6 +16,7 @@ const MOTION_TOKENS = {
   "--ease-emphasized": "cubic-bezier(0.2, 0, 0, 1)",
   "--duration-confirm": "300ms",
   "--duration-stamp": "450ms",
+  "--duration-press": "400ms",
 } as const;
 
 const norm = (v: string) => v.replace(/\s+/g, "").toLowerCase();

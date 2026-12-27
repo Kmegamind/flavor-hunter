@@ -11,17 +11,24 @@ import { COULDNT_SAVE, COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { recipeHref } from "../../recipe/api";
 import { swipeCardSlots } from "../../swipe/stack/card-slots";
 import type { SwipeDeckCard } from "../../swipe/stack/types";
-import { ledgerActionsApi, MOVED_BACK, removedMessage, type LedgerActionsApi } from "../actions/api";
+import {
+  ANSWER_REMOVED_STILL_FAVOURITE,
+  ledgerActionsApi,
+  MOVED_BACK,
+  removedMessage,
+  type LedgerActionsApi,
+} from "../actions/api";
 import { LedgerRow } from "../actions/ledger-row";
 import { LEDGER_LIST_META, type LedgerList, type LedgerRowView } from "../model";
 
 /**
- * One ledger list (issue #90; AC-05-17, AC-05-18, AC-05-22; DESIGN 6.9 "List"), pushed from "Your lists" on My Taste:
+ * One My dishes list (issue #90, issue 253; AC-05-17, AC-05-18, AC-05-22; DESIGN 6.9 "List"), pushed from My Taste:
  * an inline title, a back link and the rows newest first (the server sorts them). Each row: image tile, dish name, and
  * "{flag} {place} · {date or source}". Rows are history: they show what the user saved or rated, not what fits their
  * rules today. Empty: one footnote line (AC-05-22, exact copy). `failed`: the rows could not be read; one quiet line.
  *
- * Row actions (issue 103; AC-05-19 to AC-05-21, see ../actions/ledger-row.tsx): Loved and Want to try get an "Edit"
+ * Row actions (issue 103; AC-05-19 to AC-05-21, see ../actions/ledger-row.tsx): Liked rows have the Crave star
+ * (it moves the row between the Crave and Would order parts; a failed toggle puts it back). Liked and Want to eat get an "Edit"
  * bar button and swipe-to-remove; Not for me rows an always-visible Undo. Every action hides the row at once and shows
  * a toast with Undo for 5 s (PRD rule 4) that puts the row back in its place; a failed action brings the row back.
  * Needs a `ToastProvider` above.
@@ -46,8 +53,27 @@ export function LedgerListScreen({
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<SwipeDeckCard | null>(null);
+  // The star toggle (issue 253): the rows' Crave state as changed here, and the dishes moved by it, newest move first.
+  const [craveOf, setCraveOf] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [moved, setMoved] = useState<readonly string[]>([]);
 
-  const visible = rows.filter((r) => !hidden.has(r.dishId));
+  // Rows whose answer was removed but which stay as an onboarding favourite (AC-05-17): shown as the "Favourite" row.
+  const [favouriteOf, setFavouriteOf] = useState<ReadonlySet<string>>(new Set());
+
+  const shown = rows.map((r) =>
+    favouriteOf.has(r.dishId)
+      ? { ...r, crave: false, favourite: true }
+      : craveOf.has(r.dishId)
+        ? { ...r, crave: craveOf.get(r.dishId)! }
+        : r,
+  );
+  // Liked: the Crave part first, then Would order (AC-05-17); a row moved by its star goes to the top of its part.
+  const rank = (r: LedgerRowView) => (moved.includes(r.dishId) ? moved.indexOf(r.dishId) - moved.length : shown.indexOf(r));
+  const ordered =
+    list === "loved"
+      ? [...shown].sort((a, b) => Number(b.crave) - Number(a.crave) || rank(a) - rank(b))
+      : shown;
+  const visible = ordered.filter((r) => !hidden.has(r.dishId));
   const canEdit = list !== "not_for_me" && !failed && visible.length > 0;
 
   const hide = useCallback((dishId: string, on: boolean) => {
@@ -63,11 +89,33 @@ export function LedgerListScreen({
     async (row: LedgerRowView) => {
       hide(row.dishId, true);
       let signalIds: string[];
+      let stillFavourite: boolean | undefined;
       try {
-        ({ signalIds } = await api.remove(list, row.dishId));
+        ({ signalIds, stillFavourite } = await api.remove(list, row.dishId));
       } catch {
         hide(row.dishId, false);
         toast.show({ message: COULDNT_SAVE });
+        return;
+      }
+      if (stillFavourite) {
+        const favourite = (on: boolean) =>
+          setFavouriteOf((prev) => {
+            const next = new Set(prev);
+            if (on) next.add(row.dishId);
+            else next.delete(row.dishId);
+            return next;
+          });
+        favourite(true);
+        hide(row.dishId, false);
+        toast.show({
+          message: ANSWER_REMOVED_STILL_FAVOURITE,
+          onUndo: () => {
+            api.restore(signalIds).then(
+              () => favourite(false),
+              () => toast.show({ message: COULDNT_UNDO }),
+            );
+          },
+        });
         return;
       }
       toast.show({
@@ -81,6 +129,23 @@ export function LedgerListScreen({
       });
     },
     [api, hide, list, toast],
+  );
+
+  const toggleCrave = useCallback(
+    async (row: LedgerRowView) => {
+      const before = { craveOf, moved };
+      const next = !row.crave;
+      setCraveOf((prev) => new Map(prev).set(row.dishId, next));
+      setMoved((prev) => [row.dishId, ...prev.filter((id) => id !== row.dishId)]);
+      try {
+        await api.setCrave(row.dishId, next);
+      } catch {
+        setCraveOf(before.craveOf);
+        setMoved(before.moved);
+        toast.show({ message: COULDNT_SAVE });
+      }
+    },
+    [api, craveOf, moved, toast],
   );
 
   const body: ReactNode = failed ? (
@@ -97,6 +162,7 @@ export function LedgerListScreen({
           editing={editing && canEdit}
           onRemove={() => void remove(row)}
           onOpen={() => setOpen(row.card)}
+          onToggleCrave={() => void toggleCrave(row)}
         />
       ))}
     </Rows>

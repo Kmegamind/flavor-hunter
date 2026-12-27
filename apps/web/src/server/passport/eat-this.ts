@@ -1,6 +1,8 @@
 import "server-only";
 
 import type { Segment } from "../../engine/today/rank-today";
+import { CARD_TAGS } from "../../features/my-taste/model";
+import { identityShareText } from "../../features/my-taste/share";
 import { CONTEXT_TAGS, type ContextTag } from "../../engine/today/tags";
 import type { PlaceIndex } from "../places/places";
 import type { PlaceHit } from "../search/places";
@@ -62,6 +64,11 @@ export interface EatThisDeps {
   afterFirstBatch(userId: string): Promise<boolean>;
   /** Turn on the My Taste tab badge (AC-06-05). */
   setMyTasteBadge(userId: string): Promise<void>;
+  /**
+   * The identity card's tags (the first CARD_TAGS visible taste-profile tags, AC-05-01), read only on a level-up for
+   * the level toast's Share text (AC-06-15, AC-05-04). Absent or failing: the text names no tag.
+   */
+  identityTags?(userId: string): Promise<readonly string[]>;
 }
 
 /** Where on Today the dish was eaten from, for the `eat_this` event (02 Analytics). */
@@ -99,8 +106,12 @@ export interface EatThisResult {
   /** The counted place of the dish, or null (unknown country, AC-06-11). */
   readonly place: PlaceHit | null;
   readonly level: LevelStatus;
-  /** The new level when this meal reached it (AC-06-15), else null. */
-  readonly levelUp: { readonly level: number; readonly name: string } | null;
+  /**
+   * The new level when this meal reached it (AC-06-15), else null. `shareText` is what the level toast's Share sends:
+   * the identity-card text of AC-05-04 (tags and level only, AC-09-10); set when the deps can read the identity tags
+   * (POST /api/eat-this always can), so callers without them (Passport-only reads, tests) get the level alone.
+   */
+  readonly levelUp: { readonly level: number; readonly name: string; readonly shareText?: string } | null;
   readonly passport: PassportSummary;
 }
 
@@ -148,6 +159,18 @@ async function afterFirstBatchOrNull(deps: EatThisDeps, userId: string): Promise
   }
 }
 
+/** The identity card's tags for the level-up share text; none when they cannot be read (the meal still counts). */
+async function identityTagsOrNone(deps: EatThisDeps, userId: string): Promise<readonly string[]> {
+  if (!deps.identityTags) return [];
+  try {
+    // Read only on a level-up; a failure leaves the tag part out of the text.
+    return await deps.identityTags(userId);
+  } catch (err) {
+    console.error("the identity tags could not be read", err instanceof Error ? err.name : "unknown");
+    return [];
+  }
+}
+
 /** Log one meal of `dishId` (AC-06-01) and report what it changed in the Passport. */
 export async function eatThis(
   deps: EatThisDeps,
@@ -174,7 +197,19 @@ export async function eatThis(
   const count = after.stamps.find((s) => s.dishId === dish.dishId)?.count ?? 1;
   const firstForPlace =
     place !== null && !before.groups.some((g) => g.kind === "place" && g.place.iso2 === place.iso2);
-  const levelUp = after.level.level > before.level.level ? { level: after.level.level, name: after.level.name } : null;
+  const newLevel = { level: after.level.level, name: after.level.name };
+  const levelUp =
+    after.level.level <= before.level.level
+      ? null
+      : deps.identityTags
+        ? {
+            ...newLevel,
+            shareText: identityShareText({
+              tags: (await identityTagsOrNone(deps, userId)).slice(0, CARD_TAGS),
+              level: newLevel,
+            }),
+          }
+        : newLevel;
   const result: EatThisResult = {
     mealLogId: log.id,
     dishId: dish.dishId,

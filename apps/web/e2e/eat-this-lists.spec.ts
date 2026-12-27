@@ -1,6 +1,6 @@
 /**
  * Eat this across screens on one device (issue 212; 02-today.md AC-02-23, 05-my-taste.md AC-05-20): a dish eaten on
- * Today shows "Eating this" in its Want to try row for the rest of the local day, also when the read of today's meals
+ * Today shows "Eating this" in its Want to eat row for the rest of the local day, also when the read of today's meals
  * (GET /api/eat-this) is slow. Until that read answers the rows are `aria-busy`, and a tap on the row waits for it, so
  * a dish already eaten today is never logged twice.
  *
@@ -170,10 +170,10 @@ test.describe("Eat this across screens", () => {
       if (r.method() === "POST" && new URL(r.url()).pathname === "/api/eat-this") posts.push(r.url());
     });
 
-    // In-app navigation to My Taste, then Want to try.
+    // In-app navigation to My Taste, then Want to eat (list name from issue #253, AC-05-17).
     await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: /^My Taste/ }).click();
-    await page.getByRole("list", { name: "Your lists" }).getByRole("link", { name: /^Want to try/ }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Want to try" })).toBeVisible();
+    await page.getByRole("list", { name: "My dishes" }).getByRole("link", { name: /^Want to eat/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Want to eat" })).toBeVisible();
     const rows = page.getByRole("main").getByRole("list").first();
     const row = rows.getByRole("listitem").filter({ hasText: name });
     await expect(row).toHaveCount(1);
@@ -190,7 +190,7 @@ test.describe("Eat this across screens", () => {
 
     // A fresh load reads the same: the row stays "Eating this" for the rest of the day.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Want to try" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Want to eat" })).toBeVisible();
     await expect(rows).toBeVisible();
     await expect(rows).not.toHaveAttribute("aria-busy", "true");
     expect(await row.getByRole("button").last().innerText()).toBe("Eating this");

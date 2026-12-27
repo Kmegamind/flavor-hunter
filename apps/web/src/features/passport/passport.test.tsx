@@ -200,16 +200,17 @@ describe("the full Passport (AC-06-09, AC-06-10, AC-06-11)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Passport" })).toBeTruthy();
     expect(screen.getByText("3 dishes from 1 place")).toBeTruthy();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.replace(JP.flag, ""));
-    expect(headings).toEqual(["Japan (2)", "West Africa (1)", "Want to try"]);
+    // Issue #253: AC-06-10 revised 2026-12-23, the last section is "Want to eat" (the My dishes list name, AC-05-17).
+    expect(headings).toEqual(["Japan (2)", "West Africa (1)", "Want to eat"]);
     expect(screen.getByRole("heading", { name: "Japan (2)" }).textContent).toContain(JP.flag);
     const japan = screen.getByRole("list", { name: "Japan" });
     expect(within(japan).getAllByRole("listitem")).toHaveLength(2);
     expect(within(japan).getByRole("img", { name: "Dish 1, Japan, eaten 2 times" })).toBeTruthy();
   });
 
-  it("shows Want to try dishes as outline stamps; tapping one opens the dish with Eat this", async () => {
+  it("shows Want to eat dishes as outline stamps; tapping one opens the dish with Eat this (AC-06-10)", async () => {
     const fake = await renderScreen();
-    const outline = screen.getByRole("button", { name: "Want Dish, Japan, want to try" });
+    const outline = screen.getByRole("button", { name: "Want Dish, Japan, want to eat" });
     expect(outline.getAttribute("data-variant")).toBe("outline");
     fireEvent.click(outline);
     const sheet = screen.getByRole("dialog", { name: "Want Dish" });
@@ -218,9 +219,9 @@ describe("the full Passport (AC-06-09, AC-06-10, AC-06-11)", () => {
     expect(fake.eaten).toEqual([{ dishId: "W1/ref", source: "want_to_try", idempotencyKey: expect.any(String) }]);
   });
 
-  it("has no Want to try section when there are none", async () => {
+  it("has no Want to eat section when there are none", async () => {
     await renderScreen({ ...VIEW, wantToTry: [] });
-    expect(screen.queryByRole("heading", { name: "Want to try" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Want to eat" })).toBeNull();
   });
 
   it("with no stamps, shows the empty line", async () => {

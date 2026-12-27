@@ -34,7 +34,12 @@ import { getEligibleDishes } from "../../src/server/eligibility/service";
 import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-deps";
 import { answerFeedback, undoFeedback } from "../../src/server/feedback/answer";
 import { supabaseFeedbackAnswerDeps } from "../../src/server/feedback/supabase-deps";
-import { ledgerRemoveResponse, ledgerRestoreResponse } from "../../src/server/ledger/actions";
+import { TASTE_CONSTANTS } from "../../src/engine/config/taste-constants";
+// Issue #253 pins: ledgerCraveResponse (POST /api/ledger/crave { dishId, crave }), the tag action handlers and their
+// Supabase deps, and supabaseTasteProfileDeps(client).hiddenTagIds (the Taste profile's read of user_hidden_tags).
+import { ledgerCraveResponse, ledgerRemoveResponse, ledgerRestoreResponse } from "../../src/server/ledger/actions";
+import { supabaseTagActionDeps, supabaseTasteProfileDeps } from "../../src/server/my-taste/supabase-deps";
+import { hideTagResponse, unhideTagResponse } from "../../src/server/my-taste/tag-actions";
 import { loadLedgerCounts, loadLedgerList } from "../../src/server/ledger/ledger";
 import { supabaseLedgerActionDeps, supabaseLedgerDeps } from "../../src/server/ledger/supabase-deps";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
@@ -47,9 +52,11 @@ import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./hel
 const A = TEST_USERS.A.id;
 const PREFIX = "FHTEST-MTL-";
 const USER_TABLES = [
+  "feedback",
   "swipe_batches",
   "user_signals",
   "user_dish_lists",
+  "user_hidden_tags",
   "meal_logs",
   "taste_profile_snapshots",
   "app_events",
@@ -355,15 +362,133 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       expect((await eligibleIds()).has(x)).toBe(false);
     });
 
-    // fixme(#253): the Want to try half of the test above. Deferred by the owner to #253 (coordinator default
-    // 2026-12-25, .agent-handoff/266/owner-answers-e2e.md): Swipe Want to try answers need the #253 list-row design,
-    // and the data is kept. #253 re-enables this test unchanged (drop `.skip`).
-    it.skip("#253: Swipe Want to try shows on My Taste's Want to eat list (AC-05-17, AC-11-48)", async () => {
+    // Re-enabled by #253 (was fixme(#253), deferred by the owner from #266): Swipe Want to try answers are on My
+    // Taste's Want to eat list (the `want_to_try` key; its title is "Want to eat").
+    it("#253: Swipe Want to try shows on My Taste's Want to eat list (AC-05-17, AC-11-48)", async () => {
       const ids = await swipeStarterBatch((p) => (p <= 3 ? "nope" : "want"));
       const wanted = ids.slice(3);
 
       expect(await counts()).toEqual({ loved: 0, want_to_try: 7, not_for_me: 3 });
       expect(await listIds("want_to_try")).toEqual([...wanted].sort());
+    });
+
+    // ---- issue #253: the lists read user_dish_lists; the star toggle; hidden tags ----
+
+    /** One "How was it?" answer on a fresh meal of `dishId`, through the app's own answer code (issue 252). */
+    async function answerHowWasIt(dishId: string, answer: "crave" | "would_order" | "wouldnt_order", reasons: string[] = []) {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.meal_logs (user_id, dish_id, source, eaten_at, feedback_state)
+         values ($1, $2, 'today', now() - interval '2 hours', 'pending') returning id`,
+        [A, dishId],
+      );
+      const r = await answerFeedback(supabaseFeedbackAnswerDeps(asA), A, {
+        mealLogId: rows[0]!.id,
+        answer,
+        reasons: reasons as never,
+      });
+      expect(r.ok).toBe(true);
+    }
+
+    const post = (path: string, body: unknown) =>
+      new Request(`http://localhost${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    it("#253: a How was it? Would order and a Crave are on Liked (read from user_dish_lists), the Crave first with the star (AC-05-17, AC-04-16)", async () => {
+      const [would, crave] = [DISHES[0]!.dishId, DISHES[1]!.dishId];
+      await answerHowWasIt(would, "would_order");
+      await answerHowWasIt(crave, "crave");
+
+      expect((await counts()).loved).toBe(2);
+      const rows = await loadLedgerList(supabaseLedgerDeps(asA), A, "loved");
+      expect(rows.map((r) => [r.dishId, r.crave])).toEqual([
+        [crave, true],
+        [would, false],
+      ]);
+    });
+
+    it("#253: a plain Wouldn't order from How was it? is on no list; with Don't show again it is on Not for me only (AC-05-30)", async () => {
+      const [plain, dontShow] = [DISHES[2]!.dishId, DISHES[3]!.dishId];
+      await answerHowWasIt(plain, "wouldnt_order", ["too_spicy"]);
+      await answerHowWasIt(dontShow, "wouldnt_order", ["dont_show"]);
+
+      expect(await counts()).toEqual({ loved: 0, want_to_try: 0, not_for_me: 1 });
+      expect(await listIds("not_for_me")).toEqual([dontShow]);
+    });
+
+    it("#253: the star toggle on Liked replaces the answer (Would order <-> Crave), one live list row, and the replayed profile follows (AC-05-19, AC-05-30, AC-12-08)", async () => {
+      const x = DISHES[4]!.dishId;
+      await answerHowWasIt(x, "would_order");
+      const deps = supabaseLedgerActionDeps(asA);
+      const answerOf = async () => {
+        const rows = await supabaseTasteRows(asA)(A);
+        const p = replay(createProfile({ home_countries: [] }), tasteEvents(rows, CATALOG).map((e) => e.event), engineCatalog(CATALOG).rows);
+        return p.answers[x];
+      };
+      const liveRows = async () =>
+        (
+          await db.query<{ list: string; crave: boolean }>(
+            `select list, crave from public.user_dish_lists where user_id = $1 and dish_id = $2 and removed_at is null`,
+            [A, x],
+          )
+        ).rows;
+      expect(await answerOf()).toBe(TASTE_CONSTANTS.V_LIKE);
+
+      const on = await ledgerCraveResponse(post("/api/ledger/crave", { dishId: x, crave: true }), deps);
+      expect(on.status).toBe(200);
+      expect(await liveRows()).toEqual([{ list: "liked", crave: true }]);
+      expect((await loadLedgerList(supabaseLedgerDeps(asA), A, "loved")).map((r) => [r.dishId, r.crave])).toEqual([[x, true]]);
+      expect(await answerOf()).toBe(TASTE_CONSTANTS.V_CRAVE);
+
+      const off = await ledgerCraveResponse(post("/api/ledger/crave", { dishId: x, crave: false }), deps);
+      expect(off.status).toBe(200);
+      expect(await liveRows()).toEqual([{ list: "liked", crave: false }]);
+      expect(await answerOf()).toBe(TASTE_CONSTANTS.V_LIKE);
+    });
+
+    it("#253: the star toggle answers 404 for a dish that is not on Liked and writes nothing", async () => {
+      const x = DISHES[5]!.dishId;
+      const res = await ledgerCraveResponse(post("/api/ledger/crave", { dishId: x, crave: true }), supabaseLedgerActionDeps(asA));
+      expect(res.status).toBe(404);
+      const { rows } = await db.query(`select 1 from public.user_dish_lists where user_id = $1 and dish_id = $2`, [A, x]);
+      expect(rows).toHaveLength(0);
+    });
+
+    it("#253: Remove on a Liked row from How was it? takes it off Liked; the toast's Undo puts it back (AC-05-19, PRD rule 4)", async () => {
+      const x = DISHES[6]!.dishId;
+      await answerHowWasIt(x, "crave");
+      const removed = await ledgerRemoveResponse(post("/api/ledger/remove", { list: "loved", dishId: x }), supabaseLedgerActionDeps(asA));
+      expect(removed.status).toBe(200);
+      expect((await counts()).loved).toBe(0);
+      const { signalIds } = (await removed.json()) as { signalIds: string[] };
+      const restored = await ledgerRestoreResponse(post("/api/ledger/restore", { signalIds }), supabaseLedgerActionDeps(asA));
+      expect(restored.status).toBe(200);
+      expect(await listIds("loved")).toEqual([x]);
+    });
+
+    it("#253: Not right writes a live user_hidden_tags row, My Taste reads it, and Undo sets undone_at and keeps the row (AC-12-20, PRD rule 4)", async () => {
+      await db.query(`delete from public.user_hidden_tags where user_id = $1`, [A]);
+      const tagDeps = supabaseTagActionDeps(asA);
+      const profileDeps = supabaseTasteProfileDeps(asA);
+
+      expect((await hideTagResponse(post("/api/my-taste/tags/hide", { tagId: "fhtest_tag" }), tagDeps)).status).toBe(200);
+      // Hiding twice keeps one live row (AC-12-20: hiding a hidden tag changes nothing).
+      expect((await hideTagResponse(post("/api/my-taste/tags/hide", { tagId: "fhtest_tag" }), tagDeps)).status).toBe(200);
+      const live = await db.query(`select id from public.user_hidden_tags where user_id = $1 and tag_id = 'fhtest_tag' and undone_at is null`, [A]);
+      expect(live.rows).toHaveLength(1);
+      expect(await profileDeps.hiddenTagIds(A)).toEqual(["fhtest_tag"]);
+
+      expect((await unhideTagResponse(post("/api/my-taste/tags/unhide", { tagId: "fhtest_tag" }), tagDeps)).status).toBe(200);
+      expect(await profileDeps.hiddenTagIds(A)).toEqual([]);
+      const all = await db.query<{ undone_at: string | null }>(
+        `select undone_at from public.user_hidden_tags where user_id = $1 and tag_id = 'fhtest_tag'`,
+        [A],
+      );
+      expect(all.rows).toHaveLength(1);
+      expect(all.rows[0]!.undone_at).not.toBeNull();
+      await db.query(`delete from public.user_hidden_tags where user_id = $1`, [A]);
     });
 
     /**

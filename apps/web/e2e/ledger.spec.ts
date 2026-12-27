@@ -1,5 +1,6 @@
 /**
- * Ledger lists (issue #90, feature 05): "Your lists" on My Taste shows Loved, Want to try and Not for me with counts
+ * Ledger lists (issue #90, feature 05; names from issue #253, AC-05-17 and AC-05-22 revised 2026-12-23): "My dishes"
+ * on My Taste shows Liked, Want to eat and Not for me with counts
  * that match the list screens (AC-05-17); rows are newest first with name, place and the date or source (AC-05-18);
  * an empty list shows its exact line (AC-05-22); opening a list logs `ledger_list_opened`. Light and dark screenshots
  * (DESIGN 10).
@@ -113,9 +114,9 @@ async function openedLists(userId: string): Promise<string[]> {
 }
 
 const EMPTY = {
-  loved: "Dishes you loved after eating them show up here.",
-  wantToTry: "Swipe right or save a pick to keep it here.",
-  notForMe: "Nothing here. Dishes you turn down show up here, and you can bring them back.",
+  loved: "Dishes you crave or would order show up here.",
+  wantToTry: "Save a pick or tap + Want to eat after a batch to keep it here.",
+  notForMe: "Nothing here. Dishes you ask us not to show again appear here, and you can bring them back.",
 };
 
 test.describe("Ledger lists", () => {
@@ -136,23 +137,23 @@ test.describe("Ledger lists", () => {
   }, testInfo) => {
     const userId = await newUser(page);
     await seedSignals(userId, [
-      ["positive", 0, "swipe", 6], // saved first, then loved: Loved only (the feedback rule)
+      ["positive", 0, "swipe", 6], // saved first, then loved: Liked only (AC-11-48 rule c)
       ["positive", 0, "feedback", 1],
-      ["positive", 1, "swipe", 4], // Want to try, older
-      ["positive", 2, "card", 2], // Want to try, newer (saved on Today)
+      ["positive", 1, "swipe", 4], // Want to eat, older
+      ["positive", 2, "card", 2], // Want to eat, newer (saved on Today)
       ["positive", 3, "swipe", 3, true], // undone: on no list
     ]);
     const [loved, older, newer] = await Promise.all([dishName(0), dishName(1), dishName(2)]);
 
     await page.goto("/my-taste");
-    const lists = page.getByRole("list", { name: "Your lists" });
+    const lists = page.getByRole("list", { name: "My dishes" });
     const rows = lists.getByRole("link");
-    await expect(rows).toHaveText(["Loved1", "Want to try2", "Not for me0"]);
+    await expect(rows).toHaveText(["Liked1", "Want to eat2", "Not for me0"]);
     await expect(page.getByText(/Curious/)).toHaveCount(0);
 
-    await rows.filter({ hasText: "Want to try" }).click();
-    await expect(page).toHaveURL(/\/my-taste\/lists\/want-to-try$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Want to try" })).toBeVisible();
+    await rows.filter({ hasText: "Want to eat" }).click();
+    await expect(page).toHaveURL(/\/my-taste\/lists\/want-to-eat$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Want to eat" })).toBeVisible();
     const items = page.getByRole("main").getByRole("listitem");
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText(newer);
@@ -168,8 +169,8 @@ test.describe("Ledger lists", () => {
 
     await page.getByRole("main").getByRole("link", { name: "My Taste" }).click();
     await expect(page).toHaveURL(/\/my-taste$/);
-    await page.getByRole("list", { name: "Your lists" }).getByRole("link").filter({ hasText: "Loved" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Loved" })).toBeVisible();
+    await page.getByRole("list", { name: "My dishes" }).getByRole("link").filter({ hasText: "Liked" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Liked" })).toBeVisible();
     const lovedItems = page.getByRole("main").getByRole("listitem");
     await expect(lovedItems).toHaveCount(1);
     await expect(lovedItems.first()).toContainText(loved);
@@ -186,14 +187,14 @@ test.describe("Ledger lists", () => {
   test("a new user sees zero counts and the exact empty line on every list (AC-05-22)", async ({ page }) => {
     await newUser(page);
     await page.goto("/my-taste");
-    await expect(page.getByRole("list", { name: "Your lists" }).getByRole("link")).toHaveText([
-      "Loved0",
-      "Want to try0",
+    await expect(page.getByRole("list", { name: "My dishes" }).getByRole("link")).toHaveText([
+      "Liked0",
+      "Want to eat0",
       "Not for me0",
     ]);
     for (const [slug, line] of [
-      ["loved", EMPTY.loved],
-      ["want-to-try", EMPTY.wantToTry],
+      ["liked", EMPTY.loved],
+      ["want-to-eat", EMPTY.wantToTry],
       ["not-for-me", EMPTY.notForMe],
     ] as const) {
       await page.goto(`/my-taste/lists/${slug}`);

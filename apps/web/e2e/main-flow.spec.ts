@@ -270,24 +270,24 @@ test.describe("main flow", () => {
       await rowsOf("select 1 from public.swipe_batches where user_id = $1 and completed_at is not null", [userId]),
     ).toHaveLength(1);
 
-    // 8. My Taste: the tab dot clears; Your lists and the Food passport show what was done.
+    // 8. My Taste: the tab dot clears; My dishes and the Food passport show what was done. Swipe Would order answers
+    // and the onboarding favourites are on Liked (AC-03-31, AC-05-17); Want to eat holds only Save-to-list dishes.
     await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: /^My Taste/ }).click();
     await expect(page).toHaveURL(/\/my-taste$/);
     await expect(page.getByTestId("tab-badge")).toHaveCount(0);
-    const lists = page.getByRole("list", { name: "Your lists" }).getByRole("link");
-    // fixme(#253): Swipe Want to try on My Taste's list is deferred by the owner to #253 (coordinator default
-    // 2026-12-25, .agent-handoff/266/owner-answers-e2e.md; data kept). #253 re-enables this line unchanged:
-    // await expect(lists.filter({ hasText: "Want to try" })).toContainText(String(wanted.length));
+    const liked = [...new Set([...favourites, ...wanted])];
+    const lists = page.getByRole("list", { name: "My dishes" }).getByRole("link");
+    await expect(lists.filter({ hasText: "Liked" })).toHaveText(new RegExp(`^\\D*${liked.length}\\D*$`));
+    await expect(lists.filter({ hasText: "Want to eat" })).toHaveText(/^\D*0\D*$/);
     const passport = page.getByRole("region", { name: "Food passport" });
     await expect(passport.getByRole("list", { name: "Recent stamps" }).getByRole("listitem")).toHaveCount(1);
     await expect(passport.getByRole("list", { name: "Recent stamps" })).toContainText(eatenName);
 
-    await lists.filter({ hasText: "Want to try" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Want to try" })).toBeVisible();
-    // fixme(#253): the Want to try rows (deferred to #253 as above). #253 re-enables these lines unchanged:
-    // const wantItems = page.getByRole("main").getByRole("listitem");
-    // await expect(wantItems).toHaveCount(wanted.length);
-    // for (const name of wanted) await expect(wantItems.filter({ hasText: name })).toHaveCount(1);
+    await lists.filter({ hasText: "Liked" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Liked" })).toBeVisible();
+    const likedItems = page.getByRole("main").getByRole("listitem");
+    await expect(likedItems).toHaveCount(liked.length);
+    for (const name of liked) await expect(likedItems.filter({ hasText: name })).toHaveCount(1);
 
     // 9. The next day: the meal waits in Recently eaten with "How was it?"; Crave puts it on Liked with the star
     // (issue #252, AC-04-16). The Liked list screen itself belongs to #253; here the list row is read back.

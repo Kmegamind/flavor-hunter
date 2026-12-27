@@ -310,6 +310,8 @@ export interface DishListRow {
   readonly source: "swipe" | "feedback" | "card" | "my_taste";
   readonly created_at: string;
   readonly removed_at: string | null;
+  /** Why the row left its list (AC-11-58): `remove`, `move` or `undo`; null or absent on a live row. */
+  readonly removal_reason?: "remove" | "move" | "undo" | null;
 }
 
 export interface MealLogRow {

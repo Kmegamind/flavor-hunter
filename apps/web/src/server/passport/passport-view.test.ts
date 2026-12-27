@@ -61,6 +61,8 @@ function fakeDeps(opts: {
   stamps?: StampRecord[];
   names?: Record<string, string>;
   signals?: ProfileSignal[];
+  /** Issue #253: the My dishes lists (myDishes over the user's taste rows), newest first per list. */
+  lists?: { loved?: string[]; want_to_try?: string[]; not_for_me?: string[] };
   catalog?: Dish[];
   rules?: UserRules;
 }) {
@@ -76,6 +78,11 @@ function fakeDeps(opts: {
     dishNames: async (ids) => new Map(Object.entries(opts.names ?? {}).filter(([id]) => ids.includes(id))),
     places: async () => PLACES,
     signals: async () => opts.signals ?? [],
+    // Issue #253 pins this dep (AC-06-10: outline stamps follow the Want to eat list, AC-05-17, AC-11-48 one reader).
+    lists: async () => {
+      const entries = (ids: string[] = []) => ids.map((dishId) => ({ dishId }));
+      return { loved: entries(opts.lists?.loved), want_to_try: entries(opts.lists?.want_to_try), not_for_me: entries(opts.lists?.not_for_me) };
+    },
     eligibility,
     logEvent: async (_userId, eventName, props) => void events.push({ eventName, props }),
   };
@@ -159,14 +166,16 @@ describe("loadPassportStamps (AC-06-07, AC-06-09, AC-06-11)", () => {
   });
 });
 
-describe("loadPassport: Want to try outline stamps (AC-06-10, AC-07-17)", () => {
-  it("shows the Want to try dishes newest first, dressed as dish cards with their place", async () => {
+// Issue #253 (AC-06-10 revised 2026-12-23): the outline stamps follow My Taste's Want to eat list (the `lists` dep,
+// myDishes over the user's taste rows), not the old positive signals, so a Want to eat list row or a Swipe Want to try
+// written since the shared scale shows here exactly as it does on My dishes.
+describe("loadPassport: Want to eat outline stamps (AC-06-10, AC-07-17)", () => {
+  it("shows the Want to eat dishes in the list's order (newest first), dressed as dish cards with their place", async () => {
     const catalog = [
       makeDish({ dishId: "A/ref", canonicalName: "Dish A", countryCode: "JP" }),
       makeDish({ dishId: "B/ref", canonicalName: "Dish B", countryCode: null, region: "West Africa" }),
     ];
-    const signals = [signal("A/ref", "positive", "swipe", 1), signal("B/ref", "positive", "card", 2)];
-    const { deps } = fakeDeps({ catalog, signals });
+    const { deps } = fakeDeps({ catalog, lists: { want_to_try: ["B/ref", "A/ref"] } });
 
     const view = await loadPassport(deps, USER);
 
@@ -177,15 +186,14 @@ describe("loadPassport: Want to try outline stamps (AC-06-10, AC-07-17)", () => 
   });
 
   it.each(DIETARY_RULES)(
-    "never shows a Want to try dish that breaks %s or whose status for it is unknown",
+    "never shows a Want to eat dish that breaks %s or whose status for it is unknown [safety]",
     async (rule) => {
       const catalog = [
         makeDish({ dishId: "SAFE/ref" }),
         makeDish({ dishId: "BREAKS/ref", dietary: { [rule]: "not_compatible" } }),
         makeDish({ dishId: "UNKNOWN/ref", dietary: { [rule]: "unknown" } }),
       ];
-      const signals = ["SAFE/ref", "BREAKS/ref", "UNKNOWN/ref"].map((id, i) => signal(id, "positive", "swipe", i));
-      const { deps } = fakeDeps({ catalog, signals, rules: makeRules([rule]) });
+      const { deps } = fakeDeps({ catalog, lists: { want_to_try: ["SAFE/ref", "BREAKS/ref", "UNKNOWN/ref"] }, rules: makeRules([rule]) });
 
       const view = await loadPassport(deps, USER);
 
@@ -193,22 +201,25 @@ describe("loadPassport: Want to try outline stamps (AC-06-10, AC-07-17)", () => 
     },
   );
 
-  it("leaves out Loved and Not for me dishes, and dishes that left the catalog", async () => {
+  it("leaves out Liked and Not for me dishes, and dishes that left the catalog", async () => {
     const catalog = [makeDish({ dishId: "W/ref" }), makeDish({ dishId: "L/ref" }), makeDish({ dishId: "N/ref" })];
-    const signals = [
-      signal("W/ref", "positive", "swipe", 1),
-      signal("L/ref", "positive", "swipe", 2),
-      signal("L/ref", "positive", "feedback", 3),
-      signal("N/ref", "positive", "swipe", 4),
-      signal("N/ref", "negative", "card", 5),
-      signal("GONE/ref", "positive", "swipe", 6),
-    ];
-    const { deps } = fakeDeps({ catalog, signals });
+    const { deps } = fakeDeps({
+      catalog,
+      lists: { want_to_try: ["W/ref", "GONE/ref"], loved: ["L/ref"], not_for_me: ["N/ref"] },
+    });
 
     expect((await loadPassport(deps, USER)).wantToTry.map((c) => c.dishId)).toEqual(["W/ref"]);
   });
 
-  it("does not read the eligible dishes when there is nothing on Want to try", async () => {
+  it("does not take Want to eat from the old positive signals (one reader, AC-11-48)", async () => {
+    const catalog = [makeDish({ dishId: "OLD/ref" }), makeDish({ dishId: "NEW/ref" })];
+    const signals = [signal("OLD/ref", "positive", "swipe", 1)];
+    const { deps } = fakeDeps({ catalog, signals, lists: { want_to_try: ["NEW/ref"] } });
+
+    expect((await loadPassport(deps, USER)).wantToTry.map((c) => c.dishId)).toEqual(["NEW/ref"]);
+  });
+
+  it("does not read the eligible dishes when there is nothing on Want to eat", async () => {
     const { deps } = fakeDeps({});
     const catalog = vi.spyOn(deps.eligibility, "catalog");
     expect((await loadPassport(deps, USER)).wantToTry).toEqual([]);

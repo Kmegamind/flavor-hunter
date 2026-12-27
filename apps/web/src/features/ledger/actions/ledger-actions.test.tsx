@@ -65,16 +65,27 @@ const card = (dishId: string, name: string): SwipeDeckCard => ({
   whatGoesIn: { base: [], main: [], finish: [] },
 });
 
-const row = (dishId: string, name: string, withCard: boolean, source: LedgerRowView["source"] = "swipe"): LedgerRowView => ({
+const row = (
+  dishId: string,
+  name: string,
+  withCard: boolean,
+  source: LedgerRowView["source"] = "swipe",
+  crave = false,
+): LedgerRowView => ({
   dishId,
   name,
   place: { name: "Testland", flag: null },
   tileHue: 10,
   at: "2026-12-04T10:00:00.000Z",
   source,
+  crave,
   card: withCard ? card(dishId, name) : null,
 });
 
+/**
+ * Issue #253 adds `setCrave(dishId, crave)` to LedgerActionsApi (POST /api/ledger/crave { dishId, crave }): the star
+ * toggle on Liked moves the dish between Crave and Would order, replacing its answer (AC-05-19, AC-05-30, AC-12-08).
+ */
 function fakeApi(over: Partial<LedgerActionsApi> = {}) {
   const calls: unknown[][] = [];
   const api: LedgerActionsApi = {
@@ -84,6 +95,9 @@ function fakeApi(over: Partial<LedgerActionsApi> = {}) {
     }),
     restore: vi.fn(async (ids: readonly string[]) => {
       calls.push(["restore", [...ids]]);
+    }),
+    setCrave: vi.fn(async (dishId: string, crave: boolean) => {
+      calls.push(["setCrave", dishId, crave]);
     }),
     ...over,
   };
@@ -142,7 +156,9 @@ describe("Loved rows (AC-05-19)", () => {
     await show("loved", [row("L-2", "Test pie", false, "feedback")], fakeApi().api);
     const li = screen.getByRole("listitem");
     expect(within(li).queryByRole("link")).toBeNull();
-    expect(within(li).queryByRole("button")).toBeNull();
+    // #253: the only control left is the star toggle (it changes the answer, never shows the dish as a pick).
+    expect(within(li).queryAllByRole("button")).toHaveLength(1);
+    expect(within(li).getByRole("button", { name: "Crave" })).toBeTruthy();
     expect(li.textContent).toContain("Test pie");
   });
 
@@ -155,7 +171,7 @@ describe("Loved rows (AC-05-19)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
     await settle();
     expect(names()).toEqual(["Test ramen", "Test stew"]);
-    expect(screen.getByText("Removed from Loved.")).toBeTruthy();
+    expect(screen.getByText("Removed from Liked.")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await settle();
@@ -207,7 +223,7 @@ describe("Loved rows (AC-05-19)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove Test ramen" }));
     await settle();
-    expect(screen.getByText("Dishes you loved after eating them show up here.")).toBeTruthy();
+    expect(screen.getByText("Dishes you crave or would order show up here.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^(Edit|Done)$/ })).toBeNull();
   });
 });
@@ -256,7 +272,70 @@ describe("Want to try rows (AC-05-20)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Test pie" }));
     await settle();
     expect(calls).toEqual([["remove", "want_to_try", "W-2"]]);
-    expect(screen.getByText("Removed from Want to try.")).toBeTruthy();
+    expect(screen.getByText("Removed from Want to eat.")).toBeTruthy();
+  });
+});
+
+describe("Liked star toggle (issue #253; AC-05-17, AC-05-19, AC-05-30; DESIGN 6.9 List)", () => {
+  const liked = () => [
+    row("C-1", "Test crave one", true, "feedback", true),
+    row("L-1", "Test liked one", true, "swipe", false),
+    row("L-2", "Test liked two", false, "swipe", false),
+  ];
+
+  it('each Liked row has a star button named "Crave", pressed for Crave and not for Would order', async () => {
+    await show("loved", liked(), fakeApi().api);
+    const [c1, l1, l2] = screen.getAllByRole("listitem");
+    expect(within(c1).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(l1).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+    // The star works also on a row whose dish no longer fits the rules (it changes the answer, not the picks).
+    expect(within(l2).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("tapping the star on a Would order row makes it Crave and moves it into the Crave part, above the Would order rows", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", liked(), api);
+    const l2 = screen.getAllByRole("listitem")[2]!;
+    fireEvent.click(within(l2).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(calls).toEqual([["setCrave", "L-2", true]]);
+    expect(names().indexOf("Test liked two")).toBeLessThan(names().indexOf("Test liked one"));
+    const moved = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test liked two"))!;
+    expect(within(moved).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("tapping a lit star makes the dish Would order and moves it below the Crave part", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", liked(), api);
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(calls).toEqual([["setCrave", "C-1", false]]);
+    const moved = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test crave one"))!;
+    expect(within(moved).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a failed toggle puts the star and the row back and says so", async () => {
+    const { api } = fakeApi({
+      setCrave: async () => {
+        throw new Error("offline");
+      },
+    });
+    await show("loved", liked(), api);
+    fireEvent.click(within(screen.getAllByRole("listitem")[1]!).getByRole("button", { name: "Crave" }));
+    await settle();
+    expect(names()).toEqual(["Test crave one", "Test liked one", "Test liked two"]);
+    expect(within(screen.getAllByRole("listitem")[1]!).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
+  });
+
+  it("Want to eat and Not for me rows have no star", async () => {
+    await show("want_to_try", [row("W-1", "Test ramen", true)], fakeApi().api);
+    expect(screen.queryByRole("button", { name: "Crave" })).toBeNull();
+    cleanup();
+    await show("not_for_me", [row("N-1", "Test pie", false, "today")], fakeApi().api);
+    expect(screen.queryByRole("button", { name: "Crave" })).toBeNull();
   });
 });
 
@@ -295,5 +374,93 @@ describe("Not for me rows (AC-05-21)", () => {
     await settle();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
     expect(screen.getByText("Couldn't undo. Try again.")).toBeTruthy();
+  });
+});
+
+/**
+ * AC-05-17 (revised 2026-12-26, coordinator default): an onboarding favourite on Liked is display only. Its row
+ * (`LedgerRowView.favourite: true`) has no star, shows a caption-1 secondary "Favourite" caption in place of the date,
+ * and has no Remove action: no path removes a starting dish outside onboarding today (see
+ * .agent-handoff/253/tests.md; if the implementer finds one, Remove must do what that path does and this test changes).
+ */
+describe("onboarding favourite rows on Liked (AC-05-17 revised 2026-12-26)", () => {
+  const favourite = (withCard: boolean) => ({ ...row("F-1", "Test dumpling", withCard, "my_taste"), favourite: true });
+
+  it('shows "Favourite" in place of the date and no star', async () => {
+    await show("loved", [row("L-1", "Test ramen", true, "my_taste"), favourite(true)], fakeApi().api);
+    const [answered, fav] = screen.getAllByRole("listitem");
+    expect(within(answered!).queryByText("Favourite")).toBeNull();
+    expect(answered!.querySelector("time")).not.toBeNull();
+    expect(within(fav!).getByText("Favourite")).toBeTruthy();
+    expect(fav!.querySelector("time")).toBeNull();
+    expect(fav!.textContent).toContain("Testland · Favourite");
+    expect(within(fav!).queryByRole("button", { name: "Crave" })).toBeNull();
+  });
+
+  it("has no Remove action, in Edit mode or by swipe, and calls no list API", async () => {
+    const { api, calls } = fakeApi();
+    await show("loved", [row("L-1", "Test ramen", true), favourite(true)], api);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Remove Test ramen" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove Test dumpling" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    const fav = screen.getAllByRole("listitem")[1]!;
+    const surface = fav.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(surface, { clientX: 300, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 240, clientY: 12, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    fireEvent.pointerUp(surface, { clientX: 200, clientY: 12, pointerId: 1 });
+    expect(fav.querySelector("[data-swipe-action]")).toBeNull();
+    await settle();
+    expect(calls).toEqual([]);
+  });
+
+  it("a favourite that no longer fits the user's rules (no card) offers no detail and no Cook", async () => {
+    await show("loved", [favourite(false)], fakeApi().api);
+    const li = screen.getByRole("listitem");
+    expect(within(li).queryByRole("link")).toBeNull();
+    expect(within(li).queryAllByRole("button")).toHaveLength(0);
+    expect(within(li).getByText("Favourite")).toBeTruthy();
+  });
+});
+
+/**
+ * Round 4 (AC-05-17, updated f6e6469; PRD rule 4): Remove on a Liked row whose dish is also an onboarding favourite
+ * withdraws the answer; the row turns into its Favourite row (no star, "Favourite" caption, no Remove) with the toast
+ * "Answer removed. Still a favourite." and Undo, which restores the answer and its star.
+ */
+describe("Remove on an answered favourite (round 4, AC-05-17)", () => {
+  it('turns the row into its Favourite row with "Answer removed. Still a favourite."; Undo restores the star', async () => {
+    const { api, calls } = fakeApi({
+      remove: vi.fn(async (list: LedgerList, dishId: string) => {
+        calls.push(["remove", list, dishId]);
+        return { signalIds: [`sig-${dishId}`], stillFavourite: true };
+      }),
+    });
+    await show("loved", [row("F-1", "Test dumpling", true, "feedback", true), row("L-1", "Test ramen", true)], api);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Test dumpling" }));
+    await settle();
+    expect(screen.getByText("Answer removed. Still a favourite.")).toBeTruthy();
+    expect(screen.queryByText("Removed from Liked.")).toBeNull();
+    // Still listed, now as the Favourite row: no Remove, no star, the caption in place of the date.
+    expect(names()).toContain("Test dumpling");
+    expect(screen.queryByRole("button", { name: "Remove Test dumpling" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const fav = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test dumpling"))!;
+    expect(within(fav).getByText("Favourite")).toBeTruthy();
+    expect(within(fav).queryByRole("button", { name: "Crave" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(calls).toEqual([
+      ["remove", "loved", "F-1"],
+      ["restore", ["sig-F-1"]],
+    ]);
+    const back = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Test dumpling"))!;
+    expect(within(back).getByRole("button", { name: "Crave" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(back).queryByText("Favourite")).toBeNull();
   });
 });

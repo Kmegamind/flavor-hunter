@@ -205,8 +205,9 @@ test.describe("My rules", () => {
     await page.getByRole("link", { name: "My Taste" }).first().click();
     await expect(page).toHaveURL(/\/my-taste$/);
 
-    const row = page.getByRole("link", { name: /^My rules/ });
-    await expect(row).toContainText("Medium heat · Vegan");
+    // AC-05-13 (rewritten 2026-12-24): the "Food rules" row, safety first (diet and allergies), spice level last.
+    const row = page.getByRole("link", { name: /^Food rules:/ });
+    await expect(row).toContainText("Vegan · Medium heat");
     await row.click();
     await expect(page).toHaveURL(/\/my-taste\/rules$/);
   });

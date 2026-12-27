@@ -7,7 +7,7 @@ import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
 import { getPlaces } from "../places/places";
-import { listSignals } from "../signals/signals";
+import { supabaseMyDishes } from "../ledger/supabase-deps";
 import { getPassport } from "./eat-this";
 import type { PassportViewDeps } from "./passport-view";
 import { supabaseEatThisDeps } from "./supabase-deps";
@@ -34,7 +34,7 @@ export function supabasePassportViewDeps(client: SupabaseClient): PassportViewDe
       return new Map((data ?? []).map((r) => [r.dish_id as string, r.canonical_name as string]));
     },
     places: () => getPlaces(client),
-    signals: (userId) => listSignals(client, userId, { kinds: ["positive", "negative"] }),
+    lists: supabaseMyDishes(client),
     eligibility: supabaseEligibilityDeps(client),
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });

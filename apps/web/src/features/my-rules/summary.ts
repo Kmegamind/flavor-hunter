@@ -36,16 +36,18 @@ const HEAT_PHRASES: Readonly<Record<HeatLevel, string>> = {
 const SEPARATOR = " · ";
 
 /**
- * The short form, e.g. "Medium heat · No peanuts · Skip cilantro": heat, "No numbing" when set, the rules in their
- * on-screen order with the diet tag words, then one "Skip {term}" per skip. "No rules set" when the user has no
- * dietary rule and no skip (heat and numbing are personal limits every user has, not rules), or no settings at all.
+ * The short form, safety first (AC-05-13, AC-05-29): the rules in their on-screen order with the diet tag words,
+ * then one "Skip {term}" per skip, then the spice part: heat, and "No numbing" right after it when set (coordinator
+ * default 2026-12-26), e.g. "Vegetarian · No peanuts · Skip cilantro · Medium heat". "No rules set" when the user has
+ * no dietary rule and no skip (heat and numbing are personal limits every user has, not rules), or no settings at all.
  */
 export function summarizeRules(settings: MyRulesSettings | null): string {
   if (!settings || (settings.rules.length === 0 && settings.skipTerms.length === 0)) return NO_RULES_SUMMARY;
-  const parts = [HEAT_PHRASES[settings.heat]];
-  if (settings.numbing === "no_numbing") parts.push("No numbing");
+  const parts: string[] = [];
   for (const rule of DIETARY_RULES) if (settings.rules.includes(rule)) parts.push(DIET_TAG_WORDS[rule]);
   for (const term of settings.skipTerms) parts.push(`Skip ${term}`);
+  parts.push(HEAT_PHRASES[settings.heat]);
+  if (settings.numbing === "no_numbing") parts.push("No numbing");
   return parts.join(SEPARATOR);
 }
 
