@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
-import { finishOnboardingStack } from "./helpers/onboarding-stack";
+import { finishOnboardingStack, reachReveal } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -186,7 +186,8 @@ test.describe("onboarding rules and heat", () => {
     await page.getByRole("radio", { name: "Hot", exact: true }).click();
     await page.getByRole("radio", { name: "Bring the tingle" }).click();
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await finishOnboardingStack(page);
+    // Vegan + no shellfish may leave nothing eligible in the local catalog: then the reveal shows at once (#330).
+    await reachReveal(page);
     expect(await storedHeat(email)).toEqual([{ level: 3, numbing: 2 }]);
   });
 });

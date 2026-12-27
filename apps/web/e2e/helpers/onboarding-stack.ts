@@ -43,3 +43,14 @@ export async function finishOnboardingStack(page: Page): Promise<string[]> {
   await expect(page.getByRole("dialog", { name: "Picks refreshed" })).toHaveCount(0);
   return answered;
 }
+
+/**
+ * For flows whose rules may leave nothing eligible in the local catalog (coordinator default 2026-12-27, #330: then
+ * the reveal shows at once): finishes step 5 when it shows, else expects the reveal straight away.
+ */
+export async function reachReveal(page: Page): Promise<void> {
+  const reveal = page.getByRole("heading", { level: 1, name: REVEAL_TITLE });
+  await expect(stepFiveBar(page).or(page.getByRole("button", { name: "Show my picks" }))).toBeVisible({ timeout: 15_000 });
+  if (await stepFiveBar(page).isVisible()) await finishOnboardingStack(page);
+  else await expect(reveal).toBeVisible();
+}
