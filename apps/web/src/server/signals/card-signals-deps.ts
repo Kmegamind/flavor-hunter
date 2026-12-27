@@ -65,13 +65,10 @@ export function supabaseCardSignalStore(client: SupabaseClient): CardSignalStore
 /** A removal time never before the row's own created_at (the database's clock may be ahead of this server's). */
 const removedAtFor = (createdAt: string) => new Date(Math.max(Date.now(), Date.parse(createdAt) + 1)).toISOString();
 
-/** How far apart a Not for me row and the row it moved off may be written (two requests of one tap). */
-const MOVE_WINDOW_MS = 10_000;
-
 /**
  * The card's `user_dish_lists` rows (05, AC-11-58). An Undo ends only a row the card wrote (source `card`). Undo of a
- * Not for me row also puts back the Liked or Want to eat row of the version that this Not for me moved off (ended as
- * `move` just before the Not for me row was written), when no other row of the version is live (PRD rule 4).
+ * Not for me row also puts back exactly the row named by its `moved_from` (issue 340: the Liked or Want to eat row it
+ * moved off), when that row was ended as `move` and no other row of the version is live (PRD rule 4); no time window.
  */
 export function supabaseCardListStore(client: SupabaseClient): CardListStore {
   return {
@@ -90,7 +87,14 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
     async add(userId, row) {
       const { data, error } = await client
         .from("user_dish_lists")
-        .insert({ user_id: userId, list: row.list, dish_id: row.dishId, version_id: row.versionId, source: row.source })
+        .insert({
+          user_id: userId,
+          list: row.list,
+          dish_id: row.dishId,
+          version_id: row.versionId,
+          source: row.source,
+          moved_from: row.movedFrom ?? null,
+        })
         .select("id")
         .single();
       if (error) throw new Error(`putting the dish on ${row.list} failed: ${error.message}`);
@@ -99,7 +103,7 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
     async end(userId, rowId, reason) {
       let read = client
         .from("user_dish_lists")
-        .select("id, list, version_id, created_at")
+        .select("id, list, version_id, created_at, moved_from")
         .eq("user_id", userId)
         .eq("id", rowId)
         .is("removed_at", null);
@@ -107,7 +111,7 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
       const { data: found, error: readError } = await read.maybeSingle();
       if (readError) throw new Error(`reading the list row failed: ${readError.message}`);
       if (!found) return false;
-      const row = found as { id: string; list: CardList; version_id: string; created_at: string };
+      const row = found as { id: string; list: CardList; version_id: string; created_at: string; moved_from: string | null };
       const { data, error } = await client
         .from("user_dish_lists")
         .update({ removed_at: removedAtFor(row.created_at), removal_reason: reason })
@@ -136,27 +140,13 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
   };
 }
 
-/** Puts back the row a Not for me moved off (see supabaseCardListStore); nothing when another row is live. */
+/** Puts back the row a Not for me moved off, by its `moved_from` (see supabaseCardListStore); nothing when null. */
 async function restoreMoved(
   client: SupabaseClient,
   userId: string,
-  notForMe: { version_id: string; created_at: string },
+  notForMe: { version_id: string; moved_from: string | null },
 ): Promise<void> {
-  const at = Date.parse(notForMe.created_at);
-  const { data, error } = await client
-    .from("user_dish_lists")
-    .select("id, list, removed_at")
-    .eq("user_id", userId)
-    .eq("version_id", notForMe.version_id)
-    .eq("removal_reason", "move")
-    .in("list", ["liked", "want_to_eat"])
-    .gte("removed_at", new Date(at - MOVE_WINDOW_MS).toISOString())
-    .lte("removed_at", new Date(at + MOVE_WINDOW_MS).toISOString())
-    .order("removed_at", { ascending: false })
-    .limit(1);
-  if (error) throw new Error(`reading the moved list row failed: ${error.message}`);
-  const moved = (data ?? [])[0] as { id: string } | undefined;
-  if (!moved) return;
+  if (notForMe.moved_from === null) return;
   const { data: live, error: liveError } = await client
     .from("user_dish_lists")
     .select("id")
@@ -170,7 +160,9 @@ async function restoreMoved(
     .from("user_dish_lists")
     .update({ removed_at: null, removal_reason: null })
     .eq("user_id", userId)
-    .eq("id", moved.id)
-    .eq("removal_reason", "move");
+    .eq("id", notForMe.moved_from)
+    .eq("version_id", notForMe.version_id)
+    .eq("removal_reason", "move")
+    .not("removed_at", "is", null);
   if (restoreError) throw new Error(`restoring the moved list row failed: ${restoreError.message}`);
 }

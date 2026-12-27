@@ -114,11 +114,25 @@ export type CardList = "liked" | "want_to_eat" | "not_for_me";
 export interface CardListStore {
   /** The live row of this version, or null. */
   live(userId: string, versionId: string): Promise<{ readonly id: string; readonly list: CardList } | null>;
+  /**
+   * `movedFrom` (issue 340, `user_dish_lists.moved_from`): on a Not for me row, the id of the Liked or Want to eat row it
+   * ended as `move`; Undo of the Not for me row restores exactly that row.
+   */
   add(
     userId: string,
-    row: { readonly list: CardList; readonly dishId: string; readonly versionId: string; readonly source: "card" },
+    row: {
+      readonly list: CardList;
+      readonly dishId: string;
+      readonly versionId: string;
+      readonly source: "card";
+      readonly movedFrom?: string | null;
+    },
   ): Promise<{ readonly id: string }>;
-  /** Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. */
+  /**
+   * Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. Undo of a Not for
+   * me row also restores the row named by its `moved_from` (issue 340), when that row was ended as `move` and no other row
+   * of the version is live.
+   */
   end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
   /**
    * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id), so a
@@ -421,7 +435,8 @@ async function save(userId: string, request: CardSignalRequest, deps: CardSignal
 
 /**
  * Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). All or nothing (issue 339):
- * when a later write fails, the Liked or Want to eat row this request ended as `move` is put back by its id and the
+ * when a later write fails, the Liked or Want to eat row this request ended as `move` (or tried to: an end whose reply
+ * was lost, issue 346) is put back by its id and the
  * answer is undone again, so a failed Not for me leaves the same list row live and no standing dont_show signal
  * without its Undo (PRD rule 4); the error then reaches the client (503).
  */
@@ -437,8 +452,21 @@ async function notForMe(userId: string, request: CardSignalRequest, deps: CardSi
   try {
     const live = await deps.lists.live(userId, request.dishId);
     if (live?.list !== "not_for_me") {
-      if (live && (await deps.lists.end(userId, live.id, "move"))) moved = live.id;
-      await deps.lists.add(userId, { list: "not_for_me", dishId: request.dishId, versionId: request.dishId, source: "card" });
+      let movedFrom: string | null = null;
+      if (live) {
+        // Remembered before the end: an end that commits but whose reply is lost (throws) is still rolled back (issue 346).
+        moved = live.id;
+        // A clean false means this request ended nothing: there is then nothing of its own to put back.
+        if (await deps.lists.end(userId, live.id, "move")) movedFrom = live.id;
+        else moved = null;
+      }
+      await deps.lists.add(userId, {
+        list: "not_for_me",
+        dishId: request.dishId,
+        versionId: request.dishId,
+        source: "card",
+        movedFrom,
+      });
     }
   } catch (error) {
     // The answer is undone even when the restore fails; the original error is the one the client gets.
