@@ -862,6 +862,11 @@ isOneToOne: true
 "finish_swipe_batch":
 { Args: { "p_batch_id": string,"p_engine_version": string,"p_final": Json,"p_signals": Json,"p_snapshot": Json }; Returns: string
                            },
+"not_for_me_list":
+{ Args: { "p_dish_id": string,"p_version_id": string }; Returns: {
+              "moved_from_id": string,"not_for_me_id": string
+            }[]
+                           },
 "retry_account_deletions":
 { Args: Record<PropertyKey, never>; Returns: {
               "account_id": string,"outcome": string
@@ -872,6 +877,9 @@ isOneToOne: true
                            },
 "start_over":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"undo_not_for_me_list":
+{ Args: { "p_not_for_me_id": string }; Returns: boolean
                            }
           }
           Enums: {

@@ -124,30 +124,20 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
       if (reason === "undo" && row.list === "not_for_me") await restoreMoved(client, userId, row);
       return true;
     },
-    async endWrittenFor(userId, versionId, movedFrom) {
-      const { data: found, error: readError } = await client
-        .from("user_dish_lists")
-        .select("id, created_at")
-        .eq("user_id", userId)
-        .eq("version_id", versionId)
-        .eq("list", "not_for_me")
-        .eq("source", "card")
-        .eq("moved_from", movedFrom)
-        .is("removed_at", null)
-        .limit(1)
-        .maybeSingle();
-      if (readError) throw new Error(`reading the written Not for me row failed: ${readError.message}`);
-      if (!found) return false;
-      const row = found as { id: string; created_at: string };
-      const { data, error } = await client
-        .from("user_dish_lists")
-        .update({ removed_at: removedAtFor(row.created_at), removal_reason: "undo" })
-        .eq("user_id", userId)
-        .eq("id", row.id)
-        .is("removed_at", null)
-        .select("id");
-      if (error) throw new Error(`ending the written Not for me row failed: ${error.message}`);
-      return (data ?? []).length > 0;
+    // The caller is the client's signed-in user (auth.uid() in the function); userId names the same user.
+    async notForMe(_userId, row) {
+      const { data, error } = await client.rpc("not_for_me_list", { p_dish_id: row.dishId, p_version_id: row.versionId });
+      if (error) throw new Error(`putting the dish on Not for me failed: ${error.message}`);
+      const answer = (Array.isArray(data) ? data[0] : data) as
+        | { not_for_me_id: string | null; moved_from_id: string | null }
+        | null
+        | undefined;
+      return { notForMeId: answer?.not_for_me_id ?? null, movedFromId: answer?.moved_from_id ?? null };
+    },
+    async undoNotForMe(_userId, notForMeId) {
+      const { data, error } = await client.rpc("undo_not_for_me_list", { p_not_for_me_id: notForMeId });
+      if (error) throw new Error(`undoing the Not for me list rows failed: ${error.message}`);
+      return data === true;
     },
     async restore(userId, rowId) {
       // Only a row ended as `move` comes back; the one-live-row index refuses it while another row of the version is live.
