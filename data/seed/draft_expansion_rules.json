@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "source": "flavor_hunter_draft_expansion_rules",
+  "description": "Expansion rules of the draft composition of relabel_pending dishes (issue #264, docs/features/11-data-model.md AC-11-55; owner decision 2026-12-27). A draft grammar item whose ingredient text matches a `trigger` (the lexicon matching: whole words, optional plural ending) gets each ingredient of `adds` that its tier does not already name appended to that tier as a new, non-optional item; the original item is kept. The same rules expand the description texts in the label-composition check (AC-11-56). Rules only add ingredients, never remove one. Loaded by `flavor-pipeline load` into raw.draft_expansion_rules. Edit this file only, and bump `version` on every change.",
+  "rules": [
+    {"trigger": "wonton wrapper", "adds": ["wheat flour"]},
+    {"trigger": "chaoshou wrapper", "adds": ["wheat flour"]},
+    {"trigger": "dumpling wrapper", "adds": ["wheat flour"]},
+    {"trigger": "ramen", "adds": ["wheat"]},
+    {"trigger": "udon", "adds": ["wheat"]},
+    {"trigger": "wheat noodles", "adds": ["wheat"]},
+    {"trigger": "breaded", "adds": ["wheat flour", "egg", "breadcrumbs"]},
+    {"trigger": "flour tortilla", "adds": ["wheat"]}
+  ]
+}

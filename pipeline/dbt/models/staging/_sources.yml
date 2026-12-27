@@ -27,14 +27,27 @@ sources:
         description: How each raw country label was mapped.
       - name: composition_draft_approvals
         description: >
-          #264 (AC-11-56): the owner's passed spot check of the draft composition, one row per approved
-          relabel_pending dish (label_version, draft_sha256, sheet_sha256, approved_at); written by the spot-check
-          gate in `run` / `stage`, upserted by `flavor-pipeline load` (append-only: a load never deletes a row,
-          so a run without the approvals file keeps the earlier approvals). Empty until a sheet passes.
+          #264 (AC-11-56): approvals of the draft composition of relabel_pending dishes (label_version,
+          draft_sha256, sheet_sha256, approved_at, approval_kind `sheet` or `owner_review`, review_id; key
+          dish_id + review_id); written by the spot-check gate in `run` / `stage`, inserted by `flavor-pipeline
+          load` (append-only: a load never deletes or overwrites a row, so a run without the approvals file keeps
+          the earlier approvals). Empty until a sheet passes or the owner approves a dish.
       - name: ingredient_lexicon
         description: >
           Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
           may-contain terms, exceptions, skip synonyms, numbing terms. Matching rules: the file's `matching` field.
+
+  # Not `raw`: upserted by the `load` step from a seed file (never truncated), so it is its own source group; its
+  # Dagster asset is `raw_seed/<table>` of the same load step (dagster_defs/assets.py SEED_TABLES).
+  - name: raw_seed
+    description: >
+      #264 (AC-11-55): rules kept in data/seed/ and upserted into `raw` by `flavor-pipeline load`.
+    schema: raw
+    tables:
+      - name: draft_expansion_rules
+        description: >
+          The draft expansion rules (trigger, adds), from data/seed/draft_expansion_rules.json (macro
+          draft_expand); a rule is never deleted by a load.
 
   # Not `raw`: written by `flavor-pipeline load-country-codes`, not by the `load` step (and its Dagster asset), which
   # truncates and refills its own tables on every run.

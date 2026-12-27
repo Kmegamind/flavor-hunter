@@ -146,8 +146,9 @@ def publish(url: str, gates_exit_code: int) -> dict[str, int]:
 
 def _switch_summary(conn: psycopg.Connection) -> dict[str, Any]:
     """#264 (AC-11-56 Report): counts only, never dish rows. `switched`: published `catalog` dishes that came from the
-    relabel (catalog_source `flavor_hunter_relabel`); `pending`: dishes still `relabel_pending`; `visible`: per rule,
-    the switched dishes a user with only that rule can see (status compatible, omit_on_request or variant_only)."""
+    relabel (catalog_source `flavor_hunter_relabel`); `pending`: dishes still `relabel_pending`; `flagged`: of them,
+    the dishes the label-composition check lists (None before the draft models exist); `visible`: per rule, the
+    switched dishes a user with only that rule can see (status compatible, omit_on_request or variant_only)."""
     switched, pending = conn.execute(
         """select count(*) filter (where source = 'catalog' and catalog_source = 'flavor_hunter_relabel'),
                   count(*) filter (where source = 'relabel_pending')
@@ -159,7 +160,10 @@ def _switch_summary(conn: psycopg.Connection) -> dict[str, Any]:
              left join public.dishes d
                on d.dish_id = x.dish_id and d.source = 'catalog' and d.catalog_source = 'flavor_hunter_relabel'
             group by x.rule order by x.rule::text""").fetchall()
-    return {"switched": switched, "pending": pending, "visible": {r: n for r, n in visible}}
+    from flavor_pipeline.composition_draft import flagged_pending_count
+
+    return {"switched": switched, "pending": pending, "flagged": flagged_pending_count(conn),
+            "visible": {r: n for r, n in visible}}
 
 
 def switch_summary(url: str) -> dict[str, Any]:
