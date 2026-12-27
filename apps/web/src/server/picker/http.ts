@@ -10,6 +10,7 @@ import {
   type Outcome,
   type PickerDeps,
   type PickerError,
+  type TodayCardRef,
 } from "./picker";
 
 /**
@@ -18,8 +19,10 @@ import {
  *   /api/picker/ingredients    `{ versionId }`                   the ingredient rows of that dish (AC-12-32)
  *   /api/picker/ingredient     `{ versionId, term, ingredient }` store the tapped row's terms as skip terms (AC-07-26)
  *   /api/picker/versions       `{ versionId }`                   the other versions that pass the rules (AC-12-30)
- *   /api/picker/version        `{ versionId, pickedVersionId }`  store the version choice (AC-11-54)
- *   /api/picker/undo-version   `{ choiceId }`                    Undo of a version pick (AC-02-36)
+ *   /api/picker/version        `{ versionId, pickedVersionId,    store the version choice (AC-11-54); from a Today card
+ *                                slot?, segment?, sessionId? }`  the answer's `pick` is the picked version's card (AC-02-36)
+ *   /api/picker/undo-version   `{ choiceId, versionId?, slot?,   Undo of a version pick (AC-02-36); from a Today card the
+ *                                segment?, sessionId? }`         answer's `pick` is the old version re-checked, or null
  */
 
 /** A dish id as the catalog writes it (the same bound as every dish id column). */
@@ -76,14 +79,34 @@ export async function pickVersionResponse(request: Request, deps: PickerDeps): P
   if (!userId) return json({ error: "unauthorized" }, 401);
   const body = await readBody(request);
   if (!isDishId(body?.versionId) || !isDishId(body?.pickedVersionId)) return json({ error: "bad_request" }, 400);
-  const input = { versionId: body.versionId, pickedVersionId: body.pickedVersionId };
+  // A Today card sends its slot, segment and session (AC-02-36); all three or none.
+  const { slot, segment, sessionId } = body as Record<string, unknown>;
+  let card: TodayCardRef | undefined;
+  if (slot !== undefined || segment !== undefined || sessionId !== undefined) {
+    if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 6) return json({ error: "bad_request" }, 400);
+    if (segment !== "cook" && segment !== "eat") return json({ error: "bad_request" }, 400);
+    if (typeof sessionId !== "string" || !UUID.test(sessionId)) return json({ error: "bad_request" }, 400);
+    card = { slot, segment, sessionId };
+  }
+  const input = { versionId: body.versionId, pickedVersionId: body.pickedVersionId, card };
   return respond(() => pickVersion(deps, userId, input));
 }
 
 export async function undoVersionResponse(request: Request, deps: PickerDeps): Promise<Response> {
   const userId = await sessionUser(deps);
   if (!userId) return json({ error: "unauthorized" }, 401);
-  const choiceId = (await readBody(request))?.choiceId;
+  const body = await readBody(request);
+  const choiceId = body?.choiceId;
   if (typeof choiceId !== "string" || !UUID.test(choiceId)) return json({ error: "bad_request" }, 400);
-  return respond(() => undoVersionPick(deps, userId, choiceId));
+  // A Today card sends the old version and its slot, segment and session (AC-02-36); all four or none.
+  const { versionId, slot, segment, sessionId } = body as Record<string, unknown>;
+  let card: (TodayCardRef & { versionId: string }) | undefined;
+  if (versionId !== undefined || slot !== undefined || segment !== undefined || sessionId !== undefined) {
+    if (!isDishId(versionId)) return json({ error: "bad_request" }, 400);
+    if (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 6) return json({ error: "bad_request" }, 400);
+    if (segment !== "cook" && segment !== "eat") return json({ error: "bad_request" }, 400);
+    if (typeof sessionId !== "string" || !UUID.test(sessionId)) return json({ error: "bad_request" }, 400);
+    card = { versionId, slot, segment, sessionId };
+  }
+  return respond(() => undoVersionPick(deps, userId, choiceId, card));
 }

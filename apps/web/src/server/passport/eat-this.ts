@@ -69,6 +69,18 @@ export interface EatThisDeps {
    * the level toast's Share text (AC-06-15, AC-05-04). Absent or failing: the text names no tag.
    */
   identityTags?(userId: string): Promise<readonly string[]>;
+  /**
+   * The user's Want to eat row of an eaten version (AC-02-23, AC-02-24): Eat this on Today ends its live row with
+   * `removal_reason` `move` (AC-11-58), and the Undo of that meal puts the row back. Absent: lists are left alone.
+   */
+  wantToEat?: WantToEatLink;
+}
+
+export interface WantToEatLink {
+  /** Ends the version's live Want to eat row, if any, as a `move` at the meal's time. */
+  takeOff(userId: string, versionId: string, meal: { mealLogId: string; eatenAt: string }): Promise<void>;
+  /** Puts back the Want to eat row that meal took off, when no other row of the version is live. */
+  restore(userId: string, versionId: string, mealLogId: string): Promise<void>;
 }
 
 /** Where on Today the dish was eaten from, for the `eat_this` event (02 Analytics). */
@@ -225,6 +237,15 @@ export async function eatThis(
   };
   if (log.replayed) return { ok: true, result };
 
+  // AC-02-23: Eat this on Today takes the dish off Want to eat; a failed list write never fails the meal.
+  if (input.source === "today" && deps.wantToEat) {
+    try {
+      await deps.wantToEat.takeOff(userId, dish.dishId, { mealLogId: log.id, eatenAt: log.eatenAt });
+    } catch (err) {
+      console.error("taking the dish off Want to eat failed", err instanceof Error ? err.message : "unknown");
+    }
+  }
+
   const today = input.today ?? null;
   await emit(deps, userId, "eat_this", {
     dish_id: dish.dishId,
@@ -264,6 +285,14 @@ export async function undoEatThis(
 ): Promise<Outcome<UndoEatThisResult, "not_found">> {
   const undone = await deps.mealLogs.undo(userId, mealLogId);
   if (!undone) return { ok: false, error: "not_found" };
+  // AC-02-24: a Want to eat row this meal took off is live again.
+  if (deps.wantToEat) {
+    try {
+      await deps.wantToEat.restore(userId, undone.dishId, mealLogId);
+    } catch (err) {
+      console.error("putting the dish back on Want to eat failed", err instanceof Error ? err.message : "unknown");
+    }
+  }
   const passport = await getPassport(deps, userId);
   await emit(deps, userId, "eat_this_undone", { dish_id: undone.dishId });
   await emit(deps, userId, "stamp_removed", { dish_id: undone.dishId, reason: "undo" });

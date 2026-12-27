@@ -241,13 +241,19 @@ describe("Too spicy and Too sweet: the card stays and says \"Noted: {chip} · Un
     expect(within(rice).getAllByRole("button", { name: "Undo" })).toHaveLength(1);
   });
 
-  it("a later swap replaces the caption with the swap line", async () => {
+  // Round 2 (coordinator 2026-12-27): one caption system, #251's MenuCaptionProvider; the caption takes the swap
+  // line's place (DESIGN 5.7 item 10), so the swap chips are back once the caption goes. Intent kept: the caption and
+  // the swap line never show together, and after a swap the card shows the swap line, not the caption.
+  it("the caption takes the swap line's place; once it goes, a swap shows the swap line and no caption", async () => {
     await showPicks({
       ...chipRoutes,
       "/api/swaps": () => ({ swapId: "swap-1", kind: "milder", pick: pick(1, "Test mild noodles"), toast: null }),
     });
     await choose("Test noodles", "Too spicy");
     expect(within(card("Test noodles")!).getByText("Noted: too spicy")).toBeTruthy();
+    expect(within(card("Test noodles")!).queryByRole("button", { name: "Milder" })).toBeNull();
+    await act(async () => fireEvent.click(within(card("Test noodles")!).getByRole("button", { name: "Undo" })));
+    await act(async () => {});
     await act(async () => fireEvent.click(within(card("Test noodles")!).getByRole("button", { name: "Milder" })));
     await act(async () => {});
     const swapped = card("Test mild noodles")!;
@@ -265,16 +271,16 @@ describe("Too spicy and Too sweet: the card stays and says \"Noted: {chip} · Un
   });
 });
 
-// Round 2 (coordinator 2026-12-27, review-correctness finding 2): the two picker chips leave the Today menu until #251
-// builds their AC-02-36 confirm paths (an ineligible ingredient replaces only that card [safety]; a confirmed version
-// cross-fades the card). The recap and the feedback sheet keep theirs.
-describe("the Today menu offers no picker chip in this batch (AC-02-26, AC-02-36; #251)", () => {
-  it("neither \"Has something I don't eat\" nor \"Not the version I know\" is in the menu, and no picker opens", async () => {
+// Today batch round 2 (coordinator 2026-12-27): #251 fills the #249 stop-gap, so the Today menu offers both picker
+// chips with their AC-02-36 confirm paths (known-issues row points to #251). Intent kept: opening the menu alone calls
+// no picker route.
+describe("the Today menu offers both picker chips (AC-02-26, AC-02-36; #251)", () => {
+  it("\"Has something I don't eat\" and \"Not the version I know\" are in the menu, and opening it calls no picker route", async () => {
     await showPicks({});
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "More for Test rice" })));
     const menu = screen.getByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Has something I don't eat" })).toBeNull();
-    expect(within(menu).queryByRole("menuitem", { name: "Not the version I know" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Has something I don't eat" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Not the version I know" })).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: "Too spicy" })).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: "Too sweet" })).toBeTruthy();
     expect(calls.filter((c) => c.path.startsWith("/api/picker"))).toEqual([]);
