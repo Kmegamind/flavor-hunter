@@ -205,6 +205,49 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
       row.removalReason = null;
       return true;
     },
+    /**
+     * Issue #352 (coordinator design): the RPC `not_for_me_list` behind one store call, all or nothing. A live Liked or
+     * Want to eat row is ended as `move` and a card Not for me row with movedFrom = it is written; no live row: the Not
+     * for me row with movedFrom null; already on Not for me: nothing, both ids null. Pinned on the local stack in
+     * tests/db/not-for-me-list.test.ts.
+     */
+    async notForMe(_userId: string, row: { dishId: string; versionId: string }) {
+      const live = rows.find((r) => r.versionId === row.versionId && r.removedAt === null);
+      if (live?.list === "not_for_me") return { notForMeId: null, movedFromId: null };
+      if (live) {
+        live.removedAt = new Date().toISOString();
+        live.removalReason = "move";
+      }
+      const stored: ListRow = {
+        id: fakeUuid("1157a000", rows.length + 1),
+        list: "not_for_me",
+        dishId: row.dishId,
+        versionId: row.versionId,
+        source: "card",
+        removedAt: null,
+        removalReason: null,
+        movedFrom: live?.id ?? null,
+      };
+      rows.push(stored);
+      return { notForMeId: stored.id, movedFromId: live?.id ?? null };
+    },
+    /**
+     * Issue #352: the RPC `undo_not_for_me_list` behind one store call, all or nothing: ends the live card Not for me
+     * row as `undo` and restores its movedFrom row (only one ended as `move`, only with no other live row of the
+     * version); false and nothing changed when there is no such Not for me row.
+     */
+    async undoNotForMe(_userId: string, notForMeId: string) {
+      const row = rows.find((r) => r.id === notForMeId && r.removedAt === null && r.list === "not_for_me" && r.source === "card");
+      if (!row) return false;
+      row.removedAt = new Date().toISOString();
+      row.removalReason = "undo";
+      const moved = rows.find((r) => r.id === row.movedFrom && r.removedAt !== null && r.removalReason === "move");
+      if (moved && !rows.some((r) => r.versionId === moved.versionId && r.removedAt === null)) {
+        moved.removedAt = null;
+        moved.removalReason = null;
+      }
+      return true;
+    },
   };
 }
 
@@ -1022,6 +1065,207 @@ describe("#346 round 2 [data loss] a Not for me add that commits but loses its r
       expect(signals.rows.filter((s) => s.undoneAt === null)).toHaveLength(0);
       expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ id: oldRow.id, list })]);
       expect(lists.rows.filter((x) => x.list === "not_for_me")).toHaveLength(0);
+    },
+  );
+});
+
+/**
+ * Issue #352 (data loss; PRD rule 4, AC-02-27, AC-04-11, AC-11-58): Not for me's list writes are one database
+ * transaction (coordinator design: the RPC `not_for_me_list` behind `CardListStore.notForMe(userId, { dishId,
+ * versionId })`, answering `{ notForMeId, movedFromId }`, both null when the version was already on Not for me), and
+ * so is their rollback and the Undo (`undo_not_for_me_list` behind `CardListStore.undoNotForMe(userId, notForMeId)`,
+ * answering true when it ended the row). notForMe makes no separate `end` / `add` list writes and rolls back with no
+ * `endWrittenFor` / `restore`: one undo call with the id the write answered, or none when this request wrote nothing
+ * (so a double tap's second request never undoes the first request's row). The store side is pinned on the local
+ * stack in tests/db/not-for-me-list.test.ts. Method names are the test writer's; a rename goes through a test change
+ * request. Synthetic data only.
+ */
+describe("#352 [data loss] Not for me's list writes and their rollback are one store call each (PRD rule 4, AC-11-58)", () => {
+  type Lists = ReturnType<typeof memoryLists>;
+  const OLD_CALLS = ["end", "add", "endWrittenFor", "restore"] as const;
+
+  /** deps whose list store records every call (the fake's behaviour is unchanged), optionally with overrides. */
+  function spied(deps: CardSignalDeps, over: Partial<Record<keyof Lists, (...args: never[]) => unknown>> = {}) {
+    const base = deps.lists as unknown as Lists;
+    const calls: { name: string; args: unknown[] }[] = [];
+    const wrapped: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(base)) {
+      if (typeof value !== "function") continue;
+      const impl = (over[name as keyof Lists] ?? value) as (...args: unknown[]) => unknown;
+      wrapped[name] = (...args: unknown[]) => {
+        calls.push({ name, args });
+        return impl(...args);
+      };
+    }
+    const named = (name: string) => calls.filter((c) => c.name === name);
+    return { deps: { ...deps, lists: { ...base, ...wrapped } } as unknown as CardSignalDeps, calls, named };
+  }
+  /** A signal store whose answer write fails (the write after the list writes). */
+  const failingRecord = (deps: CardSignalDeps): CardSignalDeps =>
+    ({
+      ...deps,
+      signals: {
+        ...deps.signals,
+        record: async () => {
+          throw new Error("recording the card answer failed: connection reset");
+        },
+      },
+    }) as CardSignalDeps;
+
+  it.each([["liked"], ["want_to_eat"], ["none"]] as const)(
+    "with a live row of %s: one notForMe store call writes the list rows; no separate end or add",
+    async (list) => {
+      const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: list === "none" ? [] : [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const old = lists.rows[0];
+      const spy = spied(deps);
+      const r = await send(spy.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(r.status).toBe(200);
+      expect(spy.named("notForMe").map((c) => c.args), "one RPC-backed call").toEqual([
+        [USER, expect.objectContaining({ dishId: "C2/ref", versionId: "C2/ref" })],
+      ]);
+      for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+      const live = lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null);
+      expect(live).toEqual([expect.objectContaining({ list: "not_for_me", source: "card", movedFrom: old?.id ?? null })]);
+    },
+  );
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "the answer write fails: the %s row is live again through at most one undoNotForMe call with the written id; no end, add, endWrittenFor or restore; 503",
+    async (list) => {
+      const { deps, signals, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const old = lists.rows[0]!;
+      const spy = spied(failingRecord(deps));
+      const r = await send(spy.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(r.status).toBe(503);
+      expect(signals.rows.filter((s) => s.undoneAt === null), "no standing answer").toHaveLength(0);
+      expect(lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null), `the same ${list} row is live`).toEqual([
+        expect.objectContaining({ id: old.id, list }),
+      ]);
+      expect(old.removalReason).toBeNull();
+      for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+      // Whether the list write ran before the answer or not: every Not for me row it wrote is undone in one call.
+      const written = lists.rows.filter((x) => x.list === "not_for_me").map((x) => x.id);
+      expect(spy.named("undoNotForMe").map((c) => c.args)).toEqual(written.map((id) => [USER, id]));
+      for (const id of written) expect(lists.rows.find((x) => x.id === id)).toMatchObject({ removalReason: "undo" });
+    },
+  );
+
+  it("the answer write fails after notForMe wrote: exactly one undoNotForMe call with that id", async () => {
+    const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    const old = lists.rows[0]!;
+    // The answer write fails only once the list rows are written (the order the coordinator's design names).
+    let wrote = false;
+    const base = deps.lists as unknown as Lists;
+    const spy = spied(
+      {
+        ...deps,
+        signals: {
+          ...deps.signals,
+          record: async (...args: Parameters<CardSignalDeps["signals"]["record"]>) => {
+            if (wrote) throw new Error("recording the card answer failed: connection reset");
+            return deps.signals.record(...args);
+          },
+        },
+      } as CardSignalDeps,
+      {
+        notForMe: (async (userId: string, row: { dishId: string; versionId: string }) => {
+          const answer = await base.notForMe(userId, row);
+          wrote = true;
+          return answer;
+        }) as never,
+      },
+    );
+    const r = await send(spy.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(spy.named("notForMe"), "the list rows were written through the RPC-backed call").toHaveLength(1);
+    for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+    if (r.status === 200) {
+      // The answer was written before the list rows: no later write failed, so nothing is rolled back.
+      expect(spy.named("undoNotForMe")).toEqual([]);
+      return;
+    }
+    expect(r.status).toBe(503);
+    const nfm = lists.rows.find((x) => x.list === "not_for_me")!;
+    expect(spy.named("undoNotForMe").map((c) => c.args)).toEqual([[USER, nfm.id]]);
+    expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ id: old.id, list: "liked" })]);
+    for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+  });
+
+  it("[issue item 1] a second request on a version already on Not for me writes nothing, and its failed answer never undoes the first request's row", async () => {
+    const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    // Request A: Not for me succeeds (Liked moved, Not for me row live).
+    const a = spied(deps);
+    expect((await send(a.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) })).status).toBe(200);
+    expect(a.named("notForMe"), "request A used the RPC-backed call").toHaveLength(1);
+    const aRow = lists.rows.find((x) => x.list === "not_for_me" && x.removedAt === null)!;
+    // Request B (the double tap): its answer write fails.
+    const b = spied(failingRecord(deps));
+    expect((await send(b.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) })).status).toBe(503);
+    expect(b.named("undoNotForMe"), "B wrote nothing, so it undoes nothing").toEqual([]);
+    for (const name of OLD_CALLS) expect(b.named(name), `no ${name} call`).toEqual([]);
+    expect(lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null), "A's Not for me row stays live").toEqual([
+      expect.objectContaining({ id: aRow.id, list: "not_for_me" }),
+    ]);
+  });
+
+  it("the notForMe call itself fails (rolled back in the database): no undo call, no standing answer, the Liked row live, 503", async () => {
+    const { deps, signals, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    const old = lists.rows[0]!;
+    const spy = spied(deps, {
+      notForMe: (async () => {
+        throw new Error("not_for_me_list failed: connection refused");
+      }) as never,
+    });
+    const r = await send(spy.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(r.status).toBe(503);
+    expect(spy.named("notForMe"), "the RPC-backed call was the list write").toHaveLength(1);
+    expect(spy.named("undoNotForMe")).toEqual([]);
+    for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+    expect(signals.rows.filter((s) => s.undoneAt === null)).toHaveLength(0);
+    expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ id: old.id, list: "liked" })]);
+  });
+
+  it("the rollback's undoNotForMe fails: the original error still reaches the client (503) and no answer stands", async () => {
+    const { deps, signals } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    const spy = spied(failingRecord(deps), {
+      undoNotForMe: (async () => {
+        throw new Error("undo_not_for_me_list failed: connection reset");
+      }) as never,
+    });
+    const r = await send(spy.deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(r.status).toBe(503);
+    expect(signals.rows.filter((s) => s.undoneAt === null)).toHaveLength(0);
+    for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+  });
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "Undo of the Not for me uses the same undoNotForMe call: the Not for me row ends as undo and the %s row is live again",
+    async (list) => {
+      const { deps, lists, signals } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const old = lists.rows[0]!;
+      const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(sent.status).toBe(200);
+      const nfm = lists.rows.find((x) => x.list === "not_for_me" && x.removedAt === null)!;
+      const spy = spied(deps);
+      expect(await undo(spy.deps, sent.body.signalId)).toBe(200);
+      expect(signals.rows[0]!.undoneAt).not.toBeNull();
+      expect(spy.named("undoNotForMe").map((c) => c.args), "one RPC-backed undo").toEqual([[USER, nfm.id]]);
+      for (const name of OLD_CALLS) expect(spy.named(name), `no ${name} call`).toEqual([]);
+      expect(nfm.removalReason).toBe("undo");
+      expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ id: old.id, list })]);
     },
   );
 });
