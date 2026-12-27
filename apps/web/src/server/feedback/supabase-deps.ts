@@ -237,10 +237,11 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
       }[];
 
       // An explicit Remove wins (AC-11-58): the answers and entries a `remove` row withdrew (at or before that row's
-      // created_at) are never applied or put back again here; only the Remove's own toast Undo restores them.
+      // removed_at, i.e. before the Remove) are never applied or put back again here; only the Remove's own toast
+      // Undo restores them.
       const withdrawnUntil = Math.max(
         -Infinity,
-        ...lists.filter((r) => r.removal_reason === "remove").map((r) => Date.parse(r.created_at)),
+        ...lists.filter((r) => r.removal_reason === "remove").map((r) => Date.parse(r.removed_at!)),
       );
       // The latest live answer that moves a list decides.
       const desired = all
