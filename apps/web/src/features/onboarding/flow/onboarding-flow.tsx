@@ -11,6 +11,7 @@ import { Reveal } from "../reveal/reveal";
 import type { RevealData } from "../reveal/reveal-data";
 
 import {
+  SHOWN_STEP_COUNT,
   STEP_COUNT,
   stepInput,
   type FavouriteAnswer,
@@ -58,7 +59,7 @@ export const BUILDING_LABEL = "Building your taste…";
 
 /**
  * The onboarding shell (issue #54, DESIGN 6.2): no tab bar; a navigation bar with Back from step 2 and a progress bar
- * (Step n of 4, AC-01-01); a large title per step; the step's body; a bottom action bar with the primary button.
+ * (Step n of 5, AC-01-01; steps 1-4 fill 20-80 %, step 5 is the card stack); a large title per step; the step's body; a bottom action bar with the primary button.
  * Answers live here across steps, so Back shows them again (AC-01-02); Continue saves the step's own answers on the
  * server before moving on (AC-01-03); a failed save shows the error and keeps everything (AC-01-22).
  */
@@ -67,12 +68,15 @@ export function OnboardingFlow({
   initialAnswers,
   actions,
   steps = STEPS,
+  shownSteps = SHOWN_STEP_COUNT,
 }: {
   initialStep: StepNumber;
   initialAnswers: OnboardingAnswers;
   actions: OnboardingFlowActions;
   /** The step definitions; the rating study passes its own versions of the same steps (#78). */
   steps?: Readonly<Record<StepNumber, StepDefinition>>;
+  /** The total the progress bar shows: 5 in onboarding (step 5 is the stack); the rating study has 4 (AC-11-30). */
+  shownSteps?: number;
 }) {
   const [step, setStep] = useState<StepNumber>(initialStep);
   const [answers, setAnswers] = useState<OnboardingAnswers>(initialAnswers);
@@ -205,7 +209,7 @@ export function OnboardingFlow({
       <SwipeScreen
         initial={stack.view}
         api={actions.swipeApi}
-        progressLabel={`Step ${STEP_COUNT + 1} of ${STEP_COUNT + 1}`}
+        progressLabel={`Step ${SHOWN_STEP_COUNT} of ${SHOWN_STEP_COUNT}`}
         onApplied={() => setRevealed(stack.then)}
         // The onboarding layout keeps room for its bottom action bar under the screen (src/app/onboarding/layout.tsx).
         bottomInset="calc(var(--spacing-button) + var(--spacing-touch))"
@@ -213,7 +217,7 @@ export function OnboardingFlow({
     );
   }
 
-  const percent = (step / STEP_COUNT) * 100;
+  const percent = (step / shownSteps) * 100;
   // After a failed save the primary button is the "Try again" of AC-01-22 on step 4; it saves and builds again.
   const primaryLabel =
     step === STEP_COUNT && saving ? BUILDING_LABEL : step === STEP_COUNT && failed ? "Try again" : definition.primaryLabel;
@@ -235,7 +239,7 @@ export function OnboardingFlow({
         </div>
         <div
           role="progressbar"
-          aria-label={`Step ${step} of ${STEP_COUNT}`}
+          aria-label={`Step ${step} of ${shownSteps}`}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
