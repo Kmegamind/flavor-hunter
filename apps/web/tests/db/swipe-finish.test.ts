@@ -116,7 +116,10 @@ describe("Done on the Swipe recap (finish_swipe_batch)", () => {
       const state = await getSwipeState(depsFor(asA));
       if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
       let last: Awaited<ReturnType<typeof recordSwipe>> = state;
-      for (let p = 1; p <= state.total; p += 1) {
+      // The first batch is the onboarding batch: a No impression draws one replacement card at the end, at most
+      // ONBOARDING_REPLACEMENTS_MAX (AC-01-24), so answer until the recap opens.
+      for (let p = 1; last.kind === "batch" && last.swiped < last.total; p += 1) {
+        expect(p, "the onboarding batch holds at most 13 cards (AC-01-24)").toBeLessThanOrEqual(13);
         last = await recordSwipe(depsFor(asA), { batchId: state.batchId, position: p, action: answerOf(p), input: "button" });
       }
       expect(last.kind === "batch" && last.swiped === last.total).toBe(true);

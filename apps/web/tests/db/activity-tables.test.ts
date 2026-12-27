@@ -188,8 +188,8 @@ describe("activity tables", () => {
         ).toBeNull();
       });
 
-      it("a batch has 1 to 10 dishes, and a position has one live action (AC-03-13)", async () => {
-        const tooMany = Array.from({ length: 11 }, () => DISH);
+      it("a batch has 1 to 13 dishes (10 onboarding cards plus up to 3 replacements, AC-01-24), and a position has one live action (AC-03-13)", async () => {
+        const tooMany = Array.from({ length: 14 }, () => DISH);
         expect(
           await errorCode(`insert into public.swipe_batches (user_id, dish_ids) values ($1, $2)`, [A, tooMany]),
         ).toBe("23514");
@@ -202,7 +202,9 @@ describe("activity tables", () => {
                      values ($1, $2, $3, $4, 'curious', 'keyboard')`;
         await db.query(act, [A, batch, 1, DISH]);
         expect(await errorCode(act, [A, batch, 1, DISH])).toBe("23505");
-        expect(await errorCode(act, [A, batch, 11, DISH])).toBe("23514");
+        // Positions run 1 to 13 (migration 20261227440000, AC-01-24): 13 is the last replacement card, 14 is refused.
+        expect(await errorCode(act, [A, batch, 13, DISH])).toBeNull();
+        expect(await errorCode(act, [A, batch, 14, DISH])).toBe("23514");
         // After undo the position can be swiped again.
         await db.query(`update public.swipe_actions set undone_at = now() where batch_id = $1`, [batch]);
         expect(await errorCode(act, [A, batch, 1, DISH])).toBeNull();

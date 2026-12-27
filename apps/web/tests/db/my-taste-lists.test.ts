@@ -137,7 +137,8 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       new Set((await getEligibleDishes(A, "swipe", supabaseEligibilityDeps(asA, catalog))).dishes.map((d) => d.dish.dishId));
 
     /**
-     * The first (starter) batch, answered card by card as POST /api/swipe/action does; the last card opens the recap
+     * The first (starter) batch, answered card by card as POST /api/swipe/action does (replacement cards included,
+     * AC-01-24); the returned ids are the first 10 cards in order. The last card opens the recap
      * and Done (POST /api/swipe/done, no change) applies it (issue #249, AC-03-17).
      */
     async function swipeStarterBatch(answerOf: (position: number) => "nope" | "want" | "curious") {
@@ -145,7 +146,10 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       expect(batch.total).toBe(10);
       const ids = batch.cards.map((c) => c.dishId);
       let last: SwipeState = batch;
-      for (let p = 1; p <= batch.total; p += 1) {
+      // The starter batch is the onboarding batch: each Curious (No impression) answer draws one replacement card at
+      // the end, at most ONBOARDING_REPLACEMENTS_MAX (AC-01-24), so answer until the batch reaches its recap.
+      for (let p = 1; last.kind === "batch" && last.swiped < last.total; p += 1) {
+        expect(p, "the onboarding batch holds at most 13 cards (AC-01-24)").toBeLessThanOrEqual(13);
         last = await recordSwipe(swipeDeps(asA), { batchId: batch.batchId, position: p, action: answerOf(p), input: "button" });
       }
       expect(last.kind === "batch" && last.swiped === last.total).toBe(true);

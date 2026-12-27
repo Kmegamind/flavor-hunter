@@ -111,7 +111,10 @@ describe("swipe batch service", () => {
       expect(resumed.kind === "batch" && resumed.batchId).toBe(first.batchId);
       if (resumed.kind !== "batch") return;
       expect(resumed.swiped).toBe(2);
-      expect(resumed.cards.map((c) => c.dishId)).toEqual(first.cards.map((c) => c.dishId));
+      // The first batch is the onboarding batch: the No impression on card 2 drew one replacement card, appended at
+      // the end (AC-01-24); the first 10 cards keep their order.
+      expect(resumed.total).toBe(11);
+      expect(resumed.cards.slice(0, first.total).map((c) => c.dishId)).toEqual(first.cards.map((c) => c.dishId));
 
       // Pending: nothing reached the profile yet.
       const { rows } = await db.query("select count(*)::int as n from public.user_signals where user_id = $1", [A]);
@@ -138,7 +141,9 @@ describe("swipe batch service", () => {
     it("the last card opens the recap; Done applies in one update, and undo cannot reach into it afterwards (AC-03-14, AC-03-17)", async () => {
       const batch = await startedBatch();
       await swipeAllButLast(batch.batchId, batch.total);
-      const last = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "no_impression", input: "keyboard" });
+      // Would order, not No impression: in the onboarding batch a No impression draws a replacement card (AC-01-24), so
+      // card 10 would not be the last.
+      const last = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "would_order", input: "keyboard" });
       // Issue #249: the last answer opens the recap; nothing is applied before Done.
       expect(last.kind === "batch" && last.swiped === last.total).toBe(true);
       const pending = await db.query<{ open: boolean; snaps: number }>(
@@ -152,7 +157,7 @@ describe("swipe batch service", () => {
       expect(done.kind).toBe("applied");
       if (done.kind !== "applied") return;
 
-      // Issue #266: positions 1..9 alternate Crave / Wouldn't order and card 10 is No impression. Every answer stays in
+      // Issue #266: positions 1..9 alternate Crave / Wouldn't order and card 10 is Would order. Every answer stays in
       // swipe_actions as the record the profile replays (AC-12-08); the snapshot names whatever signals apply wrote.
       const answers = await db.query<{ action: string }>(
         "select action from public.swipe_actions where batch_id = $1 and undone_at is null order by position",
@@ -160,7 +165,7 @@ describe("swipe batch service", () => {
       );
       expect(answers.rows.map((r) => r.action)).toEqual([
         ...Array.from({ length: 9 }, (_, i) => ((i + 1) % 2 ? "crave" : "wouldnt_order")),
-        "no_impression",
+        "would_order",
       ]);
       const signals = await db.query<{ id: string; kind: string; source: string }>(
         "select id, kind, source from public.user_signals where user_id = $1",
