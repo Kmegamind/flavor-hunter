@@ -62,22 +62,20 @@ export function parseSaveMyHomes(raw: unknown, places: PlaceIndex): SaveMyHomesI
 }
 
 /**
- * Saves one home change (AC-05-32 to AC-05-35). `places` reads the places table; every code must be in it. It is
- * typed optional only so callers written before round 2 still compile (tests/db, see impl.md "Test change request");
- * without it the save fails closed and stores nothing.
+ * Saves one home change (AC-05-32 to AC-05-35). `places` reads the places table; every code must be in it. When the
+ * places table cannot be read, the save fails closed and stores nothing.
  */
 export async function saveMyHomes(
   store: MyHomesStore,
   events: EventStore,
   userId: string,
   raw: unknown,
-  places?: () => Promise<PlaceIndex>,
+  places: () => Promise<PlaceIndex>,
 ): Promise<SaveMyHomesResult> {
   const input = parseShape(raw);
   if (!input) return { ok: false, errorCode: "invalid_input" };
   let index: PlaceIndex;
   try {
-    if (!places) throw new Error("no places reader");
     index = await places();
   } catch (err) {
     // Fail closed: without the places table no code can be checked, so nothing is stored.
