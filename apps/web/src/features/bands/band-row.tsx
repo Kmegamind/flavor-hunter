@@ -56,7 +56,7 @@ export function BandRow({ row }: { row: BandRowView }) {
           />
           <span
             data-testid="sweet-spot"
-            className="absolute size-marker -translate-x-1/2 rounded-capsule bg-tint ring-2 ring-surface transition-[left] duration-(--duration-band) ease-standard"
+            className="absolute size-marker -translate-x-1/2 rounded-capsule bg-label ring-2 ring-surface transition-[left] duration-(--duration-band) ease-standard"
             style={{ left: percent(at.sweetSpot) }}
           />
         </div>
