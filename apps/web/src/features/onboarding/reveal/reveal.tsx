@@ -5,11 +5,11 @@ import { useId, useState, type CSSProperties } from "react";
 import { Button, Icon, ListRow, ListSection, PlaceMark } from "../../../ui";
 import type { FavouriteCard } from "../favourites/card";
 
-import { revealTitle, type RevealData } from "./reveal-data";
+import { REVEAL_TITLE, type RevealData } from "./reveal-data";
 
 /**
  * The reveal after "Build my taste" (issue #62, AC-01-21, AC-01-23; DESIGN 6.2 "Reveal", O10): no Back and no
- * progress bar; large title "{Name}, you're a…" (or "You're a…"); identity tags as capsules; section "Your
+ * progress bar; large title "Your starting dishes" (the same with or without a name); identity tags as capsules; section "Your
  * favorites" with three rows (tile, name, place); bottom action bar "Show my picks". No pop-in animation.
  * A failed "Show my picks" keeps the reveal and shows the save error.
  */
@@ -49,7 +49,7 @@ export function Reveal({
   return (
     <>
       <div aria-hidden="true" className="h-navbar" />
-      <h1 className="mt-2 text-large-title text-label">{revealTitle(reveal.displayName)}</h1>
+      <h1 className="mt-2 text-large-title text-label">{REVEAL_TITLE}</h1>
 
       <div className="mt-6 flex flex-1 flex-col gap-6">
         <h2 id={tagsId} className="sr-only">
