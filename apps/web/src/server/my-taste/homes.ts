@@ -35,8 +35,8 @@ export type MyHomesStore = Pick<OnboardingStore, "getHomes" | "saveHomes">;
 
 const PLACE_CODE = /^[A-Z]{2}$/;
 
-/** The checked input, or null: a list of distinct ISO alpha-2 codes and a known action (AC-05-32: never twice). */
-export function parseSaveMyHomes(raw: unknown): SaveMyHomesInput | null {
+/** The input's shape only: distinct ISO alpha-2 codes and a known action (AC-05-32: never twice). */
+function parseShape(raw: unknown): SaveMyHomesInput | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { homes, action } = raw as { homes?: unknown; action?: unknown };
   if (!Array.isArray(homes) || !homes.every((c): c is string => typeof c === "string" && PLACE_CODE.test(c))) {
@@ -47,15 +47,44 @@ export function parseSaveMyHomes(raw: unknown): SaveMyHomesInput | null {
   return { homes: [...homes], action: action as HomeAction };
 }
 
-/** Saves one home change (AC-05-32 to AC-05-35). */
+/** True when every code is a place in the places table (AC-05-32, AC-05-35: a code the table lacks is refused). */
+function allKnown(homes: readonly string[], places: PlaceIndex): boolean {
+  return homes.every((code) => places.byCode.has(code));
+}
+
+/**
+ * The checked input, or null: a list of distinct ISO alpha-2 codes, each in the places table, and a known action
+ * (AC-05-32: never twice; AC-05-35: only places the table has).
+ */
+export function parseSaveMyHomes(raw: unknown, places: PlaceIndex): SaveMyHomesInput | null {
+  const input = parseShape(raw);
+  return input && allKnown(input.homes, places) ? input : null;
+}
+
+/**
+ * Saves one home change (AC-05-32 to AC-05-35). `places` reads the places table; every code must be in it. It is
+ * typed optional only so callers written before round 2 still compile (tests/db, see impl.md "Test change request");
+ * without it the save fails closed and stores nothing.
+ */
 export async function saveMyHomes(
   store: MyHomesStore,
   events: EventStore,
   userId: string,
   raw: unknown,
+  places?: () => Promise<PlaceIndex>,
 ): Promise<SaveMyHomesResult> {
-  const input = parseSaveMyHomes(raw);
+  const input = parseShape(raw);
   if (!input) return { ok: false, errorCode: "invalid_input" };
+  let index: PlaceIndex;
+  try {
+    if (!places) throw new Error("no places reader");
+    index = await places();
+  } catch (err) {
+    // Fail closed: without the places table no code can be checked, so nothing is stored.
+    console.error("homes were not saved, places unreadable:", err instanceof Error ? err.message : err);
+    return { ok: false, errorCode: "save_failed" };
+  }
+  if (!allKnown(input.homes, index)) return { ok: false, errorCode: "invalid_input" };
   try {
     await store.saveHomes(userId, input.homes);
   } catch (err) {
