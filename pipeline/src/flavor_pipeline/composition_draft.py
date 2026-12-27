@@ -328,6 +328,14 @@ def _state_from_drafts_file(path: Path) -> State | None:
     return State(dishes, flagged, approved)
 
 
+def _snapshot_hashes(path: Path) -> dict[str, tuple[str, str]]:
+    """dish_id -> (label_version, draft_sha256) saved in drafts.csv when the sheet was written (empty without it)."""
+    if not path.exists():
+        return {}
+    with path.open(newline="", encoding="utf-8") as f:
+        return {r["dish_id"]: (r["label_version"], r["draft_sha256"]) for r in csv.DictReader(f)}
+
+
 def flagged_pending_count(conn) -> int | None:
     """AC-11-56 Report: pending dishes the label-composition check lists (None before the draft models exist)."""
     if conn.execute("select to_regclass('intermediate.int_composition_draft')").fetchone()[0] is None:
@@ -365,10 +373,21 @@ def read_review(path: Path, *, check_git: bool = True) -> Review:
     rv = Review(Path(path))
     data = rv.path.read_bytes()
     rv.sha256 = hashlib.sha256(data).hexdigest()
-    if check_git and _git_would_track(rv.path):
-        rv.refused = "refused: the review file is at a path git does not ignore (it would be committed)"
+    if check_git:
+        try:
+            tracked = _git_would_track(rv.path)
+        except OSError:  # no git binary: cannot tell whether git ignores the path, so fail closed
+            rv.refused = "refused: git is not available to check that the review file's path is git-ignored"
+            return rv
+        if tracked:
+            rv.refused = "refused: the review file is at a path git does not ignore (it would be committed)"
+            return rv
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        rv.refused = "refused: the review file is not UTF-8 text (save it as UTF-8 CSV)"
         return rv
-    lines = [ln for ln in data.decode("utf-8").splitlines(keepends=True) if not ln.lstrip().startswith("#")]
+    lines = [ln for ln in text.splitlines(keepends=True) if not ln.lstrip().startswith("#")]
     reader = csv.DictReader(io.StringIO("".join(lines)))
     missing = [c for c in REVIEW_COLUMNS if c not in (reader.fieldnames or [])]
     if missing:
@@ -642,7 +661,9 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
                 ids, sheet, strict=True)):
         return result("spot_check_does_not_match_drafts")
     required = g.required()
-    n_sampled = sum(1 for i in ids if i not in g.commons and i not in per_dish and i not in g.per_dish)
+    # only rows still in the unflagged pool count as sampled (a row the re-check flags since was not a check of it)
+    pool = set(g.pool)
+    n_sampled = sum(1 for i in ids if i in pool and i not in per_dish)
     if not required <= set(ids) or n_sampled < min(SAMPLE_SIZE, len(g.pool)):
         notes["required_missing"] = len(required - set(ids))
         notes["sampled_rows"] = n_sampled
@@ -653,9 +674,15 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
                            else None}
     if wrong:
         return result("spot_check_failed")
-    structure_unknown = no_country = 0
+    # a dish passes through the sheet only on the draft it had when the sheet was written (drafts.csv): a draft
+    # changed since, or a dish not in the snapshot, was covered by no sheet and waits for the next one
+    snapshot = _snapshot_hashes(draft_dir / DRAFTS_FILE)
+    structure_unknown = no_country = changed_since_sheet = 0
     for d in st.dishes:
         if d["dish_id"] in st.flagged or d["dish_id"] in per_dish:
+            continue
+        if snapshot.get(d["dish_id"]) != (d["label_version"], d["draft_sha256"]):
+            changed_since_sheet += 1
             continue
         if not d["is_structure_known"]:
             structure_unknown += 1
@@ -664,7 +691,8 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
             no_country += 1
             continue
         rows.append(_row(d, KIND_SHEET, sheet_sha, approved_at))
-    notes.update(not_approved_structure_unknown=structure_unknown, not_approved_without_country=no_country)
+    notes.update(not_approved_structure_unknown=structure_unknown, not_approved_without_country=no_country,
+                 not_approved_changed_since_sheet=changed_since_sheet)
     return result("approved")
 
 
@@ -689,6 +717,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         own = step.notes.get("owner_review")
         if own:
             print("owner review: " + ", ".join(f"{k} {v}" for k, v in own.items() if k != "review_id"))
+            if own.get("status") == "refused":
+                print(f"{REVIEW_FILE}: {own.get('reason')}", file=sys.stderr)
+                return 1
         return 0
     from flavor_pipeline.database import resolve_database_url
 
