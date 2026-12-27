@@ -807,7 +807,7 @@ export async function recordDetailOpened(
 export interface UndoSwipeInput {
   readonly batchId: string;
   /**
-   * 1-based position of the card whose swipe is undone (AC-03-38, issue #329). The swipe is undone only while it is
+   * 1-based position of the card whose swipe is undone (AC-03-38, issue 329). The swipe is undone only while it is
    * the last live one; a card with no live swipe (already undone: a retry or double tap that lands twice) answers the
    * current state and changes nothing; an earlier card is `stale`. Omitted: the last swipe, whatever it is (internal).
    */

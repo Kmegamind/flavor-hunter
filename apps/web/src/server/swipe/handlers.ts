@@ -94,7 +94,7 @@ export async function swipeUndoResponse(request: Request, deps: SwipeDeps): Prom
   const body = await readBody(request);
   const batchId = body?.batchId;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  // The card whose swipe is undone, so a retry that lands twice undoes it once (AC-03-38, issue #329).
+  // The card whose swipe is undone, so a retry that lands twice undoes it once (AC-03-38, issue 329).
   const position = body?.position;
   if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
     return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);

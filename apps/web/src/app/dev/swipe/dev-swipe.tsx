@@ -20,7 +20,7 @@ import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swi
  * edge labels of AC-03-35, issue 248), `long-place` (the first batch with a long place name on the first card, for
  * the no-truncation check of DESIGN principle 7), `save-fails` (the
  * first save fails, AC-03-23), `undo-fails` (the first Undo fails, logged "undo {n} failed"; the next works, AC-03-38,
- * issue #329), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
+ * issue 329), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
  * Refreshed with the steady line; otherwise Picks Refreshed has two change lines, issue #82, and lists
  * "refreshed {choice}"). The last card opens the batch recap (issue 249); its Done is listed as one item
  * "done {position}={action}[+{chip}...][+want_to_eat][+skip:{term}...]" per recap dish, separated by spaces, and
