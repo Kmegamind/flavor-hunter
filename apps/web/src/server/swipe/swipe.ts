@@ -542,6 +542,20 @@ async function stackInput(deps: SwipeDeps, userId: string, eligibleDishes: Eligi
   };
 }
 
+/**
+ * A replacement draw or trim runs after the answer or the undo is stored, so its failure is not the action's failure
+ * (AC-03-23, AC-03-13): the batch is answered as stored (without the extra card, or still with it) and the failure is
+ * logged. The next No impression draws the missing card (the count of No impressions stays above the cards drawn).
+ */
+async function afterStored(stored: OpenBatch, step: () => Promise<OpenBatch>): Promise<OpenBatch> {
+  try {
+    return await step();
+  } catch (err) {
+    console.error("the onboarding replacement card was not updated:", err instanceof Error ? err.message : err);
+    return stored;
+  }
+}
+
 /** How many replacement cards an onboarding batch holds: the cards beyond ONBOARDING_CARDS (AC-01-24). */
 const replacementsIn = (open: OpenBatch): number => Math.max(0, open.batch.dishIds.length - K.ONBOARDING_CARDS);
 const noImpressionsIn = (actions: readonly StoredAction[]): number =>
@@ -688,7 +702,7 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
   );
 
   let updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
-  if (action === "no_impression") updated = await withReplacement(deps, ctx, updated, dishId);
+  if (action === "no_impression") updated = await afterStored(updated, () => withReplacement(deps, ctx, updated, dishId));
   return batchState(updated, catalog, await isFirstBatch(ctx));
 }
 
@@ -868,7 +882,7 @@ export async function undoLastSwipe(deps: SwipeDeps, input: UndoSwipeInput): Pro
   }
   await track(deps, ctx.userId, "swipe_undone", { batch_id: open.batch.id, position: last.position });
   let after: OpenBatch = { batch: open.batch, actions: open.actions.slice(0, -1) };
-  if (last.action === "no_impression") after = await withoutReplacement(ctx, after);
+  if (last.action === "no_impression") after = await afterStored(after, () => withoutReplacement(ctx, after));
   const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
   return batchState(after, catalog, firstBatch);
 }
