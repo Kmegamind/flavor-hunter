@@ -20,7 +20,7 @@ import {
   toEligibilityDish,
   type SyntheticDish,
 } from "../../../tests/taste/fixtures";
-import { buildBatch } from "./card-stack";
+import { buildBatch, drawReplacement } from "./card-stack";
 
 const NOW = "2026-12-24T12:00:00.000Z";
 const BEFORE = "2026-12-01T12:00:00.000Z";
@@ -195,6 +195,78 @@ describe("[safety] targeted: the slot that would pick the dish still never shows
     for (const seed of ["a", "b", "c", "d", "e", "f"]) {
       const r = run({ kind: "batch", seed, dishes, rules: ["vegan"] });
       expect(r.cards.map((c) => c.version_id)).not.toContain(LOW_BAD.version_id);
+    }
+  });
+});
+
+// Issue #250 [safety] (AC-01-24, AC-07-17; review-safety finding 1): the onboarding No impression replacement card
+// (drawReplacement) is a dish shown in Swipe, so it passes the user's rules like every other card. The same oracle
+// and random rule sets as above; each trial draws up to ONBOARDING_REPLACEMENTS_MAX replacements in a row, each
+// appended to the batch as the service does.
+describe("[safety] every No impression replacement passes the user's rules, for random rule sets (#250; AC-01-24, AC-07-17)", () => {
+  it("zero replacements break a rule or have unknown composition for a rule", () => {
+    const rand = seededRandom(250);
+    let drawn = 0;
+    let drawnUnderRules = 0;
+    for (let trial = 0; trial < 240; trial += 1) {
+      const dishes = randomCatalog(2000 + (trial % 12));
+      const rules = randomRuleSet(rand);
+      const ruleSet = makeRules(rules);
+      const byId = catalogOf(dishes);
+      const input = {
+        kind: "onboarding" as const,
+        seed: `r${trial}`,
+        now: NOW,
+        homes: ["CN"],
+        events: [] as { at: string; event: TasteEvent }[],
+        catalog: byId,
+        isEligible: (d: unknown) => eligible(toEligibilityDish(asRow(d)), ruleSet).ok,
+        inBatch: [] as { version_id: string; answer: "no_impression" | "would_order" }[],
+      };
+      const batch = buildBatch(input).cards.map((c) => c.version_id);
+      for (let n = 0; n < 3 && n < batch.length; n += 1) {
+        const replaced = batch[n]!;
+        input.inBatch.push({ version_id: replaced, answer: "no_impression" });
+        const card = drawReplacement(input, batch, replaced);
+        if (!card) break;
+        const d = byId.get(card.version_id) as SyntheticDish;
+        expect(breaks(d, rules), `trial ${trial}: replacement ${card.version_id} under [${rules.join(", ")}]`).toBeNull();
+        expect(batch).not.toContain(card.version_id);
+        batch.push(card.version_id);
+        drawn += 1;
+        if (rules.length > 0) drawnUnderRules += 1;
+      }
+    }
+    // Not vacuous: replacements were drawn, also for users with rules.
+    expect(drawn).toBeGreaterThan(200);
+    expect(drawnUnderRules).toBeGreaterThan(100);
+  });
+
+  it("targeted: when only rule-breaking or unknown dishes are left, no replacement is drawn (control: without the rule one is)", () => {
+    const safe = STACK_NONHOME.slice(0, 10);
+    const bad = STACK_NONHOME.slice(10, 13).map((d, i) =>
+      asRow({ ...d, dietary: { ...d.dietary, pork_free: i === 0 ? "not_compatible" : "unknown" } }),
+    );
+    const dishes = [...safe, ...bad];
+    for (const [rules, expectDraw] of [
+      [["pork_free"], false],
+      [[], true],
+    ] as const) {
+      const ruleSet = makeRules([...rules]);
+      const input = {
+        kind: "onboarding" as const,
+        seed: "only-bad-left",
+        now: NOW,
+        homes: ["CN"],
+        events: [],
+        catalog: catalogOf(dishes),
+        isEligible: (d: unknown) => eligible(toEligibilityDish(asRow(d)), ruleSet).ok,
+        inBatch: [{ version_id: safe[0]!.version_id, answer: "no_impression" as const }],
+      };
+      const batch = safe.map((d) => d.version_id);
+      const card = drawReplacement(input, batch, safe[0]!.version_id);
+      if (expectDraw) expect(bad.map((d) => d.version_id)).toContain(card?.version_id);
+      else expect(card).toBeNull();
     }
   });
 });

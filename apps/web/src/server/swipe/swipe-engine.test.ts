@@ -1081,3 +1081,124 @@ describe("onboarding step 5: the onboarding stack of AC-12-11 (issues #250, #330
     expect(after.total).toBe(K.SWIPE_BATCH_SIZE);
   });
 });
+
+/**
+ * Issue #250 [safety] (AC-01-24, AC-07-17, AC-11-49; review-safety finding 1; CLAUDE.md hard rule): the No impression
+ * replacement cards of onboarding step 5 are dishes shown in Swipe. A dish that breaks the user's rule, has unknown
+ * composition for it, or is relabel_pending never becomes a card: not in any state the service answers, and not in
+ * the stored batch (`swipe_batches.dish_ids`, read back through the store's history).
+ */
+describe("[safety] onboarding replacement cards never break a rule (issue #250; AC-01-24, AC-07-17, AC-11-49)", () => {
+  const breaks = mains("B", 2, 14, { dietary: { pork_free: "not_compatible" } });
+  const unknown = mains("U", 2, 16, { dietary: { pork_free: "unknown" } });
+  const pending = mains("R", 2, 18, { source: "relabel_pending" });
+  const ids = (rows: readonly DishRow[]) => rows.map((r) => r.dish_id);
+  const bad = [...ids(breaks), ...ids(unknown), ...ids(pending)];
+
+  /** Answers No impression `noImpressions` times, then Would order to the end; every state's cards are collected. */
+  async function runStep5(deps: SwipeDeps, batchId: string, noImpressions: number, beforeAnswers?: () => void) {
+    beforeAnswers?.();
+    const shown: string[] = [];
+    let state: SwipeState = await getSwipeState(deps);
+    let p = 1;
+    while (state.kind === "batch" && state.swiped < state.total) {
+      state = await recordSwipe(deps, {
+        batchId,
+        position: p,
+        action: p <= noImpressions ? "no_impression" : "would_order",
+        input: "button",
+      });
+      if (state.kind === "batch") shown.push(...cardsOf(state));
+      p += 1;
+    }
+    if (state.kind !== "batch") throw new Error(`expected the recap, got ${state.kind}`);
+    const total = state.total;
+    const final = cardsOf(state);
+    expect((await finishBatch(deps, { batchId, answers: [] })).kind).toBe("applied");
+    return { shown, total, final };
+  }
+
+  it("(a) pork_free from the start: 4 No impressions draw 3 safe replacements; no bad dish in any state or the stored batch", async () => {
+    const safe = mains("M", 14, 0);
+    const { deps, mem } = setup({ dishes: [...safe, ...breaks, ...unknown, ...pending], rules: makeRules(["pork_free"]), now: T0 });
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    expect(first.total).toBe(K.ONBOARDING_CARDS);
+    const run = await runStep5(deps, first.batchId, K.ONBOARDING_REPLACEMENTS_MAX + 1);
+    // Not vacuous: three replacements were drawn (the 4th No impression draws none).
+    expect(run.total).toBe(K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX);
+    for (const id of bad) {
+      expect(cardsOf(first)).not.toContain(id);
+      expect(run.shown).not.toContain(id);
+    }
+    const stored = (await mem.store.history()).seenDishIds;
+    for (const id of bad) expect(stored).not.toContain(id);
+    for (const id of run.final) expect(ids(safe)).toContain(id);
+  });
+
+  it("(a) tight pool: when only bad dishes are left, no replacement is drawn (control: without the rule, they are)", async () => {
+    const safe = mains("M", K.ONBOARDING_CARDS, 0);
+    const dishes = [...safe, ...breaks, ...unknown, ...pending];
+    const strict = setup({ dishes, rules: makeRules(["pork_free"]), now: T0 });
+    const first = await getSwipeState(strict.deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    const run = await runStep5(strict.deps, first.batchId, K.ONBOARDING_REPLACEMENTS_MAX + 1);
+    expect(run.total).toBe(K.ONBOARDING_CARDS);
+    for (const id of bad) expect(run.shown).not.toContain(id);
+    for (const id of bad) expect((await strict.mem.store.history()).seenDishIds).not.toContain(id);
+
+    // Control: with no rules the same flow draws replacements from the pork and unknown dishes (never relabel_pending).
+    const open = setup({ dishes, now: T0 });
+    const f2 = await getSwipeState(open.deps);
+    if (f2.kind !== "batch") throw new Error(`expected a batch, got ${f2.kind}`);
+    const r2 = await runStep5(open.deps, f2.batchId, K.ONBOARDING_REPLACEMENTS_MAX + 1);
+    expect(r2.total).toBeGreaterThan(K.ONBOARDING_CARDS);
+    expect(r2.final.some((id) => [...ids(breaks), ...ids(unknown)].includes(id))).toBe(true);
+    for (const id of ids(pending)) expect(r2.shown).not.toContain(id);
+  });
+
+  it("(b) pork_free added after the batch was built: no card shown after that breaks it", async () => {
+    const safe = mains("M", 14, 0);
+    // The setup reads `rules` on every request, so assigning it is the user adding a rule in My rules (another device).
+    const cfg = { dishes: [...safe, ...breaks, ...unknown, ...pending], rules: makeRules(), now: T0 };
+    const { deps } = setup(cfg);
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    // Not vacuous: the batch was built with pork or unknown dishes in it.
+    expect(cardsOf(first).some((id) => bad.includes(id))).toBe(true);
+    const run = await runStep5(deps, first.batchId, K.ONBOARDING_REPLACEMENTS_MAX + 1, () => {
+      cfg.rules = makeRules(["pork_free"]);
+    });
+    for (const id of [...run.shown, ...run.final]) expect(bad).not.toContain(id);
+  });
+
+  it("(b) pork_free added after the batch was built, with new dishes published: every replacement respects it (control: without it, not)", async () => {
+    const safe = mains("M", 14, 0);
+    for (const addRule of [true, false]) {
+      // The batch is built from safe dishes only; then the catalog gains pork, unknown and relabel_pending dishes, and
+      // (in the first pass) the user adds pork_free. Only then come the No impressions and their replacements.
+      const cfg = { dishes: [...safe], rules: makeRules(), now: T0 };
+      const s = setup(cfg);
+      const first = await getSwipeState(s.deps);
+      if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+      const run = await runStep5(s.deps, first.batchId, K.ONBOARDING_REPLACEMENTS_MAX + 1, () => {
+        const more = [...safe, ...breaks, ...unknown, ...pending];
+        s.setDishes(more);
+        cfg.dishes = more;
+        if (addRule) cfg.rules = makeRules(["pork_free"]);
+      });
+      const replacements = run.final.slice(K.ONBOARDING_CARDS);
+      expect(replacements).toHaveLength(K.ONBOARDING_REPLACEMENTS_MAX);
+      for (const id of ids(pending)) expect(run.shown).not.toContain(id);
+      if (addRule) {
+        for (const id of [...run.shown, ...run.final]) expect(bad).not.toContain(id);
+        for (const id of replacements) expect(ids(safe)).toContain(id);
+        const stored = (await s.mem.store.history()).seenDishIds;
+        for (const id of bad) expect(stored).not.toContain(id);
+      } else {
+        // Control: without the rule the replacements may be the pork or unknown dishes, so the filter above mattered.
+        expect(replacements.some((id) => [...ids(breaks), ...ids(unknown)].includes(id))).toBe(true);
+      }
+    }
+  });
+});
