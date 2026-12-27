@@ -267,13 +267,36 @@ export async function pickVersion(
   return { ok: true, result: { ...result, pick } };
 }
 
-/** Undo of a version pick (AC-02-36, PRD rule 4): the choice made before it, or none, applies again. */
+export interface VersionUndoResult {
+  readonly choiceId: string;
+  /**
+   * On a Today card only: the card of the version shown before the pick, rebuilt from a fresh
+   * getEligibleDishes(userId, "today") read (AC-02-36, AC-07-17); null when that read no longer returns it (a rule
+   * added since the switch excludes it, AC-07-18, AC-07-26) [safety]. The client shows exactly this, never its own copy.
+   */
+  readonly pick?: TodayPickView | null;
+}
+
+/**
+ * Undo of a version pick (AC-02-36, PRD rule 4): the choice made before it, or none, applies again. From a Today card
+ * (`card` with the old `versionId`) the answer also carries the old version's card, re-checked [safety].
+ */
 export async function undoVersionPick(
   deps: PickerDeps,
   userId: string,
   choiceId: string,
-): Promise<Outcome<{ choiceId: string }, PickerError>> {
+  card?: TodayCardRef & { readonly versionId: string },
+): Promise<Outcome<VersionUndoResult, PickerError>> {
   if (!(await isSessionUser(deps, userId))) return { ok: false, error: "unauthorized" };
   if (!(await deps.undoVersionChoice(userId, choiceId))) return { ok: false, error: "not_found" };
-  return { ok: true, result: { choiceId } };
+  if (!card) return { ok: true, result: { choiceId } };
+  // The strict read after the undo, so a skip term or diet rule added since the switch is applied (PRD rule 2).
+  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
+  const context = deps.userContext ? await deps.userContext(userId) : null;
+  const pick = eligiblePickView(
+    { slot: card.slot, segment: card.segment, dishId: card.versionId, tag: null },
+    eligible,
+    context,
+  );
+  return { ok: true, result: { choiceId, pick } };
 }

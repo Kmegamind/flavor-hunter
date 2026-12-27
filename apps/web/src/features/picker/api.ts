@@ -45,8 +45,15 @@ export interface PickerApi {
     pickedVersionId: string,
     card?: { readonly slot: number; readonly segment: Segment; readonly sessionId: string },
   ): Promise<{ choiceId: string; pick?: TodayPickView | null }>;
-  /** Undo of a version pick (AC-02-36). */
-  undoVersion(choiceId: string): Promise<void>;
+  /**
+   * Undo of a version pick (AC-02-36). From a Today card pass the version it showed before the pick and the card's
+   * slot, segment and session: the answer's `pick` is then that version's card re-checked by the server, or null when
+   * a rule now excludes it (AC-07-17, AC-07-18) [safety]; the card shows exactly that, never a remembered copy.
+   */
+  undoVersion(
+    choiceId: string,
+    card?: { readonly versionId: string; readonly slot: number; readonly segment: Segment; readonly sessionId: string },
+  ): Promise<void | { pick: TodayPickView | null }>;
 }
 
 /** The name a version is shown by: the dish name with its variant label (as on a card, AC-02-14). */
@@ -83,7 +90,8 @@ export const pickerApi: PickerApi = {
     });
     return card ? { choiceId, pick: pick ?? null } : { choiceId };
   },
-  async undoVersion(choiceId) {
-    await post("/api/picker/undo-version", { choiceId });
+  async undoVersion(choiceId, card) {
+    const { pick } = await post<{ pick?: TodayPickView | null }>("/api/picker/undo-version", { choiceId, ...card });
+    if (card) return { pick: pick ?? null };
   },
 };

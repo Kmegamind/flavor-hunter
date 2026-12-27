@@ -338,7 +338,9 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
     versionCard.current = null;
     if (!switched || switched.dish.dishId !== picked.versionId) {
       // The choice is stored; the card stays as it is until picks load again, with its Undo.
-      const undo = undoOnce(pick, () => pickerApi.undoVersion(picked.choiceId));
+      const undo = undoOnce(pick, async () => {
+        await pickerApi.undoVersion(picked.choiceId);
+      });
       const key = keyOf(pick);
       if (key) setCaption(key, { text: NOTED.other_version, onUndo: undo });
       board?.announce?.(`${NOTED.other_version}.`);
@@ -346,10 +348,27 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
     }
     putInSlot(pick.slot, switched);
     board?.announce?.(`${NOTED.other_version}. Showing ${versionName(picked)}.`);
+    // Undo shows only the server's re-checked card of the old version, never the remembered `pick` [safety]: a rule
+    // added since the switch can exclude it (AC-02-36, AC-07-17, AC-07-18). On null the switched version stays.
     const undo = undoOnce(switched, async () => {
-      await pickerApi.undoVersion(picked.choiceId);
-      putInSlot(pick.slot, pick);
-      board?.announce?.(`${name} is back.`);
+      const answer =
+        sessionId === undefined
+          ? undefined
+          : await pickerApi.undoVersion(picked.choiceId, {
+              versionId: pick.dish.dishId,
+              slot: pick.slot,
+              segment: pick.segment,
+              sessionId,
+            });
+      const back = answer ? answer.pick : null;
+      if (back) {
+        putInSlot(pick.slot, back);
+        board?.announce?.(`${back.dish.name} is back.`);
+        return;
+      }
+      // A fresh copy of the same server card, so the card that stays takes focus on its ⋯ button again.
+      putInSlot(pick.slot, { ...switched });
+      board?.announce?.(`${name} no longer fits your rules, so ${switched.dish.name} stays.`);
     });
     const key = keyOf(switched);
     if (key) setCaption(key, { text: NOTED.other_version, onUndo: undo });
