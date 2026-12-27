@@ -44,7 +44,9 @@ update and a fresh CI run.
    branch, its checks and its notes for the owner.
 2. The coordinator creates `wave/<sprint>-<n>` from `main` and merges each issue branch into it in dependency
    order, resolving conflicts once (with `rebase-pr`'s rules: keep both sides only for append-only files,
-   otherwise stop and ask). Each issue stays a separate commit or commit range, so history shows who did what.
+   otherwise stop and ask). Since 2026-12-26 (PR #302) git keeps both sides by itself for the four append-only files
+   (`docs/decisions.md`, `docs/build-log.md`, `docs/known-issues.md`, `docs/process/agent-runs.md`; union merge in
+   `.gitattributes`); after such a merge, check that no row was dropped and renumber build-log entries that share a number. Each issue stays a separate commit or commit range, so history shows who did what.
 3. The coordinator runs the full checks on the wave branch. An issue that breaks them is taken out of the wave
    and goes into the next one; it never holds the others back.
 4. One PR from the wave branch: "Closes #a, #b, …", one section per issue (what was built, evidence, decisions
