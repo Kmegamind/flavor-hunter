@@ -21,6 +21,35 @@ nothing to say, never prints a secret value, and fails open (a bug in a hook nev
 Personal overrides go in `.claude/settings.local.json` (git-ignored). Check the active hooks with `/hooks` in
 Claude Code.
 
+## Live database steps without a prompt (owner decision 2026-12-27)
+
+`.claude/settings.json` allows exactly four reviewed helper scripts (kept next to the repo in
+`../handoff-2026-12-19/`, outside git because they read the live env file; moving them into the repo is #353). Each
+runs only in this form, from the repo root, with no `cd` prefix and no chained commands, so the permission rule
+matches:
+
+| Step | Command |
+|---|---|
+| Backup (first) | `python3 ../handoff-2026-12-19/live_backup.py . ../live-backups pr<N> <schema.table> [...]` |
+| Read-only pre-check and post-check | `uv run --project pipeline python ../handoff-2026-12-19/live_ro_q.py . "<select ...>" [...]` |
+| Migrate | `python3 ../handoff-2026-12-19/live_migrate_wt.py . <PR worktree> --backup pr<N>` |
+| Pipeline live run (`flavor-pipeline all --offline --skip-fetch`) | `python3 ../handoff-2026-12-19/live_run.py . <PR worktree> <log file> --backup pr<N>` |
+
+- `live_migrate_wt.py` and `live_run.py` (through `live_guard.py`) refuse before touching the database unless
+  `../live-backups/pr<N>-*.dump` exists, is not empty and is less than 2 hours old; the PR worktree has no uncommitted
+  or untracked files under `supabase/`, `pipeline/` or `data/`; its HEAD is pushed; and it is the head of exactly one
+  open pull request whose four required checks are green.
+- `live_ro_q.py` connects with `default_transaction_read_only=on`, runs each query in a read-only transaction that is
+  rolled back, and refuses a query with more than one statement.
+- Not allowed, still on approval: raw `psql`, `supabase db push`, any delete, truncate or drop outside a reviewed
+  migration, and any other `live_*.py` until the owner adds it here and to the allow list.
+- The rules in CLAUDE.md still apply every time: backup, read-only pre-check, migration-order check, post-check, and
+  stop and report to the coordinator chat on any mismatch. If the auto-mode check still blocks a matching call, fall
+  back to asking the owner (CLAUDE.md, live database steps).
+- Reviewed versions (sha256, 2026-12-27; a changed script needs review before it is used): `live_backup.py`
+  2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py` c1aa9587…5364, `live_run.py` ff37eee8…0ce7,
+  `live_guard.py` cac699e9…aee7.
+
 ## Git pre-commit hook (`.githooks/pre-commit`)
 
 Runs on **staged files only** and finishes in a few seconds. It fails with `file:line` messages when:
