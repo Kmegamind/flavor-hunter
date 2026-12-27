@@ -3,7 +3,7 @@ name: reviewer-design
 description: "Independent visual and interaction review of one issue's UI changes against docs/DESIGN.md, with light and dark screenshots. Read-only. Use after the implementer on every UI issue."
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit, NotebookEdit
-model: inherit
+model: sonnet
 color: green
 hooks:
   PreToolUse:
