@@ -6,6 +6,8 @@ import { setMyTasteBadge } from "../badge/my-taste-badge";
 import { getCatalogSnapshot } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { supabaseProfileStore } from "../profile/profile-service";
+import { pickIngredient } from "../picker/picker";
+import { supabasePickerDeps } from "../picker/supabase-deps";
 import { listSignals } from "../signals/signals";
 import { createServerSupabaseClient } from "../supabase/server";
 import { supabaseTasteRows } from "../taste/taste-input";
@@ -13,7 +15,7 @@ import type { StoredAction, StoredBatch, SwipeAnswerKind, SwipeDeps, SwipeInput,
 
 /**
  * The Swipe store on Supabase (issue #72): swipe_batches, swipe_actions, the stamps view, user_signals, and the
- * `apply_swipe_batch` function (supabase/migrations/20261219174000_swipe_apply.sql). Pass the signed-in user's
+ * `finish_swipe_batch` function (supabase/migrations/20261227100000_swipe_finish.sql, issue 249). Pass the signed-in user's
  * server client: row level security limits every read and write to the caller's own rows.
  */
 
@@ -198,8 +200,10 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
       if (error) throw new Error(`discarding the swipe batch failed: ${error.message}`);
     },
 
-    async apply(batchId, signals, snapshot) {
-      const { data, error } = await client.rpc("apply_swipe_batch", {
+    async apply(batchId, signals, snapshot, final) {
+      // `finish_swipe_batch` (supabase/migrations/20261227100000_swipe_finish.sql): the recap's final answers with the
+      // batch, in one transaction (issue 249, AC-03-17).
+      const { data, error } = await client.rpc("finish_swipe_batch", {
         p_batch_id: batchId,
         p_signals: signals.map((s) => ({
           id: s.id,
@@ -210,6 +214,14 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
         })),
         p_snapshot: snapshot,
         p_engine_version: snapshot.engineVersion,
+        p_final: final.map((f) => ({
+          position: f.position,
+          action: f.action,
+          reasons: [...f.reasons],
+          want_to_eat: f.wantToEat,
+          skip_terms: f.skipTerms.map((t) => ({ term: t.term, ingredient: t.ingredient })),
+          version_choice: f.versionChoice ? { concept_id: f.versionChoice.conceptId, version_id: f.versionChoice.versionId } : null,
+        })),
       });
       if (error) throw new Error(`applying the swipe batch failed: ${error.message}`);
       return (data as string | null) ?? null;
@@ -217,10 +229,34 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
   };
 }
 
+/**
+ * The skip terms a recap ingredient pick stores (AC-12-32): the shared picker's own check against the dish's
+ * `dish_ingredients` rows and lexicon mapping (src/server/picker/picker.ts pickIngredient), with the write held back so
+ * the terms join the batch's Done transaction instead (03 open question 6).
+ */
+function recapSkipTerms(client: SupabaseClient, eligibility: SwipeDeps["eligibility"]): NonNullable<SwipeDeps["skipTermsFor"]> {
+  return async (versionId, pick) => {
+    const userId = await eligibility.sessionUserId();
+    if (!userId) return [];
+    let terms: readonly string[] = [];
+    const deps = {
+      ...supabasePickerDeps(client),
+      eligibility,
+      async addSkipTerms(_userId: string, picked: readonly string[]) {
+        terms = picked;
+      },
+    };
+    const outcome = await pickIngredient(deps, userId, { versionId, term: pick.term, ingredient: pick.ingredient });
+    return outcome.ok ? terms.map((term) => ({ term, ingredient: pick.ingredient })) : [];
+  };
+}
+
 /** Swipe dependencies on top of a Supabase client acting as the signed-in user. */
 export function supabaseSwipeDeps(client: SupabaseClient): SwipeDeps {
+  const eligibility = supabaseEligibilityDeps(client);
   return {
-    eligibility: supabaseEligibilityDeps(client),
+    eligibility,
+    skipTermsFor: recapSkipTerms(client, eligibility),
     catalog: getCatalogSnapshot,
     store: (userId) => supabaseSwipeStore(client, userId),
     profileStore: (userId) => supabaseProfileStore(client, userId),

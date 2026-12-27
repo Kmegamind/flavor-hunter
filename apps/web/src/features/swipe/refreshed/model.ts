@@ -5,11 +5,14 @@ import type { BandRowView } from "../../bands/model";
  * src/server/swipe/picks-refresh.ts. Words and display-scale band positions only. Plain data, safe for the browser.
  */
 export interface PicksRefreshedView {
-  /** No My Taste band moved meaningfully: `lines` is just the steady line. */
+  /** No tag or anchor changed (AC-03-18): `lines` is just the steady line, and the sheet opens at the medium detent. */
   readonly steady: boolean;
   /** 1-2 change lines from the templates, or "Your taste is steady. Your picks are still a good fit." */
   readonly lines: readonly string[];
-  /** The most-changed band, drawn at its new extent with the old one kept as an outline; null when steady. */
+  /**
+   * Retired with the bands (DESIGN 6.6 step 4, 2026-12-23): the server always sends null and the sheet draws no band
+   * row (issue 249). Kept so older answers still parse; remove with the bands feature (issue 253).
+   */
   readonly band: BandRowView | null;
 }
 

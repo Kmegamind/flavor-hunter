@@ -8,6 +8,7 @@ import type { PicksRefreshedChoice, PicksRefreshedView } from "../../features/sw
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import { recheckBatchCards } from "../eligibility/recheck";
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
+import { versionOptions } from "../picker/picker";
 import { logEvent } from "../events/log-event";
 import { countRules } from "../events/rule-count";
 import { profileInputFrom, type ProfileStore } from "../profile/profile-service";
@@ -31,13 +32,17 @@ import {
  *                   card stack (src/engine/swipe/card-stack.ts, AC-12-10, AC-12-11; issue 266) on the profile
  *                   replayed from the user's rows (AC-12-08), with getEligibleDishes(userId, "swipe") as the one
  *                   eligibility verdict (07)
- *   recordSwipe     stores one swipe as a pending action (AC-03-11); the last card applies the batch (AC-03-17)
+ *   recordSwipe     stores one swipe as a pending action (AC-03-11); after the last card the batch shows its recap
+ *                   (every card answered, still `kind: "batch"`, AC-03-33)
+ *   finishBatch     "Done" on the recap: applies the final answers (pile moves, chips, + Want to eat, picked skip terms)
+ *                   in one update (AC-03-17, AC-03-34; issue 249)
  *   undoLastSwipe   undoes the last action of the batch in progress; an applied batch is out of reach (AC-03-13, -14)
  *   recordDetailOpened  logs `swipe_detail_opened` for a card of the batch in progress (AC-03-15, issue #81)
  *
- * Apply is one database transaction (`public.apply_swipe_batch`, supabase/migrations/20261219174000_swipe_apply.sql):
- * the swipe signals, the new profile snapshot and the batch's completed_at are written together or not at all. If it
- * fails, the batch stays open with every card swiped, and the next read applies it.
+ * Apply is one database transaction (`public.finish_swipe_batch`, supabase/migrations/20261227100000_swipe_finish.sql):
+ * the final answers, the swipe signals, the new profile snapshot and the batch's completed_at are written together or
+ * not at all. If it fails, the batch stays open on its recap with every card answered, and Done can be tapped again.
+ * Nothing applies a batch but Done (AC-03-17): a read of a fully answered batch returns the recap.
  *
  * Answers (issue 266, AC-03-31): every swipe is stored on the shared scale (Crave, Would order, Wouldn't order, No
  * impression), or as `want` / `eat`. The card UI sends the shared scale since issue 248; an old kind still posted (an
@@ -125,6 +130,29 @@ export interface SwipeHistory {
 /** A finished batch's signal, with the id and time it is stored under (so the snapshot names the stored rows). */
 export type ApplySignal = SignalInput & { readonly id: string; readonly createdAt: string };
 
+/** The reason chips of a Wouldn't order answer (AC-03-34, AC-12-05), as stored in `swipe_actions.reasons`. */
+export const RECAP_CHIPS = ["too_spicy", "too_sweet", "has_avoided", "other_version", "dont_show"] as const satisfies readonly SharedChip[];
+
+/** A picked ingredient (AC-12-32): the stored skip term and the ingredient row it came from. */
+export interface SkipTermPick {
+  readonly term: string;
+  readonly ingredient: string;
+}
+
+/**
+ * One card's final answer, written by apply in the batch's transaction (issue 249). `reasons` only on a Wouldn't
+ * order, `wantToEat` only on No impression, `skipTerms` only with `has_avoided` on. `versionId` (the "Not the version
+ * I know" pick, AC-12-05) only with `other_version` on: the version choice is stored and the card keeps no answer.
+ */
+export interface FinalAnswer {
+  readonly position: number;
+  readonly action: SwipeAnswerKind;
+  readonly reasons: readonly SharedChip[];
+  readonly wantToEat: boolean;
+  readonly skipTerms: readonly SkipTermPick[];
+  readonly versionChoice?: { readonly conceptId: string; readonly versionId: string };
+}
+
 /** One user's Swipe rows: Supabase in the app (./supabase-store.ts), memory in unit tests. */
 export interface SwipeStore {
   openBatch(): Promise<StoredBatch | null>;
@@ -165,11 +193,17 @@ export interface SwipeStore {
   /** Deletes a batch in progress (every card left it before one was swiped); no-op once it is applied. */
   discardBatch(batchId: string): Promise<void>;
   /**
-   * In one transaction: store the signals and the snapshot (trigger `swipe`) and mark the batch applied. Returns the
-   * snapshot id, or null when the batch was already applied (a concurrent request won). Throws, writing nothing,
-   * when a card is not swiped.
+   * In one transaction: write the final answers (`final`, one per card in position order: the answer, its chips, a
+   * Want to eat entry, skip terms and a version choice), store the signals and the snapshot (trigger `swipe`) and
+   * mark the batch applied. Returns the snapshot id, or null when the batch was already applied (a concurrent request
+   * won). Throws, writing nothing, when a card is not swiped.
    */
-  apply(batchId: string, signals: readonly ApplySignal[], snapshot: ProfileSnapshot): Promise<string | null>;
+  apply(
+    batchId: string,
+    signals: readonly ApplySignal[],
+    snapshot: ProfileSnapshot,
+    final: readonly FinalAnswer[],
+  ): Promise<string | null>;
 }
 
 export interface SwipeDeps {
@@ -195,6 +229,12 @@ export interface SwipeDeps {
    * A failed write is reported through `warn` and never blocks Picks Refreshed.
    */
   setMyTasteBadge?: (userId: string) => Promise<void>;
+  /**
+   * The skip terms a recap ingredient pick stores (AC-12-32, 03 open question 6): the picked row checked against the
+   * dish's `dish_ingredients` and mapped through the lexicon (src/server/picker/picker.ts). An empty answer drops
+   * the pick. Without it (unit tests) the pick is kept as sent, normalised.
+   */
+  skipTermsFor?: (versionId: string, pick: SkipTermPick) => Promise<readonly SkipTermPick[]>;
 }
 
 export interface SwipeCard {
@@ -246,7 +286,7 @@ export type SwipeState =
    */
   | { readonly kind: "rules_empty" };
 
-export type SwipeErrorCode = "signed_out" | "stale" | "nothing_to_undo";
+export type SwipeErrorCode = "signed_out" | "stale" | "nothing_to_undo" | "invalid";
 
 export class SwipeError extends Error {
   constructor(
@@ -347,8 +387,8 @@ function batchState(open: OpenBatch, catalog: CatalogSnapshot, firstBatch: boole
 
 const isComplete = (open: OpenBatch) => open.actions.length >= open.batch.dishIds.length;
 
-/** Applies a fully swiped batch (AC-03-17). */
-async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): Promise<SwipeState> {
+/** Applies a fully answered batch with its final answers (AC-03-17): only "Done" on the recap gets here. */
+async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch, final: readonly FinalAnswer[]): Promise<SwipeState> {
   const catalog = await deps.catalog();
   const [userData, history] = await Promise.all([
     deps.profileStore(ctx.userId).loadUserData({ includeUndone: false }),
@@ -380,14 +420,21 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     source: s.source,
     createdAt: s.createdAt,
   }));
-  // A Nope's Don't show again (REASONS_OF_OLD): the `negative` swipe signal, as an old Nope wrote, in the same transaction.
-  const dontShow: ApplySignal[] = open.actions.filter(isDontShow).map((a) => ({
-    id: crypto.randomUUID(),
-    kind: "negative",
-    dishId: a.dishId,
-    source: "swipe",
-    createdAt: a.createdAt,
-  }));
+  // Don't show again (a recap chip, AC-03-34, or an old Nope, REASONS_OF_OLD): the `negative` swipe signal, as an old
+  // Nope wrote, in the same transaction. It carries the answer's own time, so the taste model pairs the two (AC-11-48 b).
+  const finalAt = new Map(final.map((f) => [f.position, f]));
+  const dontShow: ApplySignal[] = open.actions
+    .filter((a) => {
+      const f = finalAt.get(a.position);
+      return f ? isDontShow(f) : isDontShow(a);
+    })
+    .map((a) => ({
+      id: crypto.randomUUID(),
+      kind: "negative",
+      dishId: a.dishId,
+      source: "swipe",
+      createdAt: a.createdAt,
+    }));
   signals.push(...dontShow);
   const rename = (id: string) => storedId.get(id) ?? id;
   const snapshot: ProfileSnapshot = {
@@ -396,11 +443,11 @@ async function applyOpenBatch(deps: SwipeDeps, ctx: Context, open: OpenBatch): P
     skipped: result.profile.skipped.map((s) => ({ ...s, id: rename(s.id) })),
   };
 
-  const snapshotId = await ctx.store.apply(open.batch.id, signals, snapshot);
+  const snapshotId = await ctx.store.apply(open.batch.id, signals, snapshot, final);
   if (snapshotId === null) throw new SwipeError("stale", "this batch was already applied");
 
   const counts: Record<string, number> = { crave: 0, would_order: 0, wouldnt_order: 0, no_impression: 0 };
-  for (const a of open.actions) counts[a.action] = (counts[a.action] ?? 0) + 1;
+  for (const f of final) counts[f.action] = (counts[f.action] ?? 0) + 1;
   await track(
     deps,
     ctx.userId,
@@ -532,12 +579,14 @@ async function startBatch(deps: SwipeDeps, ctx: Context): Promise<SwipeState> {
   return batchState({ batch: created, actions: [] }, catalog, history.batchCount === 0);
 }
 
-/** The batch to show: the one in progress, else a new one. A fully swiped batch that was not applied is applied now. */
+/**
+ * The batch to show: the one in progress, else a new one. A fully answered batch that was not applied resumes on its
+ * recap (AC-03-05, AC-03-33): only Done applies it (AC-03-17).
+ */
 export async function getSwipeState(deps: SwipeDeps): Promise<SwipeState> {
   const ctx = await context(deps);
   const open = await readOpenBatch(deps, ctx);
   if (open === null) return startBatch(deps, ctx);
-  if (isComplete(open)) return applyOpenBatch(deps, ctx, open);
   const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
   return batchState(open, catalog, firstBatch);
 }
@@ -560,7 +609,8 @@ export interface RecordSwipeInput {
 }
 
 /**
- * Stores one swipe as a pending action (AC-03-11). The last card applies the batch and returns `applied`.
+ * Stores one swipe as a pending action (AC-03-11). After the last card the batch, every card answered, is the recap
+ * (AC-03-33); nothing is applied before Done (AC-03-17, finishBatch).
  * "I'm eating this now" (`eat`, AC-03-16) is stored here as the card's action; the meal log and stamp come from the
  * Eat this flow, which the client calls separately (it is the only way to log a meal, PRD rule 5).
  */
@@ -602,8 +652,128 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
   );
 
   const updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
-  if (isComplete(updated)) return applyOpenBatch(deps, ctx, updated);
   return batchState(updated, catalog, await isFirstBatch(ctx));
+}
+
+/** One recap dish's answer at Done, as the client sends it (issue 249; .agent-handoff pinned interface). */
+export interface RecapAnswerInput {
+  readonly position: number;
+  /** The pile the dish ends in: the shared scale (AC-03-31). */
+  readonly action: string;
+  /** Reason chips (AC-03-34): only kept on a Wouldn't order answer. */
+  readonly chips?: readonly string[];
+  /** "+ Want to eat" (AC-03-34): only kept on a No impression answer. */
+  readonly wantToEat?: boolean;
+  /** Ingredient picks (03 open question 6): only kept while "Has something I don't eat" is on. */
+  readonly skipTerms?: readonly SkipTermPick[];
+  /** The "Not the version I know" pick (AC-12-05): only kept while that chip is on and the version passes the rules. */
+  readonly versionId?: string;
+}
+
+const CHIP_SET: ReadonlySet<string> = new Set(RECAP_CHIPS);
+
+/**
+ * "Done" on the batch recap (issue 249; AC-03-17, AC-03-33, AC-03-34; 03 open questions 5 and 6): applies the
+ * batch with its final answers in one update and returns Picks Refreshed. A position the answers leave out keeps its
+ * swiped answer. Refused with nothing applied (`invalid`): a position outside the batch or twice, an answer off the
+ * shared scale, and any change to an "I'm eating this now" card (it is not in the recap). Refused as `stale`: a
+ * batch not in progress (already applied: a second Done) or not fully answered.
+ *
+ * What a pile does not carry is never stored: chips only on Wouldn't order, + Want to eat only on No impression, an
+ * ingredient pick only while "Has something I don't eat" is on (and only terms the dish's ingredient rows give), a
+ * version pick only while "Not the version I know" is on and only a version the shared eligibility function hands
+ * out for this user (AC-12-30). A picker chip without a confirmed pick is dropped (AC-12-05).
+ */
+export async function finishBatch(
+  deps: SwipeDeps,
+  input: { readonly batchId: string; readonly answers: readonly RecapAnswerInput[] },
+): Promise<SwipeState> {
+  const ctx = await context(deps);
+  const open = await openBatchFor(deps, ctx, input.batchId);
+  if (!isComplete(open)) throw new SwipeError("stale", "the batch has cards still to answer");
+  const byPosition = new Map(open.actions.map((a) => [a.position, a]));
+
+  const given = new Map<number, RecapAnswerInput>();
+  for (const answer of input.answers) {
+    const stored = byPosition.get(answer.position);
+    if (stored === undefined) throw new SwipeError("invalid", `card ${answer.position} is not in this batch`);
+    if (given.has(answer.position)) throw new SwipeError("invalid", `card ${answer.position} is answered twice`);
+    if (!isSharedAnswer(stored.action)) throw new SwipeError("invalid", `card ${answer.position} is not in the recap`);
+    if (!isSharedAnswer(answer.action as SwipeAnswerKind)) {
+      throw new SwipeError("invalid", `card ${answer.position}: ${answer.action} is not a recap pile`);
+    }
+    given.set(answer.position, answer);
+  }
+
+  const needsVersions = [...given.values()].some((a) => a.action === "wouldnt_order" && (a.chips ?? []).includes("other_version"));
+  const [catalog, eligible] = await Promise.all([
+    deps.catalog(),
+    needsVersions ? getEligibleDishes(ctx.userId, "today", deps.eligibility) : Promise.resolve(null),
+  ]);
+
+  const final: FinalAnswer[] = [];
+  for (const stored of open.actions) {
+    const answer = given.get(stored.position);
+    if (answer === undefined) {
+      final.push({
+        position: stored.position,
+        action: stored.action,
+        reasons: stored.action === "wouldnt_order" ? (stored.reasons ?? []).filter((r): r is SharedChip => CHIP_SET.has(r)) : [],
+        wantToEat: false,
+        skipTerms: [],
+      });
+      continue;
+    }
+    const action = answer.action as SharedAnswer;
+    let chips =
+      action === "wouldnt_order" ? [...new Set((answer.chips ?? []).filter((c): c is SharedChip => CHIP_SET.has(c)))] : [];
+
+    let skipTerms: SkipTermPick[] = [];
+    if (chips.includes("has_avoided")) {
+      skipTerms = await recapSkipTerms(deps, stored.dishId, answer.skipTerms ?? []);
+      if (skipTerms.length === 0) chips = chips.filter((c) => c !== "has_avoided");
+    }
+
+    let versionChoice: FinalAnswer["versionChoice"];
+    if (chips.includes("other_version")) {
+      const shown = catalog.dishById.get(stored.dishId);
+      const allowed =
+        shown !== undefined &&
+        eligible !== null &&
+        typeof answer.versionId === "string" &&
+        versionOptions(eligible, stored.dishId, shown.conceptId).some((o) => o.versionId === answer.versionId);
+      if (allowed) versionChoice = { conceptId: shown.conceptId, versionId: answer.versionId! };
+      else chips = chips.filter((c) => c !== "other_version");
+    }
+
+    final.push({
+      position: stored.position,
+      action,
+      reasons: chips,
+      wantToEat: action === "no_impression" && answer.wantToEat === true,
+      skipTerms,
+      ...(versionChoice ? { versionChoice } : {}),
+    });
+  }
+  return applyOpenBatch(deps, ctx, open, final);
+}
+
+/** The skip terms a recap ingredient pick stores (AC-12-32), each checked against the dish's ingredient rows. */
+async function recapSkipTerms(deps: SwipeDeps, versionId: string, picks: readonly SkipTermPick[]): Promise<SkipTermPick[]> {
+  const out: SkipTermPick[] = [];
+  const seen = new Set<string>();
+  for (const pick of picks) {
+    if (typeof pick?.term !== "string" || typeof pick.ingredient !== "string") continue;
+    const resolved = deps.skipTermsFor
+      ? await deps.skipTermsFor(versionId, pick)
+      : [{ term: pick.term.trim().toLowerCase(), ingredient: pick.ingredient.trim() }];
+    for (const r of resolved) {
+      if (r.term === "" || seen.has(r.term)) continue;
+      seen.add(r.term);
+      out.push(r);
+    }
+  }
+  return out;
 }
 
 /**

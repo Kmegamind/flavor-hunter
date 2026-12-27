@@ -20,27 +20,18 @@ import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swi
  * edge labels of AC-03-35, issue 248), `long-place` (the first batch with a long place name on the first card, for
  * the no-truncation check of DESIGN principle 7), `save-fails` (the
  * first save fails, AC-03-23), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
- * Refreshed with the steady line; otherwise the last card brings Picks Refreshed with two change lines and the Heat
- * band moving, issue #82, which lists "refreshed {choice}"). It is read in the browser, so
+ * Refreshed with the steady line; otherwise Picks Refreshed has two change lines, issue #82, and lists
+ * "refreshed {choice}"). The last card opens the batch recap (issue 249); its Done is listed as one item
+ * "done {position}={action}[+{chip}...][+want_to_eat][+skip:{term}...]" per recap dish, separated by spaces, and
+ * answers Picks Refreshed. It is read in the browser, so
  * the page stays static; the log's `data-scenario` says when it has been read.
  */
 
-/** Picks Refreshed after the last card (issue #82): words as the change-line templates write them. */
+/** Picks Refreshed after Done on the recap (issues #82, issue 249): words as the AC-03-18 change-line templates write them. */
 const CHANGED_REFRESH: PicksRefreshedView = {
   steady: false,
-  lines: ["Heat: you're fine with more heat than we thought.", "You're warming up to sour."],
-  band: {
-    dimension: "chili_heat",
-    name: "Heat",
-    ends: ["mild", "hot"],
-    low: 0.45,
-    high: 0.95,
-    sweetSpot: 0.8,
-    uncertain: false,
-    changed: true,
-    previous: { low: 0.25, high: 0.75, sweetSpot: 0.5 },
-    label: "Heat: you enjoy medium to hot, sweet spot is hot. Changed.",
-  },
+  lines: ["New in your taste profile: Sweet-savory sauce.", "More like Oyakodon in your picks."],
+  band: null,
 };
 
 const STEADY_REFRESH: PicksRefreshedView = {
@@ -135,9 +126,9 @@ export function DevSwipe() {
   const api = useMemo<SwipeApi>(() => {
     const actions: (string | null)[] = CARDS.map(() => null);
     const fail = { next: saveFails };
+    // Every card answered is the recap (issue 249): still the batch, until Done.
     const state = (): SwipeApiState => {
       const swiped = actions.filter((a) => a !== null).length;
-      if (swiped === CARDS.length) return { kind: "applied", refresh: steadyRefresh ? STEADY_REFRESH : CHANGED_REFRESH };
       return {
         kind: "batch",
         batchId: "dev",
@@ -156,6 +147,17 @@ export function DevSwipe() {
         actions[position - 1] = action;
         setLog((l) => [...l, `${position} ${action} ${input}`]);
         return { ok: true, state: state() };
+      },
+      async done({ answers }) {
+        const items = answers.map(
+          (a) =>
+            `${a.position}=${a.action}` +
+            a.chips.map((c) => `+${c}`).join("") +
+            (a.wantToEat ? "+want_to_eat" : "") +
+            a.skipTerms.map((t) => `+skip:${t.term}`).join(""),
+        );
+        setLog((l) => [...l, `done ${items.join(" ")}`]);
+        return { ok: true, state: { kind: "applied", refresh: steadyRefresh ? STEADY_REFRESH : CHANGED_REFRESH } };
       },
       async refreshedChoice(choice) {
         setLog((l) => [...l, `refreshed ${choice}`]);
