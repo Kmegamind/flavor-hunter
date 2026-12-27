@@ -55,6 +55,8 @@ interface ListRow {
   source: string;
   removedAt: string | null;
   removalReason: Reason | null;
+  /** `user_dish_lists.moved_from` (#340): on a Not for me row, the id of the row it moved off; else null. */
+  movedFrom?: string | null;
 }
 
 /** What one stored card signal carried (a `user_signals` row). */
@@ -147,7 +149,10 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
       const row = rows.find((r) => r.versionId === versionId && r.removedAt === null);
       return row ? { id: row.id, list: row.list } : null;
     },
-    async add(_userId: string, row: { list: ListName; dishId: string; versionId: string; source?: string }) {
+    async add(
+      _userId: string,
+      row: { list: ListName; dishId: string; versionId: string; source?: string; movedFrom?: string | null },
+    ) {
       if (rows.some((r) => r.versionId === row.versionId && r.removedAt === null))
         throw new Error("one live row per (user_id, version_id)");
       const stored: ListRow = {
@@ -158,6 +163,7 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
         source: row.source ?? "card",
         removedAt: null,
         removalReason: null,
+        movedFrom: row.movedFrom ?? null,
       };
       rows.push(stored);
       return { id: stored.id };
@@ -865,5 +871,69 @@ describe("#341 Not for me on a card from an outdated session is still replaced (
     expect(r.body.replacement).toBeNull();
     expect(signals.rows).toHaveLength(1);
     expect(lists.rows.filter((row) => row.list === "not_for_me" && row.removedAt === null)).toHaveLength(1);
+  });
+});
+
+/**
+ * Issues #346 and #340 (data loss; PRD rule 4, AC-11-58, AC-02-27). #346: an `end` as `move` that commits but whose
+ * reply is lost (it throws) must still be rolled back by the row's id. #340: the Not for me row records the id of the
+ * row it moved off (`movedFrom`, column `user_dish_lists.moved_from`), so its Undo restores exactly that row; the
+ * store side of that Undo is tested on the local stack in tests/db/card-list-moved-from.test.ts. Synthetic data only.
+ */
+describe("#346 #340 [data loss] Not for me knows the row it moved off by id (PRD rule 4, AC-11-58, AC-02-27)", () => {
+  /** A list store whose `end` commits (the row is ended as asked) and then loses its reply (throws). */
+  function endCommitsThenThrows(deps: CardSignalDeps): CardSignalDeps {
+    return {
+      ...deps,
+      lists: {
+        ...deps.lists,
+        end: async (userId: string, rowId: string, reason: "move" | "undo") => {
+          await deps.lists.end(userId, rowId, reason);
+          throw new Error("ending the list row failed: connection reset after commit");
+        },
+      },
+    } as CardSignalDeps;
+  }
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "#346: the %s row ended as move whose reply was lost is restored by its id; no standing answer; 503",
+    async (list) => {
+      const { deps, signals, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const oldRow = lists.rows[0]!;
+      const r = await send(endCommitsThenThrows(deps), { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(r.status).toBe(503);
+      expect(signals.rows.filter((s) => s.undoneAt === null), "the answer is undone").toHaveLength(0);
+      const live = lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null);
+      expect(live, `the same ${list} row is live again`).toEqual([expect.objectContaining({ id: oldRow.id, list })]);
+      expect(oldRow.removalReason, "the restored row carries no removal reason").toBeNull();
+      expect(lists.rows.filter((x) => x.list === "not_for_me"), "no Not for me row was written").toHaveLength(0);
+    },
+  );
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "#340: the Not for me row written after ending the %s row carries movedFrom = that row's id",
+    async (list) => {
+      const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const oldRow = lists.rows[0]!;
+      const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(r.status).toBe(200);
+      expect(oldRow.removalReason).toBe("move");
+      const notForMe = lists.rows.filter((x) => x.list === "not_for_me" && x.removedAt === null);
+      expect(notForMe).toHaveLength(1);
+      expect(notForMe[0]!.movedFrom, "the add passed movedFrom = the ended row's id").toBe(oldRow.id);
+    },
+  );
+
+  it("#340: with no earlier list row, the Not for me row carries no movedFrom", async () => {
+    const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD);
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(r.status).toBe(200);
+    const notForMe = lists.rows.filter((x) => x.list === "not_for_me" && x.removedAt === null);
+    expect(notForMe).toHaveLength(1);
+    expect(notForMe[0]!.movedFrom ?? null).toBeNull();
   });
 });
