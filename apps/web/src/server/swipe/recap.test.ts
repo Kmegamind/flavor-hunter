@@ -27,9 +27,12 @@ import { DEFAULT_ENGINE_CONFIG } from "../../engine/profile/config";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import type { Dish, UserRules } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
+import { getEligibleDishes } from "../eligibility/service";
 import type { AppEventRow } from "../events/log-event";
+import { placeIndex } from "../places/places";
 import type { ProfileStore } from "../profile/profile-service";
 import type { SignalInput } from "../signals/signals";
+import { swipeView } from "./cards";
 import {
   finishBatch,
   getSwipeState,
@@ -548,5 +551,126 @@ describe("Not the version I know in the recap: the pick waits for Done (AC-12-05
       return;
     }
     expect(mem.applied[0]!.final.filter((f) => f.versionChoice !== undefined)).toEqual([]);
+  });
+});
+
+// Round 2 (coordinator default 2026-12-27, AC-03-37; review-correctness finding 1): a version switch replaces the
+// dish's answer while Don't show again excludes the dish and its twins, so one dish carries one of them. The client
+// turns them off for each other; the server refuses a final answer that still carries both (AC-03-17 failure path).
+describe("a final answer with both a version choice and Don't show again is refused (AC-03-37, AC-03-17)", () => {
+  function withAlternates(): Dish[] {
+    return Array.from({ length: 16 }, (_, i) => [
+      dish(i),
+      dish(i, { dishId: `R-${i}/alt`, canonicalName: `Recap dish X${String.fromCharCode(65 + i)} (other)` }),
+    ]).flat();
+  }
+  const otherVersionOf = (dishes: readonly Dish[], shown: string) => {
+    const concept = dishes.find((d) => d.dishId === shown)!.conceptId;
+    return dishes.find((d) => d.conceptId === concept && d.dishId !== shown)!;
+  };
+
+  it.each([
+    ["other_version first", ["other_version", "dont_show"]],
+    ["dont_show first", ["dont_show", "other_version"]],
+    ["with has_avoided too", ["has_avoided", "other_version", "dont_show"]],
+  ])("refused with nothing stored (%s): no apply, no signal, no snapshot, no event, the batch stays open", async (_name, chips) => {
+    const dishes = withAlternates();
+    const { deps, mem, named, badged } = setup({ dishes });
+    const { first } = await answerAll(deps, ["wouldnt_order"]);
+    const other = otherVersionOf(dishes, first.cards[0]!.dishId);
+    await expect(
+      finishBatch(deps, {
+        batchId: first.batchId,
+        answers: [
+          {
+            position: 1,
+            action: "wouldnt_order",
+            chips,
+            versionId: other.dishId,
+            skipTerms: [{ term: "peanut", ingredient: "Peanuts" }],
+          },
+          { position: 2, action: "crave" },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(SwipeError);
+    expect(mem.applied).toEqual([]);
+    expect(mem.batches[0]!.completedAt).toBeNull();
+    expect(badged).toEqual([]);
+    expect(named("swipe_batch_completed")).toEqual([]);
+    expect(named("picks_refreshed_shown")).toEqual([]);
+    // The recap can be sent again (the client kept every pile and chip): a corrected Done then applies.
+    const state = await finishBatch(deps, {
+      batchId: first.batchId,
+      answers: [{ position: 1, action: "wouldnt_order", chips: ["dont_show"] }],
+    });
+    expect(state.kind).toBe("applied");
+  });
+
+  it("Has something I don't eat combines with either: version + ingredient, and Don't show again + ingredient, both apply", async () => {
+    const dishes = withAlternates();
+    const { deps, mem } = setup({ dishes });
+    const { first } = await answerAll(deps, ["wouldnt_order"]);
+    const other = otherVersionOf(dishes, first.cards[0]!.dishId);
+    const state = await finishBatch(deps, {
+      batchId: first.batchId,
+      answers: [
+        {
+          position: 1,
+          action: "wouldnt_order",
+          chips: ["has_avoided", "other_version"],
+          versionId: other.dishId,
+          skipTerms: [{ term: "peanut", ingredient: "Peanuts" }],
+        },
+        {
+          position: 2,
+          action: "wouldnt_order",
+          chips: ["has_avoided", "dont_show"],
+          skipTerms: [{ term: "cilantro", ingredient: "Cilantro" }],
+        },
+      ],
+    });
+    expect(state.kind).toBe("applied");
+    const final = mem.applied[0]!.final;
+    expect(final.find((f) => f.position === 1)).toMatchObject({
+      versionChoice: { conceptId: other.conceptId, versionId: other.dishId },
+      skipTerms: [{ term: "peanut", ingredient: "Peanuts" }],
+    });
+    expect(final.find((f) => f.position === 1)!.reasons).not.toContain("dont_show");
+    expect(final.find((f) => f.position === 2)).toMatchObject({ skipTerms: [{ term: "cilantro", ingredient: "Cilantro" }] });
+    expect(final.find((f) => f.position === 2)!.reasons).toEqual(expect.arrayContaining(["has_avoided", "dont_show"]));
+    // The version dish gets no answer from this batch: no Not for me signal names it (AC-03-37).
+    expect(mem.applied[0]!.signals.filter((s) => s.dishId === first.cards[0]!.dishId)).toEqual([]);
+  });
+});
+
+// Round 2, review-safety minor 1 (CLAUDE.md "dietary safety is tested on every surface"; AC-07-17, AC-07-18): the
+// recap is a surface that shows dishes. It is the page's view of a fully answered batch (src/app/(tabs)/swipe/page.tsx:
+// getSwipeState, then swipeView with getEligibleDishes). A dish that breaks a rule added before the recap is shown, or
+// whose composition is unknown for that rule, never appears in it.
+describe("[safety] the recap never shows a dish that breaks a rule or has unknown composition for it (AC-07-17, AC-03-33)", () => {
+  it.each([
+    ["breaks the rule", "not_compatible"],
+    ["has unknown composition for the rule", "unknown"],
+  ] as const)("a swiped dish that %s is left out of the resumed recap", async (_name, status) => {
+    const dishes = Array.from({ length: 10 }, (_, i) => dish(i));
+    const rules = { current: makeRules() };
+    const { deps } = setup({ dishes, rules });
+    const { first } = await answerAll(deps, ["would_order", "wouldnt_order", "crave", "no_impression"]);
+    const hidden = dishes.find((d) => d.dishId === first.cards[1]!.dishId)!;
+    // The catalog holds these same objects, so this is the label the eligibility function reads on the next load.
+    (hidden as { dietary: Dish["dietary"] }).dietary = { ...hidden.dietary, pork_free: status };
+    rules.current = makeRules(["pork_free"]);
+
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error(`expected the recap, got ${state.kind}`);
+    expect(state.swiped).toBe(state.total);
+    const view = swipeView(state, await getEligibleDishes(USER, "swipe", deps.eligibility), placeIndex([]));
+    if (view.kind !== "batch") throw new Error(`expected the recap view, got ${view.kind}`);
+    const ids = view.cards.map((c) => c.dishId);
+    const names = view.cards.map((c) => c.card.name);
+    expect(ids).not.toContain(hidden.dishId);
+    expect(names).not.toContain(hidden.canonicalName);
+    // Every other answered dish is still there.
+    expect(ids).toEqual(first.cards.map((c) => c.dishId).filter((id) => id !== hidden.dishId));
   });
 });

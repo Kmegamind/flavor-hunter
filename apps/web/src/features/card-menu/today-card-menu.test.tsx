@@ -59,9 +59,11 @@ const choose = async (name: string) => {
 const toast = () => screen.getByRole("status");
 
 describe("TodayCardMenu (AC-02-26)", () => {
-  // AC-02-26 (revised 2026-12-23) and DESIGN 5.10 fix the groups and the items this batch needs: Not for me alone and
-  // first, the four shared reason chips in order, Share, Report this reason alone and last. Whether the old Too mild /
-  // Too heavy / Save for later rows go (and "Save to Want to eat" comes) is issue #251's, so it is not pinned here.
+  // AC-02-26 (revised 2026-12-23) and DESIGN 5.10 fix the groups: Not for me alone and first, the reason chips in
+  // order, Share, Report this reason alone and last. Round 2 (coordinator 2026-12-27, review-correctness finding 2):
+  // "Has something I don't eat" and "Not the version I know" are NOT in the Today menu in this batch; issue #251
+  // builds them with their AC-02-36 confirm paths. Whether the old Too mild / Too heavy / Save for later rows go (and
+  // "Save to Want to eat" comes) is also #251's, so it is not pinned here.
   it("offers the AC-02-26 actions in their groups, Not for me in destructive style", () => {
     setup();
     const button = screen.getByRole("button", {
@@ -74,7 +76,10 @@ describe("TodayCardMenu (AC-02-26)", () => {
     const groups = screen.getAllByRole("group").map((g) => Array.from(g.querySelectorAll('[role="menuitem"]'), (i) => i.textContent));
     expect(groups).toHaveLength(4);
     expect(groups[0]).toEqual(["Not for me"]);
-    expect(groups[1]!.slice(0, 4)).toEqual(["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know"]);
+    expect(groups[1]!.slice(0, 2)).toEqual(["Too spicy", "Too sweet"]);
+    const all = groups.flat();
+    expect(all).not.toContain("Has something I don't eat");
+    expect(all).not.toContain("Not the version I know");
     expect(groups[2]).toContain("Share");
     expect(groups[3]).toEqual(["Report this reason"]);
     expect(screen.getByRole("menuitem", { name: "Not for me" }).className).toContain("text-destructive");
@@ -97,8 +102,19 @@ describe("TodayCardMenu (AC-02-26)", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Test noodles" }));
   });
 
+  // AC-02-36 (2026-12-25): the Too spicy toast is "Noted: {chip}." exactly (review-design finding 9, review-correctness
+  // finding 4); the Too mild / Too heavy wording is #251's and stays as it is.
+  it("the Too spicy toast reads exactly \"Noted: too spicy.\" with Undo (AC-02-36)", async () => {
+    setup();
+    await choose("Too spicy");
+    const status = toast();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(status.contains(undo)).toBe(true);
+    expect((status.textContent ?? "").replace(undo.textContent ?? "", "").trim()).toBe("Noted: too spicy.");
+  });
+
   it.each([
-    ["Too spicy", "too_spicy", "Noted: too spicy. We'll keep the heat lower."],
+    ["Too spicy", "too_spicy", "Noted: too spicy."],
     ["Too mild", "too_mild", "Noted: too mild. We'll bring more heat."],
     ["Too heavy", "too_heavy", "Noted: too heavy. We'll keep it lighter."],
     ["Save for later", "save", "Saved to Want to try."],

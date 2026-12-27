@@ -499,3 +499,98 @@ describe("Done applies the final answers in one update, then Picks Refreshed (AC
     expect(api.done).toHaveBeenCalledOnce();
   });
 });
+
+// Round 2 (coordinator default 2026-12-27, AC-03-37): on one dish a confirmed "Not the version I know" and "Don't show
+// again" turn each other off, last tap wins; "Has something I don't eat" stays combinable with either.
+describe("Not the version I know and Don't show again turn each other off (AC-03-37; DESIGN 5.8a chips)", () => {
+  const chip = (name: string) => within(pile(WOULDNT)).getByRole("button", { name });
+  const pressed = (name: string) => chip(name).getAttribute("aria-pressed");
+
+  async function confirmVersion() {
+    await act(async () => fireEvent.click(chip("Not the version I know")));
+    const dialog = await screen.findByRole("dialog", { name: "Which version do you know?" });
+    await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Test soup \(Clear\)/ })));
+  }
+  async function confirmIngredient() {
+    await act(async () => fireEvent.click(chip("Has something I don't eat")));
+    const dialog = await screen.findByRole("dialog", { name: "What don't you eat?" });
+    await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Peanuts/ })));
+  }
+
+  it("version confirmed, then Don't show again: the version chip turns off and its pick is dropped", async () => {
+    const { api } = await renderRecap();
+    await confirmVersion();
+    expect(pressed("Not the version I know")).toBe("true");
+    await act(async () => fireEvent.click(chip("Don't show again")));
+    expect(pressed("Don't show again")).toBe("true");
+    expect(pressed("Not the version I know")).toBe("false");
+    await act(async () => fireEvent.click(doneButton()));
+    const answer = lastDone(api).answers.find((a) => a.position === 3)!;
+    expect(answer).toMatchObject({ action: "wouldnt_order", chips: ["dont_show"] });
+    expect(answer.versionId).toBeUndefined();
+  });
+
+  it("Don't show again on, then a version confirmed: Don't show again turns off", async () => {
+    const { api } = await renderRecap();
+    await act(async () => fireEvent.click(chip("Don't show again")));
+    await confirmVersion();
+    expect(pressed("Not the version I know")).toBe("true");
+    expect(pressed("Don't show again")).toBe("false");
+    await act(async () => fireEvent.click(doneButton()));
+    const answer = lastDone(api).answers.find((a) => a.position === 3)!;
+    expect(answer).toMatchObject({ action: "wouldnt_order", chips: ["other_version"], versionId: "D-3/other" });
+    expect(answer.chips).not.toContain("dont_show");
+  });
+
+  it("Don't show again stays on when the version picker is cancelled (nothing confirmed, AC-12-05)", async () => {
+    const { api } = await renderRecap();
+    await act(async () => fireEvent.click(chip("Don't show again")));
+    await act(async () => fireEvent.click(chip("Not the version I know")));
+    const dialog = await screen.findByRole("dialog", { name: "Which version do you know?" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(pressed("Don't show again")).toBe("true");
+    expect(pressed("Not the version I know")).toBe("false");
+    await act(async () => fireEvent.click(doneButton()));
+    expect(lastDone(api).answers.find((a) => a.position === 3)).toMatchObject({ chips: ["dont_show"] });
+  });
+
+  it("Has something I don't eat stays on with Don't show again, and with a confirmed version", async () => {
+    const first = await renderRecap();
+    await confirmIngredient();
+    await act(async () => fireEvent.click(chip("Don't show again")));
+    expect(pressed("Has something I don't eat")).toBe("true");
+    expect(pressed("Don't show again")).toBe("true");
+    await act(async () => fireEvent.click(doneButton()));
+    const withDontShow = lastDone(first.api).answers.find((a) => a.position === 3)!;
+    expect([...(withDontShow.chips as string[])].sort()).toEqual(["dont_show", "has_avoided"]);
+    expect(withDontShow.skipTerms).toEqual([{ term: "peanut", ingredient: "Peanuts" }]);
+    cleanup();
+
+    const second = await renderRecap();
+    await confirmIngredient();
+    await confirmVersion();
+    expect(pressed("Has something I don't eat")).toBe("true");
+    expect(pressed("Not the version I know")).toBe("true");
+    await act(async () => fireEvent.click(doneButton()));
+    const withVersion = lastDone(second.api).answers.find((a) => a.position === 3)!;
+    expect([...(withVersion.chips as string[])].sort()).toEqual(["has_avoided", "other_version"]);
+    expect(withVersion).toMatchObject({ versionId: "D-3/other", skipTerms: [{ term: "peanut", ingredient: "Peanuts" }] });
+  });
+});
+
+// Round 2, design review finding 4 (DESIGN 5.8a "after a move, focus stays on the moved row", DESIGN 8): the star
+// press moves the row to another pile; focus must not drop to the page body.
+describe("focus after a star press (DESIGN 5.8a, 8)", () => {
+  it.each([
+    ["Move Test pie to Crave", "Test pie, Crave", "Move Test pie to Would order"],
+    ["Move Test stew to Would order", "Test stew, Would order", "Move Test stew to Crave"],
+  ])("pressing %s keeps focus on the moved row or its star in the new pile", async (star, movedRow, newStar) => {
+    await renderRecap();
+    const button = screen.getByRole("button", { name: star });
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    const active = document.activeElement;
+    expect(active).not.toBe(document.body);
+    expect([screen.getByRole("button", { name: movedRow }), screen.getByRole("button", { name: newStar })]).toContain(active);
+  });
+});

@@ -7,9 +7,10 @@
  * AC-04-11; 12-taste-model.md AC-12-05, AC-12-08; PRD rule 4.
  *
  * Pinned interface (see .agent-handoff/swipe/tests.md):
- *   - The menu items come from #251 (the shared reason chips): "Not for me", "Too spicy", "Too sweet", "Has something
- *     I don't eat", "Not the version I know". POST /api/signals takes `signal` `not_for_me`, `too_spicy`,
- *     `too_sweet` (and answers `{ signalId, replacement? }` as today).
+ *   - The menu items this batch needs: "Not for me", "Too spicy", "Too sweet". "Has something I don't eat" and "Not
+ *     the version I know" are not in the Today menu in this batch (coordinator 2026-12-27; #251 builds them with their
+ *     AC-02-36 confirm paths). POST /api/signals takes `signal` `not_for_me`, `too_spicy`, `too_sweet` and answers
+ *     `{ signalId, replacement? }`; `replacement: null` when no eligible dish is left (AC-02-43).
  *   - POST /api/signals/undo takes `{ signalId, slot?, sessionId? }`. For a Not for me it answers
  *     `{ signalId, restored }`: the old dish as a pick re-checked against the user's current rules now, or null when
  *     it no longer passes them [safety]. The card shows `restored`, never the remembered copy (as swap Back does).
@@ -264,28 +265,63 @@ describe("Too spicy and Too sweet: the card stays and says \"Noted: {chip} · Un
   });
 });
 
-describe("the picker chips: Cancel records nothing and shows nothing (AC-02-36, AC-12-05)", () => {
-  it.each([
-    ["Has something I don't eat", "/api/picker/ingredients", "What don't you eat?"],
-    ["Not the version I know", "/api/picker/versions", "Which version do you know?"],
-  ])("%s opens its picker; Cancel stores no answer, chip, skip term or version, and shows no caption or toast", async (action, route, title) => {
-    await showPicks({
-      [route]: () => ({
-        result: {
-          options:
-            route === "/api/picker/ingredients"
-              ? [{ ingredient: "Peanuts", term: "peanut", optional: false }]
-              : [{ versionId: "d2-other", name: "Test rice", variantLabel: "Fried" }],
-        },
-      }),
-    });
-    await choose("Test rice", action);
-    const dialog = await screen.findByRole("dialog", { name: title });
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+// Round 2 (coordinator 2026-12-27, review-correctness finding 2): the two picker chips leave the Today menu until #251
+// builds their AC-02-36 confirm paths (an ineligible ingredient replaces only that card [safety]; a confirmed version
+// cross-fades the card). The recap and the feedback sheet keep theirs.
+describe("the Today menu offers no picker chip in this batch (AC-02-26, AC-02-36; #251)", () => {
+  it("neither \"Has something I don't eat\" nor \"Not the version I know\" is in the menu, and no picker opens", async () => {
+    await showPicks({});
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "More for Test rice" })));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Has something I don't eat" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Not the version I know" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Too spicy" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Too sweet" })).toBeTruthy();
+    expect(calls.filter((c) => c.path.startsWith("/api/picker"))).toEqual([]);
+  });
+});
+
+// Round 2, review-correctness finding 3: AC-02-43 [safety] (coordinator default 2026-12-27). Not for me with no
+// eligible replacement left: the card leaves, no "Replaced" caption, the toast of AC-04-11 offers Undo, and Undo brings
+// back only what the server re-checked (`restored`), never the remembered copy.
+describe("Not for me with no eligible replacement left (AC-02-43, AC-02-04, AC-04-11)", () => {
+  const noReplacementRoutes = (restored: TodayPickView | null): Record<string, Route> => ({
+    "/api/signals": () => ({ signalId: "sig-1", replacement: null }),
+    "/api/signals/undo": (body) => ({ signalId: body.signalId, restored }),
+  });
+  const notForMeToast = () => screen.getAllByRole("status").find((s) => /show fewer/.test(s.textContent ?? ""));
+
+  it("the card leaves Today, no \"Replaced\" caption shows anywhere, and the toast offers Undo", async () => {
+    await showPicks(noReplacementRoutes(PICKS[0]!));
+    await choose("Test noodles", "Not for me");
+    expect(cardNames()).toEqual(["Test rice", "Test soup"]);
+    expect(screen.queryByText(/^Replaced /)).toBeNull();
+    for (const article of screen.getAllByRole("article")) expect(within(article).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(within(notForMeToast()!).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("toast Undo brings back the server's re-checked dish in its place, with no caption", async () => {
+    // The re-checked copy differs from the card Today remembers (a new safety note), so the test can tell them apart.
+    const restored = pick(1, "Test noodles", { notes: [{ rule: "pork_free", text: "Ask for it without the pork." }] as TodayPickView["notes"] });
+    await showPicks(noReplacementRoutes(restored));
+    await choose("Test noodles", "Not for me");
+    await act(async () => fireEvent.click(within(notForMeToast()!).getByRole("button", { name: "Undo" })));
     await act(async () => {});
-    expect(signalCalls()).toEqual([]);
-    expect(calls.filter((c) => c.path === "/api/picker/ingredient" || c.path === "/api/picker/version")).toEqual([]);
-    expect(within(card("Test rice")!).queryByText(/^Noted: /)).toBeNull();
-    expect(toastText()).not.toMatch(/Noted/);
+    expect(undoCalls()).toHaveLength(1);
+    expect(undoCalls()[0]!.body).toMatchObject({ signalId: "sig-1", slot: 1, sessionId: "s1" });
+    expect(cardNames()).toEqual(["Test noodles", "Test rice", "Test soup"]);
+    expect(within(card("Test noodles")!).getByText("Ask for it without the pork.")).toBeTruthy();
+    expect(screen.queryByText(/^Replaced /)).toBeNull();
+  });
+
+  it("[safety] toast Undo with restored: null brings nothing back: the answer is undone, the old dish never shows", async () => {
+    await showPicks(noReplacementRoutes(null));
+    await choose("Test noodles", "Not for me");
+    await act(async () => fireEvent.click(within(notForMeToast()!).getByRole("button", { name: "Undo" })));
+    await act(async () => {});
+    expect(undoCalls()).toHaveLength(1);
+    expect(cardNames()).toEqual(["Test rice", "Test soup"]);
+    expect(screen.queryByText(/Test noodles/)).toBeNull();
+    expect(screen.queryByText(/^Replaced /)).toBeNull();
   });
 });

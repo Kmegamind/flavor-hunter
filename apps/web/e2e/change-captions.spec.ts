@@ -208,6 +208,8 @@ test.describe("Today change captions", () => {
     const card = cards(page).nth(1);
     await expect(card.getByText("Noted: too spicy", { exact: true })).toBeVisible({ timeout: 100 });
     await expect(toast(page)).toContainText("Noted: too spicy.");
+    // AC-02-36: the toast is exactly "Noted: {chip}." (review-design finding 9).
+    await expect(toast(page)).not.toContainText("keep the heat lower");
     const shot = await page.screenshot({ path: testInfo.outputPath("caption-noted-reduce-motion-light.png") });
     await testInfo.attach("caption-noted-reduce-motion-light", { body: shot, contentType: "image/png" });
     await card.getByRole("button", { name: "Undo" }).click();

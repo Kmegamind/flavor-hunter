@@ -171,6 +171,96 @@ test.describe("batch recap (dev page)", () => {
   });
 });
 
+// Round 2: design review blocking findings that are bugs in this batch's own recap (review-design.md items 2, 4, 5, 6).
+// Edge auto-scroll while lifted (item 3) and motions 4 and 5 (item 7) are left to the UI review queue.
+test.describe("batch recap round 2 (dev page)", () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 } });
+
+  test("focus stays on the moved row (or its star) after a star press, never the page body (DESIGN 5.8a, 8)", async ({ page }) => {
+    await toRecap(page);
+    await page.getByRole("button", { name: "Move Oyakodon to Crave" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(pile(page, CRAVE).getByRole("button", { name: "Oyakodon, Crave" })).toBeVisible();
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement;
+      return el === null || el === document.body ? "BODY" : (el.getAttribute("aria-label") ?? el.textContent ?? "");
+    });
+    expect(["Oyakodon, Crave", "Move Oyakodon to Would order"]).toContain(focused);
+  });
+
+  test("Tab in the move menu closes it without losing focus (DESIGN 8, 5.10)", async ({ page }) => {
+    await toRecap(page);
+    const oyakodon = row(page, "Oyakodon, Would order");
+    await oyakodon.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body)).toBe(true);
+    // Nothing moved.
+    await expect(pile(page, WOULD).getByRole("button", { name: "Oyakodon, Would order" })).toBeVisible();
+  });
+
+  test("near the bottom of the screen the move menu opens above the row, every item on screen and reachable (DESIGN 5.10)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await toRecap(page);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    // The lowest row on the page: the only No impression row.
+    const last = row(page, "Test stew, No impression");
+    await last.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    const rowBox = (await last.boundingBox())!;
+    const menuBox = (await menu.boundingBox())!;
+    const height = page.viewportSize()!.height;
+    if (rowBox.y + rowBox.height > height / 2) expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(rowBox.y + 1);
+    const items = menu.getByRole("menuitem");
+    await expect(items).toHaveCount(3);
+    for (let i = 0; i < 3; i += 1) {
+      const item = items.nth(i);
+      const box = (await item.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      const reachable = await item.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return at !== null && (at === el || el.contains(at));
+      });
+      expect(reachable, `menu item ${i + 1} is covered or off screen`).toBe(true);
+    }
+  });
+});
+
+test.describe("batch recap round 2: touch (dev page)", () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  // Review-design finding 2 (AC-03-33, DESIGN 5.8a "Moving by drag"): press and hold 300 ms with touch, then drag.
+  // Raw touch events through the Chrome DevTools Protocol, as a finger sends them (Playwright has no touch drag).
+  test("press, hold and drag with touch moves a row to another pile (AC-03-33)", async ({ page, context }) => {
+    await toRecap(page);
+    const source = row(page, "Oyakodon, Would order");
+    const target = pile(page, WOULDNT);
+    const a = (await source.boundingBox())!;
+    const b = (await target.boundingBox())!;
+    const x = a.x + 24;
+    const y0 = a.y + a.height / 2;
+    const y1 = b.y + Math.min(30, b.height / 2);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+    await page.waitForTimeout(600);
+    for (let i = 1; i <= 15; i += 1) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / 15 }] });
+      await page.waitForTimeout(30);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(pile(page, WOULDNT).getByRole("button", { name: "Oyakodon, Wouldn't order" })).toBeVisible();
+    await expect(row(page, "Oyakodon, Would order")).toHaveCount(0);
+  });
+});
+
 // --- The real flow on the local Supabase stack -----------------------------------------------------------------------
 
 const MAILPIT = "http://127.0.0.1:54324";
@@ -265,6 +355,18 @@ test.describe("batch recap on the local stack", () => {
     }
     // The recap, and nothing applied yet (AC-03-17).
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+    // Round 2, review-design finding 1 (DESIGN 5.8a Bars, 5.1): the tab bar is hidden on the recap, so Done is on
+    // screen and tappable without scrolling, at the top of the page and with nothing over it.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
+    const doneBox = (await done(page).boundingBox())!;
+    expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    const doneHit = await done(page).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return at !== null && (at === el || el.contains(at));
+    });
+    expect(doneHit, "Done is covered (by the tab bar?) at the top of the recap").toBe(true);
     const open = await withDb(
       async (db) =>
         (await db.query("select count(*)::int as n from public.swipe_batches where user_id = $1 and completed_at is null", [userId]))
@@ -287,6 +389,8 @@ test.describe("batch recap on the local stack", () => {
       .click();
     await done(page).click();
     await expect(page.getByRole("dialog", { name: "Picks refreshed" })).toBeVisible({ timeout: 1500 });
+    // The recap is dismissed: the tab bar is back with the next Swipe state (AC-03-17; DESIGN 5.8a Bars).
+    await expect(page.getByRole("navigation", { name: "Tabs" })).toBeAttached();
 
     const stored = await withDb(
       async (db) =>

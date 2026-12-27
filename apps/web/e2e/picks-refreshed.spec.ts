@@ -62,6 +62,22 @@ async function toRecap(page: Page, state?: string) {
   };
 }
 
+/** Waits until the sheet stops moving (two equal reads of its top edge). */
+async function settle(page: Page) {
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const y = Math.round((await sheet(page).boundingBox())?.y ?? -2);
+        const same = y === last && y >= 0 && y < page.viewportSize()!.height;
+        last = y;
+        return same;
+      },
+      { timeout: 3000, intervals: [100] },
+    )
+    .toBe(true);
+}
+
 /** The band's height as a share of the viewport height, in whole percent, once the sheet has settled. */
 async function bandShare(page: Page): Promise<number> {
   await expect.poll(async () => Math.round((await sheet(page).boundingBox())?.y ?? 9999), { timeout: 2000 }).toBeLessThan(
@@ -163,6 +179,65 @@ test.describe("Picks Refreshed sheet (dev page)", () => {
       else await sheet(page).getByRole("button", { name: how }).click();
       await expect(sheet(page)).toHaveCount(0);
       await expect(log(page).last()).toHaveText(`refreshed ${choice}`);
+    });
+  }
+
+  // Round 2 (AC-03-17, AC-03-18 rewritten 2026-12-27; DESIGN 6.6 steps 2 and 5). Pinned dev-page contract
+  // (.agent-handoff/swipe/tests.md, round 2): after Done the dev page hands the screen a next batch of made-up cards,
+  // standing in for the server's next state.
+  test("the sheet opens over the next batch, never over the recap; Keep swiping closes onto that batch (AC-03-17, -18)", async ({
+    page,
+  }) => {
+    const tap = await toRecap(page);
+    await tap();
+    await expect(page.getByRole("heading", { level: 2, name: /(Crave|Would order|Wouldn't order|No impression)$/ })).toHaveCount(0);
+    await expect(done(page)).toHaveCount(0);
+    await expect(page.getByTestId("swipe-top-card")).toBeAttached();
+    await sheet(page).getByRole("button", { name: "Keep swiping" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.getByTestId("swipe-top-card")).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Batch progress" })).toHaveAttribute("aria-valuenow", "0");
+    await expect(page.getByRole("heading", { level: 2, name: /(Crave|Would order|Wouldn't order|No impression)$/ })).toHaveCount(0);
+  });
+
+  for (const state of ["", "steady-refresh"]) {
+    const label = state === "" ? "changed (large detent)" : "steady (medium detent)";
+
+    // Review-design finding 8 (DESIGN 6.6 step 3 "the top of the sheet", 4.2.1 rule 2): the band starts at the top edge
+    // of the sheet; the grabber and header sit over it, not in an empty strip above it.
+    test(`${label}: the accent band starts at the top edge of the sheet, under the grabber`, async ({ page }) => {
+      const tap = await toRecap(page, state || undefined);
+      await tap();
+      await settle(page);
+      const sheetBox = (await sheet(page).boundingBox())!;
+      const bandBox = (await band(page).boundingBox())!;
+      expect(Math.abs(bandBox.y - sheetBox.y)).toBeLessThanOrEqual(1);
+      const grabber = (await sheet(page).getByRole("button", { name: /^(Collapse|Expand) sheet$/ }).boundingBox())!;
+      const grabberMid = grabber.y + grabber.height / 2;
+      expect(grabberMid).toBeGreaterThanOrEqual(bandBox.y);
+      expect(grabberMid).toBeLessThanOrEqual(bandBox.y + bandBox.height);
+    });
+
+    // Review-design finding 8: at 375 x 667 the steady sheet pushed "Keep swiping" off screen.
+    test(`${label}: at 375 x 667 both buttons are on screen and reachable without scrolling`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      const tap = await toRecap(page, state || undefined);
+      await tap();
+      await settle(page);
+      for (const name of ["See new picks", "Keep swiping"]) {
+        const button = sheet(page).getByRole("button", { name });
+        const box = (await button.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(667);
+        const hit = await button.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return at !== null && (at === el || el.contains(at));
+        });
+        expect(hit, `${name} is covered or off screen`).toBe(true);
+      }
+      const scrolled = await sheet(page).locator("[data-sheet-content]").evaluate((el) => el.scrollTop);
+      expect(scrolled).toBe(0);
     });
   }
 
@@ -302,6 +377,11 @@ test.describe("Picks Refreshed on the local stack", () => {
     await expect.poll(async () => Math.round((await dialog.boundingBox())!.y)).toBeLessThan(60);
     const shot = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-stack-light.png") });
     await testInfo.attach("picks-refreshed-stack-light", { body: shot, contentType: "image/png" });
+
+    // AC-03-17 (rewritten 2026-12-27): the recap is dismissed; the sheet is over the next batch, built after the commit.
+    await expect(page.getByRole("heading", { level: 2, name: /(Crave|Would order|Wouldn't order|No impression)$/ })).toHaveCount(0);
+    await expect(done(page)).toHaveCount(0);
+    await expect(page.getByTestId("swipe-top-card")).toBeAttached();
 
     // AC-03-19: the My Taste tab shows its dot at once.
     const badge = page.getByTestId("tab-badge");
