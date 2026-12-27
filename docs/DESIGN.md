@@ -540,7 +540,8 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    "Swapped: spicier" plus a plain button "Back to {original}" (chevron.left). The card content cross-fades (`--duration-base`).
 10. **Change captions** (AC-02-36, owner 2026-12-21; UX review R5): the same pattern as the Swapped line says on the card
    what changed, so the user does not depend on the 5 s toast. After Not for me, the replacement card shows
-   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11). After a reason chip, what
+   "Replaced {old dish} · Undo" (Undo restores the old dish and undoes the signal, AC-04-11; when the old dish now
+   breaks a rule, or no replacement was left, AC-02-36 and AC-02-43 apply). After a reason chip, what
    the card does is set in AC-02-36 only (rewritten 2026-12-25, owner decision): Too spicy and Too sweet keep the card
    and show "Noted: {chip} · Undo" (e.g. "Noted: too spicy · Undo"). "Has something I don't eat" and "Not the version
    I know" first open their pickers (AC-12-05); after a confirmed ingredient the card is replaced like after Not for
@@ -720,7 +721,7 @@ UIMenu from the ⋯ button (C18, AC-02-26). Floating panel width `--spacing-menu
 `--shadow-float`, anchored below (or above when near the bottom) the button, over no scrim. Rows 44 high, body text,
 trailing icon 17; hairline separators; groups separated by an 8 px `--color-fill` gap. Groups: [Not for me
 (destructive, hand.thumbsdown)] · [Too spicy, Too sweet, Has something I don't eat, Not the version I know] · [Save to
-Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23). Not for me records Wouldn't order with Don't
+Want to eat, Share] · [Report this reason] (AC-02-26 revised 2026-12-23; what Save writes and its toasts: AC-02-42). Not for me records Wouldn't order with Don't
 show again and replaces the card (AC-02-27); what each reason chip records and whether the card stays, is replaced or
 switches version is set in AC-02-36 (the two picker chips open their pickers first, AC-12-05).
 Opens with a `--duration-base` scale-from-0.9 + fade (fade only under Reduce Motion). Arrow keys move, Escape closes;
@@ -879,7 +880,7 @@ States:
 | Swapped | Card content cross-fades; "Swapped: {kind}" + Back; toast when the home pick moves segment | AC-02-21, AC-02-22 · [swapped](design/reference/light/today-swapped.png) |
 | Eating | Eat this done state (check draws on) + Stamped line on the card (5.7 item 8) + "Stamped!" toast with Undo; level-up toast with Share after it | AC-02-23, AC-06-04, AC-06-15 · [eating toast](design/reference/light/today-eating-toast.png) |
 | Menu open | Card menu (5.10) | AC-02-26 · [menu](design/reference/light/today-card-menu.png) |
-| Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo | AC-02-27, AC-04-11, AC-02-36 |
+| Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo; with no eligible replacement left the card leaves (fewer picks, no caption, toast with Undo) | AC-02-27, AC-04-11, AC-02-36, AC-02-43 |
 | Card signal | Too spicy, Too sweet: the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast. Has something I don't eat (after an ingredient is confirmed in its picker): the card is replaced in place (cross-fade) when the ingredient makes it ineligible, with the toast only, else it stays with the Noted caption. Not the version I know (after a version is confirmed): the card cross-fades to that version + Noted caption. A cancelled picker records and shows nothing. Rule: AC-02-36 (rewritten 2026-12-25, owner decision) | AC-02-26, AC-02-36, AC-12-05, AC-07-18 |
 | First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
 | Empty | Content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules), replacing items 7–9 | AC-02-30, AC-07-16, T9 (copy fixed, B7) · [no picks](design/reference/light/today-no-picks.png) |
