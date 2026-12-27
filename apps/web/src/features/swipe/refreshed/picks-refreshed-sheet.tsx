@@ -10,7 +10,8 @@ import type { PicksRefreshedChoice, PicksRefreshedView } from "./model";
  * The Picks Refreshed sheet (issues 82, 249 and 231 part 2; feature 03 AC-03-18, AC-03-19; DESIGN 6.6, 4.2.1
  * rule 2). It opens as soon as "Done" on the batch recap is saved, with no interstitial: at the large detent when a
  * tag or anchor changed, at the medium detent when the taste is steady. Top to bottom: the accent hero band (the only
- * accent on the sheet, `--color-accent`) holding only the sparkles icon and the title in `--color-on-accent`, about
+ * accent on the sheet, `--color-accent`) from the sheet's top edge, under the grabber (DESIGN 6.6 step 3), holding
+ * only the sparkles icon and the title in `--color-on-accent`, about
  * 35 % of the viewport at the large detent and about a third of the medium sheet; then the 1-2 template change lines
  * (or the steady line); then the two buttons on the surface (never on the band, 4.2.1 C4). The words come from the
  * server (src/server/swipe/taste-refresh.ts): no numbers or model terms. The band row and its slide are retired
@@ -49,6 +50,7 @@ export function PicksRefreshedSheet({
       onClose={() => choose("dismissed")}
       title="Picks refreshed"
       titleHidden
+      hero
       detent={large ? "large" : "medium"}
     >
       <div className="flex min-h-full flex-col">

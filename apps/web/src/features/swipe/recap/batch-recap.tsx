@@ -32,7 +32,8 @@ import type { SwipeDeckCard } from "../stack/types";
  * Wouldn't order rows carry the five reason chips (no heading); No impression rows carry "+ Want to eat". The two
  * picker chips open the shared picker in its deferred mode: the pick is held here and travels with Done, and only if
  * its chip is still on then (03 open question 6; the version pick follows the same default, see impl notes for
- * issue 249). Cancel records nothing.
+ * issue 249). Cancel records nothing. A confirmed version and "Don't show again" turn each other off, last tap wins;
+ * "Has something I don't eat" combines with either (AC-03-37).
  *
  * "Done" sends one answer per recap dish in position order and applies the batch on the server in one update
  * (AC-03-17); while saving it is disabled with its label kept; on failure a toast says so and the recap stays as it
@@ -163,10 +164,12 @@ export function BatchRecap({
   const dragRef = useRef<Drag | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
-  const focusAfterMove = useRef<number | null>(null);
+  const focusAfterMove = useRef<{ position: number; target: "row" | "star" } | null>(null);
   const rows = useRef(new Map<number, HTMLButtonElement>());
+  const stars = useRef(new Map<number, HTMLButtonElement>());
   const groups = useRef(new Map<RecapPile, HTMLElement>());
   const firstHeader = useRef<HTMLHeadingElement>(null);
+  const doneBar = useRef<HTMLDivElement>(null);
   const baseId = useId();
 
   // On entry, focus moves to the first pile header (DESIGN 5.8a Accessibility).
@@ -174,15 +177,17 @@ export function BatchRecap({
     firstHeader.current?.focus();
   }, []);
 
-  // After a move, focus stays on the moved row in its new pile.
+  // After a move, focus stays on the moved row in its new pile (after a star press: on its star there, DESIGN 5.8a).
   useLayoutEffect(() => {
-    if (focusAfterMove.current === null) return;
-    rows.current.get(focusAfterMove.current)?.focus();
+    const target = focusAfterMove.current;
+    if (target === null) return;
     focusAfterMove.current = null;
+    const el = (target.target === "star" ? stars.current.get(target.position) : undefined) ?? rows.current.get(target.position);
+    el?.focus();
   });
 
   const move = useCallback(
-    (position: number, to: RecapPile, options: { focus?: boolean } = {}) => {
+    (position: number, to: RecapPile, options: { focus?: "row" | "star" | false } = {}) => {
       const entry = entries.get(position);
       if (!entry || entry.pile === to) return;
       setEntries((current) => {
@@ -198,7 +203,7 @@ export function BatchRecap({
         return next;
       });
       setAnnouncement(`${entry.card.card.name} moved to ${PILE_LABEL[to]}`);
-      if (options.focus !== false) focusAfterMove.current = position;
+      if (options.focus !== false) focusAfterMove.current = { position, target: options.focus ?? "row" };
     },
     [entries],
   );
@@ -229,7 +234,12 @@ export function BatchRecap({
       if (pickerApi) setPicker({ position, mode: chip.picker });
       return;
     }
-    update(position, (e) => ({ ...e, chips: [...e.chips, chip.chip] }));
+    // Don't show again turns a confirmed version pick off (AC-03-37: last tap wins).
+    update(position, (e) => ({
+      ...e,
+      chips: [...e.chips.filter((c) => !(chip.chip === "dont_show" && c === "other_version")), chip.chip],
+      ...(chip.chip === "dont_show" ? { versionId: null } : {}),
+    }));
   }
 
   function onPicked(pick: PickerPick) {
@@ -243,9 +253,10 @@ export function BatchRecap({
         skipTerms: [...e.skipTerms.filter((t) => t.term !== pick.term), { term: pick.term, ingredient: pick.ingredient }],
       }));
     } else {
+      // A confirmed version turns Don't show again off (AC-03-37: last tap wins).
       update(position, (e) => ({
         ...e,
-        chips: e.chips.includes("other_version") ? e.chips : [...e.chips, "other_version"],
+        chips: [...e.chips.filter((c) => c !== "other_version" && c !== "dont_show"), "other_version"],
         versionId: pick.versionId,
       }));
     }
@@ -294,6 +305,20 @@ export function BatchRecap({
     holdTimer.current = null;
     dragRef.current = null;
     setDrag(null);
+  }, []);
+
+  // A touch-lifted row owns the finger: the page must not take the gesture over as a scroll (which cancels the
+  // pointer). `touch-action` is fixed when the touch starts, so the row keeps `pan-y` for a plain scroll and the
+  // touchmoves after the hold are cancelled here instead (DESIGN 5.8a "Moving by drag").
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const hold = (event: TouchEvent) => {
+      if (dragRef.current?.lifted && event.cancelable) event.preventDefault();
+    };
+    el.addEventListener("touchmove", hold, { passive: false });
+    return () => el.removeEventListener("touchmove", hold);
   }, []);
 
   // Escape while a row is lifted returns it (nothing moves).
@@ -368,7 +393,8 @@ export function BatchRecap({
   const pickerEntry = picker ? entries.get(picker.position) : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // The tab bar is hidden while the recap shows, so Done is the only bottom bar (DESIGN 5.8a Bars, 5.1).
+    <div ref={root} data-hides-tab-bar className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-8 pb-4">
         {PILES.map((pile, i) => {
           const headerId = `${baseId}-${pile}`;
@@ -398,6 +424,8 @@ export function BatchRecap({
                     menuOpen={menuFor === entry.card.position}
                     lifted={drag?.lifted === true && drag.position === entry.card.position ? drag.dy : null}
                     rowRef={(el) => void (el ? rows.current.set(entry.card.position, el) : rows.current.delete(entry.card.position))}
+                    bottomLimit={() => doneBar.current?.getBoundingClientRect().top || window.innerHeight}
+                    starRef={(el) => void (el ? stars.current.set(entry.card.position, el) : stars.current.delete(entry.card.position))}
                     onRowClick={() => rowClick(entry.card.position)}
                     onPointerDown={(e) => rowPointerDown(entry.card.position, e)}
                     onPointerMove={rowPointerMove}
@@ -411,7 +439,7 @@ export function BatchRecap({
                       setMenuFor(null);
                       move(entry.card.position, to);
                     }}
-                    onStar={() => move(entry.card.position, entry.pile === "crave" ? "would_order" : "crave", { focus: false })}
+                    onStar={() => move(entry.card.position, entry.pile === "crave" ? "would_order" : "crave", { focus: "star" })}
                     onChip={(chip) => tapChip(entry.card.position, chip)}
                     onWantToEat={() => update(entry.card.position, (e) => ({ ...e, wantToEat: !e.wantToEat }))}
                   />
@@ -425,7 +453,7 @@ export function BatchRecap({
         {announcement}
       </div>
       {/* The bottom action bar holds the only button (DESIGN 5.1, 5.8a). */}
-      <div className="sticky bottom-0 mt-auto bg-bg pt-2 pb-4">
+      <div ref={doneBar} className="sticky bottom-0 mt-auto bg-bg pt-2 pb-4">
         <Button block disabled={saving} onClick={() => void done()}>
           Done
         </Button>
@@ -449,6 +477,8 @@ function RecapRow({
   menuOpen,
   lifted,
   rowRef,
+  starRef,
+  bottomLimit,
   onRowClick,
   onPointerDown,
   onPointerMove,
@@ -465,6 +495,9 @@ function RecapRow({
   /** The vertical offset while this row is lifted; null when it is not. */
   lifted: number | null;
   rowRef: (el: HTMLButtonElement | null) => void;
+  starRef: (el: HTMLButtonElement | null) => void;
+  /** The lowest point on screen the menu may reach: the top of the Done bar. */
+  bottomLimit: () => number;
   onRowClick: () => void;
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -482,9 +515,31 @@ function RecapRow({
   const menuRef = useRef<HTMLDivElement>(null);
   const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
 
+  // The menu opens below the row; when it would run off the bottom of the screen or under the Done bar, it opens
+  // above the row instead (DESIGN 5.10). Measured before paint, so it never shows in the wrong place.
+  const [above, setAbove] = useState(false);
+  const [wasOpen, setWasOpen] = useState(menuOpen);
+  if (wasOpen !== menuOpen) {
+    setWasOpen(menuOpen);
+    if (!menuOpen) setAbove(false);
+  }
   useLayoutEffect(() => {
-    if (menuOpen) items()[0]?.focus();
-  }, [menuOpen]);
+    if (!menuOpen) return;
+    const menu = menuRef.current;
+    const last = items().at(-1);
+    if (menu && last && !above) {
+      // Layout sizes, not the box mid-way through the opening scale.
+      const top = menu.getBoundingClientRect().top;
+      const offScreen = top + menu.offsetHeight > Math.min(window.innerHeight, bottomLimit());
+      const r = last.getBoundingClientRect();
+      const y = top + last.offsetTop + last.offsetHeight / 2;
+      const at = typeof document.elementFromPoint === "function" ? document.elementFromPoint(r.x + r.width / 2, y) : null;
+      const covered = at !== null && !menu.contains(at);
+      if (offScreen || covered) setAbove(true);
+    }
+    items()[0]?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen, above]);
 
   // A tap anywhere else closes the menu (no scrim, DESIGN 5.10).
   useEffect(() => {
@@ -505,8 +560,11 @@ function RecapRow({
     else if (event.key === "Home") focus(0);
     else if (event.key === "End") focus(list.length - 1);
     else if (event.key === "Escape") onCloseMenu(true);
-    else if (event.key === "Tab") onCloseMenu(false);
-    else return;
+    else if (event.key === "Tab") {
+      // Close and put focus back on the row; the browser's Tab then moves on from there (DESIGN 8, 5.10).
+      onCloseMenu(true);
+      return;
+    } else return;
     event.preventDefault();
   }
 
@@ -550,7 +608,9 @@ function RecapRow({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
-            className="touch-pan-y text-left text-body text-label select-none after:absolute after:inset-0 after:content-[''] active:after:bg-fill"
+            // A long press lifts the row; it must not open the browser's context menu or callout.
+            onContextMenu={(event) => event.preventDefault()}
+            className="touch-pan-y [-webkit-touch-callout:none] text-left text-body text-label select-none after:absolute after:inset-0 after:content-[''] active:after:bg-fill"
           >
             {name}
           </button>
@@ -561,6 +621,7 @@ function RecapRow({
         </span>
         {(pile === "would_order" || pile === "crave") && (
           <button
+            ref={starRef}
             type="button"
             aria-label={`Move ${name} to ${starred ? "Would order" : "Crave"}`}
             aria-pressed={starred}
@@ -597,7 +658,7 @@ function RecapRow({
           role="menu"
           aria-label={`Move ${name} to`}
           onKeyDown={onMenuKey}
-          className="absolute top-full right-4 z-30 mt-1 flex w-menu flex-col divide-y divide-separator overflow-hidden rounded-card bg-surface shadow-float transition-[opacity,scale] duration-(--duration-base) ease-(--ease-standard) starting:scale-90 starting:opacity-0 motion-reduce:starting:scale-100"
+          className={`absolute right-4 z-30 flex w-menu ${above ? "bottom-full mb-1 origin-bottom-right" : "top-full mt-1 origin-top-right"} flex-col divide-y divide-separator overflow-hidden rounded-card bg-surface shadow-float transition-[opacity,scale] duration-(--duration-base) ease-(--ease-standard) starting:scale-90 starting:opacity-0 motion-reduce:starting:scale-100`}
         >
           {PILES.filter((p) => p !== pile).map((p) => (
             <button

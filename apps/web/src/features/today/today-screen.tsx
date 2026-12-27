@@ -67,8 +67,6 @@ export function TodayScreen({
   const [result, setResult] = useState<TodayPicksResult | null>(null);
   // Change captions (issue 227, AC-02-36), by session, slot and dish: they stay until picks refresh.
   const [captions, setCaptions] = useState<ReadonlyMap<string, CardCaption>>(new Map());
-  // A card asked for new picks (a confirmed skip term, issue 227): handled once per ask, like "Refresh picks".
-  const [refreshAsked, setRefreshAsked] = useState(0);
   const latest = useRef(0);
   // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
   const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
@@ -108,20 +106,9 @@ export function TodayScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
-  useEffect(() => {
-    if (refreshAsked === 0) return;
-    // A fetch the card asked for (as "Refresh picks" would); its loading state is set by showPicks itself.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void showPicks();
-    // Only a new ask starts this; showPicks comes from the render that carried it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshAsked]);
-
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
   // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
-  const board: TodayBoard | undefined = result
-    ? cardBoard(result.sessionId, setResult, captions, setCaptions, () => setRefreshAsked((n) => n + 1))
-    : undefined;
+  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult, captions, setCaptions) : undefined;
 
   // Toasts (one at a time, DESIGN 5.11, AC-06-15) and the Eat this state (issue #70) are shared by every card on the screen.
   const content = (
@@ -190,11 +177,9 @@ function cardBoard(
   setResult: Dispatch<SetStateAction<TodayPicksResult | null>>,
   captions: ReadonlyMap<string, CardCaption>,
   setCaptions: Dispatch<SetStateAction<ReadonlyMap<string, CardCaption>>>,
-  refresh: () => void,
 ): TodayBoard {
   return {
     sessionId,
-    refresh,
     captionOf: (slot, dishId) => captions.get(captionKey(sessionId, slot, dishId)) ?? null,
     setCaption: (slot, dishId, caption) =>
       setCaptions((current) => {

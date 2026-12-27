@@ -702,6 +702,17 @@ export async function finishBatch(
     if (!isSharedAnswer(answer.action as SwipeAnswerKind)) {
       throw new SwipeError("invalid", `card ${answer.position}: ${answer.action} is not a recap pile`);
     }
+    // AC-03-37: a version switch replaces the dish's answer, Don't show again excludes it; one dish carries one of them
+    // (the recap turns them off for each other, so both together is a bad request: nothing is applied).
+    const chips = Array.isArray(answer.chips) ? answer.chips : [];
+    if (
+      answer.action === "wouldnt_order" &&
+      chips.includes("other_version") &&
+      chips.includes("dont_show") &&
+      typeof answer.versionId === "string"
+    ) {
+      throw new SwipeError("invalid", `card ${answer.position}: a version choice and Don't show again on one dish`);
+    }
     given.set(answer.position, answer);
   }
 
