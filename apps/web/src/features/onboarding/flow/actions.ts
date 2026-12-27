@@ -5,6 +5,8 @@ import type { RevealData } from "../reveal/reveal-data";
 import { createServerSupabaseClient } from "../../../server/supabase/server";
 import { buildMyTaste, completeOnboarding } from "../../../server/onboarding/finish";
 import { goBack, saveStep, type SaveStepResult } from "../../../server/onboarding/flow";
+import { loadSwipeView } from "../../../server/swipe/load-view";
+import type { SwipeView } from "../../swipe/stack/types";
 import {
   supabaseFinishDeps,
   supabaseOnboardingEvents,
@@ -49,13 +51,22 @@ export async function backOnboardingStep(from: StepNumber): Promise<void> {
   await goBack(supabaseOnboardingStore(session.supabase), session.userId, from);
 }
 
-/** "Build my taste", after step 4 is saved: build the first profile and return the reveal (AC-01-21, AC-01-22). */
-export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealData } | { ok: false }> {
+/**
+ * "Build my taste", after step 4 is saved: build the first profile and return the reveal (AC-01-21, AC-01-22) and the
+ * onboarding stack of step 5 (AC-01-24), built by the Swipe service from getEligibleDishes like every Swipe batch.
+ * When no stack can be shown (nothing eligible, or it fails to load) the answer has no stack and the reveal shows at once.
+ */
+export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealData; stack?: SwipeView } | { ok: false }> {
   try {
     const session = await signedIn();
     if (!session) return { ok: false };
     const result = await buildMyTaste(supabaseFinishDeps(session.supabase, session.userId), session.userId);
-    return result.ok ? result : { ok: false };
+    if (!result.ok) return { ok: false };
+    const stack = await loadSwipeView(session.supabase).catch((err: unknown) => {
+      console.error("the onboarding stack did not load:", err instanceof Error ? err.message : err);
+      return null;
+    });
+    return stack?.kind === "batch" ? { ok: true, reveal: result.reveal, stack } : { ok: true, reveal: result.reveal };
   } catch (err) {
     console.error("the profile was not built:", err instanceof Error ? err.message : err);
     return { ok: false };

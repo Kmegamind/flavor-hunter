@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button, Icon } from "../../../ui";
 
+import { SwipeScreen, type SwipeApi } from "../../swipe/stack/swipe-screen";
+import type { SwipeView } from "../../swipe/stack/types";
 import type { FavouriteCard } from "../favourites/card";
 import { Reveal } from "../reveal/reveal";
 import type { RevealData } from "../reveal/reveal-data";
@@ -30,8 +32,12 @@ export interface OnboardingFlowActions {
   /**
    * After step 4 is saved ("Build my taste"): build the first profile and return the reveal (AC-01-21). A flow with
    * no reveal (the rating study, AC-11-30) returns `{ ok: true }` without one and goes straight to `onFinished`.
+   * With `stack` (the onboarding batch, AC-01-24) step 5 shows it first and the reveal opens after its Done
+   * (AC-01-25); without one (no eligible card) the reveal shows at once.
    */
-  finish(): Promise<{ ok: true; reveal?: RevealData } | { ok: false }>;
+  finish(): Promise<{ ok: true; reveal?: RevealData; stack?: SwipeView } | { ok: false }>;
+  /** The Swipe API the step-5 stack uses (act, undo, done); the app passes `fetchSwipeApi`. */
+  swipeApi?: SwipeApi;
   /** The rows for the saved favourites, shown on the reveal (null where a dish is gone). Throws when it fails. */
   cards?(favourites: readonly FavouriteAnswer[]): Promise<(FavouriteCard | null)[]>;
   /** "Show my picks": mark onboarding finished and log onboarding_completed (AC-01-23). */
@@ -69,6 +75,11 @@ export function OnboardingFlow({
   const [note, setNote] = useState<string | null>(null);
   // Set once "Build my taste" succeeded: the reveal replaces the steps (AC-01-21).
   const [revealed, setRevealed] = useState<{ reveal: RevealData; favourites: FavouriteCard[] } | null>(null);
+  // Step 5 (AC-01-24): the onboarding batch after "Build my taste"; its applied Done opens the reveal (AC-01-25).
+  const [stack, setStack] = useState<{
+    view: SwipeView;
+    then: { reveal: RevealData; favourites: FavouriteCard[] };
+  } | null>(null);
   // When the current step appeared, for onboarding_step_completed.duration_ms.
   const shownAt = useRef(0);
   useEffect(() => {
@@ -106,7 +117,9 @@ export function OnboardingFlow({
           actions.onFinished();
           return;
         }
-        setRevealed({ reveal: built.reveal, favourites: cards.filter((c): c is FavouriteCard => c !== null) });
+        const then = { reveal: built.reveal, favourites: cards.filter((c): c is FavouriteCard => c !== null) };
+        if (built.stack?.kind === "batch") setStack({ view: built.stack, then });
+        else setRevealed(then);
         return;
       }
       setStep(result.step);
@@ -139,6 +152,19 @@ export function OnboardingFlow({
           if (done.ok) actions.onFinished();
           return done.ok;
         }}
+      />
+    );
+  }
+
+  if (stack) {
+    // Step 5: the Swipe screen as is, its progress bar labelled as the last onboarding step and the only bar on screen
+    // (DESIGN 6.2 "Step 5 progress"); Done on the recap opens the reveal, never Picks Refreshed (AC-01-25, AC-03-17).
+    return (
+      <SwipeScreen
+        initial={stack.view}
+        api={actions.swipeApi}
+        progressLabel={`Step ${STEP_COUNT + 1} of ${STEP_COUNT + 1}`}
+        onApplied={() => setRevealed(stack.then)}
       />
     );
   }

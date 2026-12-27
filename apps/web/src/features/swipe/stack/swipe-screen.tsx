@@ -146,6 +146,8 @@ export function SwipeScreen({
   api = fetchSwipeApi,
   eatApi = eatThisApi,
   pickerApi = fetchPickerApi,
+  progressLabel,
+  onApplied,
 }: {
   initial: SwipeView;
   api?: SwipeApi;
@@ -153,17 +155,41 @@ export function SwipeScreen({
   eatApi?: EatThisApi;
   /** The shared picker behind the recap's two picker chips (AC-03-34); its picks travel with Done. */
   pickerApi?: PickerApi;
-}) {
+} & StackMode) {
   return (
-    <ToastProvider>
+    // Onboarding (onApplied) has no tab bar, so its toasts sit at the bottom (DESIGN 5.11).
+    <ToastProvider placement={onApplied ? "bottom" : "tabbar"}>
       <EatThisProvider api={eatApi}>
-        <SwipeScreenBody initial={initial} api={api} pickerApi={pickerApi} />
+        <SwipeScreenBody
+          initial={initial}
+          api={api}
+          pickerApi={pickerApi}
+          progressLabel={progressLabel}
+          onApplied={onApplied}
+        />
       </EatThisProvider>
     </ToastProvider>
   );
 }
 
-function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi }) {
+/** How the onboarding stack (step 5, AC-01-24, AC-01-25) differs from a later batch; a later batch passes neither. */
+interface StackMode {
+  /** The progress bar's accessible name: "Step 5 of 5" in onboarding (DESIGN 6.2 "Step 5 progress"). */
+  progressLabel?: string;
+  /**
+   * Called once Done is applied, instead of Picks Refreshed and the next batch: onboarding opens the reveal there
+   * (AC-01-25; AC-03-17 "after the onboarding batch the reveal shows instead").
+   */
+  onApplied?: () => void;
+}
+
+function SwipeScreenBody({
+  initial,
+  api,
+  pickerApi,
+  progressLabel,
+  onApplied,
+}: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi } & StackMode) {
   const router = useRouter();
   const toast = useToast();
   const [view, setView] = useState<SwipeView>(initial);
@@ -203,6 +229,11 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
       }
       takenCount.current += 1;
       const state = result.state;
+      if (state.kind === "applied" && onApplied) {
+        // The onboarding batch: the reveal shows instead of Picks Refreshed; no next batch is built here (AC-01-25).
+        onApplied();
+        return true;
+      }
       if (state.kind === "applied") {
         // The batch is applied (the transaction committed): the recap goes, the sheet opens, and the server builds the
         // next state from the committed rows, once (AC-03-17).
@@ -227,7 +258,7 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
       if (state.kind === "batch" && view.kind === "batch" && state.batchId !== view.batchId) reload();
       return true;
     },
-    [reload, toast, view],
+    [onApplied, reload, toast, view],
   );
 
   // AI enrichment (issue #98, AC-08-23): one request per batch, when the batch is shown; cards show catalog text until
@@ -361,7 +392,7 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
 
       {batch && remaining.length > 0 && (
         <>
-          <SwipeProgress swiped={batch.swiped} total={batch.total} />
+          <SwipeProgress swiped={batch.swiped} total={batch.total} label={progressLabel} />
           <div className="mt-4 flex min-h-0 flex-1 flex-col">
             <SwipeStack
               cards={remaining}

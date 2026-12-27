@@ -10,11 +10,20 @@ import { Button } from "../../../ui";
  * cards (AC-03-24). No caption or sentence shows under the bar (AC-03-12, owner decision 2026-12-25). The bar is a
  * `progressbar` whose value text reads "{n} of {N}".
  */
-export function SwipeProgress({ swiped, total }: { swiped: number; total: number }) {
+export function SwipeProgress({
+  swiped,
+  total,
+  label = "Batch progress",
+}: {
+  swiped: number;
+  total: number;
+  /** The bar's accessible name; the onboarding stack's bar is "Step 5 of 5" (DESIGN 6.2 "Step 5 progress", AC-01-24). */
+  label?: string;
+}) {
   return (
     <div
       role="progressbar"
-      aria-label="Batch progress"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={swiped}
