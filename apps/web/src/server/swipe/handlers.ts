@@ -26,7 +26,8 @@ import {
  *   GET  /api/swipe          the batch in progress or a new one (`kind: "batch"`), `applied` with the Picks Refreshed
  *                            data, or `out_of_cards`
  *   POST /api/swipe/actions  `{ batchId, position, action, input }`: one swipe on the next card (1-based position)
- *   POST /api/swipe/undo     `{ batchId }`: undo the last swipe of the batch in progress
+ *   POST /api/swipe/undo     `{ batchId, position }`: undo that card's swipe while it is the last one of the batch in
+ *                            progress; a repeat changes nothing (AC-03-38)
  *   POST /api/swipe/done     `{ batchId, answers }`: "Done" on the batch recap applies the final answers (issue 249,
  *                            AC-03-17); answers `applied` with the Picks Refreshed data
  *   POST /api/swipe/detail   `{ batchId, position }`: the detail sheet of that card opened (`swipe_detail_opened`,
@@ -93,7 +94,12 @@ export async function swipeUndoResponse(request: Request, deps: SwipeDeps): Prom
   const body = await readBody(request);
   const batchId = body?.batchId;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  return respond(() => undoLastSwipe(deps, { batchId }));
+  // The card whose swipe is undone, so a retry that lands twice undoes it once (AC-03-38, issue #329).
+  const position = body?.position;
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
+    return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);
+  }
+  return respond(() => undoLastSwipe(deps, { batchId, position }));
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

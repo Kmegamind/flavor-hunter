@@ -36,7 +36,8 @@ import {
  *                   (every card answered, still `kind: "batch"`, AC-03-33)
  *   finishBatch     "Done" on the recap: applies the final answers (pile moves, chips, + Want to eat, picked skip terms)
  *                   in one update (AC-03-17, AC-03-34; issue 249)
- *   undoLastSwipe   undoes the last action of the batch in progress; an applied batch is out of reach (AC-03-13, -14)
+ *   undoLastSwipe   undoes the named card's action while it is the last one of the batch in progress, once (AC-03-38);
+ *                   an applied batch is out of reach (AC-03-13, -14)
  *   recordDetailOpened  logs `swipe_detail_opened` for a card of the batch in progress (AC-03-15, issue #81)
  *
  * Apply is one database transaction (`public.finish_swipe_batch`, supabase/migrations/20261227400000_swipe_finish.sql):
@@ -803,11 +804,29 @@ export async function recordDetailOpened(
 }
 
 /** Undoes the last action of the batch in progress (AC-03-13); an applied batch cannot be reached (AC-03-14). */
-export async function undoLastSwipe(deps: SwipeDeps, input: { readonly batchId: string }): Promise<SwipeState> {
+export interface UndoSwipeInput {
+  readonly batchId: string;
+  /**
+   * 1-based position of the card whose swipe is undone (AC-03-38, issue #329). The swipe is undone only while it is
+   * the last live one; a card with no live swipe (already undone: a retry or double tap that lands twice) answers the
+   * current state and changes nothing; an earlier card is `stale`. Omitted: the last swipe, whatever it is (internal).
+   */
+  readonly position?: number;
+}
+
+export async function undoLastSwipe(deps: SwipeDeps, input: UndoSwipeInput): Promise<SwipeState> {
   const ctx = await context(deps);
   const open = await openBatchFor(deps, ctx, input.batchId);
+  if (input.position !== undefined && !open.actions.some((a) => a.position === input.position)) {
+    // That card's swipe is already undone: the same undo landed before, so nothing changes (AC-03-38).
+    const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
+    return batchState(open, catalog, firstBatch);
+  }
   const last = open.actions.at(-1);
   if (last === undefined) throw new SwipeError("nothing_to_undo", "no swipe in this batch yet");
+  if (input.position !== undefined && last.position !== input.position) {
+    throw new SwipeError("stale", `card ${input.position} is not the last answered card (${last.position})`);
+  }
   if (!(await ctx.store.undoAction(last.id))) {
     throw new SwipeError("stale", "the last swipe is already undone or its batch was applied");
   }

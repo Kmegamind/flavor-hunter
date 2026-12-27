@@ -7,6 +7,7 @@ import type { Enrichment } from "../../../server/ai/enrich/enrich";
 
 import { ToastProvider, useToast } from "../../../ui";
 import { eatThisApi, type EatThisApi } from "../../eat-this/api";
+import { COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { EatThisProvider } from "../../eat-this/eat-this-state";
 import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
@@ -47,7 +48,11 @@ export type SwipeApiResult =
 
 export interface SwipeApi {
   act(body: { batchId: string; position: number; action: SwipeActionKind; input: SwipeInputKind }): Promise<SwipeApiResult>;
-  undo(batchId: string): Promise<SwipeApiResult>;
+  /**
+   * Undo of the swipe on card `position`, the last answered card (AC-03-13). The server undoes it only while it is the
+   * last live swipe and answers the current state unchanged when it is already undone, so a retry is safe (AC-03-38).
+   */
+  undo(batchId: string, position: number): Promise<SwipeApiResult>;
   /**
    * "Done" on the batch recap (issue 249, AC-03-17): applies the final answers; answers `applied` on success.
    * Optional only for stand-ins that never reach the recap; the app's API always has it.
@@ -91,7 +96,7 @@ async function post(url: string, body: unknown): Promise<SwipeApiResult> {
 
 export const fetchSwipeApi: SwipeApi = {
   act: (body) => post("/api/swipe/actions", body),
-  undo: (batchId) => post("/api/swipe/undo", { batchId }),
+  undo: (batchId, position) => post("/api/swipe/undo", { batchId, position }),
   done: (body) => post("/api/swipe/done", body),
   async detailOpened(body) {
     try {
@@ -185,6 +190,9 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
     nextAsked.current = false;
   }, [initial]);
 
+  // How many API answers have gone through: an old "Try again" for a failed Undo is void once this moves (AC-03-38).
+  const takenCount = useRef(0);
+
   /** Applies an API answer to the view; false when the action did not go through. */
   const take = useCallback(
     (result: SwipeApiResult): boolean => {
@@ -193,6 +201,7 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
         else toast.show({ message: SAVE_FAILED });
         return false;
       }
+      takenCount.current += 1;
       const state = result.state;
       if (state.kind === "applied") {
         // The batch is applied (the transaction committed): the recap goes, the sheet opens, and the server builds the
@@ -303,10 +312,41 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
     [api, batch, reload, take],
   );
 
+  /**
+   * Undo (AC-03-13) names the last answered card. While one is on its way, another tap waits for it (a double tap undoes
+   * one swipe). A failed Undo leaves the card and progress as they were and shows the failure toast with "Try again",
+   * which re-sends the same Undo (AC-03-38); once anything else has gone through since, that old Try again does nothing.
+   */
+  const undoing = useRef(false);
+  const sendUndo = useCallback(
+    (batchId: string, position: number) => {
+      const attempt = async (): Promise<void> => {
+        if (undoing.current) return;
+        undoing.current = true;
+        const result = await api.undo(batchId, position).finally(() => {
+          undoing.current = false;
+        });
+        if (result.ok || result.stale) {
+          take(result);
+          return;
+        }
+        const epoch = takenCount.current;
+        toast.show({
+          message: COULDNT_UNDO,
+          undoLabel: "Try again",
+          onUndo: () => {
+            if (takenCount.current === epoch) void attempt();
+          },
+        });
+      };
+      return attempt();
+    },
+    [api, take, toast],
+  );
   const onUndo = useCallback(async () => {
     if (!batch || !batch.canUndo) return;
-    take(await api.undo(batch.batchId));
-  }, [api, batch, take]);
+    await sendUndo(batch.batchId, batch.swiped);
+  }, [batch, sendUndo]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip [overflow-clip-margin:var(--spacing-margin)]">
