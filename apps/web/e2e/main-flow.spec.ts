@@ -195,7 +195,8 @@ test.describe("main flow", () => {
     // (AC-01-21, AC-01-24, AC-01-25, issue #330).
     const stackLiked = await finishOnboardingStack(page);
     await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
-    await expect(page.getByRole("list", { name: "Your favorites" }).getByRole("listitem")).toHaveCount(3);
+    // The three favourites are starting dishes, as rows (AC-01-21, DESIGN 6.2; no "Your favorites" list any more).
+    for (const name of favourites) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 
     const saved = await rowsOf(
       `select (select array_agg(place_code order by position) from public.user_homes where user_id = $1) as homes,

@@ -393,7 +393,10 @@ describe("the reveal (AC-01-21; DESIGN 6.2 Reveal; review-design 3)", () => {
     renderReveal(["Sweet-savory sauce"]);
     expect(screen.getByText("Taste profile")).toBeTruthy();
     expect(screen.getByText("Sweet-savory sauce")).toBeTruthy();
-    const capsules = Array.from(document.querySelectorAll("*")).filter((el) => classesOf(el).includes("rounded-capsule"));
+    // Tag capsules only: the prominent "Show my picks" button is capsule-shaped by design (DESIGN 5.1).
+    const capsules = Array.from(document.querySelectorAll("*")).filter(
+      (el) => classesOf(el).includes("rounded-capsule") && !el.closest("button"),
+    );
     expect(capsules).toEqual([]);
     cleanup();
     renderReveal([]);

@@ -178,16 +178,15 @@ describe("OnboardingFlow", () => {
     expect(a.finish).toHaveBeenCalled();
     expect(a.cards).toHaveBeenCalledWith(THREE);
 
-    // The reveal: the title "Your starting dishes" (AC-01-21, the same with or without a name), the identity tags,
-    // the three favourites and "Show my picks"; no Back, no
-    // progress bar (pushed with no back, DESIGN 6.2).
+    // The reveal (AC-01-21, DESIGN 6.2): the title "Your starting dishes" (the same with or without a name), the
+    // starting dishes as rows (the three favourites), the taste-profile tags under "Taste profile" (here the fake
+    // answers two), and "Show my picks"; no Back, no progress bar (pushed with no back).
     expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
-    const tags = screen.getByRole("list", { name: "Your taste" });
-    expect(Array.from(tags.querySelectorAll("li")).map((li) => li.textContent)).toEqual(["Bright & sour", "Deep umami"]);
-    const favourites = screen.getByRole("list", { name: "Your favorites" });
-    expect(favourites.querySelectorAll("li")).toHaveLength(3);
-    expect(favourites.textContent).toContain("Dish 1");
-    expect(favourites.textContent).toContain("Testland");
+    expect(screen.getByText("Taste profile")).toBeTruthy();
+    expect(screen.getByText("Bright & sour")).toBeTruthy();
+    expect(screen.getByText("Deep umami")).toBeTruthy();
+    for (const name of ["Dish 1", "Dish 2", "Dish 3"]) expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.getByText("Testland")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(a.onFinished).not.toHaveBeenCalled();
@@ -200,7 +199,7 @@ describe("OnboardingFlow", () => {
     await act(async () => fireEvent.click(buildButton()));
     expect(a.finish).toHaveBeenCalled();
     expect(a.onFinished).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("list", { name: "Your taste" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Your starting dishes" })).toBeNull();
   });
 
   it("the reveal title is the same without a name: no name and no \"you're a\" line (AC-01-08, AC-01-21)", async () => {
