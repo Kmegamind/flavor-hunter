@@ -11,6 +11,10 @@ import { createPortal } from "react-dom";
  * Gestures and their buttons: drag the grabber or header up to go large, down to go medium or (from medium) to
  * close; the grabber is also a button that switches detents. Scrim tap, Escape and Done close it.
  * Focus moves into the sheet on open, Tab and Shift+Tab stay inside, and focus returns to the trigger on close.
+ *
+ * `hero`: the content opens with a full-bleed `--color-accent` hero band that starts at the sheet's top edge (Picks
+ * Refreshed, DESIGN 6.6 step 3, 4.2.1 rule 2); the grabber and header sit over the band instead of above it, and the
+ * grabber is drawn in `--color-on-accent` there (4.2.1 C3).
  */
 export type SheetDetent = "medium" | "large";
 
@@ -29,6 +33,7 @@ export function Sheet({
   detent: initialDetent = "medium",
   done = false,
   titleHidden = false,
+  hero = false,
   labelledBy,
   children,
 }: {
@@ -40,6 +45,8 @@ export function Sheet({
   titleHidden?: boolean;
   /** The id of a heading in the content that names the dialog instead of the header title (a re-ask, DESIGN 6.7). */
   labelledBy?: string;
+  /** The content starts with a hero band at the sheet's top edge; the header overlays it (see above). */
+  hero?: boolean;
   /** Show a trailing "Done" button in the header. */
   done?: boolean;
   children: ReactNode;
@@ -48,7 +55,7 @@ export function Sheet({
   const inBrowser = useSyncExternalStore(subscribeNothing, () => true, () => false);
   if (!open || !inBrowser) return null;
   return createPortal(
-    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done} titleHidden={titleHidden} labelledBy={labelledBy}>
+    <SheetPanel onClose={onClose} title={title} initialDetent={initialDetent} done={done} titleHidden={titleHidden} hero={hero} labelledBy={labelledBy}>
       {children}
     </SheetPanel>,
     document.body,
@@ -63,6 +70,7 @@ function SheetPanel({
   initialDetent,
   done,
   titleHidden,
+  hero,
   labelledBy,
   children,
 }: {
@@ -71,6 +79,7 @@ function SheetPanel({
   initialDetent: SheetDetent;
   done: boolean;
   titleHidden: boolean;
+  hero: boolean;
   labelledBy?: string;
   children: ReactNode;
 }) {
@@ -157,19 +166,19 @@ function SheetPanel({
         data-detent={detent}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`relative mx-auto flex w-full max-w-readable flex-col rounded-t-card bg-surface pb-[env(safe-area-inset-bottom)] outline-none transition-[height,translate] duration-(--duration-sheet) ease-(--ease-sheet) starting:translate-y-full ${
+        className={`relative mx-auto flex w-full max-w-readable flex-col rounded-t-card bg-surface ${hero ? "overflow-hidden" : ""} pb-[env(safe-area-inset-bottom)] outline-none transition-[height,translate] duration-(--duration-sheet) ease-(--ease-sheet) starting:translate-y-full ${
           detent === "large" ? "h-[calc(100%-env(safe-area-inset-top)-var(--spacing)*2.5)]" : "h-1/2"
         }`}
         style={drag && drag.dy > 0 ? { translate: `0 ${drag.dy}px`, transition: "none" } : undefined}
       >
-        <div {...dragHandlers} className="shrink-0 touch-none">
+        <div {...dragHandlers} className={`shrink-0 touch-none ${hero ? "absolute inset-x-0 top-0 z-10" : ""}`}>
           <button
             type="button"
             aria-label={detent === "large" ? "Collapse sheet" : "Expand sheet"}
             onClick={() => setDetent(detent === "large" ? "medium" : "large")}
             className="relative mx-auto flex h-4 w-touch items-start justify-center pt-1.25 before:absolute before:top-0 before:left-0 before:size-touch before:content-['']"
           >
-            <span aria-hidden="true" className="h-1.25 w-9 rounded-capsule bg-separator" />
+            <span aria-hidden="true" className={`h-1.25 w-9 rounded-capsule ${hero ? "bg-on-accent" : "bg-separator"}`} />
           </button>
           <div className="flex min-h-touch items-center justify-between gap-2 px-4">
             <h2 id={titleId} className={titleHidden ? "sr-only" : "text-title-2 text-label"}>

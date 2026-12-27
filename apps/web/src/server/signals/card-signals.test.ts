@@ -435,3 +435,44 @@ describe("undo (PRD rule 4, AC-02-26)", () => {
     expect((await undo("sig-1")).status).toBe(404);
   });
 });
+
+// Issue #227 (AC-02-36, AC-02-27, PRD rule 4; CLAUDE.md: every surface that shows dishes is tested for safety). Undo
+// of Not for me brings the old dish back onto the card only as a pick re-checked against the user's rules now, as
+// swap Back does (the shown-picks re-check, src/server/eligibility/recheck.ts). Pinned: POST /api/signals/undo takes
+// `{ signalId, slot?, sessionId? }` and, for a Not for me, answers `restored`: that pick, or null.
+describe("[safety] Undo of Not for me restores the old dish only if it still passes the rules (AC-02-36, issue #227)", () => {
+  async function notForMeThenUndo(dishes: readonly Dish[], options: { base?: UserRules }, changeRules: () => void) {
+    const { deps } = setup(dishes, BOARD, options);
+    const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", segment: "cook", slot: 2, sessionId: SESSION });
+    expect(sent.status).toBe(200);
+    changeRules();
+    const response = await undoCardSignalResponse(
+      new Request("http://test/api/signals/undo", {
+        method: "POST",
+        body: JSON.stringify({ signalId: sent.body.signalId, slot: 2, sessionId: SESSION }),
+      }),
+      deps,
+    );
+    expect(response.status).toBe(200);
+    return (await response.json()) as { signalId: string; restored?: { slot: number; dish: { dishId: string } } | null };
+  }
+
+  it("answers the old dish as the slot's pick when nothing changed", async () => {
+    const body = await notForMeThenUndo([...boardDishes(), dish("SPARE-A")], {}, () => {});
+    expect(body.restored).toMatchObject({ slot: 2, dish: { dishId: "C2/ref" } });
+  });
+
+  it.each([
+    ["breaks the new rule", "not_compatible"],
+    ["has unknown composition for the new rule", "unknown"],
+  ] as const)("never answers the old dish when it now %s", async (_name, status) => {
+    const dishes = [...boardDishes().map((d) => (d.dishId === "C2/ref" ? dish("C2", { dietary: { dairy_free: status } }) : d)), dish("SPARE-A")];
+    const options: { base?: UserRules } = { base: makeRules() };
+    const body = await notForMeThenUndo(dishes, options, () => {
+      // The user adds No dairy in My rules between Not for me and Undo.
+      options.base = makeRules(["dairy_free"]);
+    });
+    expect(body.restored?.dish.dishId).not.toBe("C2/ref");
+    expect(body).toHaveProperty("restored");
+  });
+});

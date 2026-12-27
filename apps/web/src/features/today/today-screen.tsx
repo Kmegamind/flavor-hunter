@@ -6,7 +6,7 @@ import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
 import type { TodayMode } from "../../server/today/sessions";
 import { Button, ToastProvider } from "../../ui";
-import type { TodayBoard } from "../card-menu/today-card-menu";
+import type { CardCaption, TodayBoard } from "../card-menu/today-card-menu";
 import { EatThisProvider } from "../eat-this/eat-this-state";
 import { requestReasons } from "../reasons/store";
 import { homePickSegment, ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
@@ -65,6 +65,8 @@ export function TodayScreen({
   const [mode, setMode] = useTodayMode({ now, stored: storedMode });
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<TodayPicksResult | null>(null);
+  // Change captions (issue 227, AC-02-36), by session, slot and dish: they stay until picks refresh.
+  const [captions, setCaptions] = useState<ReadonlyMap<string, CardCaption>>(new Map());
   const latest = useRef(0);
   // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
   const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
@@ -74,6 +76,7 @@ export function TodayScreen({
     const isRefresh = status !== "idle";
     setStatus("loading");
     setResult(null);
+    setCaptions(new Map());
     try {
       const answer = await loadPicks({ hunger, mode, isRefresh, utcOffsetMinutes: -now().getTimezoneOffset() });
       if (id !== latest.current) return; // a newer request owns the screen
@@ -105,7 +108,7 @@ export function TodayScreen({
 
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
   // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
-  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult) : undefined;
+  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult, captions, setCaptions) : undefined;
 
   // Toasts (one at a time, DESIGN 5.11, AC-06-15) and the Eat this state (issue #70) are shared by every card on the screen.
   const content = (
@@ -163,10 +166,27 @@ export function TodayScreen({
   );
 }
 
-/** Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. */
-function cardBoard(sessionId: string, setResult: Dispatch<SetStateAction<TodayPicksResult | null>>): TodayBoard {
+const captionKey = (sessionId: string, slot: number, dishId: string) => `${sessionId}|${slot}|${dishId}`;
+
+/**
+ * Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. Captions are
+ * keyed by the card (session, slot and dish), so a swap or a replacement in the slot shows none of the old card's.
+ */
+function cardBoard(
+  sessionId: string,
+  setResult: Dispatch<SetStateAction<TodayPicksResult | null>>,
+  captions: ReadonlyMap<string, CardCaption>,
+  setCaptions: Dispatch<SetStateAction<ReadonlyMap<string, CardCaption>>>,
+): TodayBoard {
   return {
     sessionId,
+    captionOf: (slot, dishId) => captions.get(captionKey(sessionId, slot, dishId)) ?? null,
+    setCaption: (slot, dishId, caption) =>
+      setCaptions((current) => {
+        const next = new Map([...current].filter(([key]) => !key.startsWith(`${sessionId}|${slot}|`)));
+        if (caption) next.set(captionKey(sessionId, slot, dishId), caption);
+        return next;
+      }),
     replace: (slot, next) =>
       setResult((r) =>
         r?.sessionId === sessionId

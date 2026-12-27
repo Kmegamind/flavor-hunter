@@ -1,23 +1,25 @@
 // @vitest-environment jsdom
 /**
- * The Picks Refreshed sheet (issue #82; AC-03-18, AC-03-19; DESIGN 6.6): title, template lines or the steady line,
- * the one band row (old extent first, new extent once the sheet has settled; at once under Reduce Motion), the two
- * buttons and dismissing, and the My Taste tab badge.
+ * The Picks Refreshed sheet (issue #82; issues #249 and #231 part 2; AC-03-18, AC-03-19; DESIGN 6.6, 4.2.1 rule 2):
+ * title, template lines or the steady line, the two buttons and dismissing, the My Taste tab badge, the accent hero
+ * band, and the detent (large when a tag or anchor changed, medium when the taste is steady).
+ *
+ * Retired (DESIGN 6.6 step 4, 2026-12-23): the My Taste band row and its slide. The sheet draws no band row.
+ * Not tested on purpose: `--font-rounded` on the title (DESIGN 4.2.1 rule 7) is not decided (decisions 2026-12-26,
+ * #234); nothing ships for it until the owner picks.
+ *
+ * Pinned interface (see .agent-handoff/swipe/tests.md): the hero band is the element `data-testid="refreshed-band"`.
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hideTabBadge, liveTabBadges } from "../../../lib/tab-badge";
-import type { BandRowView } from "../../bands/model";
 import type { PicksRefreshedView } from "./model";
-import { PicksRefreshedSheet, SHEET_SETTLE_MS } from "./picks-refreshed-sheet";
-
-let reduceMotion = false;
+import { PicksRefreshedSheet } from "./picks-refreshed-sheet";
 
 beforeEach(() => {
-  reduceMotion = false;
   window.matchMedia = ((query: string) => ({
-    matches: query.includes("reduce") && reduceMotion,
+    matches: false,
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -29,53 +31,38 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const heat: BandRowView = {
-  dimension: "chili_heat",
-  name: "Heat",
-  ends: ["mild", "hot"],
-  low: 0.45,
-  high: 0.95,
-  sweetSpot: 0.8,
-  uncertain: false,
-  changed: true,
-  previous: { low: 0.25, high: 0.75, sweetSpot: 0.5 },
-  label: "Heat: you enjoy medium to hot, sweet spot is hot. Changed.",
-};
-
-const changed: PicksRefreshedView = {
+// Lines as the AC-03-18 templates write them.
+const changed = {
   steady: false,
-  lines: ["Heat: you're fine with more heat than we thought.", "You're warming up to sour."],
-  band: heat,
-};
+  lines: ["New in your taste profile: Sweet-savory sauce.", "More like Test stew in your picks."],
+} as unknown as PicksRefreshedView;
 
-const steady: PicksRefreshedView = {
+const steady = {
   steady: true,
   lines: ["Your taste is steady. Your picks are still a good fit."],
-  band: null,
-};
+} as unknown as PicksRefreshedView;
 
-/** One animation frame, and then some. */
-const FRAME_MS = 20;
+const band = () => screen.getByTestId("refreshed-band");
+const classesOf = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
 
-const bandLeft = () => screen.getByTestId("band").style.left;
-
-describe("PicksRefreshedSheet", () => {
-  it("shows the title, the change lines, one band row and the two buttons in a large sheet (AC-03-18)", () => {
+describe("PicksRefreshedSheet: content (AC-03-18)", () => {
+  it("shows the title, the change lines and the two buttons, and no band row", () => {
     render(<PicksRefreshedSheet refresh={changed} onChoose={() => {}} />);
     const dialog = screen.getByRole("dialog", { name: "Picks refreshed" });
-    expect(dialog.getAttribute("data-detent")).toBe("large");
-    expect(screen.getByText("Picks refreshed", { selector: "p" })).toBeTruthy();
+    // The visible title (the dialog's header title is for screen readers only).
+    expect(within(dialog).getAllByText("Picks refreshed").filter((el) => !classesOf(el).includes("sr-only"))).toHaveLength(1);
     for (const line of changed.lines) expect(screen.getByText(line)).toBeTruthy();
-    expect(screen.getAllByRole("img")).toHaveLength(1);
-    expect(screen.getByRole("img", { name: heat.label })).toBeTruthy();
+    // The My Taste band row is retired (DESIGN 6.6 step 4).
+    expect(screen.queryByTestId("band")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByRole("button", { name: "See new picks" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep swiping" })).toBeTruthy();
   });
 
-  it("shows only the steady line and no band when nothing changed", () => {
+  it("shows only the steady line when nothing changed", () => {
     render(<PicksRefreshedSheet refresh={steady} onChoose={() => {}} />);
     expect(screen.getByText("Your taste is steady. Your picks are still a good fit.")).toBeTruthy();
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByTestId("band")).toBeNull();
   });
 
   it("moves focus to the title", async () => {
@@ -83,33 +70,59 @@ describe("PicksRefreshedSheet", () => {
     await act(async () => {});
     expect(document.activeElement?.textContent).toBe("Picks refreshed");
   });
+});
 
-  it("draws the band at its old extent until the sheet settles, then at the new one", () => {
-    vi.useFakeTimers();
+describe("PicksRefreshedSheet: detent (AC-03-18; DESIGN 6.6 step 2; #229 note in #249)", () => {
+  it("opens at the large detent when a tag or anchor changed", () => {
     render(<PicksRefreshedSheet refresh={changed} onChoose={() => {}} />);
-    expect(bandLeft()).toBe("25%");
-    act(() => {
-      vi.advanceTimersByTime(FRAME_MS);
-    });
-    expect(bandLeft()).toBe("25%");
-    act(() => {
-      vi.advanceTimersByTime(SHEET_SETTLE_MS);
-    });
-    expect(bandLeft()).toBe("45%");
-    expect(screen.getByTestId("band-previous").style.left).toBe("25%");
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" }).getAttribute("data-detent")).toBe("large");
   });
 
-  it("under Reduce Motion draws the new extent at once (the next frame, no wait), with the old one as an outline", () => {
-    vi.useFakeTimers();
-    reduceMotion = true;
-    render(<PicksRefreshedSheet refresh={changed} onChoose={() => {}} />);
-    act(() => {
-      vi.advanceTimersByTime(FRAME_MS);
-    });
-    expect(bandLeft()).toBe("45%");
-    expect(screen.getByTestId("band-previous").style.left).toBe("25%");
+  it("opens at the medium detent when the taste is steady, so a steady sheet has no large empty area", () => {
+    render(<PicksRefreshedSheet refresh={steady} onChoose={() => {}} />);
+    expect(screen.getByRole("dialog", { name: "Picks refreshed" }).getAttribute("data-detent")).toBe("medium");
+  });
+});
+
+describe("PicksRefreshedSheet: accent hero band (#231 part 2; DESIGN 4.2.1 rule 2, 6.6 step 3)", () => {
+  it.each([
+    ["changed (large detent)", changed],
+    ["steady (medium detent)", steady],
+  ])("%s: the band is --color-accent and holds the sparkles icon and the title in --color-on-accent", (_name, refresh) => {
+    render(<PicksRefreshedSheet refresh={refresh} onChoose={() => {}} />);
+    expect(classesOf(band())).toContain("bg-accent");
+    const title = within(band()).getByText("Picks refreshed");
+    expect(classesOf(title)).toContain("text-on-accent");
+    const icon = band().querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon!.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(icon!).some((c) => c === "text-on-accent")).toBe(true);
   });
 
+  it.each([
+    ["changed (large detent)", changed],
+    ["steady (medium detent)", steady],
+  ])("%s: the band holds only the icon and the title; change lines and buttons sit below it", (_name, refresh) => {
+    render(<PicksRefreshedSheet refresh={refresh} onChoose={() => {}} />);
+    expect(band().textContent?.trim()).toBe("Picks refreshed");
+    for (const line of refresh.lines) expect(band().contains(screen.getByText(line))).toBe(false);
+    // A Prominent button never sits on the band (4.2.1 C4).
+    expect(within(band()).queryAllByRole("button")).toHaveLength(0);
+    expect(band().contains(screen.getByRole("button", { name: "See new picks" }))).toBe(false);
+  });
+
+  it("no other accent fill or accent text on the sheet: the accent appears only as the band (4.2.1 rules 1 and 2)", () => {
+    render(<PicksRefreshedSheet refresh={changed} onChoose={() => {}} />);
+    const dialog = screen.getByRole("dialog", { name: "Picks refreshed" });
+    const accentFills = Array.from(dialog.querySelectorAll("*")).filter((el) => classesOf(el).includes("bg-accent"));
+    expect(accentFills).toEqual([band()]);
+    // The sparkles icon used to be --color-accent on the surface; it now sits on the band in --color-on-accent.
+    const accentText = Array.from(dialog.querySelectorAll("*")).filter((el) => classesOf(el).includes("text-accent"));
+    expect(accentText).toEqual([]);
+  });
+});
+
+describe("PicksRefreshedSheet: answers and badge (AC-03-18, AC-03-19)", () => {
   it.each([
     ["See new picks", "see_new_picks"],
     ["Keep swiping", "keep_swiping"],

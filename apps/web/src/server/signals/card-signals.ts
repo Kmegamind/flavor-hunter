@@ -4,10 +4,10 @@ import { HEAT_CEILINGS } from "../../engine/eligibility/limits";
 import type { ProfileSignal } from "../../engine/profile/types";
 import { homeMatcher, type Segment } from "../../engine/today/rank-today";
 import { HEAT_LEVELS, type HeatLevel } from "../../engine/types";
-import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
+import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import { dishView, type TodayPickView, type TodayUserContext } from "../today/picks";
-import { fromStoredTag, type TodaySessionStore } from "../today/sessions";
+import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today/sessions";
 import type { SignalInput } from "./signals";
 
 /**
@@ -15,11 +15,12 @@ import type { SignalInput } from "./signals";
  * AC-04-11, AC-04-13):
  *
  *   POST /api/signals       `{ signal, dishId, segment, slot?, sessionId? }`  store one card signal
- *   POST /api/signals/undo  `{ signalId }`                                    the toast's Undo
+ *   POST /api/signals/undo  `{ signalId, slot?, sessionId? }`                 the toast's or caption's Undo
  *
  * Each menu action is one `user_signals` row with source `card` (04 "Engine"):
  *   not_for_me → negative (the Not for me list; the dish is then ineligible everywhere, AC-07-13)
- *   too_spicy  → too_much(chili_heat)    too_mild → too_little(chili_heat)    too_heavy → too_much(richness)
+ *   too_spicy  → too_much(chili_heat)    too_sweet → too_much(sweet) (AC-02-26, AC-02-36)
+ *   too_mild   → too_little(chili_heat)  too_heavy → too_much(richness)
  *   save       → positive (Save for later → the Want to try list, Q2)
  *
  * Not for me also answers with the card's replacement (AC-02-27). Nothing is ranked here: after the signal is stored
@@ -27,17 +28,22 @@ import type { SignalInput } from "./signals";
  * (src/server/eligibility/recheck.ts), which drops it and refills its slot from the same segment, keeping the Taste of
  * home guarantee. The replacement is that refilled pick, sent only when it is in getEligibleDishes(userId, "today").
  *
+ * Undo of a Not for me answers `restored` (issue 227, AC-02-36): the old dish as the slot's pick, built only from
+ * getEligibleDishes(userId, "today") read after the undo, or null when it no longer passes the user's rules (a rule
+ * added since, or unknown composition for it) [safety]. The card shows `restored`, never a remembered copy.
+ *
  * Too mild answers `heatHint` when the dish already sits at the top of the user's heat level, so the toast can point
  * to My rules (AC-04-13). Events `card_signal` / `card_signal_undone` go through logEvent; a lost event never fails
  * the signal.
  */
 
-export const CARD_SIGNALS = ["not_for_me", "too_spicy", "too_mild", "too_heavy", "save"] as const;
+export const CARD_SIGNALS = ["not_for_me", "too_spicy", "too_sweet", "too_mild", "too_heavy", "save"] as const;
 export type CardSignal = (typeof CARD_SIGNALS)[number];
 
 const SIGNAL_OF: Readonly<Record<CardSignal, Omit<SignalInput, "dishId">>> = {
   not_for_me: { kind: "negative", source: "card" },
   too_spicy: { kind: "too_much", dimension: "chili_heat", source: "card" },
+  too_sweet: { kind: "too_much", dimension: "sweet", source: "card" },
   too_mild: { kind: "too_little", dimension: "chili_heat", source: "card" },
   too_heavy: { kind: "too_much", dimension: "richness", source: "card" },
   save: { kind: "positive", source: "card" },
@@ -84,6 +90,16 @@ export interface CardSignalResult {
   readonly replacement?: TodayPickView | null;
   /** Too mild only: the dish is at the user's heat ceiling (show "Want more heat? Change it in My rules."). */
   readonly heatHint?: boolean;
+}
+
+/** What POST /api/signals/undo answers (issue 227). */
+export interface CardSignalUndoResult {
+  readonly signalId: string;
+  /**
+   * Not for me only: the old dish as the slot's pick, re-checked against the user's rules now, or null when it no
+   * longer passes them (or the slot or session is unknown). Absent for every other signal.
+   */
+  readonly restored?: TodayPickView | null;
 }
 
 const DISH_ID = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,63}$/;
@@ -144,7 +160,16 @@ async function replacementFor(
   if (!session || session.id !== request.sessionId) return null;
   const stored = session.picks.find((p) => p.slot === request.slot);
   if (!stored || stored.dishId === request.dishId || stored.segment !== request.segment) return null;
-  // Only a dish the entry point handed out may leave the server.
+  return pickView(userId, stored, eligible, deps);
+}
+
+/** A stored pick as the card's view; null unless getEligibleDishes handed the dish out (the only way a dish leaves). */
+async function pickView(
+  userId: string,
+  stored: Pick<StoredPick, "slot" | "segment" | "dishId" | "tag">,
+  eligible: EligibleDishes,
+  deps: CardSignalDeps,
+): Promise<TodayPickView | null> {
   const entry = eligible.dishById.get(stored.dishId);
   if (!entry) return null;
   const context = await deps.userContext(userId);
@@ -163,6 +188,26 @@ async function replacementFor(
     notes: entry.notes,
     dish: dishView(entry.dish),
   };
+}
+
+/**
+ * The old dish back in its slot after Undo of Not for me (AC-02-36), read after the undo so the dish is eligible again
+ * unless a rule now refuses it [safety]. The segment is the slot's; the old dish's tag is not stored, so it has none.
+ */
+async function restoredPick(
+  userId: string,
+  dishId: string,
+  slot: number | null,
+  sessionId: string | null,
+  deps: CardSignalDeps,
+): Promise<TodayPickView | null> {
+  if (slot === null || sessionId === null) return null;
+  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
+  if (!eligible.dishById.has(dishId)) return null;
+  const session = await deps.sessions.latestSince(userId, new Date(0), eligible);
+  if (!session || session.id !== sessionId) return null;
+  const segment = session.picks.find((p) => p.slot === slot)?.segment ?? (slot <= 3 ? "cook" : "eat");
+  return pickView(userId, { slot, segment, dishId, tag: null }, eligible, deps);
 }
 
 async function heatHintFor(userId: string, dishId: string, deps: CardSignalDeps): Promise<boolean> {
@@ -232,17 +277,24 @@ export async function undoCardSignalResponse(request: Request, deps: CardSignalD
   const userId = await deps.eligibility.sessionUserId();
   if (!userId) return json({ error: "unauthorized" }, 401);
   const body = await bodyOf(request);
-  const signalId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).signalId : null;
+  const fields = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const { signalId, slot = null, sessionId = null } = fields;
   if (typeof signalId !== "string" || signalId.length === 0 || signalId.length > 64)
     return json({ error: "bad_request" }, 400);
+  if (slot !== null && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 6))
+    return json({ error: "bad_request" }, 400);
+  if (sessionId !== null && (typeof sessionId !== "string" || !isUuid(sessionId))) return json({ error: "bad_request" }, 400);
   try {
     const undone = await deps.signals.undo(userId, signalId);
     if (!undone) return json({ error: "not_found" }, 404);
+    const signal = cardSignalOf(undone);
     await safeLog(deps, userId, "card_signal_undone", {
       dish_id: undone.dishId,
-      signal: cardSignalOf(undone),
+      signal,
     });
-    return json({ signalId: undone.id });
+    if (signal !== "not_for_me") return json({ signalId: undone.id } satisfies CardSignalUndoResult);
+    const restored = await restoredPick(userId, undone.dishId, slot as number | null, sessionId as string | null, deps);
+    return json({ signalId: undone.id, restored } satisfies CardSignalUndoResult);
   } catch (err) {
     console.error("card signal undo failed", err instanceof Error ? err.message : err);
     return json({ error: "signal_unavailable" }, 503);

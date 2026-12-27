@@ -5,6 +5,7 @@ import { BATCH_SIZE } from "../../engine/swipe/batch";
 import { PICKS_REFRESHED_CHOICES, type PicksRefreshedChoice } from "../../features/swipe/refreshed/model";
 import { SHARED_ANSWERS } from "../taste/taste-input";
 import {
+  finishBatch,
   getSwipeState,
   recordDetailOpened,
   recordPicksRefreshedChoice,
@@ -12,6 +13,7 @@ import {
   SWIPE_INPUTS,
   SwipeError,
   undoLastSwipe,
+  type RecapAnswerInput,
   type SwipeAnswerKind,
   type SwipeDeps,
   type SwipeInput,
@@ -25,12 +27,14 @@ import {
  *                            data, or `out_of_cards`
  *   POST /api/swipe/actions  `{ batchId, position, action, input }`: one swipe on the next card (1-based position)
  *   POST /api/swipe/undo     `{ batchId }`: undo the last swipe of the batch in progress
+ *   POST /api/swipe/done     `{ batchId, answers }`: "Done" on the batch recap applies the final answers (issue 249,
+ *                            AC-03-17); answers `applied` with the Picks Refreshed data
  *   POST /api/swipe/detail   `{ batchId, position }`: the detail sheet of that card opened (`swipe_detail_opened`,
  *                            issue #81); 204, nothing to read back
  *   POST /api/swipe/refreshed  `{ choice }`: the answer to the Picks Refreshed sheet (`picks_refreshed_choice`,
  *                            issue #82); 204
  *
- * Errors: 400 bad request, 401 signed out, 409 when the batch or card is no longer the current one (another tab
+ * Errors: 400 bad request (also a Done whose answers do not fit the batch), 401 signed out, 409 when the batch or card is no longer the current one (another tab
  * moved on, the batch was applied, or there is nothing to undo); the client reloads with GET.
  */
 
@@ -53,7 +57,8 @@ async function respond(run: () => Promise<SwipeState>): Promise<Response> {
     return json(await run());
   } catch (error) {
     if (error instanceof SwipeError) {
-      return json({ error: error.code, message: error.message }, error.code === "signed_out" ? 401 : 409);
+      const status = error.code === "signed_out" ? 401 : error.code === "invalid" ? 400 : 409;
+      return json({ error: error.code, message: error.message }, status);
     }
     throw error;
   }
@@ -89,6 +94,41 @@ export async function swipeUndoResponse(request: Request, deps: SwipeDeps): Prom
   const batchId = body?.batchId;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
   return respond(() => undoLastSwipe(deps, { batchId }));
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const shortString = (v: unknown, max = 100): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+
+/** One recap answer from the request body, or null when it is not one (types and sizes only; finishBatch decides the rest). */
+function recapAnswer(value: unknown): RecapAnswerInput | null {
+  if (!isRecord(value)) return null;
+  const { position, action, chips = [], wantToEat = false, skipTerms = [], versionId } = value;
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) return null;
+  if (!shortString(action, 40)) return null;
+  if (!Array.isArray(chips) || chips.length > 5 || !chips.every((c) => shortString(c, 40))) return null;
+  if (typeof wantToEat !== "boolean") return null;
+  if (!Array.isArray(skipTerms) || skipTerms.length > 20) return null;
+  if (!skipTerms.every((t) => isRecord(t) && shortString(t.term) && shortString(t.ingredient, 200))) return null;
+  if (versionId !== undefined && !shortString(versionId)) return null;
+  return {
+    position,
+    action,
+    chips: chips as string[],
+    wantToEat,
+    skipTerms: (skipTerms as { term: string; ingredient: string }[]).map((t) => ({ term: t.term, ingredient: t.ingredient })),
+    ...(versionId !== undefined ? { versionId: versionId as string } : {}),
+  };
+}
+
+export async function swipeDoneResponse(request: Request, deps: SwipeDeps): Promise<Response> {
+  const body = await readBody(request);
+  if (body === null) return badRequest("expected a JSON object");
+  const { batchId, answers } = body;
+  if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
+  if (!Array.isArray(answers) || answers.length > BATCH_SIZE) return badRequest(`answers must be a list of at most ${BATCH_SIZE}`);
+  const parsed = answers.map(recapAnswer);
+  if (parsed.some((a) => a === null)) return badRequest("an answer is not { position, action, chips, wantToEat, skipTerms }");
+  return respond(() => finishBatch(deps, { batchId, answers: parsed as RecapAnswerInput[] }));
 }
 
 export async function swipeRefreshedChoiceResponse(request: Request, deps: SwipeDeps): Promise<Response> {

@@ -66,8 +66,12 @@ const ALLOWED: Record<string, string> = {
   "features/passport/stamps.tsx|border-accent": "stamp ring and outline-stamp ring",
   "features/passport/stamps.tsx|text-accent": "stamp-in ring drawn in currentColor (stamp ring, 4.2)",
   "features/eat-this/today-eat-this.tsx|border-accent": "Stamped line stamp mark: 16 px accent ring (DESIGN 5.7 item 8)",
-  // Part 2 of #231 (hero band on Picks Refreshed, after #249/#250) moves this icon onto the band in --color-on-accent.
-  "features/swipe/refreshed/picks-refreshed-sheet.tsx|text-accent": "Picks Refreshed icon (part 2 of #231)",
+  "features/swipe/refreshed/picks-refreshed-sheet.tsx|bg-accent":
+    "Picks Refreshed hero band (4.2.1 rule 2, C2 b); icon and title on it in --color-on-accent (#231 part 2)",
+  // Ube in the batch recap (5.8a, #249).
+  "features/swipe/recap/batch-recap.tsx|bg-tint": "toggle chip on: reason chips and + Want to eat (5.6, 5.8a, C1 toggles)",
+  "features/swipe/recap/batch-recap.tsx|outline-tint":
+    "2 px tint outline of the pile under a lifted row, the drop target of a drag (5.8a)",
 };
 
 /** Retired code that another issue deletes; not judged here. */
