@@ -1,8 +1,8 @@
 # Agent-to-agent development
 
 How an issue moves through role-specialised Claude Code agents (issue #239, owner request 2026-12-22). It replaces
-"one agent per issue does spec, tests, code and self-review" for product work. The wave and merge rules in
-`merging.md` still apply unchanged.
+"one agent per issue does spec, tests, code and self-review" for product work. The merge rules in `merging.md` and the
+Batching rule in CLAUDE.md (one PR per screen) apply.
 
 ## Why
 
@@ -20,7 +20,7 @@ Definitions live in `.claude/agents/`. Each one names its tools and model, and c
 
 | Role | Agent | Input | Output | May edit |
 |---|---|---|---|---|
-| Coordinator | the main session (team lead) | owner decision, issue | issues, worktrees, wave branch, PR | anything; merges only per `merging.md` |
+| Coordinator | the main session (team lead) | owner decision, issue | issues, worktrees, batch branch, PR | anything; merges only per `merging.md` |
 | Spec | `spec-writer` | owner decision, issue | PRD / DESIGN edits, `spec.md` | `docs/` |
 | Tests | `test-writer` | `spec.md` | failing tests, `tests.md` | test files only |
 | Code | `implementer` | `spec.md`, `tests.md` | code, `impl.md` | everything except tests and guardrails |
@@ -45,9 +45,9 @@ owner decision
      (lean UI path: one reviewer only, CLAUDE.md speed rule 1)
        any "Verdict: CHANGES" -> back to the implementer (round 2)
        still CHANGES after round 2 -> coordinator decides or asks the owner
-  -> coordinator merges the issue branch into the wave branch, runs the full checks
-  -> release-watcher (wave PR green; reruns a listed flaky test once)
-  -> owner merges where merging.md says so
+  -> coordinator merges the issue branches into the screen's batch branch, runs the full checks, opens one PR
+  -> release-watcher (PR green; reruns a listed flaky test once)
+  -> merge per merging.md (auto-merge, or the coordinator by hand under rule 2)
   -> scribe (build log, decisions, known issues, metrics row)
 ```
 

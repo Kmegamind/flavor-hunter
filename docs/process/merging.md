@@ -31,14 +31,19 @@ after every merge and into waiting for a merge click.
    `main` within one run; the coordinator fixes it at once with a small PR.
 4. **Docs-only PRs are fast.** When every changed file is Markdown (except `docs/DESIGN.md`, which the token
    check reads), the `web` and `pipeline` jobs are skipped and report success; `secrets` and `docs` still run.
-5. **Small changes ride along.** Copy fixes, doc updates and decision rows go into the next wave PR or the sprint
-   close instead of a PR of their own.
+5. **Markdown straight to `main`** (owner, 2026-12-27, #325): Markdown-only commits may be pushed to `main` without a
+   PR, except rule docs (CLAUDE.md, AGENTS.md, `docs/features/`, `docs/DESIGN.md`, `.claude/`, `.github/`); see
+   `docs/process/hooks.md` (`guard-secrets.mjs`).
 6. **Conflicts** (the PR page says "This branch has conflicts that must be resolved"): the coordinator follows
    `.claude/skills/rebase-pr/SKILL.md` and stops and asks the owner about any conflict that is not mechanical.
 7. **Agents other than the coordinator never merge into `main` or turn on auto-merge.** Issue agents push
    branches only.
 
-## Wave PRs (from Sprint 2 wave 5)
+## Wave PRs (history, Sprint 2 wave 5 to Sprint 7)
+
+Replaced on 2026-12-27 by the Batching rule in CLAUDE.md: one PR per screen; dietary-safety and migration PRs
+stay separate. Still true from this section: the append-only union merge (step 2) and renumbering build-log
+entries that share a number after a merge.
 
 Decided by the owner on 2026-12-18, after a wave of 11 PRs had to be merged one at a time, each followed by an
 update and a fresh CI run.
