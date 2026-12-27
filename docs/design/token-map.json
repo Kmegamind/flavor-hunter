@@ -357,6 +357,9 @@
     "--duration-stamp": {
       "value": "450ms"
     },
+    "--duration-press": {
+      "value": "400ms"
+    },
     "--tile-saturation": {
       "light": "92%",
       "dark": "24%",

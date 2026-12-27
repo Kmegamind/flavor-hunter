@@ -3,7 +3,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { ProfileSignal, SignalSource } from "../../engine/profile/types";
+import type { LedgerList } from "../../features/ledger/model";
 import { SHOWN_DISH_SOURCE, tileHueFromRow } from "../catalog/snapshot";
+import { supabaseTasteRows } from "../taste/taste-input";
+import { myDishes, type MyDishEntry } from "./my-dishes";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
@@ -28,23 +31,33 @@ async function ledgerSignals(client: SupabaseClient, userId: string): Promise<Pr
     listSignals(client, userId, { kinds: ["positive", "negative"] }),
     client
       .from("user_dish_lists")
-      .select("id, dish_id, source, created_at")
+      .select("id, list, version_id, source, created_at")
       .eq("user_id", userId)
-      .eq("list", "not_for_me")
       .is("removed_at", null),
   ]);
-  if (error) throw new Error(`reading the Not for me list failed: ${error.message}`);
-  const listed = ((data ?? []) as { id: string; dish_id: string; source: string; created_at: string }[]).map(
+  if (error) throw new Error(`reading the dish lists failed: ${error.message}`);
+  // Issue 253: every live list row, under the version id My dishes lists the dish by (./my-dishes.ts): Not for me as
+  // `negative`, Liked and Want to eat as `positive`, so Remove and Undo take the row out with the old signals.
+  const listed = ((data ?? []) as { id: string; list: string; version_id: string; source: string; created_at: string }[]).map(
     (r): ProfileSignal => ({
       id: r.id,
-      kind: "negative",
-      dishId: r.dish_id,
+      kind: r.list === "not_for_me" ? "negative" : "positive",
+      dishId: r.version_id,
       source: SOURCE_OF_LIST_ROW[r.source] ?? "card",
       createdAt: new Date(r.created_at).toISOString(),
       undoneAt: null,
     }),
   );
   return [...signals, ...listed];
+}
+
+/**
+ * The My dishes lists of the user (issue 253, ./my-dishes.ts): the same taste rows Swipe and Today replay, read
+ * through the one AC-11-48 reader. No catalog is loaded (see myDishes); names and places come from `dishes`.
+ */
+export function supabaseMyDishes(client: SupabaseClient): (userId: string) => Promise<Record<LedgerList, MyDishEntry[]>> {
+  const rows = supabaseTasteRows(client);
+  return async (userId) => myDishes(await rows(userId));
 }
 
 /**
@@ -78,7 +91,7 @@ async function stamp(
 export function supabaseLedgerDeps(client: SupabaseClient): LedgerDeps {
   const events = supabaseEventStore(client);
   return {
-    signals: (userId) => ledgerSignals(client, userId),
+    lists: supabaseMyDishes(client),
     async dishes(ids) {
       const { data, error } = await client
         .from("dishes")
@@ -125,7 +138,56 @@ export function supabaseLedgerActionDeps(client: SupabaseClient): LedgerActionDe
   return {
     sessionUserId: () => sessionUserId(client),
     signals: (userId) => ledgerSignals(client, userId),
-    // An entry's id is a user_signals id or, for a Not for me list row, a user_dish_lists id (see ledgerSignals).
+    lists: supabaseMyDishes(client),
+    async markRemoved(userId, { list, entry }) {
+      // Created at the entry's time and removed now as the user's Remove (AC-11-58): it withdraws the answers up to its
+      // removed_at (taste-input.ts); the toast's Undo clears removed_at and removal_reason, which makes it a live row
+      // with the same list and star.
+      const removedAt = new Date(Math.max(Date.now(), Date.parse(entry.at) + 1)).toISOString();
+      const { data, error } = await client
+        .from("user_dish_lists")
+        .insert({
+          user_id: userId,
+          list: list === "loved" ? "liked" : "want_to_eat",
+          dish_id: entry.dishId,
+          version_id: entry.dishId,
+          crave: list === "loved" && entry.crave,
+          source: "my_taste",
+          created_at: entry.at,
+          removed_at: removedAt,
+          removal_reason: "remove",
+        })
+        .select("id")
+        .single();
+      if (error) throw new Error(`removing the dish from its list failed: ${error.message}`);
+      return (data as { id: string }).id;
+    },
+    async setCrave(userId, dishId, crave) {
+      const { data, error: readError } = await client
+        .from("user_dish_lists")
+        .select("id, created_at")
+        .eq("user_id", userId)
+        .eq("version_id", dishId)
+        .is("removed_at", null);
+      if (readError) throw new Error(`reading the dish's list row failed: ${readError.message}`);
+      for (const row of (data ?? []) as { id: string; created_at: string }[]) {
+        // Never before the row's own created_at (the database's clock may be ahead of this server's).
+        const removedAt = new Date(Math.max(Date.now(), Date.parse(row.created_at) + 1)).toISOString();
+        const { error } = await client
+          .from("user_dish_lists")
+          // A star change ends the row as a move (AC-11-58): it withdraws nothing beyond the answer it replaces.
+          .update({ removed_at: removedAt, removal_reason: "move" })
+          .eq("user_id", userId)
+          .eq("id", row.id)
+          .is("removed_at", null);
+        if (error) throw new Error(`moving the dish off its list row failed: ${error.message}`);
+      }
+      const { error } = await client
+        .from("user_dish_lists")
+        .insert({ user_id: userId, list: "liked", dish_id: dishId, version_id: dishId, crave, source: "my_taste" });
+      if (error) throw new Error(`putting the dish on Liked failed: ${error.message}`);
+    },
+    // An entry's id is a user_signals id or a user_dish_lists id (see ledgerSignals).
     async undoSignals(userId, ids) {
       if (ids.length === 0) return [];
       const done = await Promise.all([stamp(client, "user_signals", userId, ids, null), stamp(client, "user_dish_lists", userId, ids, null)]);

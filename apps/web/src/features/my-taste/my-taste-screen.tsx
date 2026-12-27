@@ -9,16 +9,20 @@ import { SettingsBarButton } from "../settings/settings-bar-button";
 import { FoodPassportSection } from "../passport/food-passport-section";
 import type { PassportStampsView } from "../passport/model";
 
+import { LEDGER_LIST_META, LEDGER_LISTS } from "../ledger/model";
+
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
+import { HomeRow } from "./home-row";
 import { IdentityCard } from "./identity-card";
-import type { MyTasteResult, MyTasteView } from "./model";
+import { CARD_TAGS, EMPTY_TASTE_PROFILE, type MyTasteResult, type MyTasteView } from "./model";
 import { IDENTITY_SHARE_TITLE, identityShareText } from "./share";
+import { TasteProfileSection, type TagActionsApi } from "./taste-profile-section";
 
 /**
- * The My Taste screen (DESIGN 6.8; feature 05, issue #87). Large title "My Taste", then in order: the identity card,
- * "Your comfort zone" (only after onboarding, AC-05-12), the My rules summary row (a slot: the row is built in
- * src/features/my-rules/), "Your lists" and "Food passport". The comfort zone, lists and passport are stubs here;
- * their issues fill them in.
+ * The My Taste screen (DESIGN 6.8; feature 05, issue #87, issue 253). Large title "My Taste", then in order: the
+ * identity card, the Taste profile with its Food rules and Home parts (only after onboarding; the rules row is a slot
+ * built in src/features/my-rules/, the Home row is built here from `view.homes`, issue 288), "My dishes" (a slot; a
+ * stub without counts here) and "Food passport". No comfort zone, band or sweet spot (AC-05-05 to AC-05-12 retired).
  *
  * States (AC-05-25): a good load is also kept in this browser; a failed load shows that copy read-only with
  * "Couldn't refresh" under the title and Try again, or "Couldn't load your taste." with Try again when there is none.
@@ -27,15 +31,16 @@ import { IDENTITY_SHARE_TITLE, identityShareText } from "./share";
 export function MyTasteScreen(props: {
   result: MyTasteResult;
   cacheOwner: string | null;
+  /** The Food rules row of the Taste profile (a slot: built in src/features/my-rules/). */
   rulesRow?: ReactNode;
-  /** "Your comfort zone" (a slot: built in src/features/bands/, issue #88); shown only after onboarding. */
-  comfortZone?: ReactNode;
   /** "Recently eaten" in the Food passport section (a slot: built in src/features/feedback/recent/, issue #85). */
   recentlyEaten?: ReactNode;
-  /** "Your lists" (a slot: built in src/features/ledger/, issue #90). */
+  /** "My dishes" (a slot: built in src/features/ledger/, issue #90). */
   lists?: ReactNode;
   /** The Food passport stamps (issue #91, src/features/passport/); null or absent when they could not be read. */
   passport?: PassportStampsView | null;
+  /** Stand-in for the tag routes in tests. */
+  tagApi?: TagActionsApi;
 }) {
   return (
     <ToastProvider>
@@ -48,22 +53,25 @@ function Screen({
   result,
   cacheOwner,
   rulesRow,
-  comfortZone,
   recentlyEaten,
   lists,
   passport,
+  tagApi,
 }: {
   result: MyTasteResult;
   cacheOwner: string | null;
   rulesRow?: ReactNode;
-  comfortZone?: ReactNode;
   recentlyEaten?: ReactNode;
   lists?: ReactNode;
   passport?: PassportStampsView | null;
+  tagApi?: TagActionsApi;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [cached, setCached] = useState<MyTasteView | null>(null);
+  // Tags hidden with "Not right" on this screen: the Taste profile, the identity card and the share text all leave
+  // them out at once, and Undo brings them back (round 4; AC-05-01, AC-05-03, AC-05-04, AC-12-20).
+  const [hiddenTags, setHiddenTags] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (result.ok) {
@@ -92,8 +100,18 @@ function Screen({
     );
   }
 
-  const view = result.ok ? result.data : cached!;
+  const loaded = result.ok ? result.data : cached!;
   const live = result.ok;
+  // The card names the first CARD_TAGS tags still visible in the Taste profile, in its order.
+  const view: MyTasteView = loaded.tasteProfile
+    ? {
+        ...loaded,
+        tags: loaded.tasteProfile.tags
+          .filter((t) => !hiddenTags.has(t.tagId))
+          .slice(0, CARD_TAGS)
+          .map((t) => t.name),
+      }
+    : loaded;
 
   async function share() {
     const outcome = await shareDish({ title: IDENTITY_SHARE_TITLE, text: identityShareText(view) });
@@ -118,20 +136,32 @@ function Screen({
       <div className="mt-4 flex flex-col gap-8 pb-8">
         <IdentityCard view={view} onShare={live ? () => void share() : undefined} />
 
-        {view.onboarded &&
-          (comfortZone ?? (
-            <StubSection title="Your comfort zone">
-              <p className="px-1 text-footnote text-label-secondary">Coming soon.</p>
-            </StubSection>
-          ))}
-
-        {rulesRow}
+        {view.onboarded ? (
+          <TasteProfileSection
+            view={view.tasteProfile ?? EMPTY_TASTE_PROFILE}
+            rulesRow={rulesRow}
+            homeRow={<HomeRow homes={view.homes} />}
+            api={tagApi}
+            hidden={hiddenTags}
+            onHiddenChange={setHiddenTags}
+          />
+        ) : (
+          // Before onboarding there is no Taste profile and no Home row (DESIGN 6.8 row 2, AC-05-31), but the Food
+          // rules row still shows on My Taste (AC-05-13 has no onboarding condition): a skip term picked through
+          // "Has something I don't eat" lists there (AC-05-29, 07 AC-07-26).
+          rulesRow !== undefined && (
+            <section className="flex flex-col">
+              <h2 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Food rules</h2>
+              {rulesRow}
+            </section>
+          )
+        )}
 
         {lists ?? (
-          <ListSection header="Your lists" headerStyle="prominent">
-            <ListRow title="Loved" />
-            <ListRow title="Want to try" />
-            <ListRow title="Not for me" />
+          <ListSection header="My dishes" headerStyle="prominent">
+            {LEDGER_LISTS.map((l) => (
+              <ListRow key={l} title={LEDGER_LIST_META[l].title} />
+            ))}
           </ListSection>
         )}
 

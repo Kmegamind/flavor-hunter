@@ -1,7 +1,8 @@
 /**
- * Ledger row actions (issue 103; docs/features/05-my-taste.md AC-05-19 to AC-05-21; PRD rule 4): Eat this on a Want
- * to try row logs the meal and stamps the Passport through the shared Eat this flow; Undo on a Not for me row removes
- * the negative signal, so the dish is eligible again at the next refresh; Loved rows offer Cook and the dish detail;
+ * Ledger row actions (issue 103; docs/features/05-my-taste.md AC-05-19 to AC-05-21; PRD rule 4; list names from issue
+ * #253, AC-05-17): Eat this on a Want to eat row logs the meal and stamps the Passport through the shared Eat this flow;
+ * Undo on a Not for me row removes the negative signal, so the dish is eligible again at the next refresh; Liked rows
+ * offer Cook and the dish detail;
  * Remove (Edit mode or swipe) and every toast's Undo; a dish that no longer fits the user's rules offers no Eat this or
  * Cook. Events `ledger_item_removed` and `not_for_me_undone`. Light and dark screenshots (DESIGN 10).
  *
@@ -146,12 +147,12 @@ test.describe("Ledger row actions", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Eat this on a Want to try row logs the meal and stamps the Passport (AC-05-20)", async ({ page }, testInfo) => {
+  test("Eat this on a Want to eat row logs the meal and stamps the Passport (AC-05-20)", async ({ page }, testInfo) => {
     const userId = await newUser(page);
     await seedSignals(userId, [["positive", 20, "swipe", 1]]);
     const name = await dishName(20);
 
-    await page.goto("/my-taste/lists/want-to-try");
+    await page.goto("/my-taste/lists/want-to-eat");
     const row = rowOf(page, name);
     await expect(row).toBeVisible();
     const light = await page.screenshot({ path: testInfo.outputPath("ledger-actions-want-light.png") });
@@ -194,8 +195,8 @@ test.describe("Ledger row actions", () => {
     ]);
     const [back, other] = await Promise.all([dishName(21), dishName(22)]);
 
-    await page.goto("/my-taste/lists/want-to-try");
-    await expect(page.getByText("Swipe right or save a pick to keep it here.", { exact: true })).toBeVisible();
+    await page.goto("/my-taste/lists/want-to-eat");
+    await expect(page.getByText("Save a pick or tap + Want to eat after a batch to keep it here.", { exact: true })).toBeVisible();
 
     await page.goto("/my-taste/lists/not-for-me");
     await expect(rowsOf(page)).toHaveCount(2);
@@ -222,12 +223,12 @@ test.describe("Ledger row actions", () => {
     await expect(rowOf(page, other)).toBeVisible();
     await expect.poll(() => standing(userId, "negative", 22)).toBe(1);
 
-    // Next refresh: the dish is back on Want to try and offered again (getEligibleDishes no longer hides it).
-    await page.goto("/my-taste/lists/want-to-try");
+    // Next refresh: the dish is back on Want to eat and offered again (getEligibleDishes no longer hides it).
+    await page.goto("/my-taste/lists/want-to-eat");
     await expect(rowOf(page, back).getByRole("button", { name: "Eat this" })).toBeVisible();
   });
 
-  test("Loved rows open the dish with Cook; Remove in Edit mode and by swipe, each with Undo (AC-05-19)", async ({
+  test("Liked rows open the dish with Cook; Remove in Edit mode and by swipe, each with Undo (AC-05-19)", async ({
     page,
   }, testInfo) => {
     const userId = await newUser(page);
@@ -239,7 +240,7 @@ test.describe("Ledger row actions", () => {
     ]);
     const [first, second, third] = await Promise.all([dishName(24), dishName(25), dishName(26)]);
 
-    await page.goto("/my-taste/lists/loved");
+    await page.goto("/my-taste/lists/liked");
     await expect(rowsOf(page)).toHaveCount(3);
     const cook = rowOf(page, first).getByRole("link", { name: `Cook ${first}` });
     await expect(cook).toHaveAttribute("href", `/recipe/${encodeURIComponent(ANNOTATION_SET[24].dishId)}`);
@@ -264,7 +265,7 @@ test.describe("Ledger row actions", () => {
     // Edit mode: Remove, then the toast's Undo brings the row back.
     await page.getByRole("button", { name: "Edit" }).click();
     await page.getByRole("button", { name: `Remove ${second}` }).click();
-    await expect(page.getByText("Removed from Loved.")).toBeVisible();
+    await expect(page.getByText("Removed from Liked.")).toBeVisible();
     await expect(rowsOf(page)).toHaveCount(2);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(rowsOf(page)).toHaveCount(3);
@@ -272,7 +273,7 @@ test.describe("Ledger row actions", () => {
     await page.getByRole("button", { name: "Done" }).click();
 
     // Swipe left on a row, then tap the revealed Remove.
-    await expect(page.getByText("Removed from Loved.")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByText("Removed from Liked.")).toHaveCount(0, { timeout: 10_000 });
     const box = (await rowOf(page, third).boundingBox())!;
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(x, y);
@@ -281,7 +282,7 @@ test.describe("Ledger row actions", () => {
     await page.mouse.move(x - 100, y, { steps: 4 });
     await page.mouse.up();
     await rowOf(page, third).locator("[data-swipe-action]").click();
-    await expect(page.getByText("Removed from Loved.")).toBeVisible();
+    await expect(page.getByText("Removed from Liked.")).toBeVisible();
     await expect(rowsOf(page)).toHaveCount(2);
     await expect.poll(() => standing(userId, "positive", 26)).toBe(0);
 
@@ -292,8 +293,8 @@ test.describe("Ledger row actions", () => {
         { list: "loved", dish_id: ANNOTATION_SET[26].dishId },
       ]);
 
-    // Next refresh: the removed dish is gone and did not fall back to Want to try.
-    await page.goto("/my-taste/lists/want-to-try");
+    // Next refresh: the removed dish is gone and did not fall back to Want to eat.
+    await page.goto("/my-taste/lists/want-to-eat");
     await expect(page.getByText(third)).toHaveCount(0);
   });
 
@@ -311,14 +312,16 @@ test.describe("Ledger row actions", () => {
     ]);
     const [want, loved] = await Promise.all([dishName(28), dishName(29)]);
 
-    await page.goto("/my-taste/lists/want-to-try");
+    await page.goto("/my-taste/lists/want-to-eat");
     await expect(rowOf(page, want)).toBeVisible();
     await expect(page.getByRole("button", { name: /^Eat this|^Eating this/ })).toHaveCount(0);
 
-    await page.goto("/my-taste/lists/loved");
+    await page.goto("/my-taste/lists/liked");
     await expect(rowOf(page, loved)).toBeVisible();
     await expect(rowOf(page, loved).getByRole("link")).toHaveCount(0);
-    await expect(rowOf(page, loved).getByRole("button")).toHaveCount(0);
+    // #253: the only control is the Crave star toggle (it changes the answer; it never offers the dish to eat or cook).
+    await expect(rowOf(page, loved).getByRole("button")).toHaveCount(1);
+    await expect(rowOf(page, loved).getByRole("button", { name: "Crave" })).toHaveCount(1);
     // Remove is still there.
     await page.getByRole("button", { name: "Edit" }).click();
     await expect(page.getByRole("button", { name: `Remove ${loved}` })).toBeVisible();

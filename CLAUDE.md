@@ -167,3 +167,13 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   3. No implementation while an open question it depends on says "No default": bring it to the owner first.
   4. Every field the engine or UI reads has a data-source AC (table, loader or model) and a test that it is non-null
      after the load, or a stated allowed null rate.
+- **Speed rules** (owner decision 2026-12-27; neither loosens dietary safety):
+  1. Lean path for UI issues that don't touch diet: when the issue's ACs are already frozen on `main` and the diff
+     touches no dietary path (eligibility, diet, avoid/skip terms, `pipeline/`, `data/`, `supabase/migrations/`, RLS),
+     skip the spec-writer (the test-writer works from the frozen ACs) and use one reviewer: design + a11y if the change
+     is visual, otherwise correctness. If the diff turns out to touch a dietary path, the issue goes back to the full
+     path with reviewer-safety required.
+  2. Repeated questions mean a spec gap: when one issue needs a second product or spec question, stop answering one at
+     a time. Find the spec doc that left both open, send the coordinator one message listing the gaps, and have the
+     spec-writer fix that doc in one commit, then continue. Log the doc under "spec gaps found" in the coordinator's
+     HANDOFF file, so the next docs sync checks it.

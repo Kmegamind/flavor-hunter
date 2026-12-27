@@ -83,7 +83,7 @@ export function Icon({
   name: IconName | ExtraIconName;
   className?: string;
   strokeWidth?: number;
-  /** The solid form (the pressed Crave star, DESIGN 5.8); otherwise the outline at the stroke's weight. */
+  /** The solid glyph (the pressed Crave star, DESIGN 5.8; the lit My Taste star, 6.8 and 6.9); otherwise the outline. */
   filled?: boolean;
 }) {
   const Phosphor = name === "minus" ? EXTRA_ICONS[name] : ICONS[name];

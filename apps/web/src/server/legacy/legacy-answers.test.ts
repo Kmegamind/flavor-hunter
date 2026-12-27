@@ -131,6 +131,8 @@ function readAs(rows: Rows) {
 const byId = (x: { id: string }, y: { id: string }) => (x.id < y.id ? -1 : 1);
 /** A reading's row references as `{ table, id }` only (the implementer may carry more on each reference). */
 const refs = (r: LegacyReading) => r.from.map(({ table, id }) => ({ table, id })).sort(byId);
+/** An old Swipe Nope as AC-11-48 reads it since the 2026-12-25 owner decision: Wouldn't order + Don't show again. */
+const NOPE = { answer: "wouldnt_order", chips: ["dont_show"], list: "not_for_me" };
 const reading = (versionId: string, r: Partial<{ answer: string | null; chips: string[]; list: string | null; eatThis: boolean }>) => ({
   versionId,
   answer: null,
@@ -169,7 +171,8 @@ describe("resolveVersionId (AC-11-48 as revised by #265, AC-11-44)", () => {
     };
     expect(readAs(rows)).toEqual([
       reading(SPLIT_OTHER, { answer: "crave", list: "liked" }),
-      reading(SPLIT_REF, { answer: "wouldnt_order" }),
+      // #253 (AC-11-48 Nope row, owner decision 2026-12-25): an old Swipe Nope is Wouldn't order + Don't show again.
+      reading(SPLIT_REF, NOPE),
     ]);
   });
 
@@ -181,9 +184,15 @@ describe("resolveVersionId (AC-11-48 as revised by #265, AC-11-44)", () => {
 });
 
 describe("readLegacyAnswers: the AC-11-48 table, one test per row", () => {
-  it("swipe nope with its negative swipe signal reads as Wouldn't order, never Not for me", () => {
+  // #253 must-fix (AC-11-48 Nope row rewritten 2026-12-25, owner decision; known issue A34): the one reader reads an
+  // old Swipe Nope as eligibility and the ledger do, Wouldn't order + Don't show again, on Not for me.
+  it("swipe nope with its negative swipe signal reads as Wouldn't order + Don't show again, on Not for me (AC-11-48)", () => {
     const rows = { swipeActions: [swipe(D1, "nope")], signals: [signal(D1, "negative", "swipe")] };
-    expect(readAs(rows)).toEqual([reading(D1, { answer: "wouldnt_order" })]);
+    expect(readAs(rows)).toEqual([reading(D1, NOPE)]);
+  });
+
+  it("an old Swipe negative signal with no swipe row passed reads like its Nope: Not for me (AC-11-48)", () => {
+    expect(readAs({ signals: [signal(D2, "negative", "swipe")] })).toEqual([reading(D2, NOPE)]);
   });
 
   it("swipe want with its positive swipe signal reads as a Want to eat entry with no taste weight", () => {
@@ -340,12 +349,12 @@ describe("readLegacyAnswers: rules (a) to (f)", () => {
 
   it("(d) a record on another version of the same concept does not replace the old reading", () => {
     const rows = { swipeActions: [swipe(SPLIT_REF, "nope")], current: [{ version_id: SPLIT_OTHER }] };
-    expect(readAs(rows)).toEqual([reading(SPLIT_REF, { answer: "wouldnt_order" })]);
+    expect(readAs(rows)).toEqual([reading(SPLIT_REF, NOPE)]);
   });
 
   it("(d) #265: a record on the concept's common version does not replace the old reading of the rated /ref row", () => {
     const rows = { swipeActions: [swipe(SPLIT_REF, "nope")], current: [{ version_id: SPLIT_COMMON }] };
-    expect(readAs(rows)).toEqual([reading(SPLIT_REF, { answer: "wouldnt_order" })]);
+    expect(readAs(rows)).toEqual([reading(SPLIT_REF, NOPE)]);
   });
 
   // Round 3: rule (e) asks for undone_at on the entry's live user_signals; it neither requires nor forbids undone_at on

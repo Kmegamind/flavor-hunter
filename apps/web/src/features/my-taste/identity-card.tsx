@@ -27,7 +27,7 @@ export function IdentityCard({ view, onShare }: { view: MyTasteView; onShare?: (
       {view.displayName && <span className="mt-2 block text-title-1 text-on-tint-block">{view.displayName}</span>}
       {view.tags.length > 0 && (
         <span className="mt-3 flex flex-wrap gap-1.5">
-          {view.tags.map((tag) => (
+          {view.tags.slice(0, 2).map((tag) => (
             <span
               key={tag}
               className="inline-flex h-7 items-center rounded-capsule bg-on-tint-block-soft px-3 text-subheadline font-semibold text-on-tint-block"

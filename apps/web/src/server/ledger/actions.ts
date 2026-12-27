@@ -3,6 +3,7 @@ import "server-only";
 import type { ProfileSignal } from "../../engine/profile/types";
 import { LEDGER_LISTS, type LedgerList } from "../../features/ledger/model";
 import { ledgerEntries } from "./ledger";
+import type { MyDishEntry } from "./my-dishes";
 
 /**
  * Ledger row actions on the server (issue 103; docs/features/05-my-taste.md AC-05-19 to AC-05-21; PRD rule 4).
@@ -29,8 +30,25 @@ const DAY_MS = 86_400_000;
 export interface LedgerActionDeps {
   /** The verified signed-in user's id, or null. */
   sessionUserId(): Promise<string | null>;
-  /** The user's standing signals (undone ones may be included; they are skipped). */
+  /**
+   * The user's standing entries an action can undo: old-scale `positive` / `negative` signals, and (issue 253) each
+   * live list row as a `positive` (Liked, Want to eat) or `negative` (Not for me) entry under the row's id.
+   */
   signals(userId: string): Promise<readonly ProfileSignal[]>;
+  /** The My dishes lists (issue 253, ./my-dishes.ts): when given, they decide whether a dish is on a list. */
+  lists?(userId: string): Promise<Readonly<Record<LedgerList, readonly MyDishEntry[]>>>;
+  /**
+   * Issue 253: records that a Liked or Want to eat entry with nothing left to undo (an answer stored only in an
+   * applied Swipe batch, which is never updated, AC-03-14) was removed: a list row created at the entry's time and
+   * removed now with `removal_reason` `remove`, which withdraws that answer (AC-11-58, src/server/taste/taste-input.ts).
+   * Its id, for the toast's Undo.
+   */
+  markRemoved?(userId: string, entry: { list: Exclude<LedgerList, "not_for_me">; entry: MyDishEntry }): Promise<string>;
+  /**
+   * Issue 253 star toggle: moves a Liked dish to Crave or Would order by replacing its live list row with a new Liked
+   * row (source `my_taste`), so the answer is replaced (AC-05-19, AC-05-30, AC-12-08).
+   */
+  setCrave?(userId: string, dishId: string, crave: boolean): Promise<void>;
   /** Sets `undone_at` on these standing signals of the user; the ids it changed. */
   undoSignals(userId: string, ids: readonly string[]): Promise<string[]>;
   /** Clears `undone_at` on these signals of the user that were undone at or after `since`; the ids it changed. */
@@ -63,13 +81,20 @@ export async function removeFromLedger(
   list: LedgerList,
   dishId: string,
 ): Promise<{ signalIds: string[] } | null> {
-  const signals = await deps.signals(userId);
-  if (!ledgerEntries(signals)[list].some((e) => e.dishId === dishId)) return null;
+  const [signals, lists] = await Promise.all([deps.signals(userId), deps.lists?.(userId)]);
+  const entry = (lists ?? ledgerEntries(signals))[list].find((e) => e.dishId === dishId);
+  // An onboarding favourite on Liked is display only (AC-05-17): no Remove path exists for it.
+  if (!entry || entry.favourite) return null;
   const chosen = targets(signals, list, dishId);
-  const signalIds = await deps.undoSignals(
-    userId,
-    chosen.map((s) => s.id),
-  );
+  const signalIds = chosen.length > 0 ? await deps.undoSignals(userId, chosen.map((s) => s.id)) : [];
+  if (lists && list !== "not_for_me" && deps.markRemoved) {
+    // Still on the list (its answer lives only in a Swipe row): withdraw it with a removed list row.
+    const after = await deps.lists!(userId);
+    const still = after[list].find((e) => e.dishId === dishId);
+    // What is left is the onboarding favourite (AC-05-17): never withdrawn, so no removed row is written for it; the
+    // row turns into its display-only "Favourite" row and the toast's Undo restores exactly the answer (PRD rule 4).
+    if (still && !still.favourite) signalIds.push(await deps.markRemoved(userId, { list, entry: still }));
+  }
   if (signalIds.length === 0) return null;
 
   if (list === "not_for_me") {
@@ -131,10 +156,23 @@ export async function ledgerRemoveResponse(request: Request, deps: LedgerActionD
   }
   try {
     const result = await removeFromLedger(deps, userId, list as LedgerList, dishId);
-    return result ? json(result) : json({ error: "not_found" }, 404);
+    if (!result) return json({ error: "not_found" }, 404);
+    // Remove on an answered onboarding favourite leaves the favourite on Liked (AC-05-17): say so, so the row turns
+    // into its "Favourite" row instead of leaving the list.
+    return (await stillFavourite(deps, userId, list as LedgerList, dishId)) ? json({ ...result, stillFavourite: true }) : json(result);
   } catch (err) {
     console.error("ledger remove failed", err instanceof Error ? err.message : err);
     return json({ error: "ledger_unavailable" }, 503);
+  }
+}
+
+/** Whether the dish is still on Liked as an onboarding favourite after a Remove; false when the lists cannot be read. */
+async function stillFavourite(deps: LedgerActionDeps, userId: string, list: LedgerList, dishId: string): Promise<boolean> {
+  if (list !== "loved" || !deps.lists) return false;
+  try {
+    return (await deps.lists(userId)).loved.some((e) => e.dishId === dishId && e.favourite);
+  } catch {
+    return false;
   }
 }
 
@@ -159,6 +197,38 @@ export async function ledgerRestoreResponse(request: Request, deps: LedgerAction
     return result.restored.length > 0 ? json(result) : json({ error: "not_found" }, 404);
   } catch (err) {
     console.error("ledger restore failed", err instanceof Error ? err.message : err);
+    return json({ error: "ledger_unavailable" }, 503);
+  }
+}
+
+/**
+ * POST /api/ledger/crave with `{ dishId, crave }`: the star toggle on a Liked row (issue 253; AC-05-19, AC-05-30,
+ * AC-12-08). 401 signed out, 400 bad body, 404 when the dish is not on Liked (nothing is written), 503 when the lists
+ * cannot be read or changed; 200 `{ crave }`. Tapping the star again is the undo (PRD rule 4).
+ */
+export async function ledgerCraveResponse(request: Request, deps: LedgerActionDeps): Promise<Response> {
+  const userId = await deps.sessionUserId();
+  if (!userId) return json({ error: "unauthorized" }, 401);
+  const body = await bodyOf(request);
+  const dishId = body?.dishId;
+  const crave = body?.crave;
+  if (typeof dishId !== "string" || !DISH_ID.test(dishId) || typeof crave !== "boolean") {
+    return json({ error: "bad_request" }, 400);
+  }
+  if (!deps.lists || !deps.setCrave) return json({ error: "ledger_unavailable" }, 503);
+  try {
+    const lists = await deps.lists(userId);
+    // An onboarding favourite on Liked has no star (AC-05-17): not a Crave target.
+    if (!lists.loved.some((e) => e.dishId === dishId && !e.favourite)) return json({ error: "not_found" }, 404);
+    await deps.setCrave(userId, dishId, crave);
+    await safeLog(deps, userId, "list_moved", {
+      dish_id: dishId,
+      from: crave ? "would_order" : "crave",
+      to: crave ? "crave" : "would_order",
+    });
+    return json({ crave });
+  } catch (err) {
+    console.error("ledger crave failed", err instanceof Error ? err.message : err);
     return json({ error: "ledger_unavailable" }, 503);
   }
 }

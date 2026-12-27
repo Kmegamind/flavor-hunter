@@ -147,20 +147,21 @@ async function stateOn(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "My Taste" })).toBeVisible();
   const identity = await page.getByRole("button", { name: /Share your taste/ }).innerText();
   // (Sections stream in: wait for each before reading it. This user always has lists and a recent meal.)
-  await expect(page.getByRole("list", { name: "Your lists" }).getByRole("link")).toHaveCount(3);
+  // Issue #253: the section is "My dishes" with Liked, Want to eat and Not for me (AC-05-17).
+  await expect(page.getByRole("list", { name: "My dishes" }).getByRole("link")).toHaveCount(3);
   await expect(page.getByRole("list", { name: "Recently eaten" })).toBeVisible();
-  const lists = await page.getByRole("list", { name: "Your lists" }).getByRole("link").allInnerTexts();
+  const lists = await page.getByRole("list", { name: "My dishes" }).getByRole("link").allInnerTexts();
   const recent = await page.getByRole("list", { name: "Recently eaten" }).getByRole("listitem").allInnerTexts();
 
-  // Each list screen, once it shows as many rows as its count on My Taste ("Loved 3" -> 3 rows).
+  // Each list screen, once it shows as many rows as its count on My Taste ("Liked 3" -> 3 rows).
   const listItems: Record<string, string[]> = {};
   for (const [slug, title] of [
-    ["loved", "Loved"],
-    ["want-to-try", "Want to try"],
+    ["liked", "Liked"],
+    ["want-to-eat", "Want to eat"],
     ["not-for-me", "Not for me"],
   ] as const) {
     const count = Number(/(\d+)\s*$/.exec(lists.find((l) => l.startsWith(title)) ?? "")?.[1] ?? NaN);
-    expect(count, `no count for ${title} in Your lists`).not.toBeNaN();
+    expect(count, `no count for ${title} in My dishes`).not.toBeNaN();
     await page.goto(`/my-taste/lists/${slug}`);
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(count);
@@ -242,14 +243,13 @@ test.describe("two devices, one account", () => {
     expect(onA.identity).toContain("Japan");
     expect(onA.passport).toMatch(/1 dish from 1 place/);
     expect(onA.lists).toHaveLength(3);
-    expect(onA.lists[0]).toBe("Loved\n0");
     // Issue #248: Wouldn't order on its own excludes nothing and lists nothing (AC-03-31); only "Don't show again"
     // on the recap (AC-03-34, #249) puts a dish on Not for me. The old Nope button did that at once (AC-11-48).
-    expect(onA.lists[2]).toBe("Not for me\n0");
-    // fixme(#253): Swipe Want to try on My Taste's list is deferred by the owner to #253 (coordinator default
-    // 2026-12-25, .agent-handoff/266/owner-answers-e2e.md; data kept). #253 re-enables these two lines unchanged:
-    // expect(onA.lists).toEqual(["Loved\n0", "Want to try\n7", "Not for me\n3"]);
-    // expect(onA.listItems["want-to-try"]).toHaveLength(7);
+    // Swipe Would order answers are on Liked (AC-03-31, AC-05-17), and so are the three onboarding favourites
+    // (AC-05-17): 7 Would order answers + 3 favourites = 10. Want to eat holds only Save-to-list dishes.
+    expect(onA.lists).toEqual(["Liked\n10", "Want to eat\n0", "Not for me\n0"]);
+    expect(onA.listItems["liked"]).toHaveLength(10);
+    expect(onA.listItems["want-to-eat"]).toHaveLength(0);
     expect(onA.listItems["not-for-me"]).toHaveLength(0);
     expect(onA.recent).toHaveLength(1);
     expect(onA.swipe.done).toBe("3");
