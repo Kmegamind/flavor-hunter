@@ -297,4 +297,33 @@ test.describe("onboarding finish", () => {
     await expect(stepFiveBar(page)).toHaveAttribute("aria-valuenow", "2");
     await expect(page.getByTestId("swipe-top-card")).toHaveAttribute("data-dish-name", third!);
   });
+  // Issue #250 (AC-01-24; DESIGN 6.2 "Step 5 progress"): a No impression answer does not count toward the 10, so the
+  // bar does not move, and the stack draws a replacement card (at most ONBOARDING_REPLACEMENTS_MAX = 3, so at most 13
+  // cards). The server half is in src/server/swipe/swipe-engine.test.ts.
+  test("a No impression in step 5 does not move the bar and draws a replacement card (AC-01-24, #250)", async ({ page }) => {
+    await newUserOnStep4(page, null);
+    await page.getByRole("button", { name: "Build my taste" }).click();
+    const bar = stepFiveBar(page);
+    await expect(bar).toBeVisible({ timeout: 15_000 });
+    await expect(bar).toHaveAttribute("aria-valuetext", "0 of 10");
+    const top = page.getByTestId("swipe-top-card");
+    const seen = [(await top.getAttribute("data-dish-name"))!];
+
+    for (let i = 1; i <= 2; i += 1) {
+      await page.getByRole("button", { name: "No impression" }).click();
+      await expect(top).not.toHaveAttribute("data-dish-name", seen.at(-1)!);
+      seen.push((await top.getAttribute("data-dish-name"))!);
+      // Not counted: the bar stays at 0 of 10.
+      await expect(bar).toHaveAttribute("aria-valuenow", "0");
+      await expect(bar).toHaveAttribute("aria-valuetext", "0 of 10");
+      await expect(bar.locator('[data-segment="done"]')).toHaveCount(0);
+    }
+
+    // Ten counted answers still follow before the recap: the two No impression cards were replaced, not lost.
+    const counted = await answerOnboardingStack(page);
+    expect(counted).toHaveLength(10);
+    expect(new Set([...seen.slice(0, 2), ...counted]).size).toBe(12);
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
+  });
 });

@@ -276,9 +276,10 @@ test.describe("main flow", () => {
     await page.getByRole("button", { name: "Refresh picks" }).click();
     await newPicks;
     await expect(cards(page).first().getByRole("heading")).toBeVisible({ timeout: 15_000 });
+    // Two applied batches: the onboarding stack of step 5 (AC-01-25, issue #330) and this later batch.
     expect(
       await rowsOf("select 1 from public.swipe_batches where user_id = $1 and completed_at is not null", [userId]),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
 
     // 8. My Taste: the tab dot clears; My dishes and the Food passport show what was done. Swipe Would order answers
     // and the onboarding favourites are on Liked (AC-03-31, AC-05-17); Want to eat holds only Save-to-list dishes.

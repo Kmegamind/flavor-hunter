@@ -993,3 +993,91 @@ describe("[safety] a No impression dish that comes back after its cooldown still
     expect(shown).toContain(fine.dish_id);
   });
 });
+
+/**
+ * Issues #250 and #330: onboarding step 5 is the onboarding stack of AC-12-11 (AC-01-24), served by the Swipe service
+ * (getSwipeState, which "Build my taste" reads through src/server/swipe/load-view.ts) for a user with no answer yet.
+ * - Card mix: ONBOARDING_CARDS cards, at most HOME_CARD_MAX from the user's home countries (all homes together) and at
+ *   least NONHOME_COVERAGE_MIN from outside them when the pool allows.
+ * - A No impression answer does not count toward the ONBOARDING_CARDS and draws one replacement card, at most
+ *   ONBOARDING_REPLACEMENTS_MAX in the stack (so at most ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX cards); the recap
+ *   follows the last card. A later batch draws no replacement (the No impression is one of its SWIPE_BATCH_SIZE cards).
+ * Pinned shape: the replacement is appended to the open batch, so the state's `cards` (and `total`) grow by one, the
+ * new card is a dish not yet in the batch, and every card stays one the shared eligibility function handed out.
+ */
+describe("onboarding step 5: the onboarding stack of AC-12-11 (issues #250, #330; AC-01-24)", () => {
+  const homePool = mains("H", 10, 0, { country: "JP" });
+  const awayPool = mains("A", 10, 10);
+  const homes = new Set(homePool.map((d) => d.dish_id));
+  const onboardingUser = () => setup({ dishes: [...homePool, ...awayPool], taste: { homes: ["JP"] }, now: T0 });
+
+  it("holds ONBOARDING_CARDS cards: at most HOME_CARD_MAX home cards and at least NONHOME_COVERAGE_MIN from elsewhere", async () => {
+    const { deps } = onboardingUser();
+    const first = await getSwipeState(deps);
+    expect(first.kind).toBe("batch");
+    if (first.kind !== "batch") return;
+    expect(first.total).toBe(K.ONBOARDING_CARDS);
+    const cards = cardsOf(first);
+    expect(new Set(cards).size).toBe(cards.length);
+    const homeCards = cards.filter((id) => homes.has(id)).length;
+    expect(homeCards).toBeLessThanOrEqual(K.HOME_CARD_MAX);
+    expect(cards.length - homeCards).toBeGreaterThanOrEqual(K.NONHOME_COVERAGE_MIN);
+  });
+
+  it("counts home cards over all home countries together", async () => {
+    const second = mains("K", 6, 4, { country: "KR" });
+    const pool = [...homePool, ...mains("B", 6, 14), ...second];
+    const { deps } = setup({ dishes: pool, taste: { homes: ["JP", "KR"] }, now: T0 });
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    const homeIds = new Set([...homePool, ...second].map((d) => d.dish_id));
+    expect(cardsOf(first).filter((id) => homeIds.has(id)).length).toBeLessThanOrEqual(K.HOME_CARD_MAX);
+  });
+
+  it("a No impression draws one replacement card: a new dish appended to the stack", async () => {
+    const { deps } = onboardingUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    const after = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "no_impression", input: "button" });
+    if (after.kind !== "batch") throw new Error(`expected a batch, got ${after.kind}`);
+    expect(after.total).toBe(K.ONBOARDING_CARDS + 1);
+    expect(after.cards).toHaveLength(K.ONBOARDING_CARDS + 1);
+    const added = after.cards.at(-1)!.dishId;
+    expect(cardsOf(first)).not.toContain(added);
+    expect(after.cards.slice(0, K.ONBOARDING_CARDS).map((c) => c.dishId)).toEqual(cardsOf(first));
+  });
+
+  it("at most ONBOARDING_REPLACEMENTS_MAX replacements; the recap follows the last of at most 13 cards", async () => {
+    const { deps } = onboardingUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    let state: SwipeState = first;
+    const noImpressions = K.ONBOARDING_REPLACEMENTS_MAX + 1;
+    for (let p = 1; p <= noImpressions; p += 1) {
+      state = await recordSwipe(deps, { batchId: first.batchId, position: p, action: "no_impression", input: "button" });
+    }
+    if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+    const max = K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX;
+    expect(state.total).toBe(max);
+    for (let p = noImpressions + 1; p <= max; p += 1) {
+      state = await recordSwipe(deps, { batchId: first.batchId, position: p, action: "would_order", input: "button" });
+    }
+    // Every card answered: the recap (still the batch, until Done); no card beyond the cap was added.
+    if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+    expect(state.total).toBe(max);
+    expect(state.swiped).toBe(max);
+    expect(new Set(cardsOf(state)).size).toBe(max);
+    expect((await finishBatch(deps, { batchId: first.batchId, answers: [] })).kind).toBe("applied");
+  });
+
+  it("control: in a later batch a No impression draws no replacement (one of SWIPE_BATCH_SIZE)", async () => {
+    const prior = priorAnswers(17);
+    const { deps } = setup({ dishes: [...homePool, ...awayPool.slice(0, 7), ...prior.dishes], swipes: prior.swipes, taste: { homes: ["JP"] } });
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    expect(first.total).toBe(K.SWIPE_BATCH_SIZE);
+    const after = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "no_impression", input: "button" });
+    if (after.kind !== "batch") throw new Error(`expected a batch, got ${after.kind}`);
+    expect(after.total).toBe(K.SWIPE_BATCH_SIZE);
+  });
+});
