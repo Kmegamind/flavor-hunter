@@ -1,7 +1,8 @@
 import "server-only";
 
 import { applyBatch, type DimensionChange, type SwipeAction, type SwipeActionKind } from "../../engine/swipe/apply";
-import { buildBatch, type CardStack } from "../../engine/swipe/card-stack";
+import { buildBatch, drawReplacement, type BuildBatchInput, type CardStack } from "../../engine/swipe/card-stack";
+import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
 import type { ProfileSnapshot } from "../../engine/profile/types";
 import type { FlavourDimension, MealRole } from "../../engine/types";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../../features/swipe/refreshed/model";
@@ -520,10 +521,15 @@ export async function recordPicksRefreshedChoice(
  * (owner answer 5, 2026-12-25); everyone else a later batch.
  */
 async function cardStack(deps: SwipeDeps, userId: string, eligibleDishes: EligibleDishes): Promise<CardStack> {
+  return buildBatch(await stackInput(deps, userId, eligibleDishes));
+}
+
+/** The card stack's input for the user now (shared by a new batch and an onboarding replacement). */
+async function stackInput(deps: SwipeDeps, userId: string, eligibleDishes: EligibleDishes): Promise<BuildBatchInput> {
   const [catalog, rows] = await Promise.all([deps.catalog(), (deps.tasteRows ?? (async () => EMPTY_TASTE_ROWS))(userId)]);
   const events = tasteEvents(rows, catalog);
   const answered = events.some((e) => e.event.kind === "answer" || e.event.kind === "list_move");
-  return buildBatch({
+  return {
     kind: answered ? "batch" : "onboarding",
     seed: (deps.newSeed ?? (() => crypto.randomUUID()))(),
     now: (deps.now ?? (() => new Date()))().toISOString(),
@@ -533,7 +539,36 @@ async function cardStack(deps: SwipeDeps, userId: string, eligibleDishes: Eligib
     isEligible: (row) => eligibleDishes.dishById.has(row.version_id),
     // A stored version choice decides the card's version, only while it passes the rules (AC-12-24, AC-11-54).
     versionChoices: liveVersionChoices(rows, (v) => eligibleDishes.dishById.has(v)),
-  });
+  };
+}
+
+/** How many replacement cards an onboarding batch holds: the cards beyond ONBOARDING_CARDS (AC-01-24). */
+const replacementsIn = (open: OpenBatch): number => Math.max(0, open.batch.dishIds.length - K.ONBOARDING_CARDS);
+const noImpressionsIn = (actions: readonly StoredAction[]): number =>
+  actions.filter((a) => a.action === "no_impression").length;
+
+/**
+ * Onboarding step 5 (AC-01-24): a No impression does not count toward the ONBOARDING_CARDS and draws one replacement
+ * card, appended to the open batch, at most ONBOARDING_REPLACEMENTS_MAX (so at most 13 cards). The card comes from the
+ * engine's onboarding composer over the user's eligible pool (drawReplacement); a later batch draws none (AC-03-30).
+ * Returns the batch with the card, or the batch as it was when none is drawn.
+ */
+async function withReplacement(deps: SwipeDeps, ctx: Context, open: OpenBatch, replaced: string): Promise<OpenBatch> {
+  // A later batch (SWIPE_BATCH_SIZE cards) or a short pool never reaches ONBOARDING_CARDS: no replacement is drawn.
+  if (open.batch.dishIds.length < K.ONBOARDING_CARDS) return open;
+  const drawn = replacementsIn(open);
+  if (drawn >= K.ONBOARDING_REPLACEMENTS_MAX || noImpressionsIn(open.actions) <= drawn) return open;
+  const eligibleDishes = await getEligibleDishes(ctx.userId, "swipe", deps.eligibility);
+  const input = await stackInput(deps, ctx.userId, eligibleDishes);
+  const card = drawReplacement(
+    { ...input, inBatch: open.actions.flatMap((a) => (isSharedAnswer(a.action) ? [{ version_id: a.dishId, answer: a.action }] : [])) },
+    open.batch.dishIds,
+    replaced,
+  );
+  // Defence in depth: only a dish the entry point handed out, and not one already in the batch.
+  if (!card || !eligibleDishes.dishById.has(card.version_id) || open.batch.dishIds.includes(card.version_id)) return open;
+  const updated = await ctx.store.setBatchCards(open.batch.id, [...open.batch.dishIds, card.version_id]);
+  return updated === null ? open : { batch: updated, actions: open.actions };
 }
 
 /** Builds and stores a new batch from the user's eligible dishes (AC-03-01..04, AC-03-30). */
@@ -652,7 +687,8 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
     catalog.engineVersion,
   );
 
-  const updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
+  let updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
+  if (action === "no_impression") updated = await withReplacement(deps, ctx, updated, dishId);
   return batchState(updated, catalog, await isFirstBatch(ctx));
 }
 
@@ -831,6 +867,25 @@ export async function undoLastSwipe(deps: SwipeDeps, input: UndoSwipeInput): Pro
     throw new SwipeError("stale", "the last swipe is already undone or its batch was applied");
   }
   await track(deps, ctx.userId, "swipe_undone", { batch_id: open.batch.id, position: last.position });
+  let after: OpenBatch = { batch: open.batch, actions: open.actions.slice(0, -1) };
+  if (last.action === "no_impression") after = await withoutReplacement(ctx, after);
   const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
-  return batchState({ batch: open.batch, actions: open.actions.slice(0, -1) }, catalog, firstBatch);
+  return batchState(after, catalog, firstBatch);
+}
+
+/**
+ * Undo of an onboarding No impression takes back the replacement it drew (AC-01-24, PRD rule 4): the batch keeps
+ * ONBOARDING_CARDS plus one card per No impression still answered (at most ONBOARDING_REPLACEMENTS_MAX), never fewer
+ * than the cards answered. The removed card is the last one, which is unanswered.
+ */
+async function withoutReplacement(ctx: Context, open: OpenBatch): Promise<OpenBatch> {
+  const extra = replacementsIn(open);
+  if (extra === 0) return open;
+  const keep = Math.max(
+    K.ONBOARDING_CARDS + Math.min(noImpressionsIn(open.actions), K.ONBOARDING_REPLACEMENTS_MAX),
+    open.actions.length,
+  );
+  if (open.batch.dishIds.length <= keep) return open;
+  const updated = await ctx.store.setBatchCards(open.batch.id, open.batch.dishIds.slice(0, keep));
+  return updated === null ? open : { batch: updated, actions: open.actions };
 }

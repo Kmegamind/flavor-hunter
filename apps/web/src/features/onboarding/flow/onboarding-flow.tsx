@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
 import { Button, ErrorState, Icon } from "../../../ui";
 
 import { SwipeScreen, type SwipeApi } from "../../swipe/stack/swipe-screen";
@@ -213,6 +214,9 @@ export function OnboardingFlow({
         onApplied={() => setRevealed(stack.then)}
         // The onboarding layout keeps room for its bottom action bar under the screen (src/app/onboarding/layout.tsx).
         bottomInset="calc(var(--spacing-button) + var(--spacing-touch))"
+        // "{n} of 10": a No impression does not count and draws a replacement card (AC-01-24).
+        countedTotal={K.ONBOARDING_CARDS}
+        reloadView={actions.loadStack}
       />
     );
   }

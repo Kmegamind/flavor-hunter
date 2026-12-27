@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Enrichment } from "../../../server/ai/enrich/enrich";
 
-import { ToastProvider, useToast } from "../../../ui";
+import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
+import { PlaceholderCard, ToastProvider, useToast } from "../../../ui";
 import { eatThisApi, type EatThisApi } from "../../eat-this/api";
 import { COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { EatThisProvider } from "../../eat-this/eat-this-state";
@@ -149,6 +150,8 @@ export function SwipeScreen({
   progressLabel,
   onApplied,
   bottomInset,
+  countedTotal,
+  reloadView,
 }: {
   initial: SwipeView;
   api?: SwipeApi;
@@ -171,6 +174,8 @@ export function SwipeScreen({
           pickerApi={pickerApi}
           progressLabel={progressLabel}
           onApplied={onApplied}
+          countedTotal={countedTotal}
+          reloadView={reloadView}
         />
       </EatThisProvider>
     </ToastProvider>
@@ -188,6 +193,13 @@ interface StackMode {
   onApplied?: () => void;
   /** Room the page keeps under the screen besides the safe area (a CSS length from tokens), so toasts clear the buttons. */
   bottomInset?: string;
+  /**
+   * Onboarding: the progress counts only answers that count, out of this many (ONBOARDING_CARDS); a No impression
+   * leaves it where it is (AC-01-24; DESIGN 6.2 "Step 5 progress"). Without it the bar counts every card of the batch.
+   */
+  countedTotal?: number;
+  /** Onboarding: the dressed view again, once the server appended a replacement card (the Swipe tab reloads the page). */
+  reloadView?: () => Promise<SwipeView>;
 }
 
 function SwipeScreenBody({
@@ -196,6 +208,8 @@ function SwipeScreenBody({
   pickerApi,
   progressLabel,
   onApplied,
+  countedTotal,
+  reloadView,
 }: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi } & StackMode) {
   const router = useRouter();
   const toast = useToast();
@@ -255,17 +269,49 @@ function SwipeScreenBody({
         if (state.kind === "out_of_cards") return state;
         if (current.kind !== "batch" || current.batchId !== state.batchId) return current;
         const actions = new Map(state.cards.map((c) => [c.position, c.action]));
+        // Onboarding replacements (AC-01-24): a No impression appends a card (its text arrives with the next view, see
+        // below), and its Undo takes the card back; the batch never shrinks below ONBOARDING_CARDS this way.
+        const grown = state.cards.length > current.cards.length;
+        const trimmed = state.cards.length < current.cards.length && current.cards.length > K.ONBOARDING_CARDS;
+        const kept = trimmed
+          ? current.cards.filter((c) => c.position <= Math.max(state.cards.length, K.ONBOARDING_CARDS))
+          : current.cards;
         return {
           ...current,
           swiped: state.swiped,
           canUndo: state.canUndo,
-          cards: current.cards.map((c) => ({ ...c, action: actions.get(c.position) ?? null })),
+          total: grown || trimmed ? state.cards.length : current.total,
+          cards: kept.map((c) => ({ ...c, action: actions.get(c.position) ?? null })),
         };
       });
       if (state.kind === "batch" && view.kind === "batch" && state.batchId !== view.batchId) reload();
+      else if (state.kind === "batch" && view.kind === "batch" && state.cards.length > view.cards.length) {
+        // A replacement card was drawn: fetch the dressed view (onboarding), or reload the page (Swipe tab).
+        if (reloadView) {
+          reloadView().then(
+            (next) => {
+              if (next.kind !== "batch" || next.batchId !== state.batchId) return;
+              // Answers given while it loaded stay: the newer count of answered cards wins.
+              setView((current) => {
+                if (current.kind !== "batch" || current.batchId !== next.batchId || current.swiped <= next.swiped) return next;
+                const mine = new Map(current.cards.map((c) => [c.position, c.action]));
+                return {
+                  ...next,
+                  swiped: current.swiped,
+                  canUndo: current.canUndo,
+                  cards: next.cards.map((c) => ({ ...c, action: mine.get(c.position) ?? c.action })),
+                };
+              });
+            },
+            () => {
+              // The card shows after the next reload; the cards already here stay usable.
+            },
+          );
+        } else reload();
+      }
       return true;
     },
-    [onApplied, reload, toast, view],
+    [onApplied, reload, reloadView, toast, view],
   );
 
   // AI enrichment (issue #98, AC-08-23): one request per batch, when the batch is shown; cards show catalog text until
@@ -289,7 +335,13 @@ function SwipeScreenBody({
 
   const batch = shownView.kind === "batch" ? shownView : null;
   const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
-  const recap = batch && remaining.length === 0 ? batch : null;
+  // A replacement card whose text is still loading (onboarding, AC-01-24) is not the end of the batch yet.
+  const waitingForCard = batch !== null && remaining.length === 0 && batch.cards.length < batch.total;
+  const recap = batch && remaining.length === 0 && !waitingForCard ? batch : null;
+  // Step 5 counts only answers that count toward ONBOARDING_CARDS: a No impression does not (AC-01-24, DESIGN 6.2).
+  const counted = batch && countedTotal !== undefined
+    ? batch.cards.filter((c) => c.action !== null && c.action !== "no_impression" && c.action !== "curious").length
+    : null;
 
   const onCommit = useCallback(
     async (action: SwipeActionKind, input: SwipeInputKind) => {
@@ -399,7 +451,11 @@ function SwipeScreenBody({
 
       {batch && remaining.length > 0 && (
         <>
-          <SwipeProgress swiped={batch.swiped} total={batch.total} label={progressLabel} />
+          <SwipeProgress
+            swiped={counted ?? batch.swiped}
+            total={countedTotal ?? batch.total}
+            label={progressLabel}
+          />
           <div className="mt-4 flex min-h-0 flex-1 flex-col">
             <SwipeStack
               cards={remaining}
@@ -413,6 +469,7 @@ function SwipeScreenBody({
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />
         </>
       )}
+      {waitingForCard && <PlaceholderCard lines={4} />}
       {sheet && <PicksRefreshedSheet refresh={sheet} onChoose={onRefreshedChoice} />}
       {recap && (
         // Every card answered: the recap, before anything is applied (AC-03-17, AC-03-33). Keyed by batch, so a new
