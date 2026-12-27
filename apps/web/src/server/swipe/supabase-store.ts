@@ -15,7 +15,7 @@ import type { StoredAction, StoredBatch, SwipeAnswerKind, SwipeDeps, SwipeInput,
 
 /**
  * The Swipe store on Supabase (issue #72): swipe_batches, swipe_actions, the stamps view, user_signals, and the
- * `finish_swipe_batch` function (supabase/migrations/20261227100000_swipe_finish.sql, issue 249). Pass the signed-in user's
+ * `finish_swipe_batch` function (supabase/migrations/20261227400000_swipe_finish.sql, issue 249). Pass the signed-in user's
  * server client: row level security limits every read and write to the caller's own rows.
  */
 
@@ -201,7 +201,7 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
     },
 
     async apply(batchId, signals, snapshot, final) {
-      // `finish_swipe_batch` (supabase/migrations/20261227100000_swipe_finish.sql): the recap's final answers with the
+      // `finish_swipe_batch` (supabase/migrations/20261227400000_swipe_finish.sql): the recap's final answers with the
       // batch, in one transaction (issue 249, AC-03-17).
       const { data, error } = await client.rpc("finish_swipe_batch", {
         p_batch_id: batchId,

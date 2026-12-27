@@ -39,7 +39,7 @@ import {
  *   undoLastSwipe   undoes the last action of the batch in progress; an applied batch is out of reach (AC-03-13, -14)
  *   recordDetailOpened  logs `swipe_detail_opened` for a card of the batch in progress (AC-03-15, issue #81)
  *
- * Apply is one database transaction (`public.finish_swipe_batch`, supabase/migrations/20261227100000_swipe_finish.sql):
+ * Apply is one database transaction (`public.finish_swipe_batch`, supabase/migrations/20261227400000_swipe_finish.sql):
  * the final answers, the swipe signals, the new profile snapshot and the batch's completed_at are written together or
  * not at all. If it fails, the batch stays open on its recap with every card answered, and Done can be tapped again.
  * Nothing applies a batch but Done (AC-03-17): a read of a fully answered batch returns the recap.
