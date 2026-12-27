@@ -19,7 +19,9 @@ jobs:
   # App-only pull requests (every changed code file is under apps/web/, outside the engine and the catalog test's
   # inputs) also skip the pipeline job: nothing it builds or tests changed. Any change to apps/web/src/engine/ (the
   # eligibility and safety tests the pipeline job runs on the published catalog import it), to the catalog test
-  # script, or to the web package or Vitest config still runs it. Owner decision 2026-12-25.
+  # script, or to the web package or Vitest config still runs it. Owner decision 2026-12-25. Server-side
+  # eligibility code (apps/web/src/server/eligibility/, any *eligibility* file under apps/web/src/server/) and any
+  # dietary file (*diet* under apps/web/src/) runs it too, so every dietary-safety change gets every check (2026-12-26).
   # The web job's Playwright e2e step runs only when something the browser flows depend on may have changed
   # (output `e2e`): app code under apps/web/ (pages, components, features, server, engine, ui, lib), the e2e
   # specs, the Playwright config, the web package files, supabase/ (the stack the e2e tests run against) or any
@@ -60,7 +62,11 @@ jobs:
               *.md) ;;
               apps/web/scripts/test-catalog.mts|apps/web/vitest*|apps/web/src/engine/*.test.ts)
                 code=true; pipeline=true ;;
+              apps/web/src/server/*eligibility*.test.ts|apps/web/src/*diet*.test.ts|apps/web/src/*diet*.test.tsx)
+                code=true; pipeline=true ;;
               apps/web/src/engine/*|apps/web/package.json|apps/web/package-lock.json)
+                code=true; pipeline=true; e2e=true ;;
+              apps/web/src/server/*eligibility*|apps/web/src/*diet*)
                 code=true; pipeline=true; e2e=true ;;
               apps/web/scripts/*|apps/web/src/*.test.ts|apps/web/src/*.test.tsx) code=true ;;
               apps/web/*) code=true; e2e=true ;;
@@ -146,9 +152,31 @@ jobs:
         run: node ../../scripts/scan_client_bundle.mjs .next/static
 
       # Playwright only when UI-relevant files changed (changes job, output `e2e`); always on pushes to main.
+      # The browser download is cached per Playwright version (~/.cache/ms-playwright); on a cache hit only the
+      # system packages are installed. A version bump in package-lock.json changes the key and downloads again.
+      - name: Playwright version (browser cache key)
+        if: needs.changes.outputs.e2e == 'true'
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        if: needs.changes.outputs.e2e == 'true'
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+
       - name: Install Playwright browser
         if: needs.changes.outputs.e2e == 'true'
-        run: npx playwright install --with-deps chromium
+        env:
+          CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
 
       - name: E2E tests (Playwright)
         if: needs.changes.outputs.e2e == 'true'
@@ -170,12 +198,20 @@ jobs:
   # own throwaway Postgres: pipeline-tests (ruff, pytest), pipeline-fixtures (migrate, load + dbt build on the
   # fixtures) and pipeline-seed (seed catalog build + the AC-07-22 eligibility test). The required check is the
   # `pipeline` job at the end, which only reports whether all three passed.
+  # pipeline-tests is a matrix of 3 shards (owner request 2026-12-26: one pytest job took ~13 min). Each shard runs
+  # its share of the test FILES (PIPELINE_SHARD=i/3; pipeline/tests/_sharding.py balances them with the measured
+  # times in pipeline/tests/shards.json, and a file missing from that map still runs in some shard). Ruff runs once,
+  # in shard 1. `needs.pipeline-tests.result` is success only when every shard succeeded.
   pipeline-tests:
-    name: pipeline tests (ruff, pytest)
+    name: pipeline tests (ruff, pytest shard ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # #258 added ~10 min of relabel database tests (pytest alone took 24 min on PR #276); 25 cancelled that run
+    strategy:
+      fail-fast: false # show every failing shard, not only the first
+      matrix:
+        shard: [1, 2, 3]
+    timeout-minutes: 30 # unsharded, pytest took ~13 min with 4 workers; one shard should take about a third
     services:
       postgres:
         # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
@@ -196,6 +232,7 @@ jobs:
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
       # Database tests must run here, not skip.
       FH_REQUIRE_DB_TESTS: "1"
+      PIPELINE_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@v7
 
@@ -210,14 +247,15 @@ jobs:
         run: uv sync --project pipeline --locked
 
       - name: Lint (ruff)
+        if: matrix.shard == 1
         run: uv run --project pipeline ruff check pipeline
 
       - name: Postgres server version
         run: uv run --project pipeline python -c "import os, psycopg; print(psycopg.connect(os.environ['DATABASE_URL']).execute('select version()').fetchone()[0])"
 
-      - name: Tests (pytest, incl. database tests)
+      - name: Tests (pytest, incl. database tests, this shard's files)
         # 4 workers (pytest-xdist): each database test already uses its own fh_test_* database, and conftest gives each
-        # worker its own dbt target folder. Serial, this step took ~20 min (PR #277).
+        # worker its own dbt target folder. Serial, this step took ~20 min (PR #277). PIPELINE_SHARD picks the files.
         run: uv run --project pipeline pytest pipeline/tests -n 4
 
   pipeline-fixtures:
@@ -390,7 +428,8 @@ jobs:
 
   pipeline:
     # The job name is a required status check on main (branch protection): keep it exactly as it is.
-    # It runs always and passes only when the three pipeline jobs passed, or when all three were skipped because
+    # It runs always and passes only when the three pipeline jobs (every pipeline-tests shard included: a matrix
+    # job's result is success only when all its shards succeeded) passed, or when all three were skipped because
     # the changes job found no pipeline-relevant file (docs-only or app-only PR). A failed, cancelled or
     # half-skipped set fails it, so a skipped job can never hide a red one.
     name: pipeline (ruff, pytest, migrate, load + dbt build on fixtures and on the seed catalog)
