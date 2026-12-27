@@ -29,6 +29,7 @@ import argparse
 import csv
 import hashlib
 import io
+import math
 import random
 import sys
 from collections.abc import Sequence
@@ -73,12 +74,13 @@ SHEET_COLUMNS = ["dish_id", "picked_as", "canonical_name", "variant_label", "ver
 # ---------------------------------------------------------------- sampling
 
 def _asian_target(n: int) -> int:
-    return min(n, int(ASIAN_SHARE * n + 0.5))
+    """ceil(0.6 n): "at least 6 of every 10" rounds up (review round 2, coordinator 2026-12-27)."""
+    return min(n, math.ceil(ASIAN_SHARE * n))
 
 
 def sample_rows(candidates: Sequence[dict[str, Any]], n: int, seed: int) -> list[dict[str, Any]]:
     """A seeded sample of n candidates (dicts with dish_id, region and optionally pop_global), weighted to Asian
-    regions: round(0.6 n) rows from ASIAN_REGIONS when there are enough, at least half of them from China; up to
+    regions: ceil(0.6 n) rows from ASIAN_REGIONS when there are enough, at least half of them from China; up to
     FAMOUS_MAX rows the US, French and Italian candidates with the highest pop_global; the rest seeded random (never
     from the non-China Asian regions while others are left, so China keeps its half). Fewer Asian candidates: all
     of them, and the rest from other dishes. n or fewer candidates: all of them. Sorted by dish_id."""

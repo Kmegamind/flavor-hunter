@@ -1,5 +1,9 @@
 """Load every staging CSV into its `raw.*` table: truncate + COPY, all in one transaction.
 
+One exception (#264, AC-11-56 [safety]): `raw.composition_draft_approvals` is append-only. Its staging rows are
+upserted by `dish_id` and no row is ever deleted, so a run without the spot-check approvals (an empty staging file)
+keeps the dishes switched by an earlier passed sheet.
+
 Before touching the database every file is checked (present, header = expected columns) and its data rows are
 counted. After each COPY the table is counted again; any difference aborts the whole load, so the raw schema
 always holds one complete, consistent run (or the previous one).
@@ -36,6 +40,7 @@ class Table:
     table: str
     csv: str
     columns: tuple[str, ...]
+    upsert_key: str | None = None  # set: append-only, upsert by this column instead of truncate + COPY
 
     @property
     def qualified(self) -> str:
@@ -61,7 +66,7 @@ TABLES: tuple[Table, ...] = (
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
     Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
     Table("composition_draft_approvals", OUT["composition_draft_approvals"],
-          tuple(composition_draft.APPROVAL_COLUMNS)),
+          tuple(composition_draft.APPROVAL_COLUMNS), upsert_key="dish_id"),
 )
 LEXICON_TABLE = "ingredient_lexicon"
 LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
@@ -69,6 +74,32 @@ LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
 
 class LoadError(RuntimeError):
     pass
+
+
+def _upsert(conn: psycopg.Connection, t: Table, staging_dir: Path, expected: int) -> int:
+    """Append-only load: COPY the CSV into a temporary table, then upsert by `t.upsert_key`; no row is deleted.
+    Returns the rows in the staging file (checked against the temporary table)."""
+    tmp = sql.Identifier(f"_load_{t.table}")
+    cols = sql.SQL(", ").join(map(sql.Identifier, t.columns))
+    conn.execute(sql.SQL("create temporary table {} on commit drop as select {} from {} with no data").format(
+        tmp, cols, sql.Identifier(SCHEMA, t.table)))
+    with conn.cursor() as cur:
+        with cur.copy(sql.SQL("copy {} ({}) from stdin with (format csv, header match)").format(tmp, cols)) as cp, \
+                (staging_dir / t.csv).open("rb") as f:
+            while chunk := f.read(1 << 16):
+                cp.write(chunk)
+        n = cur.execute(sql.SQL("select count(*) from {}").format(tmp)).fetchone()[0]  # type: ignore[index]
+    if n != expected:
+        raise LoadError(f"row count mismatch for {t.qualified}: CSV {t.csv} has {expected} data rows, "
+                        f"{n} were read. Nothing was loaded.")
+    updates = [c for c in t.columns if c != t.upsert_key]
+    conn.execute(sql.SQL("insert into {} ({}) select {} from {} on conflict ({}) do update set {}, "
+                         "_loaded_at = now()").format(
+        sql.Identifier(SCHEMA, t.table), cols, cols, tmp, sql.Identifier(t.upsert_key or ""),
+        sql.SQL(", ").join(sql.SQL("{} = excluded.{}").format(sql.Identifier(c), sql.Identifier(c))
+                           for c in updates)))
+    log.debug("upserted %s: %d rows", t.qualified, n)
+    return n
 
 
 def count_csv_rows(path: Path) -> int:
@@ -110,9 +141,12 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH) -> d
         step = "truncate raw tables"
         try:
             conn.execute(sql.SQL("truncate {}").format(
-                sql.SQL(", ").join(sql.Identifier(SCHEMA, t.table) for t in TABLES)))
+                sql.SQL(", ").join(sql.Identifier(SCHEMA, t.table) for t in TABLES if t.upsert_key is None)))
             for t in TABLES:
                 step = f"{t.qualified} from {t.csv}"
+                if t.upsert_key is not None:
+                    loaded[t.qualified] = _upsert(conn, t, staging_dir, expected[t.qualified])
+                    continue
                 copy_sql = sql.SQL("copy {} ({}) from stdin with (format csv, header match)").format(
                     sql.Identifier(SCHEMA, t.table), sql.SQL(", ").join(map(sql.Identifier, t.columns)))
                 with conn.cursor() as cur:

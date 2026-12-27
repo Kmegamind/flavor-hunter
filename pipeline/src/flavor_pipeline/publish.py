@@ -16,6 +16,7 @@ order, so each one is replaced with `delete` + `insert ... select * from marts.<
 """
 
 import logging
+from typing import Any
 
 import psycopg
 from psycopg import sql
@@ -34,8 +35,14 @@ MART_OF: dict[str, str] = {
     "dish_search_names": "dish_search_names",
     "dish_external_refs": "dish_external_refs",
 }
-# the published marts, everything upstream of them and every test on those models: the gates for `publish`
-GATE_SELECT: tuple[str, ...] = ("--select", *(f"+{m}" for m in MART_OF.values()),
+# #264 (AC-11-55, AC-11-56 [safety]): the draft composition models of the relabel_pending dishes. They feed no mart,
+# so they are selected by name: their error tests (statuses only unknown / not_compatible, one complete draft row per
+# pending dish, draft relations only in `intermediate`) gate a standalone `publish` too.
+DRAFT_MODELS: tuple[str, ...] = ("int_composition_draft", "int_dish_ingredients_draft", "int_dietary_derived_draft",
+                                  "int_draft_relations_outside_intermediate")
+# the published marts, everything upstream of them, the draft models and every test on those models: the gates for
+# `publish`
+GATE_SELECT: tuple[str, ...] = ("--select", *(f"+{m}" for m in (*MART_OF.values(), *DRAFT_MODELS)),
                                 "--indirect-selection", "cautious")
 _LOCK_KEY = "flavor-pipeline publish"
 log = logging.getLogger(__name__)
@@ -123,27 +130,42 @@ def publish(url: str, gates_exit_code: int) -> dict[str, int]:
         with psycopg.connect(url) as conn:
             counts = _replace(conn)
             conn.commit()
+            summary = _switch_summary(conn)
             # #258 (AC-11-49): dishes new after the relabel load are published hidden; the PR states this number.
-            pending = conn.execute("select count(*) from public.dishes where source = 'relabel_pending'").fetchone()[0]
             log.info("dishes published as relabel_pending (hidden from every user until their composition is "
-                     "reviewed, AC-11-49): %s", f"{pending:,}")
+                     "reviewed, AC-11-49): %s", f"{summary['pending']:,}")
             # #264 (AC-11-56): dishes switched to catalog after a passed spot check of their draft composition, and
             # per rule how many of them a user with only that rule can see (counts only, never dish rows)
-            switched = conn.execute("select count(*) from public.dishes where source = 'catalog' "
-                                    "and catalog_source = 'flavor_hunter_relabel'").fetchone()[0]
-            if switched:
-                visible = conn.execute(
-                    """select x.rule, count(*) filter (where x.status::text in
-                              ('compatible', 'omit_on_request', 'variant_only'))
-                         from public.dishes d join public.dish_dietary x on x.dish_id = d.dish_id
-                        where d.source = 'catalog' and d.catalog_source = 'flavor_hunter_relabel'
-                        group by x.rule order by x.rule""").fetchall()
-                log.info("dishes switched from relabel_pending to catalog (AC-11-56): %s; still relabel_pending: %s; "
-                         "visible to a user with only this rule: %s", f"{switched:,}", f"{pending:,}",
-                         ", ".join(f"{r} {n:,}" for r, n in visible))
+            log.info("dishes switched from relabel_pending to catalog (AC-11-56): %s; still relabel_pending: %s; "
+                     "visible to a user with only this rule: %s", f"{summary['switched']:,}",
+                     f"{summary['pending']:,}", ", ".join(f"{r} {n:,}" for r, n in summary["visible"].items()))
     except (psycopg.Error, EngineConfigError) as e:
         raise PublishError(f"publish rolled back, the app tables keep their previous rows: {e}") from e
     return counts
+
+
+def _switch_summary(conn: psycopg.Connection) -> dict[str, Any]:
+    """#264 (AC-11-56 Report): counts only, never dish rows. `switched`: published `catalog` dishes that came from the
+    relabel (catalog_source `flavor_hunter_relabel`); `pending`: dishes still `relabel_pending`; `visible`: per rule,
+    the switched dishes a user with only that rule can see (status compatible, omit_on_request or variant_only)."""
+    switched, pending = conn.execute(
+        """select count(*) filter (where source = 'catalog' and catalog_source = 'flavor_hunter_relabel'),
+                  count(*) filter (where source = 'relabel_pending')
+             from public.dishes""").fetchone()  # type: ignore[misc]
+    visible = conn.execute(
+        """select x.rule::text, count(*) filter (where d.dish_id is not null and x.status::text in
+                  ('compatible', 'omit_on_request', 'variant_only'))
+             from public.dish_dietary x
+             left join public.dishes d
+               on d.dish_id = x.dish_id and d.source = 'catalog' and d.catalog_source = 'flavor_hunter_relabel'
+            group by x.rule order by x.rule::text""").fetchall()
+    return {"switched": switched, "pending": pending, "visible": {r: n for r, n in visible}}
+
+
+def switch_summary(url: str) -> dict[str, Any]:
+    """The AC-11-56 switch counts of the published catalog, for the run report."""
+    with psycopg.connect(url) as conn:
+        return _switch_summary(conn)
 
 
 def format_counts(counts: dict[str, int]) -> list[str]:

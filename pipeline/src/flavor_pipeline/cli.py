@@ -305,8 +305,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(marts)} marts exported to {cfg.staging_dir / rpt.MART_EXPORT_DIR} (rows sorted, byte-stable)")
         print("== 6/6 publish")
         published = _publish(url, gates_exit_code=code)
-        print(f"run report written to "
-              f"{rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published)}")
+        # database_url: the report reads the AC-11-56 switch counts of the catalog just published (#264)
+        md = rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published,
+                                  database_url=url)
+        print(f"run report written to {md}")
         print("all steps passed")
         return 0
     except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError,

@@ -9,8 +9,9 @@
 -- (flavor_pipeline/composition_draft.py) writes in `flavor-pipeline run` / `stage`: one row per relabel_pending dish
 -- whose draft has a known structure and a country, and only when the sheet is complete, unchanged and has zero
 -- `wrong` rows; otherwise the file is empty. dbt switches a dish to `source = catalog` only while its approval's
--- label_version and draft_sha256 still equal its current draft (stg_catalog__dishes). Truncated and refilled by
--- every `load`, like the other staging tables.
+-- label_version and draft_sha256 still equal its current draft (stg_catalog__dishes), and every other approval of
+-- the same sheet (sheet_sha256) still matches too. Append-only: every `load` upserts the staging rows by dish_id
+-- and never deletes a row, so a run without the approvals file keeps the earlier approvals.
 --
 -- raw.relabel_country_codes: the research side file country_codes_v24_new.csv (AC-11-56), written only by
 -- `flavor-pipeline load-country-codes` after its sha256 matched the delivery's manifest. Kept across runs and upserted

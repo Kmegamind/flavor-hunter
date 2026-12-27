@@ -29,11 +29,8 @@ sources:
         description: >
           #264 (AC-11-56): the owner's passed spot check of the draft composition, one row per approved
           relabel_pending dish (label_version, draft_sha256, sheet_sha256, approved_at); written by the spot-check
-          gate in `run` / `stage`, loaded by `flavor-pipeline load`. Empty until a sheet passes.
-      - name: relabel_country_codes
-        description: >
-          #264 (AC-11-56): declared here only for tests/marts/assert_catalog_dish_has_country.sql (test file, see
-          the test change request in #264); models read it through the source `raw_country_codes`.
+          gate in `run` / `stage`, upserted by `flavor-pipeline load` (append-only: a load never deletes a row,
+          so a run without the approvals file keeps the earlier approvals). Empty until a sheet passes.
       - name: ingredient_lexicon
         description: >
           Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
