@@ -124,6 +124,31 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
       if (reason === "undo" && row.list === "not_for_me") await restoreMoved(client, userId, row);
       return true;
     },
+    async endWrittenFor(userId, versionId, movedFrom) {
+      const { data: found, error: readError } = await client
+        .from("user_dish_lists")
+        .select("id, created_at")
+        .eq("user_id", userId)
+        .eq("version_id", versionId)
+        .eq("list", "not_for_me")
+        .eq("source", "card")
+        .eq("moved_from", movedFrom)
+        .is("removed_at", null)
+        .limit(1)
+        .maybeSingle();
+      if (readError) throw new Error(`reading the written Not for me row failed: ${readError.message}`);
+      if (!found) return false;
+      const row = found as { id: string; created_at: string };
+      const { data, error } = await client
+        .from("user_dish_lists")
+        .update({ removed_at: removedAtFor(row.created_at), removal_reason: "undo" })
+        .eq("user_id", userId)
+        .eq("id", row.id)
+        .is("removed_at", null)
+        .select("id");
+      if (error) throw new Error(`ending the written Not for me row failed: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
     async restore(userId, rowId) {
       // Only a row ended as `move` comes back; the one-live-row index refuses it while another row of the version is live.
       const { data, error } = await client
@@ -156,6 +181,7 @@ async function restoreMoved(
     .limit(1);
   if (liveError) throw new Error(`reading the dish's list row failed: ${liveError.message}`);
   if ((live ?? []).length > 0) return;
+  // No other row of the version is live now; one can still become live before the update (handled below).
   const { error: restoreError } = await client
     .from("user_dish_lists")
     .update({ removed_at: null, removal_reason: null })
@@ -164,5 +190,12 @@ async function restoreMoved(
     .eq("version_id", notForMe.version_id)
     .eq("removal_reason", "move")
     .not("removed_at", "is", null);
+  // Another row of the version became live after the check above: the one-live-row index refuses the restore, which
+  // means there is nothing to put back; the Undo itself stands (issue 346 round 2).
+  if (restoreError && isOneLiveRowConflict(restoreError)) return;
   if (restoreError) throw new Error(`restoring the moved list row failed: ${restoreError.message}`);
 }
+
+/** A unique violation of the one live row per (user_id, version_id) index. */
+const isOneLiveRowConflict = (error: { code?: string; message?: string }) =>
+  error.code === "23505" && (error.message ?? "").includes("user_dish_lists_one_live_idx");

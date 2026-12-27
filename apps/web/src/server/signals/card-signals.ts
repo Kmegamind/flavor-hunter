@@ -135,6 +135,11 @@ export interface CardListStore {
    */
   end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
   /**
+   * Ends as `undo` the user's live, card-sourced Not for me row of this version whose `moved_from` is `movedFrom`: the
+   * row a Not for me add wrote before its reply was lost (issue 346 round 2); false when there is none.
+   */
+  endWrittenFor(userId: string, versionId: string, movedFrom: string): Promise<boolean>;
+  /**
    * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id), so a
    * Not for me whose later write failed leaves the same Liked or Want to eat row live (issue 339, AC-04-11, PRD rule 4);
    * false when there is no such ended row.
@@ -436,7 +441,8 @@ async function save(userId: string, request: CardSignalRequest, deps: CardSignal
 /**
  * Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). All or nothing (issue 339):
  * when a later write fails, the Liked or Want to eat row this request ended as `move` (or tried to: an end whose reply
- * was lost, issue 346) is put back by its id and the
+ * was lost, issue 346) is put back by its id, after a Not for me row an add wrote before losing its reply is ended
+ * as `undo`, and the
  * answer is undone again, so a failed Not for me leaves the same list row live and no standing dont_show signal
  * without its Undo (PRD rule 4); the error then reaches the client (503).
  */
@@ -470,12 +476,21 @@ async function notForMe(userId: string, request: CardSignalRequest, deps: CardSi
     }
   } catch (error) {
     // The answer is undone even when the restore fails; the original error is the one the client gets.
-    try {
-      if (moved !== null) await deps.lists.restore(userId, moved);
-    } catch (restoreError) {
-      (deps.warn ?? ((m: string) => console.warn(m)))(
-        `moved list row not restored: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
-      );
+    const warn = deps.warn ?? ((m: string) => console.warn(m));
+    const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    if (moved !== null) {
+      // An add that committed but lost its reply wrote a live Not for me row: end it first (as undo), or the one live
+      // row per version would refuse the restore (issue 346 round 2).
+      try {
+        await deps.lists.endWrittenFor(userId, request.dishId, moved);
+      } catch (endError) {
+        warn(`written Not for me row not ended: ${message(endError)}`);
+      }
+      try {
+        await deps.lists.restore(userId, moved);
+      } catch (restoreError) {
+        warn(`moved list row not restored: ${message(restoreError)}`);
+      }
     }
     await deps.signals.undo(userId, stored.id).catch(() => null);
     throw error;
