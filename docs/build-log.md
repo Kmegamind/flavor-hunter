@@ -2131,3 +2131,42 @@ Shipped editable taste lists and home countries, with a review that caught a que
 **Evidence:** `apps/web/src/server/my-taste/`, `apps/web/src/features/my-taste/home-screen.tsx`,
 `docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
 commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
+
+## 63 · 2026-12-27 · Homes are saved in one transaction (#320)
+Area: platform
+
+**Q: What was the situation?**
+Onboarding step 1 and the My Taste Home screen saved a user's home list with two requests (delete, then upsert). The
+#288 correctness review raised it once homes became editable after onboarding.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A failure between the two writes could leave a user with no homes or a position gap, and homes drive the Taste of home
+pick. The write had no atomicity, no server-side check of place codes and no serialisation of concurrent saves.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One database function, `public.save_homes(place_codes text[])`, for both writers. It runs as `security invoker` on
+`auth.uid()` with no user id parameter, so the own-row RLS stays in force and a caller cannot name another user. It
+checks codes against the `places` table and takes a per-user advisory lock.
+
+**Q: What changed? (before → after, with numbers)**
+
+| | Before | After |
+|---|---|---|
+| A homes save | delete, then upsert (2 requests) | 1 function call, 1 transaction |
+| Failure after the delete | rows lost or a position gap | rows unchanged |
+| Code the `places` table lacks (onboarding step 1) | stored | refused (`invalid_input`), nothing written |
+| Two saves at once for one user | not serialised | one full list wins (tested over 10 rounds) |
+| `save-homes` DB tests | failing at the test commit | 26 passed |
+| `save-homes` unit tests | 10 of 10 failing | 10 passed |
+
+Full run on the implementation commit: unit 5,758 passed, 3 skipped; DB 635 passed, 8 todo. Review round 1: safety PASS
+and correctness PASS, no blocking finding. The migration has been applied only to the local stack; it goes live in the
+owner's live-database step, before the merge, because the app has no fallback without the function.
+
+**Q: How would I describe it in one line?**
+Replaced a two-step client write with one atomic, row-secured database function, proven by forced-failure and
+concurrency tests.
+
+**Evidence:** `supabase/migrations/20261227320000_save_homes.sql`, `apps/web/tests/db/save-homes.test.ts`,
+`apps/web/src/server/onboarding/save-homes.test.ts`, `docs/features/05-my-taste.md` (AC-05-39, AC-05-40), commits
+`9ae3bb8`, `6864a18`, `2846c0a`.
