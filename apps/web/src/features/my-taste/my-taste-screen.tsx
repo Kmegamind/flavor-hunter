@@ -12,6 +12,7 @@ import type { PassportStampsView } from "../passport/model";
 import { LEDGER_LIST_META, LEDGER_LISTS } from "../ledger/model";
 
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
+import { HomeRow } from "./home-row";
 import { IdentityCard } from "./identity-card";
 import { CARD_TAGS, EMPTY_TASTE_PROFILE, type MyTasteResult, type MyTasteView } from "./model";
 import { IDENTITY_SHARE_TITLE, identityShareText } from "./share";
@@ -19,9 +20,9 @@ import { TasteProfileSection, type TagActionsApi } from "./taste-profile-section
 
 /**
  * The My Taste screen (DESIGN 6.8; feature 05, issue #87, issue 253). Large title "My Taste", then in order: the
- * identity card, the Taste profile with its Food rules part (only after onboarding; the rules row is a slot built in
- * src/features/my-rules/), "My dishes" (a slot; a stub without counts here) and "Food passport". No comfort zone, band
- * or sweet spot (AC-05-05 to AC-05-12 retired).
+ * identity card, the Taste profile with its Food rules and Home parts (only after onboarding; the rules row is a slot
+ * built in src/features/my-rules/, the Home row is built here from `view.homes`, issue 288), "My dishes" (a slot; a
+ * stub without counts here) and "Food passport". No comfort zone, band or sweet spot (AC-05-05 to AC-05-12 retired).
  *
  * States (AC-05-25): a good load is also kept in this browser; a failed load shows that copy read-only with
  * "Couldn't refresh" under the title and Try again, or "Couldn't load your taste." with Try again when there is none.
@@ -139,6 +140,7 @@ function Screen({
           <TasteProfileSection
             view={view.tasteProfile ?? EMPTY_TASTE_PROFILE}
             rulesRow={rulesRow}
+            homeRow={<HomeRow homes={view.homes} />}
             api={tagApi}
             hidden={hiddenTags}
             onHiddenChange={setHiddenTags}

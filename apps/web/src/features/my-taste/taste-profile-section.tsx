@@ -16,7 +16,8 @@ import type { TasteProfileView, TasteTagView } from "./model";
  * "Not right" button, and the 2-3 example dishes joined by " · ", each Crave dish led by a filled star (read as
  * "Crave"). Rows are not tappable. "Not right" removes the row at once and shows "Tag hidden." with Undo (PRD rule 4);
  * a failed hide puts the row back. With no tag left the group lists the starting dishes under "Starting dishes". Under the
- * tags sits the "Food rules" part: its header and the rules row (a slot, src/features/my-rules/). No layer-1 number,
+ * tags sits the "Food rules" part: its header and the rules row (a slot, src/features/my-rules/), then the "Home" part
+ * (issue 288, AC-05-31): its header and the Home row (./home-row.tsx). No layer-1 number,
  * band or sweet spot is shown anywhere (AC-12-03). Needs a ToastProvider above.
  */
 
@@ -45,6 +46,7 @@ export const TAG_HIDDEN = "Tag hidden.";
 export function TasteProfileSection({
   view,
   rulesRow,
+  homeRow,
   api = tagActionsApi,
   hidden: hiddenProp,
   onHiddenChange,
@@ -52,6 +54,8 @@ export function TasteProfileSection({
   view: TasteProfileView;
   /** The Food rules row (src/features/my-rules/summary-row.tsx). */
   rulesRow?: ReactNode;
+  /** The Home row (./home-row.tsx, issue 288, AC-05-31), under the Food rules part with its "Home" header. */
+  homeRow?: ReactNode;
   /** Stand-in for the tag routes in tests. */
   api?: TagActionsApi;
   /**
@@ -157,6 +161,12 @@ export function TasteProfileSection({
         <div className="mt-2 flex flex-col">
           <h3 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Food rules</h3>
           {rulesRow}
+        </div>
+      )}
+      {homeRow !== undefined && (
+        <div className="mt-2 flex flex-col">
+          <h3 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Home</h3>
+          {homeRow}
         </div>
       )}
     </section>
