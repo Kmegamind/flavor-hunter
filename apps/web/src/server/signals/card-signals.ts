@@ -114,18 +114,46 @@ export type CardList = "liked" | "want_to_eat" | "not_for_me";
 export interface CardListStore {
   /** The live row of this version, or null. */
   live(userId: string, versionId: string): Promise<{ readonly id: string; readonly list: CardList } | null>;
+  /**
+   * `movedFrom` (issue 340, `user_dish_lists.moved_from`): on a Not for me row, the id of the Liked or Want to eat row it
+   * ended as `move`; Undo of the Not for me row restores exactly that row.
+   */
   add(
     userId: string,
-    row: { readonly list: CardList; readonly dishId: string; readonly versionId: string; readonly source: "card" },
+    row: {
+      readonly list: CardList;
+      readonly dishId: string;
+      readonly versionId: string;
+      readonly source: "card";
+      readonly movedFrom?: string | null;
+    },
   ): Promise<{ readonly id: string }>;
-  /** Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. */
+  /**
+   * Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. Undo of a Not for
+   * me row also restores the row named by its `moved_from` (issue 340), when that row was ended as `move` and no other row
+   * of the version is live.
+   */
   end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
   /**
-   * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id), so a
-   * Not for me whose later write failed leaves the same Liked or Want to eat row live (issue 339, AC-04-11, PRD rule 4);
-   * false when there is no such ended row.
+   * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id); false
+   * when there is no such ended row.
    */
   restore(userId: string, rowId: string): Promise<boolean>;
+  /**
+   * A Today card's Not for me list rows in one transaction (issue 352, `not_for_me_list`): a live Liked or Want to eat
+   * row of the version is ended as `move` and a live card Not for me row with `moved_from` = it is written; with no
+   * live row, the Not for me row alone. Both ids null when the version is already on Not for me (nothing written).
+   */
+  notForMe(
+    userId: string,
+    row: { readonly dishId: string; readonly versionId: string },
+  ): Promise<{ readonly notForMeId: string | null; readonly movedFromId: string | null }>;
+  /**
+   * Reverses `notForMe` in one transaction (issue 352, `undo_not_for_me_list`): ends the live card Not for me row as
+   * `undo` and puts back its `moved_from` row (only one ended as `move`, only with no other live row of the version);
+   * false, with nothing changed, when there is no such live row.
+   */
+  undoNotForMe(userId: string, notForMeId: string): Promise<boolean>;
 }
 
 export interface CardSignalDeps {
@@ -420,10 +448,12 @@ async function save(userId: string, request: CardSignalRequest, deps: CardSignal
 }
 
 /**
- * Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). All or nothing (issue 339):
- * when a later write fails, the Liked or Want to eat row this request ended as `move` is put back by its id and the
- * answer is undone again, so a failed Not for me leaves the same list row live and no standing dont_show signal
- * without its Undo (PRD rule 4); the error then reaches the client (503).
+ * Not for me: the version's list rows, then the answer (AC-02-27, AC-04-11, AC-12-05). The list rows are one database
+ * transaction (issue 352, `lists.notForMe`): when it fails, nothing was written. When the answer write fails after it,
+ * the rows this request wrote are reversed by one `lists.undoNotForMe` with the id it answered (none when it wrote
+ * nothing, so a double tap's second request never undoes the first one's row), so a failed Not for me leaves the same
+ * Liked or Want to eat row live and no standing dont_show signal without its Undo (PRD rule 4); the error then reaches
+ * the client (503). A `notForMe` that commits but loses its reply cannot be reversed by id (docs/known-issues.md).
  */
 async function notForMe(userId: string, request: CardSignalRequest, deps: CardSignalDeps): Promise<CardSignalResult> {
   // The board as stored before the answer: tells a swap's original or the version shown before apart (AC-02-27).
@@ -432,24 +462,20 @@ async function notForMe(userId: string, request: CardSignalRequest, deps: CardSi
     const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
     before = ownSession(await deps.sessions.latestSince(userId, new Date(0), eligible), request);
   }
-  const stored = await recordAnswer(userId, request, deps);
-  let moved: string | null = null;
+  const written = await deps.lists.notForMe(userId, { dishId: request.dishId, versionId: request.dishId });
+  let stored: { readonly id: string };
   try {
-    const live = await deps.lists.live(userId, request.dishId);
-    if (live?.list !== "not_for_me") {
-      if (live && (await deps.lists.end(userId, live.id, "move"))) moved = live.id;
-      await deps.lists.add(userId, { list: "not_for_me", dishId: request.dishId, versionId: request.dishId, source: "card" });
-    }
+    stored = await recordAnswer(userId, request, deps);
   } catch (error) {
-    // The answer is undone even when the restore fails; the original error is the one the client gets.
-    try {
-      if (moved !== null) await deps.lists.restore(userId, moved);
-    } catch (restoreError) {
-      (deps.warn ?? ((m: string) => console.warn(m)))(
-        `moved list row not restored: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
-      );
+    // The original error is the one the client gets, even when the rollback fails.
+    if (written.notForMeId !== null) {
+      try {
+        await deps.lists.undoNotForMe(userId, written.notForMeId);
+      } catch (undoError) {
+        const warn = deps.warn ?? ((m: string) => console.warn(m));
+        warn(`Not for me list rows not rolled back: ${undoError instanceof Error ? undoError.message : String(undoError)}`);
+      }
     }
-    await deps.signals.undo(userId, stored.id).catch(() => null);
     throw error;
   }
   await logAnswer(userId, request, deps);
@@ -512,7 +538,8 @@ export async function undoCardSignal(
   if (signal !== "not_for_me") return { signalId: undone.id };
   const versionId = undone.versionId ?? undone.dishId;
   const live = await deps.lists.live(userId, versionId);
-  if (live?.list === "not_for_me") await deps.lists.end(userId, live.id, "undo");
+  // One transaction ends the card's Not for me row and puts back the row it moved off (issue 352).
+  if (live?.list === "not_for_me") await deps.lists.undoNotForMe(userId, live.id);
   // The old card comes back only as the shared eligibility function returns it now (AC-02-36).
   return { signalId: undone.id, restored: await restoredPick(userId, undone.dishId, where.slot, where.sessionId, deps) };
 }
