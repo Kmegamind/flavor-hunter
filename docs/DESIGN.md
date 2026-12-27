@@ -322,8 +322,8 @@ side, upright, no shadow, `aria-hidden` (the dish name says what it is).
 inline per dish); saturation and lightness are tokens, which keep it soft:
 `background: hsl(var(--tile-hue) var(--tile-saturation) var(--tile-lightness))`. The hue is the dish's **cuisine
 region's** hue, kept as catalog data (one hue per region in a pipeline seed, published with the catalog), so dishes of
-one region share a colour (AC-11-41); until that data exists the current per-place hash stays. No component picks a hue for a
-particular region. The colour stays on the tile only: never a whole-card wash (G10). Contrast does not apply to the tile
+one region share a colour; data source, tests and the fallback for dishes with no region hue: AC-11-41. No component picks a
+hue for a particular region. The colour stays on the tile only: never a whole-card wash (G10). Contrast does not apply to the tile
 (no text on it).
 
 | Token | Light | Dark | Prototype |
@@ -549,7 +549,9 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
 
 **Dish detail sheet** (S8, M9, AC-03-15, AC-05-19): sheet (5.9) with the same anatomy at full length (no line clamp,
 all flavour rows, textures, "What goes in" grouped as base / main / finish in a grouped list), the allergen reminder
-(AC-07-15), and context-specific actions: Swipe → the four answer buttons + plain "I'm eating this now"; Want to eat /
+(AC-07-15), and context-specific actions: Swipe → the four answer buttons + plain "I'm eating this now" (layout as
+built in #248, implementer choice pending the owner's UI review, decisions 2026-12-26: Wouldn't order, No impression
+and Would order in one row, then the Crave capsule and "I'm eating this now" on one line under it); Want to eat /
 Passport → Eat this; Liked → Cook. No swaps in the sheet.
 
 ### 5.8 Swipe card and actions
@@ -684,11 +686,15 @@ know" (version mode), on every surface that shows them (Today card menu 5.10, Sw
 What each mode lists and stores is set in the PRD; this section only sets the look.
 - Container: a medium-detent sheet (5.9), stacked over whatever opened it (the feedback sheet stays underneath).
   Header: title-2 left-aligned, a leading "Cancel" plain button (body, tint, 44 × 44 target). No Done button.
+  Background `--color-surface-inset`, not the sheet default `--color-surface` (coordinator default 2026-12-26, pending
+  owner UI sign-off). When the list fails to load, the footnote line "Couldn't load this list. Try again." takes the
+  list's place (draft copy, pending owner UI sign-off, #282).
 - Ingredient mode: title "What don't you eat?"; one inset grouped list (5.4), one row per option of AC-12-32, row
   title the ingredient as the catalog writes it (body, `--color-label`); no subtitle, icon or checkmark.
 - Version mode: title "Which version do you know?"; one inset grouped list, one row per version of AC-12-30, row title
-  the dish name with its `variant_label` (as on a card, AC-02-14), subtitle its `version_note` when it has one (footnote,
-  `--color-label-secondary`). Empty state, when no version fits: the footnote line "No other version fits your rules."
+  the dish name with its `variant_label` (as on a card, AC-02-14) in the form "Dish (Variant)" (coordinator default
+  2026-12-26), subtitle its `version_note` when it has one (footnote, `--color-label-secondary`; not built yet: issue
+  #300 reads `version_note` into the catalog snapshot). Empty state, when no version fits: the footnote line "No other version fits your rules."
   (`--color-label-secondary`, padding 16) and no list; closing it records nothing (AC-12-30).
 - Tapping a row confirms it: the row is the button. When the pick is recorded is set by the opener's PRD (at once on
   Today and in the feedback sheet, AC-02-36, AC-04-07, AC-04-17; at the recap's Done in Swipe, AC-03-17). While a
@@ -961,7 +967,7 @@ Large title "My Taste"; trailing bar button Settings (gear, "Settings"). Order:
 
 | Order | Section | Spec | AC / ref |
 |---|---|---|---|
-| 1 | Identity card | `--color-tint-block` card (deep Ube in both themes), `--radius-card`, padding 20, text `--color-on-tint-block` (colours: 4.2.1 C3). Level capsule (height 24, `--color-on-tint-block-soft` with `--color-on-tint-block` text, caption-1 600) "Level 4 · Wanderer"; name title-1 (`--font-rounded` default; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint-block` text on `--color-on-tint-block-soft`, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}" (one entry per home, in the user's order, separated by " · "; AC-05-01); progress bar (track `--color-on-tint-block-track`, fill `--color-on-tint-block`) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
+| 1 | Identity card | `--color-tint-block` card (deep Ube in both themes), `--radius-card`, padding 20, text `--color-on-tint-block` (colours: 4.2.1 C3). Level capsule (height 24, `--color-on-tint-block-soft` with `--color-on-tint-block` text, caption-1 600) "Level 4 · Wanderer"; name title-1 (`--font-rounded` only if the owner picks it, 4.2.1 rule 7; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint-block` text on `--color-on-tint-block-soft`, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}" (one entry per home, in the user's order, separated by " · "; AC-05-01); progress bar (track `--color-on-tint-block-track`, fill `--color-on-tint-block`) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
 | 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-12-19, AC-12-20 |
 | 3 | My dishes | Prominent header "My dishes". Group of 3 rows: Liked (heart, `--color-matcha-text`), Want to eat (bookmark, `--color-tint`), Not for me (xmark, `--color-chili-text`); trailing count (body secondary) + chevron → List screen. No No impression row. | AC-05-17 · [ledger](design/reference/light/mytaste-ledger-open.png) (content only) |
 | 4 | Food passport | Prominent header with trailing "See all" (when > 8 stamps); stamp grid of the latest 8, then at most one row of empty slots; empty: footnote "Tap Eat this on a pick to collect your first stamp." + one empty row | AC-06-07, AC-06-08 · [passport](design/reference/light/mytaste-passport.png) |
@@ -1019,7 +1025,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step; on an up-drag the star does not fade), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); for an up-drag (Crave) the matching control is the Crave star capsule, which grows to 1.1 the same way (owner decision 2026-12-24, 5.8) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale: a button shows its pressed state (`--color-fill` fill) at once, also when a row button or arrow key commits while the card fades; the star's outline star turns filled at once (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08, AC-03-35 |
 | 3 | `next-card`: next card moves up | every Swipe card | `--duration-swipe` | Fade in | A11 |
 | 4 | `recap-move`: recap row lift, follow and drop; menu or star move between piles (replaces the retired `band-move`, 2026-12-23) | batch recap (5.8a) | lift `--duration-fast`; follow live; drop and move `--duration-base`, `--ease-standard`; release outside a pile returns in `--duration-spring`, `--ease-sheet` | No transitions: the shadow appears at once, the row follows the pointer (direct manipulation), and drop, return and moves are instant | AC-03-33 |
-| 5 | `cross-fade`: content swap (AI reason, swap, enrichment, Not for me replacement, picks appear, last card → recap, hidden tag row, Stamped line, change captions, "Just now" line) | on change | `--duration-base` | Instant swap | A2, A3, A5, AC-02-35, AC-02-36 |
+| 5 | `cross-fade`: content swap (AI reason, swap, enrichment, Not for me replacement, picks appear, last card → recap, hidden tag row, Stamped line, change captions) | on change | `--duration-base` | Instant swap | A2, A3, A5, AC-02-35, AC-02-36 |
 | 6 | `placeholder`: pulse 1 → 0.5 → 1 | only while loading | 1.2 s loop, stops when content arrives | Static | A4 |
 | 7 | `toast`: in / out, 8 px rise + fade | each toast | `--duration-base` | Fade only | A18 |
 | 8 | `push` / `pop`: slide 100 % / 30 % parallax, tab bar still (built, issue 220) | in-app navigation one level deeper or back | `--duration-sheet` `--ease-sheet` | No transition (instant) | §7 system-style, G18 |
@@ -1081,8 +1087,8 @@ A pull request that adds or changes UI is not done until its description has, in
    matching prototype reference** from `docs/design/reference/` (same screen and state) so the reviewer can compare content and order.
 2. **Token check output**: `node docs/design/check_tokens.mjs` (also part of `npm test`), with 0 problems.
 3. **Intentional differences**: a list of every visible difference from the reference, each with the audit row, AC or section here that causes it.
-   Owner decisions of 2026-12-21 (hero band, action-coloured progress, wide tile, dish-form icons, heat mark) are cited by
-   their `decisions.md` row.
+   Owner decisions of 2026-12-21 (hero band, wide tile, dish-form icons, heat mark) are cited by
+   their `decisions.md` row. (The 2026-12-21 action-coloured progress is replaced: every progress fill is `--color-label`, 5.8.)
 4. **Motion**: for a PR that adds or changes a motion of section 7, the motion's name, a frame strip or short recording,
    and the same state under Reduce Motion (Playwright `reducedMotion: "reduce"`).
 5. The reviewer opens the screenshots before approving.

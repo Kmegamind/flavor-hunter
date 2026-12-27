@@ -1,5 +1,5 @@
 import type { FavouriteAnswer } from "../flow/answers";
-import { tileHue, tileSeed, type FavouriteCard, type FavouritePlace } from "./card";
+import { dishTileHue, tileHue, tileSeed, type FavouriteCard, type FavouritePlace } from "./card";
 import type { Candidate } from "./rows";
 
 /**
@@ -18,6 +18,8 @@ export interface Suggestion {
   readonly variantLabel: string | null;
   readonly place: FavouritePlace | null;
   readonly tier: SuggestionTier;
+  /** The catalog region's tile hue (AC-11-41); null or absent without one (the row then hashes the place). */
+  readonly regionTileHue?: number | null;
 }
 
 export interface SearchAnswer {
@@ -58,7 +60,7 @@ export function suggestionCard(s: Suggestion): FavouriteCard {
     name: s.name,
     variantLabel: s.variantLabel,
     place: s.place,
-    tileHue: tileHue(tileSeed(s.place?.iso2, s.name)),
+    tileHue: dishTileHue(s.regionTileHue, s.place?.iso2, s.name),
     words: [],
   };
 }

@@ -39,3 +39,16 @@ export function tileHue(seed: string): number {
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   return hash % 360;
 }
+
+/**
+ * The hue of a dish's tile (AC-11-41, serving AC-02-38): the catalog dish's region hue (`dishes.region_tile_hue`),
+ * so dishes of one cuisine region share a colour; without one (a custom dish, an AI lookup, a row published before
+ * the column) the per-place hash, else the name hash. Saturation and lightness stay the tile tokens (DESIGN 4.6).
+ */
+export function dishTileHue(
+  regionTileHue: number | null | undefined,
+  countryCode: string | null | undefined,
+  name: string,
+): number {
+  return regionTileHue ?? tileHue(tileSeed(countryCode, name));
+}

@@ -51,6 +51,8 @@ export type GeneratedTypeChecks = [
   // the #247 tables (AC-05-17, AC-05-30, AC-12-20, AC-08-26)
   Expect<Equal<Row<"user_dish_lists">["version_id"], string>>,
   Expect<Equal<Row<"user_dish_lists">["crave"], boolean>>,
+  // #311: why a removed list row was taken off (AC-11-58); null on live rows
+  Expect<Equal<Row<"user_dish_lists">["removal_reason"], string | null>>,
   Expect<Equal<Row<"user_hidden_tags">["tag_id"], string>>,
   Expect<Equal<Row<"my_versions">["version_id"], string>>,
 ];

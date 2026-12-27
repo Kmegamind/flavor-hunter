@@ -1880,6 +1880,24 @@ design review in one round.
 `docs/DESIGN.md` 4.6 and 6.7, `docs/decisions.md` rows for 2026-12-24 and 2026-12-26 (#285), commits `5d76be6` to
 `ffc1170`.
 
+## 57 · 2026-12-26 · One tile hue per cuisine region, kept as data (#235)
+Area: data engineering, product
+
+**Q: What was the situation?**
+The dish tile hue came from a hash of the place (AC-11-41 asked for a hue per cuisine region, AC-02-38), and Swipe
+hashed differently from the other surfaces (`countryCode ?? region`).
+
+**Q: What problems did it raise?**
+A hash can split one region across several colours and give neighbouring cuisines near-identical ones. A new column
+also had to reach every dish loader, and the loaders that select it fail on a database without the migration, so the
+live order matters. Every fixture build failed the new coverage check until the fixture used a real catalog region.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Hand-pick 36 hues in a seed (`data/seed/places/region_hues.csv`) on a 10-degree grid, with bordering regions and
+regions likely to show together at least 80 degrees apart. dbt tests of error severity cover range, uniqueness and
+coverage (a seed region with no dish only warns); `region_tile_hue` flows to `marts.dim_dish` and `public.dishes`.
+Dishes without a region hue keep the per-place hash. The tile tokens are unchanged, so no code treats a region
+specially.
 ## 58 · 2026-12-26 · One shared ingredient and version picker, with a re-ask (#282)
 Area: product, safety, database
 
@@ -1956,6 +1974,21 @@ a drag.
 **Q: What changed? (before → after, with numbers)**
 | | Before | After |
 |---|---|---|
+| Source of a catalog dish's tile hue | hash of the place | one hand-picked hue per region, 36 regions |
+| Separation of listed neighbour pairs (84) | not controlled | at least 80 degrees |
+| dbt build on fixtures | | 528 pass, 2 warnings, 0 errors |
+| Tests in review | | correctness: 527 Vitest tests in 35 files passed; safety: 407 in 23 files and 17 pytest tests passed |
+| Review | | correctness, safety and design PASS in round 1; 0 blocking findings |
+
+Not yet on live: the owner applies `20261226235000_region_tile_hue.sql`, then `dbt build` and `publish`, and merges.
+
+**Q: How would I describe it in one line?**
+Moved tile colour from a hash to a tested 36-row dbt seed carried through the warehouse to every app surface, with
+range and coverage gates before publish.
+
+**Evidence:** `data/seed/places/region_hues.csv`, `pipeline/dbt/models/marts/_region_hues.yml`,
+`supabase/migrations/20261226235000_region_tile_hue.sql`, `docs/decisions.md` rows for 2026-12-26 (#235), commits
+`d1b7662` to `25981c8`.
 | Picker chips in "How was it?" | 0 of 2 (3 reason chips shown) | 2 of 2 (5 reason chips) |
 | Stored version choices | no table | `user_version_choices` (migration `20261226100000_user_version_choices.sql`, live database, owner merges) |
 | Web unit tests, DB tests excluded or skipped | | 5,161 passed, 8 skipped (implementer round 3) |
