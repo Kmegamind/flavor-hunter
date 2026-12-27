@@ -59,7 +59,8 @@ describe("swipe handlers", () => {
     ["no batch id", { position: 1, action: "nope", input: "button" }],
     ["a batch id that is not a uuid", { batchId: "b1", position: 1, action: "nope", input: "button" }],
     ["position 0", { batchId: BATCH, position: 0, action: "nope", input: "button" }],
-    ["position 11", { batchId: BATCH, position: 11, action: "nope", input: "button" }],
+    // An onboarding batch holds up to ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX = 13 cards (AC-01-24, #250).
+    ["position 14", { batchId: BATCH, position: 14, action: "nope", input: "button" }],
     ["a fractional position", { batchId: BATCH, position: 1.5, action: "nope", input: "button" }],
     ["an unknown action", { batchId: BATCH, position: 1, action: "like", input: "button" }],
     ["an unknown input", { batchId: BATCH, position: 1, action: "nope", input: "voice" }],
