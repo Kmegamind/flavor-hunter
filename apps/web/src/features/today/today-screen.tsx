@@ -6,7 +6,8 @@ import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
 import type { TodayMode } from "../../server/today/sessions";
 import { Button, ToastProvider } from "../../ui";
-import type { CardCaption, TodayBoard } from "../card-menu/today-card-menu";
+import { MenuCaptionProvider } from "../card-menu/captions";
+import type { TodayBoard } from "../card-menu/today-card-menu";
 import { EatThisProvider } from "../eat-this/eat-this-state";
 import { requestReasons } from "../reasons/store";
 import { homePickSegment, ModeControl, segmentOf, useTodayMode } from "../today-mode/today-mode";
@@ -65,9 +66,11 @@ export function TodayScreen({
   const [mode, setMode] = useTodayMode({ now, stored: storedMode });
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<TodayPicksResult | null>(null);
-  // Change captions (issue 227, AC-02-36), by session, slot and dish: they stay until picks refresh.
-  const [captions, setCaptions] = useState<ReadonlyMap<string, CardCaption>>(new Map());
   const latest = useRef(0);
+  // Each load or refresh of picks drops the card captions (issue 227, AC-02-36).
+  const [loads, setLoads] = useState(0);
+  // What the card menu says where no toast does (a version pick, an Undo that brings a dish back; DESIGN 8).
+  const [announcement, setAnnouncement] = useState("");
   // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
   const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
 
@@ -76,7 +79,7 @@ export function TodayScreen({
     const isRefresh = status !== "idle";
     setStatus("loading");
     setResult(null);
-    setCaptions(new Map());
+    setLoads((n) => n + 1);
     try {
       const answer = await loadPicks({ hunger, mode, isRefresh, utcOffsetMinutes: -now().getTimezoneOffset() });
       if (id !== latest.current) return; // a newer request owns the screen
@@ -106,15 +109,32 @@ export function TodayScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
+  // The card menu asks for its picks again (board.reload): load them as Refresh picks does.
+  const [reloads, setReloads] = useState(0);
+  const handledReloads = useRef(0);
+  useEffect(() => {
+    if (handledReloads.current === reloads) return;
+    handledReloads.current = reloads;
+    void showPicks();
+    // Only a new request starts this; showPicks comes from the render that carried it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloads]);
+
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
   // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
-  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult, captions, setCaptions) : undefined;
+  // A has_avoided that failed after its skip term was stored reloads the picks (AC-02-36, AC-07-18).
+  const board: TodayBoard | undefined = result
+    ? cardBoard(result, setResult, { reload: () => setReloads((n) => n + 1), announce: setAnnouncement })
+    : undefined;
 
   // Toasts (one at a time, DESIGN 5.11, AC-06-15) and the Eat this state (issue #70) are shared by every card on the screen.
   const content = (
     <div className="flex flex-col pb-8">
       <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
       <p className="min-h-5 text-footnote text-label-secondary">{dayTime}</p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
 
       <div className="mt-6 flex flex-col gap-4">
         <HungerControl value={hunger} onChange={setHunger} />
@@ -161,32 +181,30 @@ export function TodayScreen({
   );
   return (
     <ToastProvider>
-      <EatThisProvider>{content}</EatThisProvider>
+      <EatThisProvider>
+        {/* Card menu captions (DESIGN 5.7 item 10), keyed by session: new picks or leaving Today drop them. */}
+        <MenuCaptionProvider resetKey={loads}>{content}</MenuCaptionProvider>
+      </EatThisProvider>
     </ToastProvider>
   );
 }
 
-const captionKey = (sessionId: string, slot: number, dishId: string) => `${sessionId}|${slot}|${dishId}`;
-
 /**
- * Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. Captions are
- * keyed by the card (session, slot and dish), so a swap or a replacement in the slot shows none of the old card's.
+ * Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. Card captions
+ * live in MenuCaptionProvider (../card-menu/captions.tsx), keyed by the card (session, slot and dish), so a swap or a
+ * replacement in the slot shows none of the old card's.
  */
 function cardBoard(
-  sessionId: string,
+  result: TodayPicksResult,
   setResult: Dispatch<SetStateAction<TodayPicksResult | null>>,
-  captions: ReadonlyMap<string, CardCaption>,
-  setCaptions: Dispatch<SetStateAction<ReadonlyMap<string, CardCaption>>>,
+  more: Pick<TodayBoard, "reload" | "announce">,
 ): TodayBoard {
+  const sessionId = result.sessionId;
   return {
+    ...more,
     sessionId,
-    captionOf: (slot, dishId) => captions.get(captionKey(sessionId, slot, dishId)) ?? null,
-    setCaption: (slot, dishId, caption) =>
-      setCaptions((current) => {
-        const next = new Map([...current].filter(([key]) => !key.startsWith(`${sessionId}|${slot}|`)));
-        if (caption) next.set(captionKey(sessionId, slot, dishId), caption);
-        return next;
-      }),
+    // The cards as shown: every replace (swap, version switch, Not for me) goes through `result`.
+    shown: () => result.picks.map((p) => ({ slot: p.slot, dishId: p.dish.dishId })),
     replace: (slot, next) =>
       setResult((r) =>
         r?.sessionId === sessionId

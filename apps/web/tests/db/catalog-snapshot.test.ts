@@ -33,6 +33,8 @@ const DISH_KEYS: (keyof Dish)[] = [
   "mealRole", "isGated", "isEligibleAfterConsensus", "ratingSource", "labelVersion", "flavour", "dietary",
   "hiddenIngredientRisks", "flavourGrammar", "numbingLevel", "makeTimeMin", "homeMakeDifficulty", "eatOutUs",
   "origin", "regionTileHue",
+  // AC-11-59: version_note read once per load; AC-02-14: version count over `source = catalog` rows only.
+  "versionNote", "conceptVersionCount",
 ];
 
 /** Insert `n` dishes as the owner, with ids PREFIX + 4 digits from `first`; `rules` dietary rows each. */
@@ -132,6 +134,9 @@ describe("catalog snapshot on the local stack", () => {
         homeMakeDifficulty: 1,
         eatOutUs: null,
         hiddenIngredientRisks: "May contain shrimp paste",
+        // Seeded with no version_note and one catalog row per concept (AC-11-59, AC-02-14).
+        versionNote: null,
+        conceptVersionCount: 1,
         flavourGrammar: {
           base: [{ ingredient: "chili oil", prominence: 0.4, drives: ["chili_heat"], optional: true }],
           body: [{ ingredient: "rice", prominence: 0.9, drives: [], optional: false }],

@@ -77,6 +77,8 @@ const CARDS: readonly DishCardModel[] = [
     tileHue: 120,
     place: { name: "Netherlands", flag: "\u{1F1F3}\u{1F1F1}" },
     meta: { icon: "basket", text: "Potato, kale, sausage" },
+    // A concept with more than one version: the version line (AC-03-06, issue 300).
+    version: { label: "With kale", note: "Potato mashed with curly kale, a smoked sausage on top." },
     flavourRows: [{ label: "Rich", level: 4, note: null }],
   }),
   card({

@@ -29,6 +29,7 @@ export type PickerPick =
       readonly choiceId: string;
       readonly name: string;
       readonly variantLabel: string | null;
+      readonly versionNote?: string | null;
     };
 
 const TITLE: Readonly<Record<PickerMode, string>> = {
@@ -211,10 +212,18 @@ export function DishPicker({
                   <ListRow
                     key={o.versionId}
                     title={versionName(o)}
+                    subtitle={o.versionNote ?? undefined}
                     onClick={() =>
                       pick(async () => {
                         const { choiceId } = deferred ? { choiceId: "" } : await api.pickVersion(versionId, o.versionId);
-                        return { kind: "version", versionId: o.versionId, choiceId, name: o.name, variantLabel: o.variantLabel };
+                        return {
+                          kind: "version",
+                          versionId: o.versionId,
+                          choiceId,
+                          name: o.name,
+                          variantLabel: o.variantLabel,
+                          versionNote: o.versionNote ?? null,
+                        };
                       })
                     }
                   />

@@ -137,7 +137,7 @@ test.describe("Eat this across screens", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("a dish eaten on Today shows Eating this in its Want to try row, and a tap there logs no second meal (AC-02-23, AC-05-20)", async ({
+  test("a dish eaten on Today shows Eating this in its Want to eat row, and a tap there logs no second meal (AC-02-23, AC-05-20)", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -147,18 +147,18 @@ test.describe("Eat this across screens", () => {
     const email = await signIn(page);
     await onboard(page);
 
-    // Today: eat the first pick, then save it for later (Want to try) from its menu.
+    // Today: eat the first pick, then save it to Want to eat from its menu (AC-02-26; issue #251).
     const first = cards(page).first();
     const name = (await first.getByRole("heading").first().innerText({ timeout: 15_000 })).trim();
     await first.getByRole("button", { name: "Eat this" }).click();
     await expect(first.getByRole("button", { name: "Eating this" })).toHaveAttribute("aria-disabled", "true");
     await expect(toast(page)).toContainText("Stamped!");
     await page.getByRole("button", { name: `More for ${name}` }).click();
-    await page.getByRole("menuitem", { name: "Save for later" }).click();
+    await page.getByRole("menuitem", { name: "Save to Want to eat" }).click();
     // Toasts queue, and a hovered toast pauses (DESIGN 5.11). With the wide tile and the Stamped line the menu item
     // can sit over the Stamped! toast, so the pointer would hold that toast on screen: move it away first.
     await page.mouse.move(0, 0);
-    await expect(toast(page)).toContainText("Saved to Want to try.", { timeout: 12_000 });
+    await expect(toast(page)).toContainText("Saved to Want to eat.", { timeout: 12_000 });
     expect(await mealsOf(email)).toHaveLength(1);
 
     // From now on the read of today's meals answers only when the test lets it.

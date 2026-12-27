@@ -99,6 +99,17 @@ describe("Today screen", () => {
     expect(screen.queryByText("Your picks")).toBeNull();
   });
 
+  it("hunger is the only question before picks: no Cook or eat out? and no time question (AC-02-41; #251)", () => {
+    render(<TodayScreen places={PLACES} loadPicks={deferredLoader().load} now={FRIDAY_EVENING} />);
+    const groups = screen.queryAllByRole("radiogroup");
+    expect(groups.map((g) => g.getAttribute("aria-label") ?? g.getAttribute("aria-labelledby"))).toHaveLength(1);
+    expect(screen.getByRole("radiogroup", { name: "How hungry are you?" })).toBeTruthy();
+    for (const role of ["textbox", "combobox", "checkbox", "slider", "spinbutton", "switch"] as const) {
+      expect(screen.queryAllByRole(role), role).toHaveLength(0);
+    }
+    expect(document.body.textContent).not.toMatch(/cook or eat out|how much time/i);
+  });
+
   it("changes the helper line with the hunger level (AC-02-02)", () => {
     render(<TodayScreen places={PLACES} loadPicks={deferredLoader().load} now={FRIDAY_EVENING} />);
     fireEvent.click(screen.getByRole("radio", { name: "Peckish" }));
