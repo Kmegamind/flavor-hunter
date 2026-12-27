@@ -22,11 +22,13 @@ from dagster import (
 )
 
 from dagster_defs.resources import PipelineSettings
-from flavor_pipeline.load import LEXICON_TABLE, TABLES
+from flavor_pipeline.load import EXPANSION_TABLE, LEXICON_TABLE, TABLES
 from flavor_pipeline.publish import MART_OF
 
 INGEST, DATABASE, OUTPUTS = "ingest", "database", "outputs"
 RAW_TABLES: tuple[str, ...] = (*(t.table for t in TABLES), LEXICON_TABLE)
+# #264 (AC-11-55): raw tables the load step upserts from a seed file (dbt source group `raw_seed`, schema raw)
+SEED_TABLES: tuple[str, ...] = (EXPANSION_TABLE,)
 # marts exported to CSV by mart_exports; listed so the graph shows what the exports read
 EXPORTED_MARTS: tuple[str, ...] = (*MART_OF.values(), "dq_summary")
 
@@ -77,18 +79,22 @@ def migrations(settings: PipelineSettings) -> MaterializeResult:
 
 @multi_asset(
     specs=[AssetSpec(AssetKey(["raw", t]), group_name=DATABASE, kinds={"postgres"},
-                     deps=[staging_csvs, migrations]) for t in RAW_TABLES],
+                     deps=[staging_csvs, migrations]) for t in RAW_TABLES]
+    + [AssetSpec(AssetKey(["raw_seed", t]), group_name=DATABASE, kinds={"postgres"}, deps=[migrations])
+       for t in SEED_TABLES],
     can_subset=False,  # one transaction: every raw table is replaced together, or none
 )
 def raw_tables(settings: PipelineSettings):
-    """Truncate + COPY every staging CSV (and the ingredient lexicon) into raw.* in one transaction
-    (`flavor-pipeline load`); row counts are checked against the files."""
+    """Truncate + COPY every staging CSV (and the ingredient lexicon) into raw.* in one transaction, and upsert the
+    draft expansion rules (`flavor-pipeline load`); row counts are checked against the files."""
     from flavor_pipeline.load import load
 
     counts = load(settings.url(), settings.config().staging_dir)
     for t in RAW_TABLES:
         yield MaterializeResult(asset_key=AssetKey(["raw", t]),
                                 metadata={"rows": counts[f"raw.{t}"]})
+    for t in SEED_TABLES:
+        yield MaterializeResult(asset_key=AssetKey(["raw_seed", t]), metadata={"rows": counts[f"raw.{t}"]})
 
 
 @asset(group_name=OUTPUTS, deps=[AssetKey("dq_summary")], kinds={"markdown"})

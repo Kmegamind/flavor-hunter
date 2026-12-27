@@ -1,15 +1,17 @@
 """Load every staging CSV into its `raw.*` table: truncate + COPY, all in one transaction.
 
 One exception (#264, AC-11-56 [safety]): `raw.composition_draft_approvals` is append-only. Its staging rows are
-upserted by `dish_id` and no row is ever deleted, so a run without the spot-check approvals (an empty staging file)
-keeps the dishes switched by an earlier passed sheet.
+inserted by (`dish_id`, `review_id`); a row already there is never overwritten and no row is ever deleted, so a run
+without the spot-check approvals (an empty staging file) keeps the dishes switched by an earlier approval.
 
 Before touching the database every file is checked (present, header = expected columns) and its data rows are
 counted. After each COPY the table is counted again; any difference aborts the whole load, so the raw schema
 always holds one complete, consistent run (or the previous one).
 
 The ingredient lexicon (data/seed/ingredient_lexicon.json) is validated first as well and loaded into
-`raw.ingredient_lexicon` in the same transaction, with the same row-count check.
+`raw.ingredient_lexicon` in the same transaction, with the same row-count check. The draft expansion rules
+(data/seed/draft_expansion_rules.json, #264, AC-11-55) are upserted into `raw.draft_expansion_rules` by trigger in
+the same transaction.
 """
 
 import csv
@@ -40,7 +42,11 @@ class Table:
     table: str
     csv: str
     columns: tuple[str, ...]
-    upsert_key: str | None = None  # set: append-only, upsert by this column instead of truncate + COPY
+    # set: append-only, insert by these key columns (a row already there is kept as it is) instead of truncate + COPY
+    append_key: tuple[str, ...] | None = None
+    # an older header still accepted (its missing columns are filled by `fill`, SQL assignments on the temp table)
+    legacy_columns: tuple[str, ...] | None = None
+    fill: str | None = None
 
     @property
     def qualified(self) -> str:
@@ -65,9 +71,14 @@ TABLES: tuple[Table, ...] = (
     Table("search_name_forms", OUT["search_name_forms"], tuple(search_names.FORM_COLUMNS)),
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
     Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
+    # #264 (AC-11-56): append-only by (dish_id, review_id); a file with the older 5-column header is a sheet's
+    # approvals (approval_kind `sheet`, review_id = its sheet_sha256, as the 20261227264100 migration backfilled)
     Table("composition_draft_approvals", OUT["composition_draft_approvals"],
-          tuple(composition_draft.APPROVAL_COLUMNS), upsert_key="dish_id"),
+          tuple(composition_draft.APPROVAL_COLUMNS), append_key=("dish_id", "review_id"),
+          legacy_columns=tuple(composition_draft.APPROVAL_COLUMNS_V1),
+          fill="approval_kind = coalesce(approval_kind, 'sheet'), review_id = coalesce(review_id, sheet_sha256)"),
 )
+EXPANSION_TABLE = "draft_expansion_rules"
 LEXICON_TABLE = "ingredient_lexicon"
 LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
 
@@ -76,30 +87,55 @@ class LoadError(RuntimeError):
     pass
 
 
-def _upsert(conn: psycopg.Connection, t: Table, staging_dir: Path, expected: int) -> int:
-    """Append-only load: COPY the CSV into a temporary table, then upsert by `t.upsert_key`; no row is deleted.
-    Returns the rows in the staging file (checked against the temporary table)."""
+def _header(path: Path) -> tuple[str, ...]:
+    with path.open(newline="", encoding="utf-8") as f:
+        return tuple(next(csv.reader(f), []))
+
+
+def _append(conn: psycopg.Connection, t: Table, staging_dir: Path, expected: int) -> int:
+    """Append-only load: COPY the CSV into a temporary table, then insert its rows; a row whose `t.append_key`
+    is already in the table is kept as it is (never overwritten) and no row is deleted. A file with the legacy
+    header fills its missing columns with `t.fill` first. Returns the rows in the staging file (checked against the
+    temporary table)."""
     tmp = sql.Identifier(f"_load_{t.table}")
     cols = sql.SQL(", ").join(map(sql.Identifier, t.columns))
+    file_cols = sql.SQL(", ").join(map(sql.Identifier, _header(staging_dir / t.csv)))
     conn.execute(sql.SQL("create temporary table {} on commit drop as select {} from {} with no data").format(
         tmp, cols, sql.Identifier(SCHEMA, t.table)))
     with conn.cursor() as cur:
-        with cur.copy(sql.SQL("copy {} ({}) from stdin with (format csv, header match)").format(tmp, cols)) as cp, \
-                (staging_dir / t.csv).open("rb") as f:
+        with cur.copy(sql.SQL("copy {} ({}) from stdin with (format csv, header match)").format(tmp, file_cols)) \
+                as cp, (staging_dir / t.csv).open("rb") as f:
             while chunk := f.read(1 << 16):
                 cp.write(chunk)
         n = cur.execute(sql.SQL("select count(*) from {}").format(tmp)).fetchone()[0]  # type: ignore[index]
     if n != expected:
         raise LoadError(f"row count mismatch for {t.qualified}: CSV {t.csv} has {expected} data rows, "
                         f"{n} were read. Nothing was loaded.")
-    updates = [c for c in t.columns if c != t.upsert_key]
-    conn.execute(sql.SQL("insert into {} ({}) select {} from {} on conflict ({}) do update set {}, "
-                         "_loaded_at = now()").format(
-        sql.Identifier(SCHEMA, t.table), cols, cols, tmp, sql.Identifier(t.upsert_key or ""),
-        sql.SQL(", ").join(sql.SQL("{} = excluded.{}").format(sql.Identifier(c), sql.Identifier(c))
-                           for c in updates)))
-    log.debug("upserted %s: %d rows", t.qualified, n)
+    if t.fill:
+        conn.execute(sql.SQL("update {} set ").format(tmp) + sql.SQL(t.fill))  # type: ignore[arg-type]
+    conn.execute(sql.SQL("insert into {} ({}) select {} from {} on conflict ({}) do nothing").format(
+        sql.Identifier(SCHEMA, t.table), cols, cols, tmp,
+        sql.SQL(", ").join(map(sql.Identifier, t.append_key or ()))))
+    log.debug("appended to %s: %d staging rows", t.qualified, n)
     return n
+
+
+def _load_expansion_rules(conn: psycopg.Connection, path: Path) -> int:
+    """#264 (AC-11-55): upsert the seed file's rules into raw.draft_expansion_rules by trigger; returns the rules
+    in the file. A row whose trigger is not in the file is kept (rules only add ingredients, so a kept rule can only
+    make a draft stricter; removing a rule is a migration). Every rule of the file is checked to be in the table."""
+    rules = composition_draft.load_expansion_rules(path)
+    table = sql.Identifier(SCHEMA, EXPANSION_TABLE)
+    with conn.cursor() as cur:
+        cur.executemany(sql.SQL("insert into {} (trigger, adds) values (%s, %s) on conflict (trigger) do update "
+                                "set adds = excluded.adds, _loaded_at = now()").format(table),
+                        [(trigger, list(adds)) for trigger, adds in rules])
+        got = dict(cur.execute(sql.SQL("select trigger, adds from {}").format(table)).fetchall())
+    missing = [t for t, adds in rules if got.get(t) != list(adds)]
+    if missing:
+        raise LoadError(f"{SCHEMA}.{EXPANSION_TABLE} does not hold {len(missing)} rule(s) of {path.name} after the "
+                        "load. Nothing was loaded.")
+    return len(rules)
 
 
 def count_csv_rows(path: Path) -> int:
@@ -118,22 +154,27 @@ def check_staging(staging_dir: Path) -> dict[str, int]:
         if not p.exists():
             raise LoadError(f"{p} not found: run `flavor-pipeline run` (or `stage`) first, or point "
                             "--staging-dir / FH_STAGING_DIR at a staging folder")
-        with p.open(newline="", encoding="utf-8") as f:
-            header = next(csv.reader(f), [])
-        if tuple(header) != t.columns:
+        header = _header(p)
+        if header != t.columns and (t.legacy_columns is None or header != t.legacy_columns):
             raise LoadError(f"{p.name}: header does not match {t.qualified}.\n  file:     {header}\n"
                             f"  expected: {list(t.columns)}")
         counts[t.qualified] = count_csv_rows(p)
     return counts
 
 
-def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH) -> dict[str, int]:
-    """Replace the contents of every raw table with its staging CSV, and raw.ingredient_lexicon with the
-    lexicon file. Returns rows per table."""
+def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
+         expansion_rules_path: Path | None = None) -> dict[str, int]:
+    """Replace the contents of every raw table with its staging CSV, raw.ingredient_lexicon with the lexicon file
+    and raw.draft_expansion_rules with the expansion rules file. Returns rows per table."""
     expected = check_staging(staging_dir)
     try:
         lex_rows = lx.rows(lx.load_lexicon(lexicon_path))
     except lx.LexiconError as e:
+        raise LoadError(str(e)) from e
+    rules_path = expansion_rules_path or composition_draft.EXPANSION_RULES_PATH
+    try:
+        composition_draft.load_expansion_rules(rules_path)
+    except ValueError as e:
         raise LoadError(str(e)) from e
     lex_table = f"{SCHEMA}.{LEXICON_TABLE}"
     loaded: dict[str, int] = {}
@@ -141,11 +182,11 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH) -> d
         step = "truncate raw tables"
         try:
             conn.execute(sql.SQL("truncate {}").format(
-                sql.SQL(", ").join(sql.Identifier(SCHEMA, t.table) for t in TABLES if t.upsert_key is None)))
+                sql.SQL(", ").join(sql.Identifier(SCHEMA, t.table) for t in TABLES if t.append_key is None)))
             for t in TABLES:
                 step = f"{t.qualified} from {t.csv}"
-                if t.upsert_key is not None:
-                    loaded[t.qualified] = _upsert(conn, t, staging_dir, expected[t.qualified])
+                if t.append_key is not None:
+                    loaded[t.qualified] = _append(conn, t, staging_dir, expected[t.qualified])
                     continue
                 copy_sql = sql.SQL("copy {} ({}) from stdin with (format csv, header match)").format(
                     sql.Identifier(SCHEMA, t.table), sql.SQL(", ").join(map(sql.Identifier, t.columns)))
@@ -174,6 +215,8 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH) -> d
                 raise LoadError(f"row count mismatch for {lex_table}: lexicon has {len(lex_rows)} terms, "
                                 f"table has {n}. Nothing was loaded.")
             loaded[lex_table] = n
+            step = f"{SCHEMA}.{EXPANSION_TABLE} from {rules_path}"
+            loaded[f"{SCHEMA}.{EXPANSION_TABLE}"] = _load_expansion_rules(conn, rules_path)
         except psycopg.Error as e:
             raise LoadError(f"load failed and was rolled back ({step}): {e}") from e
     return loaded

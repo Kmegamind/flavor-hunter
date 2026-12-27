@@ -112,13 +112,29 @@ def _fetch_ok(failures: list[dict]) -> bool:
     return all(f["fallback"] == "previous_file" for f in failures)
 
 
+def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
+    """#264 (AC-11-56 Switch): the database the composition-draft gate re-runs its label-composition check on, when
+    there is a sheet or an owner review to gate and a database URL is configured; else None (the gate then reads the
+    drafts file of the last `sheet` command)."""
+    from flavor_pipeline import composition_draft as cd
+    from flavor_pipeline.database import resolve_database_url
+
+    d = cfg.external_dir / cd.DRAFT_DIR
+    if not ((d / cd.SHEET_FILE).exists() or (d / cd.REVIEW_FILE).exists()):
+        return None
+    try:
+        return resolve_database_url(getattr(args, "database_url", None))
+    except LookupError:
+        return None
+
+
 def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback."""
     from flavor_pipeline.report import write_run_report
     from flavor_pipeline.run import run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
-              skip_fetch=skip_fetch)
+              skip_fetch=skip_fetch, database_url=_gate_database_url(cfg, args))
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
     print(f"run report written to {write_run_report(cfg)}")

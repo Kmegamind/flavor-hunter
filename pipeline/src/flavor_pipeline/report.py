@@ -316,7 +316,11 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
     if sw is not None:  # #264 (AC-11-56 Report): counts only, never dish rows
         out += ["", "## Draft composition switch (AC-11-56)", "",
                 f"- Dishes switched from relabel_pending to catalog: {sw['switched']:,}",
-                f"- Dishes still relabel_pending (hidden from every user): {sw['pending']:,}", "",
+                f"- Dishes still relabel_pending (hidden from every user): {sw['pending']:,}"]
+        if sw.get("flagged") is not None:
+            out.append(f"- Of them, flagged by the label-composition check (switch only by a per-dish owner ok): "
+                       f"{sw['flagged']:,}")
+        out += ["",
                 "Switched dishes visible to a user with only this rule:", "",
                 "| Rule | Visible |", "|---|---:|"]
         out += [f"| {r} | {n:,} |" for r, n in sw["visible"].items()]
