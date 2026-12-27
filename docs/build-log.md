@@ -2152,6 +2152,21 @@ Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, opt
 file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
 pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
 alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).
+## 63 · 2026-12-27 · Homes are saved in one transaction (#320)
+Area: platform
+
+**Q: What was the situation?**
+Onboarding step 1 and the My Taste Home screen saved a user's home list with two requests (delete, then upsert). The
+#288 correctness review raised it once homes became editable after onboarding.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A failure between the two writes could leave a user with no homes or a position gap, and homes drive the Taste of home
+pick. The write had no atomicity, no server-side check of place codes and no serialisation of concurrent saves.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One database function, `public.save_homes(place_codes text[])`, for both writers. It runs as `security invoker` on
+`auth.uid()` with no user id parameter, so the own-row RLS stays in force and a caller cannot name another user. It
+checks codes against the `places` table and takes a per-user advisory lock.
 
 **Q: What changed? (before → after, with numbers)**
 
@@ -2175,3 +2190,21 @@ live and flagged ones stay hidden.
 **Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `data/seed/draft_expansion_rules.json`,
 `supabase/migrations/20261227330000_draft_expansion_and_owner_review.sql`, `docs/features/11-data-model.md`
 AC-11-55 and AC-11-56, `docs/decisions.md` (2026-12-27 rows), commits `ca2a0eb` to `dfa19cb`.
+| A homes save | delete, then upsert (2 requests) | 1 function call, 1 transaction |
+| Failure after the delete | rows lost or a position gap | rows unchanged |
+| Code the `places` table lacks (onboarding step 1) | stored | refused (`invalid_input`), nothing written |
+| Two saves at once for one user | not serialised | one full list wins (tested over 10 rounds) |
+| `save-homes` DB tests | failing at the test commit | 26 passed |
+| `save-homes` unit tests | 10 of 10 failing | 10 passed |
+
+Full run on the implementation commit: unit 5,758 passed, 3 skipped; DB 635 passed, 8 todo. Review round 1: safety PASS
+and correctness PASS, no blocking finding. The migration has been applied only to the local stack; it goes live in the
+owner's live-database step, before the merge, because the app has no fallback without the function.
+
+**Q: How would I describe it in one line?**
+Replaced a two-step client write with one atomic, row-secured database function, proven by forced-failure and
+concurrency tests.
+
+**Evidence:** `supabase/migrations/20261227320000_save_homes.sql`, `apps/web/tests/db/save-homes.test.ts`,
+`apps/web/src/server/onboarding/save-homes.test.ts`, `docs/features/05-my-taste.md` (AC-05-39, AC-05-40), commits
+`9ae3bb8`, `6864a18`, `2846c0a`.
