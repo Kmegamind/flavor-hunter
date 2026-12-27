@@ -160,6 +160,61 @@ test.describe("Edit home countries (issue #288)", () => {
     expect(after.indexOf(xt)).toBeLessThan(after.indexOf(jp));
   });
 
+  test("the Reorder menu of the last row is fully visible and the first home stays in view (AC-05-34; round 2)", async ({
+    page,
+  }) => {
+    const userId = await newUser(page);
+    await seedHomes(userId);
+    const [jp, xt] = [await placeName("JP"), await placeName("XT")];
+    await page.goto("/my-taste/home");
+    const homes = page.getByRole("list", { name: "Your homes" });
+    await expect(homes.getByRole("listitem")).toHaveCount(2);
+    await page.getByRole("button", { name: "Edit" }).click();
+    const first = homes.getByRole("listitem").first();
+    await expect(first).toContainText(jp);
+    const firstBefore = await first.boundingBox();
+
+    await page.getByRole("button", { name: `Reorder ${xt}` }).click();
+    const items = page.getByRole("menuitem");
+    await expect(items).toHaveCount(1); // the last row: Move up only
+    const viewport = page.viewportSize()!;
+
+    /** True when the element is the topmost thing at points inset from its corners and at its centre (not clipped). */
+    const fullyShown = (loc: typeof first) =>
+      loc.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const pts = [
+          [r.left + 3, r.top + 3],
+          [r.right - 3, r.top + 3],
+          [r.left + 3, r.bottom - 3],
+          [r.right - 3, r.bottom - 3],
+          [(r.left + r.right) / 2, (r.top + r.bottom) / 2],
+        ];
+        return pts.every(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return !!hit && (hit === el || el.contains(hit));
+        });
+      });
+
+    for (const item of await items.all()) {
+      await expect(item).toBeVisible();
+      const box = (await item.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(await fullyShown(item), "a menu item is clipped by the list group").toBe(true);
+    }
+
+    // Opening the menu does not scroll the list group: the first home is still there, where it was.
+    await expect(first).toContainText(jp);
+    const firstAfter = (await first.boundingBox())!;
+    expect(Math.abs(firstAfter.y - firstBefore!.y)).toBeLessThanOrEqual(1);
+    expect(firstAfter.y).toBeGreaterThanOrEqual(0);
+    const name = first.getByText(jp);
+    expect(await fullyShown(name), "the first home is hidden while the menu is open").toBe(true);
+  });
+
   test("removing every home: the AC-01-09 note on the Home screen and 'No home set' on My Taste (AC-05-33, AC-05-36)", async ({
     page,
   }) => {

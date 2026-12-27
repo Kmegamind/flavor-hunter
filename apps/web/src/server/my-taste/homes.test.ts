@@ -15,8 +15,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import type { AppEventRow, EventStore } from "../events/log-event";
-import { placeIndex } from "../places/places";
-import { loadMyHomes, saveMyHomes } from "./homes";
+import { placeIndex, type PlaceIndex } from "../places/places";
+import { loadMyHomes, parseSaveMyHomes, saveMyHomes } from "./homes";
 
 const USER = "00000000-0000-4000-a000-000000000288";
 
@@ -60,6 +60,28 @@ function fakeStore(initial: string[] = [], { failSave = false } = {}) {
   return { store, saves, otherCalls, current: () => homes };
 }
 
+/**
+ * Round 2 (AC-05-32, AC-05-35 rewritten 2026-12-27): the save checks every code against the places table, so it takes
+ * the places index as a fifth argument: saveMyHomes(store, events, userId, raw, places: () => Promise<PlaceIndex>).
+ * parseSaveMyHomes(raw, places: PlaceIndex) refuses a code the index lacks. Every existing call goes through `save`.
+ */
+const PLACES_DEP = async () => PLACES;
+// The expected signatures, written as casts so the build still type-checks before the code has them.
+const saveWithPlaces = saveMyHomes as unknown as (
+  store: never,
+  events: EventStore,
+  userId: string,
+  raw: unknown,
+  places: () => Promise<PlaceIndex>,
+) => ReturnType<typeof saveMyHomes>;
+const parseWithPlaces = parseSaveMyHomes as unknown as (
+  raw: unknown,
+  places: PlaceIndex,
+) => ReturnType<typeof parseSaveMyHomes>;
+function save(store: unknown, events: EventStore, userId: string, raw: unknown) {
+  return saveWithPlaces(store as never, events, userId, raw, PLACES_DEP);
+}
+
 function fakeEvents(fail = false) {
   const rows: AppEventRow[] = [];
   const events: EventStore = {
@@ -78,7 +100,7 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
   it("add: stores the new home as the last one, in user_homes only", async () => {
     const { store, saves, otherCalls } = fakeStore(["JP"]);
     const { events } = fakeEvents();
-    const r = await saveMyHomes(store as never, events, USER, { homes: ["JP", "MX"], action: "add" });
+    const r = await save(store as never, events, USER, { homes: ["JP", "MX"], action: "add" });
     expect(r).toEqual({ ok: true, homes: ["JP", "MX"] });
     expect(saves).toEqual([["JP", "MX"]]);
     expect(otherCalls).toEqual([]);
@@ -86,10 +108,10 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
 
   it("remove, also of the last home: stores the remaining list (empty is allowed, AC-05-33)", async () => {
     const one = fakeStore(["JP", "MX", "XT"]);
-    expect(await saveMyHomes(one.store as never, fakeEvents().events, USER, { homes: ["JP", "XT"], action: "remove" }))
+    expect(await save(one.store as never, fakeEvents().events, USER, { homes: ["JP", "XT"], action: "remove" }))
       .toEqual({ ok: true, homes: ["JP", "XT"] });
     const last = fakeStore(["JP"]);
-    expect(await saveMyHomes(last.store as never, fakeEvents().events, USER, { homes: [], action: "remove" })).toEqual({
+    expect(await save(last.store as never, fakeEvents().events, USER, { homes: [], action: "remove" })).toEqual({
       ok: true,
       homes: [],
     });
@@ -98,8 +120,8 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
 
   it("undo and reorder store the whole order as sent (AC-05-33, AC-05-34)", async () => {
     const s = fakeStore(["JP", "XT"]);
-    await saveMyHomes(s.store as never, fakeEvents().events, USER, { homes: ["JP", "MX", "XT"], action: "undo" });
-    await saveMyHomes(s.store as never, fakeEvents().events, USER, { homes: ["XT", "JP", "MX"], action: "reorder" });
+    await save(s.store as never, fakeEvents().events, USER, { homes: ["JP", "MX", "XT"], action: "undo" });
+    await save(s.store as never, fakeEvents().events, USER, { homes: ["XT", "JP", "MX"], action: "reorder" });
     expect(s.saves).toEqual([
       ["JP", "MX", "XT"],
       ["XT", "JP", "MX"],
@@ -108,7 +130,7 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
 
   it("never stores a place twice: a list with a repeated code is rejected and nothing is written (AC-05-32)", async () => {
     const s = fakeStore(["JP"]);
-    const r = await saveMyHomes(s.store as never, fakeEvents().events, USER, { homes: ["JP", "JP"], action: "add" });
+    const r = await save(s.store as never, fakeEvents().events, USER, { homes: ["JP", "JP"], action: "add" });
     expect(r).toEqual({ ok: false, errorCode: "invalid_input" });
     expect(s.saves).toEqual([]);
   });
@@ -121,7 +143,7 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
     ["no action", { homes: ["JP"] }],
   ])("rejects bad input (%s) without writing", async (_what, raw) => {
     const s = fakeStore(["JP"]);
-    expect(await saveMyHomes(s.store as never, fakeEvents().events, USER, raw)).toEqual({
+    expect(await save(s.store as never, fakeEvents().events, USER, raw)).toEqual({
       ok: false,
       errorCode: "invalid_input",
     });
@@ -131,10 +153,51 @@ describe("saveMyHomes (AC-05-32 to AC-05-35)", () => {
   it("a failed write answers save_failed, so the screen reverts and shows its inline error (AC-05-35)", async () => {
     const s = fakeStore(["JP"], { failSave: true });
     const { events, rows } = fakeEvents();
-    expect(await saveMyHomes(s.store as never, events, USER, { homes: ["JP", "MX"], action: "add" })).toEqual({
+    expect(await save(s.store as never, events, USER, { homes: ["JP", "MX"], action: "add" })).toEqual({
       ok: false,
       errorCode: "save_failed",
     });
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("codes not in the places table are refused (AC-05-32, AC-05-35; round 2)", () => {
+  it("parseSaveMyHomes: a well-formed code the places table lacks ('ZZ') is refused; known codes pass", () => {
+    expect(parseWithPlaces({ homes: ["ZZ"], action: "add" }, PLACES)).toBeNull();
+    expect(parseWithPlaces({ homes: ["JP", "ZZ"], action: "reorder" }, PLACES)).toBeNull();
+    expect(parseWithPlaces({ homes: ["JP", "XT"], action: "add" }, PLACES)).toEqual({
+      homes: ["JP", "XT"],
+      action: "add",
+    });
+  });
+
+  it.each([
+    ["alone", ["ZZ"], "add"],
+    ["with known homes", ["JP", "ZZ", "MX"], "add"],
+    ["in a reorder", ["ZZ", "JP"], "reorder"],
+    ["in an undo", ["JP", "ZZ"], "undo"],
+  ] as const)(
+    "a save with 'ZZ' (%s), posted without a prior load, stores nothing, logs nothing and answers an error",
+    async (_what, homes, action) => {
+      const s = fakeStore(["JP"]);
+      const { events, rows } = fakeEvents();
+      const r = await saveWithPlaces(s.store as never, events, USER, { homes: [...homes], action }, PLACES_DEP);
+      expect(r.ok).toBe(false);
+      expect(r).toEqual({ ok: false, errorCode: "invalid_input" });
+      expect(s.saves).toEqual([]);
+      expect(s.current()).toEqual(["JP"]);
+      expect(rows).toEqual([]);
+    },
+  );
+
+  it("a places table that cannot be read fails closed: nothing is stored and save_failed is answered", async () => {
+    const s = fakeStore(["JP"]);
+    const { events, rows } = fakeEvents();
+    const r = await saveWithPlaces(s.store as never, events, USER, { homes: ["JP", "MX"], action: "add" }, async () => {
+      throw new Error("places down");
+    });
+    expect(r).toEqual({ ok: false, errorCode: "save_failed" });
+    expect(s.saves).toEqual([]);
     expect(rows).toEqual([]);
   });
 });
@@ -149,7 +212,7 @@ describe("homes_changed event (05 Analytics; AC-05-35)", () => {
   ] as const)("%s: logs action and n_homes (after the change) and no place code", async (action, before, after, n) => {
     const s = fakeStore([...before]);
     const { events, rows } = fakeEvents();
-    await saveMyHomes(s.store as never, events, USER, { homes: [...after], action });
+    await save(s.store as never, events, USER, { homes: [...after], action });
     expect(rows).toHaveLength(1);
     expect(rows[0].event_name).toBe("homes_changed");
     expect(rows[0].props).toEqual({ action, n_homes: n });
@@ -159,7 +222,7 @@ describe("homes_changed event (05 Analytics; AC-05-35)", () => {
 
   it("a lost event never fails the save", async () => {
     const s = fakeStore(["JP"]);
-    const r = await saveMyHomes(s.store as never, fakeEvents(true).events, USER, { homes: ["JP", "MX"], action: "add" });
+    const r = await save(s.store as never, fakeEvents(true).events, USER, { homes: ["JP", "MX"], action: "add" });
     expect(r).toEqual({ ok: true, homes: ["JP", "MX"] });
     expect(s.current()).toEqual(["JP", "MX"]);
   });

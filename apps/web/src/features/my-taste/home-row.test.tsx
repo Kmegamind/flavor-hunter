@@ -99,6 +99,12 @@ describe("Home row on My Taste (AC-05-31)", () => {
     expect(row.textContent).toContain("No home set");
   });
 
+  it("no home: the screen reader name is 'Home: No home set' (AC-05-31 rewritten 2026-12-27; round 2)", () => {
+    renderScreen({ ...VIEW, homes: [] });
+    const row = screen.getByRole("link", { name: "Home: No home set" });
+    expect(row.getAttribute("href")).toBe("/my-taste/home");
+  });
+
   it("is hidden before onboarding (DESIGN 6.8 row 2)", () => {
     renderScreen({ ...VIEW, onboarded: false });
     expect(screen.queryByRole("link", { name: /^Home: |No home set/ })).toBeNull();

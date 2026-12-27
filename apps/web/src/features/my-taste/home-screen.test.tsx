@@ -209,3 +209,191 @@ describe("failed save (AC-05-35)", () => {
     expect(screen.getByText(ERROR)).toBeTruthy();
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Round 2 (review of 2026-12-27; AC-05-34, AC-05-35 and DESIGN 6.9a rewritten 2026-12-27).
+
+/** A save the test settles call by call; a good save replaces what the fake user_homes holds. */
+function controlledSave(initial: string[] = []) {
+  const calls: { input: Input; settled: boolean; resolve: (r: Result) => void }[] = [];
+  const db = { homes: [...initial], everStored: new Set<string>(initial) };
+  const save = vi.fn<Save>(
+    (input) =>
+      new Promise<Result>((resolve) => {
+        calls.push({ input, settled: false, resolve });
+      }),
+  );
+  async function settle(i: number, ok: boolean) {
+    const call = calls[i];
+    call.settled = true;
+    if (ok) {
+      db.homes = [...call.input.homes];
+      for (const c of call.input.homes) db.everStored.add(c);
+    }
+    await act(async () => call.resolve(ok ? { ok: true, homes: call.input.homes } : { ok: false, errorCode: "save_failed" }));
+  }
+  /** Settles every waiting call as a success, including calls that only start once an earlier one settles. */
+  async function drainOk() {
+    for (let round = 0; round < 20; round++) {
+      await act(async () => {});
+      const i = calls.findIndex((c) => !c.settled);
+      if (i < 0) return;
+      await settle(i, true);
+    }
+    throw new Error("saves never settled");
+  }
+  return { save, calls, db, settle, drainOk };
+}
+
+/** The homes the screen shows, [] when the AC-01-09 note replaces the list. */
+const shown = () => (screen.queryByRole("list", { name: "Your homes" }) ? order() : []);
+const liveText = () =>
+  [...document.querySelectorAll('[aria-live="polite"]')].map((el) => el.textContent ?? "").join(" | ");
+const homeItem = (name: string) =>
+  within(homesList())
+    .getAllByRole("listitem")
+    .find((li) => (li.textContent ?? "").includes(name)) as HTMLElement;
+const clickUndo = () =>
+  act(async () =>
+    fireEvent.click(within(document.querySelector("[data-toast]") as HTMLElement).getByRole("button", { name: "Undo" })),
+  );
+
+describe("queued saves after a failed save (AC-05-35, AC-05-32; round 2 blocking)", () => {
+  it("add MX (save slow, then fails), add JP (succeeds): the screen and user_homes agree and MX is never stored", async () => {
+    const c = controlledSave([]);
+    render(<HomeScreen initial={[]} save={c.save} search={search} />);
+    await act(async () => {});
+
+    await act(async () => fireEvent.click(await placeRow("Mexico")));
+    expect(c.calls[0]?.input).toEqual({ homes: ["MX"], action: "add" });
+    await act(async () => fireEvent.click(await placeRow("Testland Override")));
+
+    await c.settle(0, false);
+    await c.drainOk();
+
+    // The change the user was told had failed is never written by a later save.
+    expect(c.db.everStored.has("MX")).toBe(false);
+    // What the screen shows is what user_homes holds.
+    expect(shown()).toEqual(c.db.homes);
+    for (const p of [MX, JP]) {
+      expect((await placeRow(p.displayName)).getAttribute("aria-checked")).toBe(String(c.db.homes.includes(p.iso2)));
+    }
+
+    // A later add keeps every stored home (it never drops one the user did not remove).
+    const before = [...c.db.homes];
+    await act(async () => fireEvent.click(await placeRow("South Korea")));
+    await c.drainOk();
+    expect(c.db.homes).toEqual([...before, "KR"]);
+    expect(shown()).toEqual(c.db.homes);
+  });
+
+  it("with homes already stored: a failed add followed by a good add never drops a stored home", async () => {
+    const c = controlledSave(["MX"]);
+    render(<HomeScreen initial={[MX]} save={c.save} search={search} />);
+    await act(async () => {});
+
+    await act(async () => fireEvent.click(await placeRow("Testland Override")));
+    await act(async () => fireEvent.click(await placeRow("Flagless Testland")));
+    await c.settle(0, false);
+    await c.drainOk();
+
+    expect(c.db.everStored.has("JP")).toBe(false);
+    expect(c.db.homes[0]).toBe("MX");
+    expect(shown()).toEqual(c.db.homes);
+
+    const before = [...c.db.homes];
+    await act(async () => fireEvent.click(await placeRow("South Korea")));
+    await c.drainOk();
+    expect(c.db.homes).toEqual([...before, "KR"]);
+    expect(shown()).toEqual(c.db.homes);
+  });
+});
+
+describe("focus after Remove and Undo (DESIGN 6.9a, added 2026-12-27)", () => {
+  it("after Remove, focus moves to the next home's Remove control", async () => {
+    await renderScreen([MX, JP, XT]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove Testland Override" })));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Flagless Testland" }));
+  });
+
+  it("after removing the last row, focus moves to the previous home's Remove control", async () => {
+    await renderScreen([MX, JP, XT]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove Flagless Testland" })));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Testland Override" }));
+  });
+
+  it("when no Remove control is left (one home ends Edit mode), focus moves to the 'Search places' field", async () => {
+    await renderScreen([MX, JP]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove Mexico" })));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search places" }));
+  });
+
+  it("after Undo, focus moves to the restored row", async () => {
+    await renderScreen([MX, JP, XT]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove Testland Override" })));
+    await clickUndo();
+    expect(order()).toEqual(["MX", "JP", "XT"]);
+    const row = homeItem("Testland Override");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(row.contains(document.activeElement)).toBe(true);
+  });
+
+  it("after Undo of a removal from the place list, focus also moves to the restored row", async () => {
+    await renderScreen([MX, JP]);
+    await act(async () => fireEvent.click(await placeRow("Mexico")));
+    await clickUndo();
+    expect(order()).toEqual(["MX", "JP"]);
+    expect(homeItem("Mexico").contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("Edit mode ends at one home (DESIGN 6.9a, rewritten 2026-12-27)", () => {
+  it("removing down to one home ends Edit mode, and it stays off after Undo back to two", async () => {
+    await renderScreen([MX, JP]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove Mexico" })));
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+
+    await clickUndo();
+    expect(order()).toEqual(["MX", "JP"]);
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reorder / })).toBeNull();
+  });
+});
+
+describe("the move announcement waits for the save (AC-05-34, rewritten 2026-12-27)", () => {
+  it("'{place} moved to position {n}' is announced only once the save succeeds", async () => {
+    const c = controlledSave(["MX", "JP", "XT"]);
+    render(<HomeScreen initial={[MX, JP, XT]} save={c.save} search={search} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reorder Flagless Testland" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Move up" })));
+    expect(c.calls[0]?.input).toEqual({ homes: ["MX", "XT", "JP"], action: "reorder" });
+    expect(liveText()).not.toContain("moved to position");
+    await c.settle(0, true);
+    expect(liveText()).toContain("Flagless Testland moved to position 2");
+  });
+
+  it("a failed save announces nothing about the move", async () => {
+    const c = controlledSave(["MX", "JP", "XT"]);
+    render(<HomeScreen initial={[MX, JP, XT]} save={c.save} search={search} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reorder Flagless Testland" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Move up" })));
+    expect(liveText()).not.toContain("moved to position");
+    await c.settle(0, false);
+    expect(liveText()).not.toContain("moved to position");
+    expect(order()).toEqual(["MX", "JP", "XT"]);
+    expect(screen.getByText(ERROR)).toBeTruthy();
+  });
+});
