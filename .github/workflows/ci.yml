@@ -70,7 +70,8 @@ jobs:
                 code=true; pipeline=true; e2e=true ;;
               apps/web/scripts/*|apps/web/src/*.test.ts|apps/web/src/*.test.tsx) code=true ;;
               apps/web/*) code=true; e2e=true ;;
-              pipeline/*|analysis/*|data/*|scripts/*|docs/*|.githooks/*|.claude/*) code=true; pipeline=true ;;
+              .githooks/*|.claude/*) code=true ;; # hook tests run in the web job (npm test); no pipeline code
+              pipeline/*|analysis/*|data/*|scripts/*|docs/*) code=true; pipeline=true ;;
               *) code=true; pipeline=true; e2e=true ;;
             esac
           done <<< "$changed"
