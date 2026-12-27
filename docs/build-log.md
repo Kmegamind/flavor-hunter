@@ -2132,6 +2132,8 @@ Shipped editable taste lists and home countries, with a review that caught a que
 `docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
 commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
 
+---
+
 ## 63 · 2026-12-27 · Swipe batch recap: answers apply at Done, then Picks Refreshed (#249, #227, #234, #231 part 2)
 Area: product
 
@@ -2169,6 +2171,24 @@ checks codes against the `places` table and takes a per-user advisory lock.
 
 | | Before | After |
 |---|---|---|
+| Sheet 1 | 83 rows (81 flagged dishes on live), no random sample | 4 pending commons plus about 10 sampled unflagged dishes |
+| Draft expansion rules | none | 8 |
+| Owner `ok` on a reviewed draft | no per-dish approval | approves that dish while its draft hash is unchanged |
+| Draft changed after the sheet, not on it | approved on the new draft (found in review) | held back |
+| Full pipeline suite | 9 failed, 1,313 passed, 1 skipped (first implementation run; all 9 were test change requests) | 1,335 passed, 1 skipped; ruff clean |
+
+Reviews: correctness asked for changes (1 blocking: the snapshot bug above), then PASS; safety PASS in both rounds.
+The final re-reviews ran the composition draft tests with 145 and 152 passing (the 152-test run has no summary line
+because the reviewer's time limit ended it). Nothing has switched on the live database from this change yet, so there
+is no "after" count of switched dishes; fill it in after the live run.
+
+**Q: How would I describe it in one line?**
+Built a hash-pinned human approval gate for LLM-drafted ingredient data, so only drafts a spot check covered can go
+live and flagged ones stay hidden.
+
+**Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `data/seed/draft_expansion_rules.json`,
+`supabase/migrations/20261227410000_draft_expansion_and_owner_review.sql`, `docs/features/11-data-model.md`
+AC-11-55 and AC-11-56, `docs/decisions.md` (2026-12-27 rows), commits `ca2a0eb` to `dfa19cb`.
 | Card menu | old answers, no picker chips | 8 items in 4 groups (AC-02-26) |
 | Card after "Not the version I know" | built on the client from the old pick (review round 1) | built by the server (AC-02-36) |
 | Undo of a version pick | showed the remembered card without a check (review round 2) | shows the re-checked card, or keeps the switched one |
@@ -2283,3 +2303,21 @@ Undo and a reveal that reflects the answers just given.
 `apps/web/src/server/swipe/swipe.ts`, `apps/web/src/features/onboarding/flow/onboarding-step5-round2.test.tsx`,
 `docs/features/01-onboarding.md` (AC-01-24, AC-01-26), `docs/features/03-swipe.md` (AC-03-38), commits `43422f2`,
 `3c145ad`, `c0c5775`, `c11495b`.
+## 66 · 2026-12-27 · Composition spot check: split sheet, expansion rules and owner review (#264)
+Area: data engineering
+
+**Q: What was the situation?**
+The draft composition of the dishes new after the relabel load stays hidden until an owner spot check passes. On the
+live data every flagged dish was forced onto the sheet: 81 flagged dishes, 83 rows and no random sample. The owner
+reviewed all 83 rows: 77 `ok`, 6 `wrong` (five missing wheat, one of them also egg, and one missing sesame).
+
+**Q: What problems did it raise?**
+A sheet made only of flagged rows says nothing about the unflagged dishes. Drafts missed ingredients implied by a
+form, such as wheat in a wonton wrapper. An owner's `ok` had to apply to exactly the draft she read, and review found
+that the sheet-wide pass approved a dish's current draft even when no sheet had covered it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, option B). Expansion rules in one seed
+file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
+pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
+alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).

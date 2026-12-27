@@ -10,6 +10,69 @@
 encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {%- endmacro %}
 
+{#- AC-11-55 (rewritten 2026-12-27, owner decision): the draft grammar of a relabel grammar `expr` (jsonb). An item
+    whose ingredient matches a trigger of raw.draft_expansion_rules (the lexicon matching of AC-11-51: whole words,
+    the last word optionally plural; a trigger ending in consonant + y also as -ies) gets each `adds` ingredient that
+    its tier does not already name (lexicon-normalised text equal) appended to that tier as a new item
+    `{"ingredient": ..., "drives": []}` (not optional; no prominence: nothing is guessed), in the order of the first
+    matching item, then trigger, then the rule's order. The original item is kept. A grammar no trigger touches is
+    returned unchanged, so its draft_sha256 does not change. Used by int_composition_draft and, for the switch, by
+    stg_catalog__dishes: one rule, one macro. -#}
+{% macro draft_expand(expr) -%}
+(
+    with src as (
+        select ({{ expr }})::jsonb as g
+    ),
+
+    items as (
+        select p.key as tier, e.pos, ' ' || {{ lexicon_norm("e.item ->> 'ingredient'") }} || ' ' as txt
+        from src
+        cross join lateral jsonb_each(case when jsonb_typeof(src.g) = 'object' then src.g else '{}'::jsonb end)
+            as p
+        cross join lateral jsonb_array_elements(
+            case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end)
+            with ordinality as e (item, pos)
+        where jsonb_typeof(e.item -> 'ingredient') = 'string'
+    ),
+
+    rules as (
+        select r.trigger, {{ lexicon_norm('r.trigger') }} as t, r.adds
+        from {{ source('raw_seed', 'draft_expansion_rules') }} as r
+    ),
+
+    added as (
+        select i.tier, a.ingredient, min(i.pos) as pos, min(r.trigger) as trigger, min(a.n) as n
+        from items as i
+        join rules as r
+          on r.t <> ''
+         and case when r.t ~ '[^aeiou]y$'
+                  then i.txt like '% ' || r.t || ' %' or i.txt like '% ' || left(r.t, -1) || 'ies %'
+                  else i.txt like '% ' || r.t || ' %' or i.txt like '% ' || r.t || 's %'
+                       or i.txt like '% ' || r.t || 'es %' end
+        cross join lateral unnest(r.adds) with ordinality as a (ingredient, n)
+        where not exists (
+            select 1 from items as x
+            where x.tier = i.tier and x.txt = ' ' || {{ lexicon_norm('a.ingredient') }} || ' ')
+        group by i.tier, a.ingredient
+    )
+
+    select case
+        when not exists (select 1 from added) then (select g from src)
+        else (
+            select jsonb_object_agg(
+                p.key,
+                case when jsonb_typeof(p.value) = 'array'
+                     then p.value || coalesce(
+                         (select jsonb_agg(jsonb_build_object('ingredient', ad.ingredient, 'drives', '[]'::jsonb)
+                                           order by ad.pos, ad.trigger, ad.n)
+                          from added as ad where ad.tier = p.key),
+                         '[]'::jsonb)
+                     else p.value end)
+            from src cross join lateral jsonb_each(src.g) as p)
+    end
+)
+{%- endmacro %}
+
 {#- The dietary models' structure test: the grammar is an object of arrays, lists at least one item, and every item
     names an ingredient. Never null. -#}
 {% macro grammar_structure_known(expr) -%}

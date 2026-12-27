@@ -111,9 +111,12 @@ def build_country_tables(catalog_rows: list[dict[str, Any]], wc_rows: list[dict[
 
 
 def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch: bool = False,
-        transport: Transport | None = None, sleep: Sleep | None = None) -> QualityReport:
+        transport: Transport | None = None, sleep: Sleep | None = None,
+        database_url: str | None = None) -> QualityReport:
     """Fetch (or reuse), stage and report. Failed fetch groups are listed in `report.fetch_failures`
-    and staging continues on the files that exist (callers check `report.incomplete_sources`)."""
+    and staging continues on the files that exist (callers check `report.incomplete_sources`).
+    `database_url`: the composition-draft gate re-runs its label-composition check on that database's current drafts
+    (#264, AC-11-56); without it the gate reads the drafts file of the last `sheet` command."""
     started = datetime.now(UTC)
     report = QualityReport(run_id=started.strftime("%Y%m%dT%H%M%SZ"), started_at=started.isoformat(
         timespec="seconds"))
@@ -194,7 +197,8 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     report.add(step)
 
     # ---- draft composition of the relabel_pending dishes (#264): approvals only behind the owner's spot check
-    approval_rows, step = composition_draft.gate(cfg.external_dir / composition_draft.DRAFT_DIR)
+    approval_rows, step = composition_draft.gate(cfg.external_dir / composition_draft.DRAFT_DIR,
+                                                 database_url=database_url)
     report.add(step)
 
     # ---- external matching (candidates only; never changes a catalog value)

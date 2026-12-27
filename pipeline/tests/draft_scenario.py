@@ -3,7 +3,8 @@
 Invented data only (T-* ids). The committed relabel fixture (fixtures/relabel/full_v24/) is copied outside the repo
 by `make_relabel_delivery` and edited here so that it holds more than 100 `relabel_pending` dishes:
 
-- the fixture's own pending rows: `T-7/egg` (made the delivered common version of T-7, so T-7 has a pending common),
+- the fixture's own pending rows: `T-7/egg` (made the delivered common version of T-7, so T-7 has a pending common;
+  its version_note loses "soy-", so no common is flagged by the label-composition check),
   `T-N1/ref` (draft names shrimp paste: draft shellfish `not_compatible`, hidden form of shellfish; label "with crab")
   and `T-N2/ref` (draft names fish sauce and sesame seeds; label "with prawns"), both label-check hits;
 - three more pending commons of catalog concepts: `T-2/alt`, `T-9/alt`, `T-12/alt` (their `/ref` rows are no longer
@@ -105,12 +106,16 @@ def edit_dishes(header, rows):
     template = by_id[TEMPLATE]
     for dish_id, grammar in GRAMMAR_EDITS.items():
         by_id[dish_id]["flavour_grammar"] = grammar
-    # label-check hits too (their drafts name no crab or prawn), so both are forced rows of the ~10-row sheet and the
-    # hidden_found tests always see them
+    # label-check hits too (their drafts name no crab or prawn): flagged, so never on sheet 1 and never switched
+    # (AC-11-56, rewritten 2026-12-27)
     by_id[SHRIMP_PASTE]["variant_label"] = "with crab"
     by_id[FISH_SAUCE]["variant_label"] = "with prawns"
     # 4 pending commons: the delivered common of T-7, T-2, T-9 and T-12 is a pending row
     by_id["T-7/egg"]["is_common_version"] = "True"
+    # the fixture note says "soy-braised egg" and the draft has no soy, which would make T-7/egg a flagged common
+    # (AC-11-56, rewritten 2026-12-27); the scenario keeps the 4 commons unflagged so that all 4 switch, and
+    # test_a_flagged_common_is_on_sheet_1_but_never_switches flags a common on purpose
+    by_id["T-7/egg"]["version_note"] = "The same braise served with a braised egg as the main item."
     for ref in ("T-7/ref", "T-2/ref", "T-9/ref", "T-12/ref"):
         by_id[ref]["is_common_version"] = "False"
     for dish_id, (concept, region, sub, label, note, common, grammar) in NEW_ROWS.items():

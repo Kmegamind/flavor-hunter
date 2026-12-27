@@ -165,15 +165,22 @@ def test_one_draft_row_per_pending_dish_and_none_for_catalog_dishes(built):
     assert not set(got) & set(built["ids"])
 
 
+EXPANDED = {sc.LABEL_HIT}  # its draft names "wheat noodles", an expansion trigger (AC-11-55, rewritten 2026-12-27)
+
+
 def test_draft_grammar_is_the_delivered_relabel_grammar_unchanged(built):
-    """AC-11-55, AC-11-43: `flavour_grammar_draft` is the dish's relabel grammar, copied unchanged (no LLM, no guess),
-    and equals `flavour_grammar_relabel` in dim_dish."""
+    """AC-11-55, AC-11-43: when no expansion rule matches, `flavour_grammar_draft` is the dish's relabel grammar,
+    copied unchanged (no LLM, no guess), and equals `flavour_grammar_relabel` in dim_dish. (Rewritten 2026-12-27:
+    T-L1/shrimp names wheat noodles and is expanded; test_composition_draft_review.py covers the expansion.)"""
     rows = dict(_rows(built["url"], "select dish_id, flavour_grammar_draft from intermediate.int_composition_draft"))
-    for dish_id in (sc.SHRIMP_PASTE, sc.FISH_SAUCE, "T-7/egg", sc.LABEL_HIT, sc.NO_BODY, sc.OYSTER_SAUCE):
+    for dish_id in (sc.SHRIMP_PASTE, sc.FISH_SAUCE, "T-7/egg", sc.NO_BODY, sc.OYSTER_SAUCE):
         assert rows[dish_id] == sc.delivered_grammar(dish_id), dish_id
     relabel = dict(_rows(built["url"], "select dish_id, flavour_grammar_relabel from marts.dim_dish "
                                        "where source = 'relabel_pending'"))
-    assert {d: rows[d] for d in relabel} == relabel
+    assert {d: rows[d] for d in relabel if d not in EXPANDED} == {d: g for d, g in relabel.items()
+                                                                   if d not in EXPANDED}
+    expanded_body = [i["ingredient"] for i in rows[sc.LABEL_HIT]["body"]]
+    assert "wheat noodles" in expanded_body and "wheat" in expanded_body, expanded_body
 
 
 def test_draft_provenance_columns(built):

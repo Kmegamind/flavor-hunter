@@ -24,11 +24,13 @@
 --     list (raw.countries) has it.
 -- #264 (AC-11-56 [safety]): the switch to catalog. A new dish whose approval (raw.composition_draft_approvals,
 -- written by the spot-check gate) has the label_version `relabel-<rubric_version>` and the draft_sha256 of its
--- current relabel grammar, and whose grammar has a known structure with a body item, gets that grammar as its
--- flavour_grammar (is_draft_approved true); dim_dish then publishes it as `catalog`, and the catalog models derive
+-- current draft grammar (the relabel grammar after the expansion rules, macro draft_expand, AC-11-55), and whose
+-- draft grammar has a known structure with a body item, gets that grammar as its flavour_grammar
+-- (is_draft_approved true); dim_dish then publishes it as `catalog`, and the catalog models derive
 -- its ingredient and dietary rows from that grammar (the same macros as the draft models, so they equal its draft
 -- rows). Everything else about it stays as above (the fixed note too). Without a matching approval nothing changes,
--- and one non-matching approval of a sheet blocks every dish of that sheet (approval_matches below).
+-- one non-matching `sheet` approval blocks every dish of that sheet, and an `owner_review` approval (the owner's
+-- per-dish ok on an unchanged draft) stands alone (approval_matches below).
 -- Country (AC-11-56): a reviewed dish-origins row (applied in the Python catalog staging), then a non-blank
 -- catalog code (the dish's own, or for a new dish its concept's), then the research side file
 -- (raw.relabel_country_codes, which may set a `shared` row with no code), then the loader's rule.
@@ -66,6 +68,13 @@ relabel as (
     left join {{ ref('stg_relabel__flavour_sources') }} as s on s.dish_id = r.dish_id
 ),
 
+-- #264 (AC-11-55): the draft grammar of each new relabel dish (the same macro as int_composition_draft)
+new_drafts as (
+    select r.dish_id, {{ draft_expand('r.flavour_grammar') }} as grammar
+    from relabel as r
+    where not exists (select 1 from catalog as c where c.dish_id = r.dish_id)
+),
+
 -- #264: the side file's country codes (AC-11-56); a blank code is stored as null (only with `shared`)
 side_countries as (
     select s.dish_id, s.country_code, s.country_source, k.display_name as country_name
@@ -73,43 +82,49 @@ side_countries as (
     left join {{ source('raw', 'countries') }} as k on k.iso2 = s.country_code
 ),
 
--- #264 (AC-11-56 Fail [safety], review round 2): an approval still matches when its dish is a new relabel dish whose
--- current label_version and draft_sha256 equal the approved ones. One approval of a sheet that no longer matches (a
--- changed draft, a dish gone from the relabel or now in the catalog) blocks every approval of that sheet
--- (same sheet_sha256), so no dish of a sheet switches once the sheet no longer describes the current drafts.
+-- #264 (AC-11-56 Fail [safety], review round 2; owner review 2026-12-27): an approval still matches when its dish
+-- is a new relabel dish whose current label_version and draft_sha256 (of the expanded draft) equal the approved
+-- ones. One `sheet` approval that no longer matches (a changed draft, a dish gone from the relabel or now in the
+-- catalog) blocks every `sheet` approval of that sheet (same review_id), so no dish of a sheet switches once the
+-- sheet no longer describes the current drafts. An `owner_review` approval stands alone.
 approval_matches as (
     select
         a.dish_id,
-        a.sheet_sha256,
+        a.approval_kind,
+        a.review_id,
         coalesce(
             r.dish_id is not null
-            and not exists (select 1 from catalog as c where c.dish_id = a.dish_id)
+            and nd.dish_id is not null
             and a.label_version = 'relabel-' || r.rubric_version
-            and a.draft_sha256 = {{ draft_sha256('r.flavour_grammar') }},
+            and a.draft_sha256 = {{ draft_sha256('nd.grammar') }},
             false) as is_match
     from {{ source('raw', 'composition_draft_approvals') }} as a
     left join relabel as r on r.dish_id = a.dish_id
+    left join new_drafts as nd on nd.dish_id = a.dish_id
 ),
 
 valid_approvals as (
     select m.dish_id
     from approval_matches as m
     where m.is_match
-      and not exists (select 1 from approval_matches as b where b.sheet_sha256 = m.sheet_sha256 and not b.is_match)
+      and (m.approval_kind = 'owner_review'
+           or not exists (select 1 from approval_matches as b
+                          where b.approval_kind = 'sheet' and b.review_id = m.review_id and not b.is_match))
 ),
 
 new_dishes as (
     select
         r.*,
+        nd.grammar as draft_grammar,
         exists (select 1 from valid_approvals as a where a.dish_id = r.dish_id)
-        and {{ draft_structure_known('r.flavour_grammar::jsonb') }} as is_draft_approved,
+        and {{ draft_structure_known('nd.grammar') }} as is_draft_approved,
         coalesce(
             (select min(c.country_code) from catalog as c where c.concept_id = r.concept_id),
             r.country_code) as place_code,
         exists (select 1 from catalog as c
                 where c.concept_id = r.concept_id and c.country_code is not null) as place_from_concept
     from relabel as r
-    where not exists (select 1 from catalog as c where c.dish_id = r.dish_id)
+    join new_drafts as nd on nd.dish_id = r.dish_id
 )
 
 select
@@ -193,7 +208,7 @@ select
     {%- endfor %}
     '{{ new_dish_risk_note }}' as hidden_ingredient_risks,
     -- AC-11-49: no catalog grammar until the spot check passes; AC-11-56: then the approved draft grammar
-    case when n.is_draft_approved then n.flavour_grammar::jsonb
+    case when n.is_draft_approved then n.draft_grammar
          else '{"base": [], "body": [], "accent": []}'::jsonb end as flavour_grammar,
     n.flavour_grammar as flavour_grammar_relabel,
     n.is_common_version,
