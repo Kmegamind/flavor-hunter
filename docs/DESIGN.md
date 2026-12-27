@@ -920,7 +920,7 @@ Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no ca
 | Detail | Dish detail sheet, medium detent | AC-03-15, AC-03-16 · [detail](design/reference/light/swipe-detail-sheet.png) |
 | Enrichment pending | Catalog text at once, updates in place (cross-fade) | AC-03-22, S11 (replaces [enriching busy](design/reference/light/swipe-enriching-busy.png)) |
 | Save failed | Card returns to top (spring back) + toast "Couldn't save that swipe. Try again." | AC-03-23 |
-| Undo failed | Card and progress unchanged + the Save failed toast with "Try again" in the Undo slot (5.11) | AC-03-38 |
+| Undo failed | Card and progress unchanged + toast "Couldn't undo. Try again." with "Try again" in the Undo slot (5.11); on the Swipe stack every toast sits above the answer buttons | AC-03-38 |
 | Out of cards | Content unavailable: "You've seen everything for now. New dishes arrive tomorrow." + Bordered "Back to Today" | AC-03-20 · [out of cards](design/reference/light/swipe-out-of-cards.png) |
 | Reduce Motion | No rotation, no fly: card fades out, next fades in (`--duration-base`); recap per section 7 row 4 | AC-03-10 |
 
