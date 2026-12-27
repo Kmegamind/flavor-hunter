@@ -68,7 +68,7 @@ relabel as (
 -- #264: the side file's country codes (AC-11-56); a blank code is stored as null (only with `shared`)
 side_countries as (
     select s.dish_id, s.country_code, s.country_source, k.display_name as country_name
-    from {{ source('raw', 'relabel_country_codes') }} as s
+    from {{ source('raw_country_codes', 'relabel_country_codes') }} as s
     left join {{ source('raw', 'countries') }} as k on k.iso2 = s.country_code
 ),
 

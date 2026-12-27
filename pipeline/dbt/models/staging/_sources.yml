@@ -32,9 +32,19 @@ sources:
           gate in `run` / `stage`, loaded by `flavor-pipeline load`. Empty until a sheet passes.
       - name: relabel_country_codes
         description: >
-          #264 (AC-11-56): country codes of the relabel rows from the research side file, upserted by
-          `flavor-pipeline load-country-codes` (sha256 checked); a blank code only with country_source `shared`.
+          #264 (AC-11-56): declared here only for tests/marts/assert_catalog_dish_has_country.sql (test file, see
+          the test change request in #264); models read it through the source `raw_country_codes`.
       - name: ingredient_lexicon
         description: >
           Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
           may-contain terms, exceptions, skip synonyms, numbing terms. Matching rules: the file's `matching` field.
+
+  # Not `raw`: written by `flavor-pipeline load-country-codes`, not by the `load` step (and its Dagster asset), which
+  # truncates and refills its own tables on every run.
+  - name: raw_country_codes
+    description: >
+      #264 (AC-11-56): country codes of the relabel rows from the research side file, upserted by
+      `flavor-pipeline load-country-codes` (sha256 checked); a blank code only with country_source `shared`.
+    schema: raw
+    tables:
+      - name: relabel_country_codes
