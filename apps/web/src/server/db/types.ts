@@ -618,14 +618,14 @@ isOneToOne: false
                   ]
                 },"user_dish_lists": {
                   Row: {
-                    "crave": boolean,"created_at": string,"dish_id": string,"id": string,"list": string,"removed_at": string | null,"source": string,"user_id": string,"version_id": string
+                    "crave": boolean,"created_at": string,"dish_id": string,"id": string,"list": string,"removal_reason": string | null,"removed_at": string | null,"source": string,"user_id": string,"version_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "crave"?: boolean,"created_at"?: string,"dish_id": string,"id"?: string,"list": string,"removed_at"?: string | null,"source": string,"user_id": string,"version_id": string
+                    "crave"?: boolean,"created_at"?: string,"dish_id": string,"id"?: string,"list": string,"removal_reason"?: string | null,"removed_at"?: string | null,"source": string,"user_id": string,"version_id": string
                   }
                   Update: {
-                    "crave"?: boolean,"created_at"?: string,"dish_id"?: string,"id"?: string,"list"?: string,"removed_at"?: string | null,"source"?: string,"user_id"?: string,"version_id"?: string
+                    "crave"?: boolean,"created_at"?: string,"dish_id"?: string,"id"?: string,"list"?: string,"removal_reason"?: string | null,"removed_at"?: string | null,"source"?: string,"user_id"?: string,"version_id"?: string
                   }
                   Relationships: [
                     
