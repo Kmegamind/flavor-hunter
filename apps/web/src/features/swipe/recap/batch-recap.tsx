@@ -172,6 +172,14 @@ export function BatchRecap({
   const doneBar = useRef<HTMLDivElement>(null);
   const baseId = useId();
 
+  // The tab bar is hidden while the recap shows, so Done is the only bottom bar (DESIGN 5.8a Bars, 5.1). The marker
+  // lives on <body> and is set from a layout effect: with cacheComponents a route left by navigation stays in the DOM
+  // (hidden by Activity), so a static attribute on the recap kept hiding the bar; Activity runs this cleanup on hide.
+  useLayoutEffect(() => {
+    document.body.toggleAttribute("data-hides-tab-bar", true);
+    return () => document.body.removeAttribute("data-hides-tab-bar");
+  }, []);
+
   // On entry, focus moves to the first pile header (DESIGN 5.8a Accessibility).
   useEffect(() => {
     firstHeader.current?.focus();
@@ -393,8 +401,7 @@ export function BatchRecap({
   const pickerEntry = picker ? entries.get(picker.position) : undefined;
 
   return (
-    // The tab bar is hidden while the recap shows, so Done is the only bottom bar (DESIGN 5.8a Bars, 5.1).
-    <div ref={root} data-hides-tab-bar className="flex min-h-0 flex-1 flex-col">
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-8 pb-4">
         {PILES.map((pile, i) => {
           const headerId = `${baseId}-${pile}`;

@@ -37,8 +37,8 @@ export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
   return (
     <nav
       aria-label="Tabs"
-      // Hidden while a screen marks itself full-screen with `data-hides-tab-bar` (the batch recap, DESIGN 5.8a Bars).
-      className="[body:has([data-hides-tab-bar])_&]:hidden fixed inset-x-0 bottom-0 z-10 [view-transition-name:tab-bar] border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar"
+      // Hidden while a shown screen sets `data-hides-tab-bar` on <body> (the batch recap, DESIGN 5.8a Bars).
+      className="[body[data-hides-tab-bar]_&]:hidden fixed inset-x-0 bottom-0 z-10 [view-transition-name:tab-bar] border-t-(length:--spacing-hairline) border-separator bg-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-bar"
     >
       <ul className="mx-auto flex h-tabbar max-w-readable">
         {TABS.map((tab) => {
