@@ -157,7 +157,7 @@ describe("Too spicy and Too sweet: Wouldn't order with the chip, the card stays 
   ])("%s sends %s, keeps the card and shows the toast with Undo", async (label, signal, message) => {
     const { api, board } = setup();
     await choose(label);
-    expect(api.send).toHaveBeenCalledWith({ signal, dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" });
+    expect(api.send).toHaveBeenCalledWith(expect.objectContaining({ signal, dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" }));
     expect(toastMessage()).toBe(message);
     expect(board.replace).not.toHaveBeenCalled();
     await tapUndo();
@@ -167,26 +167,45 @@ describe("Too spicy and Too sweet: Wouldn't order with the chip, the card stays 
 });
 
 describe("Not for me (AC-02-27, AC-04-11)", () => {
-  it("sends not_for_me, swaps in the replacement, toasts with Undo; Undo undoes the answer and puts the dish back", async () => {
+  // Round 2 (coordinator 2026-12-27, #249 contract): Undo sends the card's slot and session and shows the server's
+  // re-checked `restored`, never the remembered copy.
+  it("sends not_for_me, swaps in the replacement, toasts with Undo; Undo undoes the answer and puts back the server's re-checked dish", async () => {
     const replacement = pick(2, "Next best", "NEXT/ref");
     const { api, board, original } = setup({ replacement });
+    const restored = { ...pick(2, "Test noodles"), notes: [] };
+    api.undo.mockImplementation((async () => ({ signalId: "sig-1", restored })) as never);
     await choose("Not for me");
-    expect(api.send).toHaveBeenCalledWith({ signal: "not_for_me", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" });
+    expect(api.send).toHaveBeenCalledWith(
+      expect.objectContaining({ signal: "not_for_me", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" }),
+    );
     expect(board.replace).toHaveBeenCalledWith(2, replacement);
     expect(toastText()).toContain("Got it. We'll show fewer dishes like this.");
     await tapUndo();
-    expect(api.undo).toHaveBeenCalledWith("sig-1");
-    expect(board.replace).toHaveBeenLastCalledWith(2, original);
+    expect(api.undo).toHaveBeenCalledWith("sig-1", { slot: 2, sessionId: "s-1" });
+    expect((board.replace as ReturnType<typeof vi.fn>).mock.lastCall?.[1]).toBe(restored);
+    expect((board.replace as ReturnType<typeof vi.fn>).mock.lastCall?.[1]).not.toBe(original);
   });
 
-  it("[coordinator default pending, Q2] with no eligible replacement the card leaves; the toast still offers Undo, which brings it back", async () => {
+  it("[coordinator default, Q2] with no eligible replacement the card leaves; the toast still offers Undo, which brings back the server's re-checked dish", async () => {
     const { api, board, original } = setup({ replacement: null });
+    const restored = { ...pick(2, "Test noodles"), notes: [] };
+    api.undo.mockImplementation((async () => ({ signalId: "sig-1", restored })) as never);
     await choose("Not for me");
     expect(board.replace).toHaveBeenCalledWith(2, null);
     expect(toastText()).toContain("Got it. We'll show fewer dishes like this.");
     await tapUndo();
-    expect(api.undo).toHaveBeenCalledWith("sig-1");
-    expect(board.replace).toHaveBeenLastCalledWith(2, original);
+    expect(api.undo).toHaveBeenCalledWith("sig-1", { slot: 2, sessionId: "s-1" });
+    expect((board.replace as ReturnType<typeof vi.fn>).mock.lastCall).toEqual([2, restored]);
+    expect((board.replace as ReturnType<typeof vi.fn>).mock.lastCall?.[1]).not.toBe(original);
+  });
+
+  it("[safety] an undo answer without `restored` brings nothing back (fail closed, AC-02-43)", async () => {
+    const { api, board } = setup({ replacement: null });
+    api.undo.mockImplementation((async () => ({ signalId: "sig-1" })) as never);
+    await choose("Not for me");
+    await tapUndo();
+    expect(board.replace).toHaveBeenCalledTimes(1);
+    expect(board.replace).toHaveBeenLastCalledWith(2, null);
   });
 
   it("says Couldn't save when the signal fails, and changes nothing", async () => {
@@ -201,10 +220,9 @@ describe("Not for me (AC-02-27, AC-04-11)", () => {
 // Tests from the Swipe batch (#249, issue 227), kept as written in the merge with #251.
 describe("TodayCardMenu (AC-02-26, AC-02-36; Swipe batch)", () => {
   // AC-02-26 (revised 2026-12-23) and DESIGN 5.10 fix the groups: Not for me alone and first, the reason chips in
-  // order, Share, Report this reason alone and last. Round 2 (coordinator 2026-12-27, review-correctness finding 2):
-  // "Has something I don't eat" and "Not the version I know" are NOT in the Today menu in this batch; issue #251
-  // builds them with their AC-02-36 confirm paths. Whether the old Too mild / Too heavy / Save for later rows go (and
-  // "Save to Want to eat" comes) is also #251's, so it is not pinned here.
+  // order, Share, Report this reason alone and last. Today batch round 2 (coordinator 2026-12-27): the Today menu is
+  // #251's, so the two picker chips ARE in it (the #249 "no picker chip" stop-gap is superseded) and the old Too mild /
+  // Too heavy / Save for later rows are gone.
   it("offers the AC-02-26 actions in their groups, Not for me in destructive style", () => {
     setup();
     const button = screen.getByRole("button", {
@@ -217,10 +235,9 @@ describe("TodayCardMenu (AC-02-26, AC-02-36; Swipe batch)", () => {
     const groups = screen.getAllByRole("group").map((g) => Array.from(g.querySelectorAll('[role="menuitem"]'), (i) => i.textContent));
     expect(groups).toHaveLength(4);
     expect(groups[0]).toEqual(["Not for me"]);
-    expect(groups[1]!.slice(0, 2)).toEqual(["Too spicy", "Too sweet"]);
+    expect(groups[1]).toEqual(["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know"]);
     const all = groups.flat();
-    expect(all).not.toContain("Has something I don't eat");
-    expect(all).not.toContain("Not the version I know");
+    for (const retired of ["Too mild", "Too heavy", "Save for later"]) expect(all).not.toContain(retired);
     expect(groups[2]).toContain("Share");
     expect(groups[3]).toEqual(["Report this reason"]);
     expect(screen.getByRole("menuitem", { name: "Not for me" }).className).toContain("text-destructive");
@@ -237,21 +254,24 @@ describe("TodayCardMenu (AC-02-26, AC-02-36; Swipe batch)", () => {
     expect((status.textContent ?? "").replace(undo.textContent ?? "", "").trim()).toBe("Noted: too spicy.");
   });
 
+  // Round 2: the #249 rows for Too mild, Too heavy and Save for later are superseded by #251's menu (AC-02-26):
+  // Too sweet and "Save to Want to eat" (AC-02-42) take their places; the intent (store, card stays, toast Undo) is kept.
   it.each([
     ["Too spicy", "too_spicy", "Noted: too spicy."],
-    ["Too mild", "too_mild", "Noted: too mild. We'll bring more heat."],
-    ["Too heavy", "too_heavy", "Noted: too heavy. We'll keep it lighter."],
-    ["Save for later", "save", "Saved to Want to try."],
-  ])("%s stores %s, keeps the card and shows a toast with Undo (AC-04-10)", async (label, signal, message) => {
+    ["Too sweet", "too_sweet", "Noted: too sweet."],
+    ["Save to Want to eat", "save", "Saved to Want to eat."],
+  ])("%s stores %s, keeps the card and shows a toast with Undo (AC-04-10, AC-02-42)", async (label, signal, message) => {
     const { api, board } = setup();
     await choose(label);
-    expect(api.send).toHaveBeenCalledWith({
-      signal,
-      dishId: "D-2/ref",
-      segment: "cook",
-      slot: 2,
-      sessionId: "s-1",
-    });
+    expect(api.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        signal,
+        dishId: "D-2/ref",
+        segment: "cook",
+        slot: 2,
+        sessionId: "s-1",
+      }),
+    );
     expect(toast().textContent).toContain(message);
     expect(board.replace).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
@@ -323,7 +343,9 @@ describe("Has something I don't eat: the ingredient picker first (AC-02-36, AC-1
     const dialog = await screen.findByRole("dialog", { name: "What don't you eat?" });
     await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Pork belly/ })));
     expect(pickerApi.pickIngredient).toHaveBeenCalledWith("D-2/ref", "pork", "Pork belly");
-    expect(api.send).toHaveBeenCalledWith({ signal: "has_avoided", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" });
+    expect(api.send).toHaveBeenCalledWith(
+      expect.objectContaining({ signal: "has_avoided", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" }),
+    );
     // The skip term is stored before the answer, so the server's re-check sees it (AC-07-18).
     expect(pickerApi.pickIngredient.mock.invocationCallOrder[0]!).toBeLessThan(api.send.mock.invocationCallOrder[0]!);
     expect(board.replace).toHaveBeenCalledWith(2, next);
@@ -358,17 +380,32 @@ describe("Not the version I know: the version picker first, no answer (AC-02-36,
     expect(toastText()).toBe("");
   });
 
-  it("a pick stores the version choice, sends no answer, and switches the card to the picked version", async () => {
-    const { api, pickerApi, board } = setup();
+  // Round 2 [safety] (review-safety 1, review-design 2, review-correctness 8): the switched card is the server-built
+  // TodayPickView of the picked version (its notes, risks and diet tags; AC-07-04, AC-07-12, AC-07-15), never a copy
+  // of the old card with a new id. Pinned: `pickerApi.pickVersion(versionId, pickedVersionId, { slot, segment,
+  // sessionId })` answers `{ choiceId, pick }`; the card shows exactly `pick`.
+  it("a pick stores the version choice with the card's slot, sends no answer, and shows exactly the server's card for the picked version", async () => {
+    const { api, pickerApi, board, original } = setup();
+    const serverPick: TodayPickView = {
+      ...pick(2, "Test noodles", "D-2/vegan"),
+      notes: [{ rule: "pork_free", text: "Ask for it without the pork." }] as unknown as TodayPickView["notes"],
+      dish: { ...pick(2, "Test noodles", "D-2/vegan").dish, variantLabel: "Vegan", hiddenIngredientRisks: "Fish sauce in the broth." },
+    };
+    pickerApi.pickVersion.mockImplementation((async () => ({ choiceId: "choice-1", pick: serverPick })) as never);
     await choose("Not the version I know");
     const dialog = await screen.findByRole("dialog", { name: "Which version do you know?" });
     await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Vegan/ })));
-    expect(pickerApi.pickVersion).toHaveBeenCalledWith("D-2/ref", "D-2/vegan");
-    expect(api.send).not.toHaveBeenCalled();
-    expect(board.replace).toHaveBeenCalledWith(
-      2,
-      expect.objectContaining({ slot: 2, dish: expect.objectContaining({ dishId: "D-2/vegan", variantLabel: "Vegan" }) }),
+    expect(pickerApi.pickVersion).toHaveBeenCalledWith(
+      "D-2/ref",
+      "D-2/vegan",
+      expect.objectContaining({ slot: 2, segment: "cook", sessionId: "s-1" }),
     );
+    expect(api.send).not.toHaveBeenCalled();
+    expect(board.replace).toHaveBeenCalledTimes(1);
+    const shown = (board.replace as ReturnType<typeof vi.fn>).mock.lastCall;
+    expect(shown?.[0]).toBe(2);
+    expect(shown?.[1]).toBe(serverPick);
+    expect(shown?.[1]).not.toMatchObject({ dish: { hiddenIngredientRisks: original.dish.hiddenIngredientRisks } });
   });
 });
 
@@ -376,7 +413,7 @@ describe("[coordinator default pending, Q1] Save to Want to eat", () => {
   it('sends save, keeps the card, toasts "Saved to Want to eat." with Undo; Undo undoes the save', async () => {
     const { api, board } = setup({ signalId: "row-1" });
     await choose("Save to Want to eat");
-    expect(api.send).toHaveBeenCalledWith({ signal: "save", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" });
+    expect(api.send).toHaveBeenCalledWith(expect.objectContaining({ signal: "save", dishId: "D-2/ref", segment: "cook", slot: 2, sessionId: "s-1" }));
     expect(toastMessage()).toBe("Saved to Want to eat.");
     expect(board.replace).not.toHaveBeenCalled();
     await tapUndo();

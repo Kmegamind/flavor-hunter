@@ -106,13 +106,19 @@ function memoryEvents(): EventStore & { rows: AppEventRow[] } {
   return { rows, lastEvent: async () => null, insert: async (row) => void rows.push(row) };
 }
 
+/**
+ * Fake row ids are UUIDs, as `user_signals.id` and `user_dish_lists.id` are, so the undo route may refuse a non-UUID
+ * id before it reaches the store (round 2, review-correctness finding 7). Prefixes keep the three kinds apart.
+ */
+const fakeUuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 function memorySignals() {
   const rows: SignalRow[] = [];
   return {
     rows,
     async record(_userId: string, input: Record<string, unknown>): Promise<ProfileSignal> {
       const row: SignalRow = {
-        id: `sig-${rows.length + 1}`,
+        id: fakeUuid("5160a100", rows.length + 1),
         kind: String(input.kind),
         dishId: String(input.dishId),
         versionId: (input.versionId as string | undefined) ?? null,
@@ -134,7 +140,7 @@ function memorySignals() {
 
 /** The proposed `CardListStore`: the user's `user_dish_lists` rows (one live row per version, AC-12-08). */
 function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason">[] = []) {
-  const rows: ListRow[] = initial.map((r, i) => ({ ...r, id: `seed-${i + 1}`, removedAt: null, removalReason: null }));
+  const rows: ListRow[] = initial.map((r, i) => ({ ...r, id: fakeUuid("5eed0000", i + 1), removedAt: null, removalReason: null }));
   return {
     rows,
     async live(_userId: string, versionId: string) {
@@ -145,7 +151,7 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
       if (rows.some((r) => r.versionId === row.versionId && r.removedAt === null))
         throw new Error("one live row per (user_id, version_id)");
       const stored: ListRow = {
-        id: `list-${rows.length + 1}`,
+        id: fakeUuid("1157a000", rows.length + 1),
         list: row.list,
         dishId: row.dishId,
         versionId: row.versionId,
@@ -570,5 +576,152 @@ describe("[safety] Undo of Not for me restores the old dish only if it still pas
     });
     expect(body.restored?.dish.dishId).not.toBe("C2/ref");
     expect(body).toHaveProperty("restored");
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ round 2
+//
+// Today batch round 2 (review-correctness 1, 2; review-safety 2; coordinator 2026-12-27). The board the user sees can
+// differ from the stored session: a swap (public.swaps) or a version switch ("Not the version I know") shows another
+// dish in a slot, and another tab can start a newer session. The server must act on what the user SEES.
+//
+// Interface pinned here (proposed by the test writer; a rename goes through a test change request):
+//   POST /api/signals takes `shown: { slot, dishId }[]`: every card as the Today screen shows it now, both segments,
+//   after swaps and version switches. The tapped card is `{ slot, dishId }` of the request itself.
+//   - has_avoided: every shown dish that getEligibleDishes no longer returns is listed in `replacements` (AC-07-18),
+//     whatever the stored session holds, and also when `sessionId` is not the latest session.
+//   - not_for_me: the replacement is the next best eligible dish of the segment; never the shown dish the user
+//     excluded, and never the dish the user moved away from in that slot (the swap's original, or the version shown
+//     before the switch) (AC-02-27).
+// Every pick sent is still built only from getEligibleDishes(userId, "today") (AC-07-17).
+
+/** The board as the screen shows it: `ids[i]` in slot i + 1. */
+const shownOf = (ids: readonly string[]) => ids.map((dishId, i) => ({ slot: i + 1, dishId }));
+/** BOARD with one slot showing another dish. */
+const boardWith = (slot: number, dishId: string) => BOARD.map((id, i) => (i + 1 === slot ? dishId : id));
+
+describe("[safety] round 2: Has something I don't eat acts on the board the user sees (AC-02-36, AC-07-17, AC-07-18)", () => {
+  it("on a swapped card: the swapped-in dish holding the term is replaced, never by itself or a dish with the term", async () => {
+    // The session holds C2 in slot 2; the user swapped it for SWAP (pork belly) and taps the swapped card.
+    const dishes = [...boardDishes(), withPork("SWAP"), dish("SPARE-A"), dish("SPARE-B"), withPork("SPARE-PORK")];
+    const { deps, signals, skipTerms } = setup(dishes, BOARD);
+    skipTerms.push("pork");
+    const r = await send(deps, { signal: "has_avoided", dishId: "SWAP/ref", ...at(2), shown: shownOf(boardWith(2, "SWAP/ref")) });
+    expect(r.status).toBe(200);
+    expect(signals.rows[0]).toMatchObject({ dishId: "SWAP/ref", versionId: "SWAP/ref", chip: "has_avoided" });
+    const own = (r.body.replacements as Replacement[] | undefined)?.find((x) => x.slot === 2);
+    expect(own, "the tapped swapped card's slot is listed").toBeTruthy();
+    expect(own!.pick?.dish.dishId).not.toBe("SWAP/ref");
+    expect(["SWAP/ref", "SPARE-PORK/ref"]).not.toContain(own!.pick?.dish.dishId);
+    expect(JSON.stringify(r.body)).not.toContain("SPARE-PORK/ref");
+  });
+
+  it("on another card: a swapped-in dish elsewhere on the board that holds the term is replaced too", async () => {
+    // Slot 1 (C1) holds pork; slot 2 shows the swapped-in SWAP with pork, while the session still holds C2 (no pork).
+    const dishes = [withPork("C1"), ...boardDishes().slice(1), withPork("SWAP"), dish("SPARE-A"), dish("SPARE-B")];
+    const { deps, skipTerms } = setup(dishes, BOARD);
+    skipTerms.push("pork");
+    const r = await send(deps, { signal: "has_avoided", dishId: "C1/ref", ...at(1), shown: shownOf(boardWith(2, "SWAP/ref")) });
+    expect(r.status).toBe(200);
+    const replacements = (r.body.replacements as Replacement[] | undefined) ?? [];
+    expect(replacements.map((x) => x.slot).sort(), "slots 1 and 2 are replaced").toEqual([1, 2]);
+    for (const { pick } of replacements) expect(["C1/ref", "SWAP/ref"]).not.toContain(pick?.dish.dishId);
+  });
+
+  it("on a version-switched card: the picked version holding the term is replaced, never by itself", async () => {
+    // The session holds PHO/beef in slot 2; "Not the version I know" switched the card to PHO/pork.
+    const beef = dish("PHO", { dishId: "PHO/beef", conceptId: "PHO", flavourGrammar: grammar({ ingredient: "beef" }) });
+    const porkVersion = withPork("PHO", { dishId: "PHO/pork", conceptId: "PHO" });
+    const dishes = [...boardDishes(), beef, porkVersion, dish("SPARE-A"), dish("SPARE-B")];
+    const board = boardWith(2, "PHO/beef");
+    const { deps, skipTerms } = setup(dishes, board);
+    skipTerms.push("pork");
+    const r = await send(deps, { signal: "has_avoided", dishId: "PHO/pork", ...at(2), shown: shownOf(boardWith(2, "PHO/pork")) });
+    expect(r.status).toBe(200);
+    const own = (r.body.replacements as Replacement[] | undefined)?.find((x) => x.slot === 2);
+    expect(own, "the switched card's slot is listed").toBeTruthy();
+    expect(own!.pick?.dish.dishId).not.toBe("PHO/pork");
+  });
+
+  it("on another card: a version-switched card elsewhere that holds the term is replaced too", async () => {
+    const beef = dish("PHO", { dishId: "PHO/beef", conceptId: "PHO", flavourGrammar: grammar({ ingredient: "beef" }) });
+    const porkVersion = withPork("PHO", { dishId: "PHO/pork", conceptId: "PHO" });
+    const dishes = [withPork("C1"), ...boardDishes().slice(1), beef, porkVersion, dish("SPARE-A"), dish("SPARE-B")];
+    const { deps, skipTerms } = setup(dishes, boardWith(2, "PHO/beef"));
+    skipTerms.push("pork");
+    const r = await send(deps, { signal: "has_avoided", dishId: "C1/ref", ...at(1), shown: shownOf(boardWith(2, "PHO/pork")) });
+    const replacements = (r.body.replacements as Replacement[] | undefined) ?? [];
+    expect(replacements.map((x) => x.slot).sort(), "slots 1 and 2 are replaced").toEqual([1, 2]);
+    for (const { pick } of replacements) expect(["C1/ref", "PHO/pork"]).not.toContain(pick?.dish.dishId);
+  });
+
+  it("with a session that is no longer the latest (another tab refreshed): every shown card holding the term is still listed (review-safety 2)", async () => {
+    const dishes = [withPork("C1"), withPork("C2"), dish("C3"), dish("E1"), withPork("E2"), dish("E3"), dish("SPARE-A"), dish("SPARE-E")];
+    const porky = ["C1/ref", "C2/ref", "E2/ref"];
+    const { deps, skipTerms } = setup(dishes, BOARD);
+    skipTerms.push("pork");
+    const stale = "33333333-3333-4333-8333-333333333333";
+    const r = await send(deps, { signal: "has_avoided", dishId: "C2/ref", segment: "cook", slot: 2, sessionId: stale, shown: shownOf(BOARD) });
+    expect(r.status).toBe(200);
+    const replacements = (r.body.replacements as Replacement[] | undefined) ?? [];
+    expect(replacements.map((x) => x.slot).sort(), "every shown slot with pork is listed").toEqual([1, 2, 5]);
+    for (const { slot, pick } of replacements) {
+      if (pick === null) continue;
+      expect(porky, `slot ${slot}`).not.toContain(pick.dish.dishId);
+    }
+  });
+});
+
+describe("round 2: Not for me acts on the shown dish; the replacement is the next best, not the dish moved away from (AC-02-27, AC-02-36)", () => {
+  it("[safety] on a swapped card: the swapped-in dish is the one excluded and never comes back; the swap's original is not the replacement", async () => {
+    const dishes = [...boardDishes(), dish("SWAP"), dish("SPARE-A"), dish("SPARE-B")];
+    const { deps, signals, lists } = setup(dishes, BOARD);
+    const r = await send(deps, { signal: "not_for_me", dishId: "SWAP/ref", ...at(2), shown: shownOf(boardWith(2, "SWAP/ref")) });
+    expect(r.status).toBe(200);
+    expect(signals.rows[0]).toMatchObject({ dishId: "SWAP/ref", chip: "dont_show" });
+    expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ list: "not_for_me", dishId: "SWAP/ref" })]);
+    const replacement = r.body.replacement as TodayPickView | null;
+    expect(replacement, "a spare is left, so the card is replaced").not.toBeNull();
+    expect(replacement!.dish.dishId).not.toBe("SWAP/ref");
+    expect(replacement!.dish.dishId, "not the dish the user swapped away from").not.toBe("C2/ref");
+    expect(["SPARE-A/ref", "SPARE-B/ref"]).toContain(replacement!.dish.dishId);
+    expect(replacement).toMatchObject({ slot: 2, segment: "cook" });
+  });
+
+  it("on a version-switched card: the replacement is the next best eligible dish, not the version shown before", async () => {
+    const before = dish("PHO", { dishId: "PHO/beef", conceptId: "PHO", flavourGrammar: grammar({ ingredient: "beef" }) });
+    const picked = dish("PHO", { dishId: "PHO/chicken", conceptId: "PHO", flavourGrammar: grammar({ ingredient: "chicken" }) });
+    const dishes = [...boardDishes(), before, picked, dish("SPARE-A"), dish("SPARE-B")];
+    const { deps, signals } = setup(dishes, boardWith(2, "PHO/beef"));
+    const r = await send(deps, { signal: "not_for_me", dishId: "PHO/chicken", ...at(2), shown: shownOf(boardWith(2, "PHO/chicken")) });
+    expect(r.status).toBe(200);
+    expect(signals.rows[0]).toMatchObject({ dishId: "PHO/chicken", versionId: "PHO/chicken" });
+    const replacement = r.body.replacement as TodayPickView | null;
+    expect(replacement, "a spare is left, so the card is replaced").not.toBeNull();
+    expect(["PHO/chicken", "PHO/beef"]).not.toContain(replacement!.dish.dishId);
+    expect(["SPARE-A/ref", "SPARE-B/ref"]).toContain(replacement!.dish.dishId);
+  });
+
+  it("[safety] the replacement is never a dish already shown elsewhere on the board (a swapped-in one included)", async () => {
+    // Slot 3 shows the swapped-in SPARE-A; Not for me on slot 2 must not answer SPARE-A (it is on screen already).
+    const dishes = [...boardDishes(), dish("SPARE-A"), dish("SPARE-B")];
+    const { deps } = setup(dishes, BOARD);
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2), shown: shownOf(boardWith(3, "SPARE-A/ref")) });
+    const replacement = r.body.replacement as TodayPickView | null;
+    expect(replacement?.dish.dishId).toBe("SPARE-B/ref");
+  });
+});
+
+describe("round 2: the undo route answers 400 or 404 for an id that is not a UUID (review-correctness 7)", () => {
+  it("an id the uuid columns cannot hold is refused as a bad request or not found, never 503", async () => {
+    const { deps } = setup(boardDishes(), BOARD);
+    // As Postgres does: a non-UUID compared with a uuid column raises 22P02.
+    const uuidError = () => Object.assign(new Error('invalid input syntax for type uuid: "not-a-uuid"'), { code: "22P02" });
+    const strict = {
+      ...deps,
+      signals: { ...deps.signals, undo: async () => Promise.reject(uuidError()) },
+      lists: { ...deps.lists, end: async () => Promise.reject(uuidError()) },
+    } as CardSignalDeps;
+    expect([400, 404]).toContain(await undo(strict, "not-a-uuid"));
   });
 });

@@ -130,6 +130,14 @@ const PICKS = [
   pick(6, "Dish six"),
 ];
 
+/** "Dish two (Vegan)" as POST /api/picker/version answers it for the Today card (round 2): a note only it has. */
+const VEGAN_VERSION_PICK = (() => {
+  const base = pick(2, "Dish two", false, {
+    notes: [{ limit: "skip", ingredient: "Spring onion", text: "Skip the Spring onion." }],
+  });
+  return { ...base, dish: { ...base.dish, dishId: "e2e-menu-2-dish-two/vegan", variantLabel: "Vegan" } };
+})();
+
 async function showPicks(page: Page) {
   await page.route("**/api/today/picks", (route) =>
     route.fulfill({
@@ -166,9 +174,13 @@ async function recordWrites(page: Page, answer: (body: Record<string, unknown>) 
     keep(route);
     await route.fulfill({ json: { signalId: "e2e-signal", ...answer(route.request().postDataJSON()) } });
   });
+  // Round 2 (#249 contract, coordinator 2026-12-27): Undo of Not for me sends the slot and answers `restored`, the
+  // old dish as the server re-checked it; this stand-in answers the slot's made-up pick.
   await page.route("**/api/signals/undo", async (route) => {
     keep(route);
-    await route.fulfill({ json: { signalId: "e2e-signal" } });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    const restored = typeof body.slot === "number" ? (PICKS.find((p) => p.slot === body.slot) ?? null) : undefined;
+    await route.fulfill({ json: { signalId: "e2e-signal", ...(restored === undefined ? {} : { restored }) } });
   });
   await page.route("**/api/picker/ingredients", (route) =>
     route.fulfill({
@@ -208,7 +220,13 @@ async function recordWrites(page: Page, answer: (body: Record<string, unknown>) 
             path === "ingredient"
               ? { term: body.term, terms: [body.term] }
               : path === "version"
-                ? { choiceId: "e2e-choice", conceptId: "e2e-menu-2-dish-two", versionId: body.pickedVersionId }
+                ? {
+                    choiceId: "e2e-choice",
+                    conceptId: "e2e-menu-2-dish-two",
+                    versionId: body.pickedVersionId,
+                    // Round 2 [safety]: the picked version's card as the server builds it (its own notes, AC-07-04).
+                    pick: VEGAN_VERSION_PICK,
+                  }
                 : { choiceId: body.choiceId },
         },
       });
@@ -251,8 +269,8 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(button).toBeFocused();
   });
 
-  // The groups and items this batch needs (AC-02-26 revised 2026-12-23, DESIGN 5.10); the rest of the list is #251's.
-  // Round 2 (coordinator 2026-12-27): no "Has something I don't eat" or "Not the version I know" in the Today menu yet.
+  // The groups and items of AC-02-26 (revised 2026-12-23, DESIGN 5.10). Today batch round 2 (coordinator 2026-12-27):
+  // the Today menu is #251's, so the two picker chips are in it (the #249 stop-gap absence check is superseded).
   test("the menu offers the AC-02-26 actions; Escape closes it (AC-02-26)", async ({ page }) => {
     await newUser(page);
     await showPicks(page);
@@ -261,10 +279,12 @@ test.describe("Today card menu (made-up picks)", () => {
     const groups = page.getByRole("menu").getByRole("group");
     await expect(groups).toHaveCount(4);
     await expect(groups.nth(0).getByRole("menuitem")).toHaveText(["Not for me"]);
-    const chips = await groups.nth(1).getByRole("menuitem").allTextContents();
-    expect(chips.slice(0, 2)).toEqual(["Too spicy", "Too sweet"]);
-    await expect(page.getByRole("menuitem", { name: "Has something I don't eat" })).toHaveCount(0);
-    await expect(page.getByRole("menuitem", { name: "Not the version I know" })).toHaveCount(0);
+    await expect(groups.nth(1).getByRole("menuitem")).toHaveText([
+      "Too spicy",
+      "Too sweet",
+      "Has something I don't eat",
+      "Not the version I know",
+    ]);
     await expect(groups.nth(2).getByRole("menuitem", { name: "Share" })).toHaveCount(1);
     await expect(groups.nth(3).getByRole("menuitem")).toHaveText(["Report this reason"]);
     await expect(page.getByRole("menuitem", { name: "Not for me" })).toBeFocused();
@@ -289,18 +309,22 @@ test.describe("Today card menu (made-up picks)", () => {
     const first = cards(page).first();
     await expect(first.locator('[data-part="tag"]')).toHaveText("Taste of home");
     await expect(first).toContainText("Replaced Home noodles");
-    expect(writes.filter((w) => w.url === "/api/signals").map((w) => w.body)).toEqual([
-      { signal: "not_for_me", dishId: PICKS[0]!.dish.dishId, segment: "cook", slot: 1, sessionId: SESSION },
-    ]);
+    // Round 2: the body may also carry `shown` (the board as the screen shows it), so only these fields are pinned.
+    const sent = writes.filter((w) => w.url === "/api/signals").map((w) => w.body);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ signal: "not_for_me", dishId: PICKS[0]!.dish.dishId, segment: "cook", slot: 1, sessionId: SESSION });
 
-    // The caption's own Undo (not the toast's) restores the old dish and undoes the answer.
+    // The caption's own Undo (not the toast's) restores the old dish (the server's `restored`) and undoes the answer.
     await first.getByRole("button", { name: "Undo" }).click();
     await expect(headings(page)).toHaveText(["Home noodles", "Dish two", "Dish three"]);
     await expect(cards(page).first()).not.toContainText("Replaced");
     expect(writes.filter((w) => w.url === "/api/signals/undo")).toHaveLength(1);
   });
 
-  test("Too spicy, Too mild, Too heavy and Save for later store a card signal, keep the card, and Undo undoes it (AC-04-10)", async ({
+  // Round 2 (coordinator 2026-12-27): the Today menu is #251's; the #249 Too mild, Too heavy and Save for later rows are
+  // superseded (Save to Want to eat writes a list row on a catalog dish, covered in the real-catalog Save test). Intent
+  // kept: each chip stores one card signal on the shown dish, keeps the card, and Undo undoes it.
+  test("Too spicy and Too sweet store a card signal, keep the card, and Undo undoes it (AC-04-10, AC-02-36)", async ({
     page,
   }) => {
     const email = await newUser(page);
@@ -309,9 +333,7 @@ test.describe("Today card menu (made-up picks)", () => {
     const steps = [
       // AC-02-36: exactly "Noted: {chip}." (checked below: no longer sentence after it).
       ["Too spicy", "Noted: too spicy.", "too_spicy"],
-      ["Too mild", "Noted: too mild. We'll bring more heat.", "too_mild"],
-      ["Too heavy", "Noted: too heavy. We'll keep it lighter.", "too_heavy"],
-      ["Save for later", "Saved to Want to try.", "save"],
+      ["Too sweet", "Noted: too sweet.", "too_sweet"],
     ] as const;
     for (const [action, message] of steps) {
       await choose(page, dish.name, action);
@@ -325,10 +347,8 @@ test.describe("Today card menu (made-up picks)", () => {
     }
 
     expect(await signalsOf(email)).toEqual([
-      { kind: "too_much", dish_id: dish.dishId, dimension: "chili_heat", source: "card", undone: true },
-      { kind: "too_little", dish_id: dish.dishId, dimension: "chili_heat", source: "card", undone: true },
-      { kind: "too_much", dish_id: dish.dishId, dimension: "richness", source: "card", undone: true },
-      { kind: "positive", dish_id: dish.dishId, dimension: null, source: "card", undone: true },
+      { kind: "wouldnt_order", chip: "too_spicy", dish_id: dish.dishId, version_id: dish.dishId, source: "card", undone: true },
+      { kind: "wouldnt_order", chip: "too_sweet", dish_id: dish.dishId, version_id: dish.dishId, source: "card", undone: true },
     ]);
     expect(await eventsOf(email)).toEqual(
       steps.flatMap(([, , signal]) => [
@@ -361,9 +381,9 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(cards(page).first().getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText([
       "No dairy",
     ]);
-    expect(sent).toEqual([
-      { signal: "not_for_me", dishId: PICKS[0].dish.dishId, segment: "cook", slot: 1, sessionId: SESSION },
-    ]);
+    // Round 2: the body may also carry `shown`; only these fields are pinned.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ signal: "not_for_me", dishId: PICKS[0].dish.dishId, segment: "cook", slot: 1, sessionId: SESSION });
 
     await toast(page).getByRole("button", { name: "Undo" }).click();
     await expect(cards(page).getByRole("heading")).toHaveText(["Home noodles", "Dish two", "Dish three"]);
@@ -484,6 +504,10 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(card).toContainText("Vegan");
     await expect(card).toContainText("Noted: not the version I know");
     expect(writes.map((w) => w.url)).toEqual(["/api/picker/version"]);
+    // Round 2 [safety]: the request names the card's slot, and the card shows the server's card for the picked
+    // version, with that version's own note (AC-07-12), not a copy of the old card.
+    expect(writes[0]!.body).toMatchObject({ pickedVersionId: "e2e-menu-2-dish-two/vegan", slot: 2, segment: "cook", sessionId: SESSION });
+    await expect(card).toContainText("Skip the Spring onion.");
 
     await card.getByRole("button", { name: "Undo" }).click();
     await expect(card).not.toContainText("Vegan");

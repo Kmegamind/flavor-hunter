@@ -30,7 +30,7 @@ import type { UserRules } from "../../engine/types";
 import type { DishRow } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps, type EligibilitySurface } from "../eligibility/service";
 import type { AppEventRow, EventStore } from "../events/log-event";
-import { pickIngredientResponse } from "./http";
+import { pickIngredientResponse, pickVersionResponse } from "./http";
 import { ingredientOptions, pickIngredient, versionOptions, type DishIngredientRow, type PickerDeps } from "./picker";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -493,5 +493,98 @@ describe("version picker rows carry the version note from the catalog snapshot (
       [sweet.dish_id]: null,
       [blank.dish_id]: null,
     });
+  });
+});
+
+// ------------------------------------------------------------------- version pick on a Today card (round 2)
+
+// Today batch round 2 [safety] (review-safety 1, review-design 2, review-correctness 8; coordinator 2026-12-27): after
+// "Not the version I know" the Today card must show the picked version as the server builds it, with that version's
+// notes ("Ask for it without the pork." AC-07-04, "Skip the ..." AC-07-12), hidden-ingredient risks (AC-07-15) and
+// the user's diet rules (AC-07-14), before any reload: a version can be eligible only together with its note.
+//
+// Interface pinned here (proposed by the test writer; a rename goes through a test change request): POST
+// /api/picker/version also takes the Today card's `slot`, `segment` and `sessionId`; with them its `result` carries
+// `pick`: the picked version as a TodayPickView (src/server/today/picks.ts) built only from
+// getEligibleDishes(userId, "today") (AC-07-17). Other surfaces send no slot and are unchanged.
+describe("[safety] a version pick on a Today card answers the picked version's card, built on the server (AC-02-36, AC-07-04, AC-07-12, AC-07-15)", () => {
+  const SESSION = "22222222-2222-4222-8222-222222222222";
+  const version = (id: string, extra: Partial<RowArgs> = {}, risks: string | null = null): DishRow => ({
+    ...dishRow({ id, country: "VN", format: "noodle_soup", main: "beef", isCommonVersion: id.endsWith("/common"), ...extra }),
+    hidden_ingredient_risks: risks,
+  });
+  const common = version("pho/common");
+  const porkOnRequest = version("pho/pork", { dietary: { pork_free: "omit_on_request" } }, "Fish sauce in the broth.");
+  const herb = {
+    ...dishWith("pho/herb", { body: [{ ingredient: "beef" }], accent: [{ ingredient: "cilantro", optional: true }] }, { country: "VN" }),
+    is_common_version: false,
+  } as DishRow;
+  const dishes = [common, porkOnRequest, herb, ...mains("M", 4, 0)];
+  const rules: UserRules = { ...makeRules(["pork_free"]), skipTerms: ["cilantro"] };
+
+  function depsFor(): PickerDeps {
+    const catalog = snapshotFromRows(dishes);
+    const deps = {
+      eligibility: {
+        sessionUserId: async () => USER,
+        userRules: async () => rules,
+        catalog: async () => catalog,
+        events: memoryEvents(),
+        warn: () => {},
+      },
+      catalog: async () => catalog,
+      ingredients: async () => [],
+      addSkipTerms: async () => {},
+      insertVersionChoice: async () => ({ id: "33333333-3333-4333-8333-333333333333" }),
+      undoVersionChoice: async () => true,
+      // What a Today pick view needs beyond eligibility (the Taste of home flag), as CardSignalDeps has it.
+      userContext: async () => ({
+        homes: [],
+        favourites: [],
+        profile: null,
+        history: { homes: [], eaten: [], loved: [], liked: [] },
+        afterFirstBatch: false,
+      }),
+    };
+    return deps as unknown as PickerDeps;
+  }
+
+  async function pickOnCard(pickedVersionId: string) {
+    const response = await pickVersionResponse(
+      new Request("http://test/api/picker/version", {
+        method: "POST",
+        body: JSON.stringify({ versionId: common.dish_id, pickedVersionId, slot: 2, segment: "cook", sessionId: SESSION }),
+      }),
+      depsFor(),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { result: Record<string, unknown> };
+    return body.result as {
+      choiceId?: string;
+      pick?: {
+        slot: number;
+        segment: string;
+        dietaryRules: string[];
+        notes: { text: string }[];
+        dish: { dishId: string; hiddenIngredientRisks: string | null };
+      } | null;
+    };
+  }
+
+  it("a version eligible only with its note: the answer's pick carries that note, its risks and the user's diet rules", async () => {
+    const result = await pickOnCard(porkOnRequest.dish_id);
+    expect(result.choiceId).toBeTruthy();
+    expect(result.pick, "the answer carries the server-built card").toBeTruthy();
+    expect(result.pick).toMatchObject({ slot: 2, segment: "cook", dish: { dishId: porkOnRequest.dish_id } });
+    expect(result.pick!.notes.map((n) => n.text)).toContain("Ask for it without the pork.");
+    expect(result.pick!.dish.hiddenIngredientRisks).toBe("Fish sauce in the broth.");
+    expect(result.pick!.dietaryRules).toContain("pork_free");
+  });
+
+  it("a version with an optional ingredient the user skips: the answer's pick carries the Skip note", async () => {
+    const result = await pickOnCard(herb.dish_id);
+    expect(result.pick, "the answer carries the server-built card").toBeTruthy();
+    expect(result.pick!.dish.dishId).toBe(herb.dish_id);
+    expect(result.pick!.notes.map((n) => n.text).join(" ")).toMatch(/Skip the cilantro\./i);
   });
 });
