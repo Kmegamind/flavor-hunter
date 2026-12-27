@@ -120,6 +120,19 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
       if (reason === "undo" && row.list === "not_for_me") await restoreMoved(client, userId, row);
       return true;
     },
+    async restore(userId, rowId) {
+      // Only a row ended as `move` comes back; the one-live-row index refuses it while another row of the version is live.
+      const { data, error } = await client
+        .from("user_dish_lists")
+        .update({ removed_at: null, removal_reason: null })
+        .eq("user_id", userId)
+        .eq("id", rowId)
+        .eq("removal_reason", "move")
+        .not("removed_at", "is", null)
+        .select("id");
+      if (error) throw new Error(`restoring the moved list row failed: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
   };
 }
 

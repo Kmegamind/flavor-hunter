@@ -120,6 +120,12 @@ export interface CardListStore {
   ): Promise<{ readonly id: string }>;
   /** Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. */
   end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
+  /**
+   * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id), so a
+   * Not for me whose later write failed leaves the same Liked or Want to eat row live (issue 339, AC-04-11, PRD rule 4);
+   * false when there is no such ended row.
+   */
+  restore(userId: string, rowId: string): Promise<boolean>;
 }
 
 export interface CardSignalDeps {
@@ -343,7 +349,10 @@ async function refillBoard(
 
 /**
  * Not for me's replacement (AC-02-27): the next best eligible dish for the tapped slot, or null when none is left
- * (AC-02-43) or the screen's session is not the latest. `before` is the session read before the answer was stored.
+ * (AC-02-43, then AC-02-30). `before` is the session read before the answer was stored, null when the screen's session
+ * is not the latest: the board is then the cards the client shows (`shown`), as for has_avoided (issue 341), and the
+ * replacement still comes only from the #75 refill over getEligibleDishes (AC-07-17), keeping the Taste of home
+ * guarantee (PRD rule 6).
  */
 async function replacementFor(
   userId: string,
@@ -351,14 +360,13 @@ async function replacementFor(
   deps: CardSignalDeps,
   before: TodaySession | null,
 ): Promise<TodayPickView | null> {
-  if (request.slot === null || before === null) return null;
+  if (request.slot === null || request.sessionId === null) return null;
   // Read after the answer is stored, so the dish is no longer among the eligible dishes.
   const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
-  const now = ownSession(await deps.sessions.latestSince(userId, new Date(0), eligible), request);
-  if (now === null) return null;
-  const stored = now.picks.find((p) => p.slot === request.slot);
+  const latest = await deps.sessions.latestSince(userId, new Date(0), eligible);
+  const stored = ownSession(latest, request)?.picks.find((p) => p.slot === request.slot);
   if (stored && stored.segment !== request.segment) return null;
-  const { changed } = await refillBoard(userId, request, deps, before, now, eligible);
+  const { changed } = await refillBoard(userId, request, deps, before, latest, eligible);
   const pick = changed.get(request.slot) ?? null;
   return pick === null ? null : pickView(userId, pick, eligible, deps);
 }
@@ -412,9 +420,10 @@ async function save(userId: string, request: CardSignalRequest, deps: CardSignal
 }
 
 /**
- * Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). When the row cannot be
- * written the answer is undone again, so a failed Not for me never leaves a standing dont_show signal without its
- * Undo (PRD rule 4).
+ * Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). All or nothing (issue 339):
+ * when a later write fails, the Liked or Want to eat row this request ended as `move` is put back by its id and the
+ * answer is undone again, so a failed Not for me leaves the same list row live and no standing dont_show signal
+ * without its Undo (PRD rule 4); the error then reaches the client (503).
  */
 async function notForMe(userId: string, request: CardSignalRequest, deps: CardSignalDeps): Promise<CardSignalResult> {
   // The board as stored before the answer: tells a swap's original or the version shown before apart (AC-02-27).
@@ -424,13 +433,22 @@ async function notForMe(userId: string, request: CardSignalRequest, deps: CardSi
     before = ownSession(await deps.sessions.latestSince(userId, new Date(0), eligible), request);
   }
   const stored = await recordAnswer(userId, request, deps);
+  let moved: string | null = null;
   try {
     const live = await deps.lists.live(userId, request.dishId);
     if (live?.list !== "not_for_me") {
-      if (live) await deps.lists.end(userId, live.id, "move");
+      if (live && (await deps.lists.end(userId, live.id, "move"))) moved = live.id;
       await deps.lists.add(userId, { list: "not_for_me", dishId: request.dishId, versionId: request.dishId, source: "card" });
     }
   } catch (error) {
+    // The answer is undone even when the restore fails; the original error is the one the client gets.
+    try {
+      if (moved !== null) await deps.lists.restore(userId, moved);
+    } catch (restoreError) {
+      (deps.warn ?? ((m: string) => console.warn(m)))(
+        `moved list row not restored: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+      );
+    }
     await deps.signals.undo(userId, stored.id).catch(() => null);
     throw error;
   }
