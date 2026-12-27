@@ -342,12 +342,16 @@ def test_nothing_draft_is_published_while_pending(built):
 
 
 def test_draft_relations_and_columns_live_only_in_intermediate(built):
-    """AC-11-55: no relation named *_draft and no draft column outside the `intermediate` schema (raw excepted)."""
+    """AC-11-55: no relation named *_draft and no draft column outside the `intermediate` schema. The only raw
+    exception is `raw.composition_draft_approvals`, the owner's passed spot check that AC-11-56 requires; draft
+    columns are excepted in raw (the relabel input lives there)."""
     rels = _rows(built["url"], """
         select table_schema || '.' || table_name from information_schema.tables
         where table_name like '%%composition_draft%%' or table_name like '%%ingredients_draft%%'
            or table_name like '%%dietary_derived_draft%%'""")
-    assert {r[0].split(".")[0] for r in rels} <= {"intermediate"}, rels
+    outside = [r[0] for r in rels
+               if r[0].split(".")[0] != "intermediate" and r[0] != "raw.composition_draft_approvals"]
+    assert outside == [], rels
     assert any(r[0] == "intermediate.int_composition_draft" for r in rels)
     cols = _rows(built["url"], """
         select table_schema || '.' || table_name || '.' || column_name from information_schema.columns

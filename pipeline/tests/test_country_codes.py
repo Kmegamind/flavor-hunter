@@ -236,8 +236,9 @@ def test_side_file_never_overwrites_a_non_blank_catalog_code(placed):
 
 
 def test_side_file_replaces_the_loader_rule_for_new_rows(placed):
-    """AC-11-56: T-N1/ref had the loader's region code (CN); the side file's HK (curated) replaces it."""
-    assert placed["before"]["T-N1/ref"][0] == "CN"
+    """AC-11-56: T-N1/ref had the loader's rule code (TW: the relabel fixture gives it subregion Taiwan, and the #258
+    loader rule takes the subregion first); the side file's HK (curated) replaces it."""
+    assert placed["before"]["T-N1/ref"][0] == "TW"
     assert _place(placed["url"])["T-N1/ref"] == ("HK", "curated")
     assert _place(placed["url"], "public", "dishes")["T-N1/ref"] == ("HK",)
 
