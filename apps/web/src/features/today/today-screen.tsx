@@ -6,6 +6,7 @@ import type { Hunger } from "../../engine/today/rank-today";
 import type { TodayPicksRequest, TodayPicksResult } from "../../server/today/picks";
 import type { TodayMode } from "../../server/today/sessions";
 import { Button, ToastProvider } from "../../ui";
+import { MenuCaptionProvider } from "../card-menu/captions";
 import type { TodayBoard } from "../card-menu/today-card-menu";
 import { EatThisProvider } from "../eat-this/eat-this-state";
 import { requestReasons } from "../reasons/store";
@@ -158,7 +159,10 @@ export function TodayScreen({
   );
   return (
     <ToastProvider>
-      <EatThisProvider>{content}</EatThisProvider>
+      <EatThisProvider>
+        {/* Card menu captions (DESIGN 5.7 item 10), keyed by session: new picks or leaving Today drop them. */}
+        <MenuCaptionProvider>{content}</MenuCaptionProvider>
+      </EatThisProvider>
     </ToastProvider>
   );
 }

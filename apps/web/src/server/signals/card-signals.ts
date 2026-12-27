@@ -1,55 +1,53 @@
 import "server-only";
 
-import { HEAT_CEILINGS } from "../../engine/eligibility/limits";
-import type { ProfileSignal } from "../../engine/profile/types";
 import { homeMatcher, type Segment } from "../../engine/today/rank-today";
-import { HEAT_LEVELS, type HeatLevel } from "../../engine/types";
-import { getEligibleDishes, type EligibilityDeps } from "../eligibility/service";
+import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import { dishView, type TodayPickView, type TodayUserContext } from "../today/picks";
-import { fromStoredTag, type TodaySessionStore } from "../today/sessions";
-import type { SignalInput } from "./signals";
+import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today/sessions";
 
 /**
- * The Today card menu's signals (issue #71; docs/features/02-today.md AC-02-26, AC-02-27; 04-feedback.md AC-04-10,
- * AC-04-11, AC-04-13):
+ * The Today card menu's signals on the shared answer scale (issue 251; docs/features/02-today.md AC-02-26, AC-02-27,
+ * AC-02-36, AC-02-42, AC-02-43; 04-feedback.md AC-04-10, AC-04-11; 07 AC-07-18; 11 AC-11-58; 12 AC-12-05, AC-12-08):
  *
- *   POST /api/signals       `{ signal, dishId, segment, slot?, sessionId? }`  store one card signal
- *   POST /api/signals/undo  `{ signalId }`                                    the toast's Undo
+ *   POST /api/signals       `{ signal, dishId, segment, slot?, sessionId? }`  store one card answer or save
+ *   POST /api/signals/undo  `{ signalId }`                                    the toast's or caption's Undo
  *
- * Each menu action is one `user_signals` row with source `card` (04 "Engine"):
- *   not_for_me → negative (the Not for me list; the dish is then ineligible everywhere, AC-07-13)
- *   too_spicy  → too_much(chili_heat)    too_mild → too_little(chili_heat)    too_heavy → too_much(richness)
- *   save       → positive (Save for later → the Want to try list, Q2)
+ * What each menu item stores (source `card`, on the card's shown version):
+ *   not_for_me   Wouldn't order + chip dont_show (`user_signals`) and a live Not for me row (`user_dish_lists`); a live
+ *                Liked or Want to eat row of the version is ended as a `move` first (one live row per version)
+ *   too_spicy    Wouldn't order + chip too_spicy        too_sweet  Wouldn't order + chip too_sweet
+ *   has_avoided  Wouldn't order + chip has_avoided, sent after the picker route stored the skip term(s) (AC-07-26)
+ *   save         a live Want to eat row (AC-02-42), no answer; nothing when the version already has a live
+ *                Want to eat or Liked row (`already`)
+ * "Not the version I know" is not a signal: the picker route stores the version choice (AC-02-36).
  *
- * Not for me also answers with the card's replacement (AC-02-27). Nothing is ranked here: after the signal is stored
- * the dish is no longer eligible, so reading the session back through the Today session store runs the #75 re-check
- * (src/server/eligibility/recheck.ts), which drops it and refills its slot from the same segment, keeping the Taste of
- * home guarantee. The replacement is that refilled pick, sent only when it is in getEligibleDishes(userId, "today").
+ * Nothing is ranked or filtered here. Not for me and has_avoided make dishes ineligible; reading the Today session back
+ * through the session store runs the #75 re-check (src/server/eligibility/recheck.ts), which drops every stored pick
+ * that getEligibleDishes no longer returns and refills its slot from the same segment, keeping the Taste of home
+ * guarantee. A pick leaves the server only when it is in getEligibleDishes(userId, "today").
  *
- * Too mild answers `heatHint` when the dish already sits at the top of the user's heat level, so the toast can point
- * to My rules (AC-04-13). Events `card_signal` / `card_signal_undone` go through logEvent; a lost event never fails
- * the signal.
+ * Undo takes a `user_signals` id (the answer; a Not for me row is then ended with `removal_reason` `undo`) or a
+ * `user_dish_lists` id (a save, ended with `undo`). The skip term of has_avoided stays (AC-12-08). Events `card_signal`
+ * / `card_signal_undone` go through logEvent; a lost event never fails the signal.
  */
 
-export const CARD_SIGNALS = ["not_for_me", "too_spicy", "too_mild", "too_heavy", "save"] as const;
+export const CARD_SIGNALS = ["not_for_me", "too_spicy", "too_sweet", "has_avoided", "save"] as const;
 export type CardSignal = (typeof CARD_SIGNALS)[number];
 
-const SIGNAL_OF: Readonly<Record<CardSignal, Omit<SignalInput, "dishId">>> = {
-  not_for_me: { kind: "negative", source: "card" },
-  too_spicy: { kind: "too_much", dimension: "chili_heat", source: "card" },
-  too_mild: { kind: "too_little", dimension: "chili_heat", source: "card" },
-  too_heavy: { kind: "too_much", dimension: "richness", source: "card" },
-  save: { kind: "positive", source: "card" },
+/** The shared reason chip each answer carries (12, AC-12-05). */
+export type CardChip = "dont_show" | "too_spicy" | "too_sweet" | "has_avoided";
+
+const CHIP_OF: Readonly<Record<Exclude<CardSignal, "save">, CardChip>> = {
+  not_for_me: "dont_show",
+  too_spicy: "too_spicy",
+  too_sweet: "too_sweet",
+  has_avoided: "has_avoided",
 };
 
-/** The menu action a stored card signal came from (for card_signal_undone), or null for any other signal. */
-export function cardSignalOf(signal: ProfileSignal): CardSignal | null {
-  if (signal.source !== "card") return null;
-  for (const name of CARD_SIGNALS) {
-    const s = SIGNAL_OF[name];
-    if (s.kind === signal.kind && (s.dimension ?? null) === (signal.dimension ?? null)) return name;
-  }
+/** The menu item a stored chip came from (for card_signal_undone). */
+function signalOfChip(chip: string | null | undefined): CardSignal | null {
+  for (const [signal, c] of Object.entries(CHIP_OF)) if (c === chip) return signal as CardSignal;
   return null;
 }
 
@@ -57,16 +55,48 @@ export interface CardSignalRequest {
   readonly signal: CardSignal;
   readonly dishId: string;
   readonly segment: Segment;
-  /** The card's Today slot (1-6) and session: needed for the Not for me replacement. */
+  /** The card's Today slot (1-6) and session: needed for replacements. */
   readonly slot: number | null;
   readonly sessionId: string | null;
 }
 
-/** Where card signals are stored: user_signals in the app (./card-signals-deps.ts), memory in tests. */
+/** One card answer as `user_signals` stores it. */
+export interface CardSignalInput {
+  readonly kind: "wouldnt_order";
+  readonly dishId: string;
+  /** The card's shown version (AC-12-02). */
+  readonly versionId: string;
+  readonly chip: CardChip;
+  readonly source: "card";
+}
+
+/** A stored card answer, as the store answers an undo. */
+export interface StoredCardSignal {
+  readonly id: string;
+  readonly dishId: string;
+  readonly versionId?: string | null;
+  readonly chip?: string | null;
+}
+
+/** Where card answers are stored: user_signals in the app (./card-signals-deps.ts), memory in tests. */
 export interface CardSignalStore {
-  record(userId: string, input: SignalInput): Promise<ProfileSignal>;
-  /** Null when there is no standing signal of the user's with that id. */
-  undo(userId: string, signalId: string): Promise<ProfileSignal | null>;
+  record(userId: string, input: CardSignalInput): Promise<{ readonly id: string }>;
+  /** Sets undone_at; null when there is no standing signal of the user's with that id. */
+  undo(userId: string, signalId: string): Promise<StoredCardSignal | null>;
+}
+
+export type CardList = "liked" | "want_to_eat" | "not_for_me";
+
+/** The user's My dishes list rows (`user_dish_lists`; one live row per version). */
+export interface CardListStore {
+  /** The live row of this version, or null. */
+  live(userId: string, versionId: string): Promise<{ readonly id: string; readonly list: CardList } | null>;
+  add(
+    userId: string,
+    row: { readonly list: CardList; readonly dishId: string; readonly versionId: string; readonly source: "card" },
+  ): Promise<{ readonly id: string }>;
+  /** Ends a live row of the user's with this reason (AC-11-58); false when there is none with that id. */
+  end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
 }
 
 export interface CardSignalDeps {
@@ -74,16 +104,38 @@ export interface CardSignalDeps {
   readonly sessions: TodaySessionStore;
   userContext(userId: string): Promise<TodayUserContext>;
   readonly signals: CardSignalStore;
+  readonly lists: CardListStore;
   readonly events: EventStore;
   warn?: (message: string) => void;
 }
 
+/** A slot the new skip term changed (has_avoided): its new pick, or null when nothing eligible is left. */
+export interface SlotReplacement {
+  readonly slot: number;
+  readonly pick: TodayPickView | null;
+}
+
 export interface CardSignalResult {
-  readonly signalId: string;
-  /** Not for me only: the card's replacement, or null when no eligible dish is left for the slot. */
+  /** What Undo takes: the answer's `user_signals` id, or the Want to eat row's id for a save. Absent with `already`. */
+  readonly signalId?: string;
+  /** Not for me only: the card's replacement, or null when no eligible dish is left for the slot (AC-02-43). */
   readonly replacement?: TodayPickView | null;
-  /** Too mild only: the dish is at the user's heat ceiling (show "Want more heat? Change it in My rules."). */
-  readonly heatHint?: boolean;
+  /**
+   * has_avoided only: every shown slot whose pick changed with the new skip term (AC-02-36, AC-07-18), and the tapped
+   * slot when its dish stays (with its new "Skip the ..." note, AC-07-12).
+   */
+  readonly replacements?: readonly SlotReplacement[];
+  /** Save only: the version already has a live row on this list; nothing was written (AC-02-42). */
+  readonly already?: "want_to_eat" | "liked";
+}
+
+export interface CardUndoResult {
+  readonly signalId: string;
+  /**
+   * Not for me only: whether the shared eligibility function returns the old dish again, so the card may bring it
+   * back; false when it now breaks a rule or its composition is unknown (AC-02-36, AC-02-43).
+   */
+  readonly restorable?: boolean;
 }
 
 const DISH_ID = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,63}$/;
@@ -110,17 +162,6 @@ export function parseCardSignalRequest(body: unknown): CardSignalRequest | null 
   };
 }
 
-/**
- * True when a dish of this chili heat sits in the top band of the user's heat level (above the next lower level's
- * ceiling), so only a higher heat setting in My rules can bring hotter dishes. Never at Extra hot (nothing to raise).
- */
-export function heatAtCeiling(chiliHeat: number, level: HeatLevel): boolean {
-  const i = HEAT_LEVELS.indexOf(level);
-  if (i < 0 || level === "extra_hot" || !Number.isFinite(chiliHeat)) return false;
-  const floor = i === 0 ? 0 : HEAT_CEILINGS[HEAT_LEVELS[i - 1]];
-  return chiliHeat > floor;
-}
-
 async function safeLog(deps: CardSignalDeps, userId: string, eventName: string, props: Record<string, unknown>) {
   try {
     await logEvent(deps.events, { userId, eventName, props });
@@ -131,20 +172,13 @@ async function safeLog(deps: CardSignalDeps, userId: string, eventName: string, 
   }
 }
 
-/** The pick now in the card's slot, read back through the re-checking session store; null when none fits. */
-async function replacementFor(
+/** A stored pick as the card shows it; null unless its dish is in the eligible dishes (only those may leave). */
+async function pickView(
   userId: string,
-  request: CardSignalRequest,
+  stored: StoredPick,
+  eligible: EligibleDishes,
   deps: CardSignalDeps,
 ): Promise<TodayPickView | null> {
-  if (request.slot === null || request.sessionId === null) return null;
-  // Read after the signal is stored, so the dish is no longer among the eligible dishes.
-  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
-  const session = await deps.sessions.latestSince(userId, new Date(0), eligible);
-  if (!session || session.id !== request.sessionId) return null;
-  const stored = session.picks.find((p) => p.slot === request.slot);
-  if (!stored || stored.dishId === request.dishId || stored.segment !== request.segment) return null;
-  // Only a dish the entry point handed out may leave the server.
   const entry = eligible.dishById.get(stored.dishId);
   if (!entry) return null;
   const context = await deps.userContext(userId);
@@ -165,10 +199,81 @@ async function replacementFor(
   };
 }
 
-async function heatHintFor(userId: string, dishId: string, deps: CardSignalDeps): Promise<boolean> {
+/** The pick now in the card's slot, read back through the re-checking session store; null when none fits. */
+async function replacementFor(
+  userId: string,
+  request: CardSignalRequest,
+  deps: CardSignalDeps,
+): Promise<TodayPickView | null> {
+  if (request.slot === null || request.sessionId === null) return null;
+  // Read after the answer is stored, so the dish is no longer among the eligible dishes.
   const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
-  const entry = eligible.dishById.get(dishId);
-  return entry ? heatAtCeiling(entry.dish.flavour.chili_heat as number, eligible.rules.heat) : false;
+  const session = await deps.sessions.latestSince(userId, new Date(0), eligible);
+  if (!session || session.id !== request.sessionId) return null;
+  const stored = session.picks.find((p) => p.slot === request.slot);
+  if (!stored || stored.dishId === request.dishId || stored.segment !== request.segment) return null;
+  return pickView(userId, stored, eligible, deps);
+}
+
+/**
+ * has_avoided: every slot of the card's session the new skip term changed (AC-02-36, AC-07-18). The skip term is
+ * already stored, so the board as last shown is read first through a view that keeps every stored catalog pick (no
+ * pick is dropped, and a slot that has to be refilled is refilled only from the strictly eligible dishes); then the
+ * session is read with the strict eligible dishes, which drops and refills every pick holding the term. Only the
+ * second read's picks leave the server, each checked against the strict eligible dishes again in pickView.
+ */
+async function replacementsFor(
+  userId: string,
+  request: CardSignalRequest,
+  deps: CardSignalDeps,
+): Promise<SlotReplacement[]> {
+  if (request.sessionId === null) return [];
+  const [eligible, snapshot] = await Promise.all([
+    getEligibleDishes(userId, "today", deps.eligibility),
+    deps.eligibility.catalog(),
+  ]);
+  const keepStored: EligibleDishes = {
+    ...eligible,
+    dishById: new Map(snapshot.dishes.map((dish) => [dish.dishId, { dish, notes: [] }])),
+  };
+  const shown = await deps.sessions.latestSince(userId, new Date(0), keepStored);
+  if (!shown || shown.id !== request.sessionId) return [];
+  const now = await deps.sessions.latestSince(userId, new Date(0), eligible);
+  if (!now || now.id !== request.sessionId) return [];
+
+  const out: SlotReplacement[] = [];
+  for (const before of shown.picks) {
+    const after = now.picks.find((p) => p.slot === before.slot) ?? null;
+    const tapped = before.slot === request.slot && before.dishId === request.dishId;
+    if (after !== null && after.dishId === before.dishId && !tapped) continue;
+    out.push({ slot: before.slot, pick: after === null ? null : await pickView(userId, after, eligible, deps) });
+  }
+  return out;
+}
+
+/** Save to Want to eat (AC-02-42). */
+async function save(userId: string, request: CardSignalRequest, deps: CardSignalDeps): Promise<CardSignalResult> {
+  const live = await deps.lists.live(userId, request.dishId);
+  if (live && (live.list === "want_to_eat" || live.list === "liked")) return { already: live.list };
+  // A dish on Not for me is never a Today pick (AC-02-07); a stale card is refused rather than moved off that list.
+  if (live) throw new Error("the version is on Not for me");
+  const row = await deps.lists.add(userId, {
+    list: "want_to_eat",
+    dishId: request.dishId,
+    versionId: request.dishId,
+    source: "card",
+  });
+  return { signalId: row.id };
+}
+
+/** Not for me: the answer, then the version's Not for me row (AC-02-27, AC-04-11, AC-12-05). */
+async function notForMe(userId: string, request: CardSignalRequest, deps: CardSignalDeps, signalId: string) {
+  const live = await deps.lists.live(userId, request.dishId);
+  if (live?.list !== "not_for_me") {
+    if (live) await deps.lists.end(userId, live.id, "move");
+    await deps.lists.add(userId, { list: "not_for_me", dishId: request.dishId, versionId: request.dishId, source: "card" });
+  }
+  return { signalId, replacement: await replacementFor(userId, request, deps) };
 }
 
 /** Store one card signal and say what the card should do next. */
@@ -177,30 +282,48 @@ export async function applyCardSignal(
   request: CardSignalRequest,
   deps: CardSignalDeps,
 ): Promise<CardSignalResult> {
+  if (request.signal === "save") {
+    const result = await save(userId, request, deps);
+    if (result.signalId) {
+      await safeLog(deps, userId, "card_signal", { dish_id: request.dishId, signal: "save", segment: request.segment });
+    }
+    return result;
+  }
   const stored = await deps.signals.record(userId, {
-    ...SIGNAL_OF[request.signal],
+    kind: "wouldnt_order",
     dishId: request.dishId,
+    versionId: request.dishId,
+    chip: CHIP_OF[request.signal],
+    source: "card",
   });
   await safeLog(deps, userId, "card_signal", {
     dish_id: request.dishId,
     signal: request.signal,
     segment: request.segment,
   });
-  if (request.signal === "not_for_me") {
-    return {
-      signalId: stored.id,
-      replacement: await replacementFor(userId, request, deps),
-    };
+  if (request.signal === "not_for_me") return notForMe(userId, request, deps, stored.id);
+  if (request.signal === "has_avoided") return { signalId: stored.id, replacements: await replacementsFor(userId, request, deps) };
+  return { signalId: stored.id };
+}
+
+/** Undo one card signal or save (PRD rule 4). Null when nothing of the user's is left to undo. */
+export async function undoCardSignal(userId: string, id: string, deps: CardSignalDeps): Promise<CardUndoResult | null> {
+  const undone = await deps.signals.undo(userId, id);
+  if (!undone) {
+    // A save: its id is the Want to eat row's (AC-02-42, AC-11-58).
+    if (!(await deps.lists.end(userId, id, "undo"))) return null;
+    await safeLog(deps, userId, "card_signal_undone", { signal: "save" });
+    return { signalId: id };
   }
-  if (request.signal === "too_mild")
-    return {
-      signalId: stored.id,
-      heatHint: await heatHintFor(userId, request.dishId, deps),
-    };
-  return {
-    signalId: stored.id,
-    ...(request.signal === "too_spicy" ? { heatHint: false } : {}),
-  };
+  const signal = signalOfChip(undone.chip);
+  await safeLog(deps, userId, "card_signal_undone", { dish_id: undone.dishId, signal });
+  if (signal !== "not_for_me") return { signalId: undone.id };
+  const versionId = undone.versionId ?? undone.dishId;
+  const live = await deps.lists.live(userId, versionId);
+  if (live?.list === "not_for_me") await deps.lists.end(userId, live.id, "undo");
+  // The old card comes back only when the shared eligibility function returns it again (AC-02-36).
+  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
+  return { signalId: undone.id, restorable: eligible.dishById.has(undone.dishId) };
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -236,13 +359,8 @@ export async function undoCardSignalResponse(request: Request, deps: CardSignalD
   if (typeof signalId !== "string" || signalId.length === 0 || signalId.length > 64)
     return json({ error: "bad_request" }, 400);
   try {
-    const undone = await deps.signals.undo(userId, signalId);
-    if (!undone) return json({ error: "not_found" }, 404);
-    await safeLog(deps, userId, "card_signal_undone", {
-      dish_id: undone.dishId,
-      signal: cardSignalOf(undone),
-    });
-    return json({ signalId: undone.id });
+    const undone = await undoCardSignal(userId, signalId, deps);
+    return undone ? json(undone) : json({ error: "not_found" }, 404);
   } catch (err) {
     console.error("card signal undo failed", err instanceof Error ? err.message : err);
     return json({ error: "signal_unavailable" }, 503);

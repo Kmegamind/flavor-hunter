@@ -2,6 +2,7 @@
 
 import type { TodayPickView } from "../../server/today/picks";
 import { PlaceholderCard } from "../../ui";
+import { MenuCaptionLine, useMenuCaption } from "../card-menu/captions";
 import { TodayCardMenu, type TodayBoard } from "../card-menu/today-card-menu";
 import { dietSlots } from "../diet-tags/diet-tags";
 import { DishCard } from "../dish-card/dish-card";
@@ -28,6 +29,7 @@ export function TodayCard({
 }) {
   const card = todayCardModel(pick, places);
   const menu = <TodayCardMenu pick={pick} place={card.place.name} board={board} />;
+  const caption = useMenuCaption(board?.sessionId, pick);
   return (
     // Cards fade in when they replace their placeholder (DESIGN 6.3 "Picks", motion 5; instant under Reduce Motion).
     <div className="transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
@@ -38,7 +40,8 @@ export function TodayCard({
           reason: <TodayReason pick={pick} place={card.place.name} />,
           menu,
           actions: <TodayEatThis pick={pick} menu={menu} place={card.place} />,
-          swaps: <TodaySwaps pick={pick} board={board} />,
+          // A card menu change caption takes the swap line's place while it shows (DESIGN 5.7 item 10).
+          swaps: caption ? <MenuCaptionLine caption={caption} /> : <TodaySwaps pick={pick} board={board} />,
           ...dietSlots({
             rules: pick.dietaryRules,
             notes: pick.notes,

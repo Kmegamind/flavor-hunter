@@ -46,6 +46,8 @@ export interface VersionOption {
   readonly versionId: string;
   readonly name: string;
   readonly variantLabel: string | null;
+  /** The version's note from the catalog snapshot (AC-11-59), shown as the row's subtitle (DESIGN 5.9a); null when none. */
+  readonly versionNote: string | null;
 }
 
 export type Outcome<T, E extends string> = { ok: true; result: T } | { ok: false; error: E };
@@ -109,7 +111,12 @@ export function versionOptions(eligible: EligibleDishes, shownVersionId: string,
   if (concept === undefined) return [];
   return eligible.dishes
     .filter(({ dish }) => dish.conceptId === concept && dish.dishId !== shownVersionId)
-    .map(({ dish }) => ({ versionId: dish.dishId, name: dish.canonicalName, variantLabel: dish.variantLabel }));
+    .map(({ dish }) => ({
+      versionId: dish.dishId,
+      name: dish.canonicalName,
+      variantLabel: dish.variantLabel,
+      versionNote: dish.versionNote?.trim() ? dish.versionNote : null,
+    }));
 }
 
 // ------------------------------------------------------------------ with dependencies

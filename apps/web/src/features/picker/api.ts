@@ -18,6 +18,11 @@ export interface VersionOptionView {
   readonly versionId: string;
   readonly name: string;
   readonly variantLabel: string | null;
+  /**
+   * The version note (AC-11-59), shown as the row's footnote subtitle (DESIGN 5.9a); null when the version has none.
+   * The server always sends it; optional for stand-ins built before issue 300.
+   */
+  readonly versionNote?: string | null;
 }
 
 export interface PickerApi {

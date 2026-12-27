@@ -1,8 +1,8 @@
-import type { CardSignalRequest, CardSignalResult } from "../../server/signals/card-signals";
+import type { CardSignalRequest, CardSignalResult, CardUndoResult } from "../../server/signals/card-signals";
 
 /**
- * POST /api/signals and /api/signals/undo (issue #71) from the browser. Both throw on a network failure or a non-2xx
- * answer; the menu then says "Couldn't save. Try again." and changes nothing on the card.
+ * POST /api/signals and /api/signals/undo (issues 71 and 251) from the browser. Both throw on a network failure or a
+ * non-2xx answer; the menu then says "Couldn't save. Try again." and changes nothing on the card.
  */
 export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId"> & {
   readonly slot?: number;
@@ -11,7 +11,8 @@ export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId"> & {
 
 export interface CardSignalApi {
   send(body: CardSignalBody): Promise<CardSignalResult>;
-  undo(signalId: string): Promise<void>;
+  /** The server's answer; `restorable: false` after Not for me means the old dish may not come back (AC-02-36). */
+  undo(signalId: string): Promise<CardUndoResult | void>;
 }
 
 async function post(url: string, body: unknown): Promise<Response> {
@@ -29,6 +30,6 @@ export const cardSignalApi: CardSignalApi = {
     return (await (await post("/api/signals", body)).json()) as CardSignalResult;
   },
   async undo(signalId) {
-    await post("/api/signals/undo", { signalId });
+    return (await (await post("/api/signals/undo", { signalId })).json()) as CardUndoResult;
   },
 };
