@@ -2250,3 +2250,36 @@ The client no longer builds or remembers cards after a change. The server answer
 shared eligibility function, or nothing, for a version pick and for both Undo paths. The client sends the board it
 shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
 in dbt instead of blocking the publish (AC-11-59).
+
+## 67 · 2026-12-27 · Onboarding step 5: the first swipe stack, replacements and the starting dishes (#250, #330, #329)
+Area: product
+
+**Q: What was the situation?**
+Onboarding stopped at four steps: the 10-card stack was not part of it, the first batch's Done opened Picks Refreshed
+instead of the reveal, and a failed Swipe Undo had no retry. PR #354 covers all three.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A No impression is not a taste answer, so it must not count towards the ten, yet any replacement card has to come from
+the same eligible pool. An Undo that is stored but whose reply is lost must not undo a second swipe on retry. The
+reveal also read its taste tags before step 5, so the ten answers just given could not change them.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Step 5 reuses the Swipe screen. A No impression draws one replacement from the engine's onboarding builder, at most
+three, so a batch holds at most 13 cards. Undo names its card and is idempotent. A failed draw or trim after the answer
+is stored is logged, not reported as a failed swipe. The tags are read again after Done, with a 2 s budget; a failed or
+late read shows no tag section rather than the old tags.
+
+**Q: What changed? (before → after, with numbers)**
+Steps 1-4 of 4 → "Step n of 5", with step 5 a 10-card stack; a batch holds 1-10 → 1-13 cards (migration
+`20261227440000`, two check constraints, no row changes; a live step that comes before the merge). Unit tests: 6,001
+passed, 8 skipped (the coordinator reports 5,962 on `main` for #351's base); e2e 52 passed. Two review rounds; the
+round-2 blocker (reveal tags read before step 5) was fixed by reading them after Done.
+
+**Q: How would I describe it in one line?**
+Built a first-run swipe step whose "no opinion" answers are replaced from the safety-filtered pool, with an idempotent
+Undo and a reveal that reflects the answers just given.
+
+**Evidence:** `supabase/migrations/20261227440000_swipe_onboarding_replacements.sql`,
+`apps/web/src/server/swipe/swipe.ts`, `apps/web/src/features/onboarding/flow/onboarding-step5-round2.test.tsx`,
+`docs/features/01-onboarding.md` (AC-01-24, AC-01-26), `docs/features/03-swipe.md` (AC-03-38), commits `43422f2`,
+`3c145ad`, `c0c5775`, `c11495b`.
