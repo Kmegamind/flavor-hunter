@@ -74,7 +74,7 @@ const LEVEL_WORDS = ["none", "light", "mild", "medium", "strong", "very strong"]
 const NOTE_WORDS = { just_right: "just right", bolder: "bolder than usual" } as const;
 
 const TAG_LOOK: Readonly<Record<ContextTag, string>> = {
-  taste_of_home: "bg-mango text-on-mango",
+  taste_of_home: "bg-accent text-on-accent",
   you_loved_this: "bg-tint-soft text-tint",
   new_for_you: "bg-pea-soft text-pea-text",
 };

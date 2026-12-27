@@ -145,9 +145,9 @@ describe("Stamped line on the Today card (AC-02-35, DESIGN 5.7 item 8)", () => {
     expect(line.textContent).toContain(FLAG_JP);
     const marks = [...line.querySelectorAll('[aria-hidden="true"]')];
     expect(marks.some((m) => m.textContent?.includes(FLAG_JP))).toBe(true);
-    // Stamp mark: a decorative Mango-ringed circle before "Stamped" (DESIGN 5.7 item 8).
-    const stampMark = marks.find((m) => /\bmango\b|-mango\b/.test(m.getAttribute("class") ?? ""));
-    expect(stampMark, "no aria-hidden Mango stamp mark in the line").toBeTruthy();
+    // Stamp mark: a decorative accent-ringed circle before "Stamped" (DESIGN 5.7 item 8).
+    const stampMark = marks.find((m) => /\baccent\b|-accent\b/.test(m.getAttribute("class") ?? ""));
+    expect(stampMark, "no aria-hidden accent stamp mark in the line").toBeTruthy();
     // Under the actions: after the Eat this button in reading order.
     const button = within(card).getByRole("button", { name: "Eating this" });
     expect(button.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -243,9 +243,9 @@ describe("Stamped line causes no duplicate announcement (AC-02-35, AC-02-23; own
       expect(flagHolder?.closest('[aria-hidden="true"]'), "the flag in the Stamped line is not aria-hidden").toBeTruthy();
     }
     const stampMark = [...line.querySelectorAll('[aria-hidden="true"]')].find((m) =>
-      /\bmango\b|-mango\b/.test(m.getAttribute("class") ?? ""),
+      /\baccent\b|-accent\b/.test(m.getAttribute("class") ?? ""),
     );
-    expect(stampMark, "no aria-hidden Mango stamp mark in the line").toBeTruthy();
+    expect(stampMark, "no aria-hidden accent stamp mark in the line").toBeTruthy();
 
     // The stamp is announced once, by the toast (role="status", AC-02-23), outside the card.
     const announcing = [...document.querySelectorAll("*")].filter((el) => isLive(el) && /Stamped/.test(spoken(el)));

@@ -7,13 +7,13 @@ import { emptySlots, stampLabel, type StampView } from "./model";
 /**
  * Passport stamps (DESIGN 5.14; AC-06-07, AC-06-10). A 4-column grid, gap 12 across and 16 down, cells centred.
  *
- * - Stamp: a `--spacing-stamp` circle on `--color-surface` with a 3 px Mango ring and the place's flag (or the
+ * - Stamp: a `--spacing-stamp` circle on `--color-surface` with a 3 px accent ring and the place's flag (or the
  *   PlaceMark fallback); the name under it, at most 2 lines; a "×n" badge from 2 meals. One `img` with the spoken label
  *   "{dish}, {place}, eaten 3 times".
- * - Outline stamp (Want to try): the same circle with a 2 px dashed Mango border, no fill, the flag at 50 %; a button.
+ * - Outline stamp (Want to try): the same circle with a 2 px dashed accent border, no fill, the flag at 50 %; a button.
  * - Empty slot: a faint dashed circle, hidden from screen readers.
  * - New stamp (first earned since the last My Taste visit; AC-06-05, audit A16): fades in, `--duration-base` on
- *   `--ease-standard`, from the first frame it is drawn, while its Mango ring draws around it once (DESIGN 7 motion
+ *   `--ease-standard`, from the first frame it is drawn, while its accent ring draws around it once (DESIGN 7 motion
  *   10 `stamp-in`, `--duration-stamp` on `--ease-emphasized`, issue 226): the ring is a decorative svg circle
  *   over the circle's (transparent) border, marked `data-motion="stamp-in"`. No spring, no press. Under Reduce Motion the global rule
  *   (globals.css) cuts both to 1 ms, so the stamp and its complete ring are simply there.
@@ -33,7 +33,7 @@ export function StampGrid({ label, children }: { label?: string; children: React
 }
 
 /**
- * The new stamp's ring: the same 3 px Mango ring as a stroke over the circle's border box (the svg is moved out by
+ * The new stamp's ring: the same 3 px accent ring as a stroke over the circle's border box (the svg is moved out by
  * the 3 px border, `-top-0.75 -left-0.75`), turned so it starts drawing at the top; radius and width in globals.css.
  */
 function DrawnRing() {
@@ -43,7 +43,7 @@ function DrawnRing() {
       focusable="false"
       data-motion="stamp-in"
       fill="none"
-      className="motion-stamp-in pointer-events-none absolute -top-0.75 -left-0.75 size-stamp -rotate-90 overflow-visible text-mango"
+      className="motion-stamp-in pointer-events-none absolute -top-0.75 -left-0.75 size-stamp -rotate-90 overflow-visible text-accent"
     >
       {/* r attribute: the same radius as a share of the stamp (36 - 1.5 of 72), for browsers without CSS `r`. */}
       <circle cx="50%" cy="50%" r="47.92%" stroke="currentColor" pathLength={1} />
@@ -58,7 +58,7 @@ export function Stamp({ stamp }: { stamp: StampView }) {
         <span
           data-part="stamp"
           className={`relative flex size-stamp items-center justify-center rounded-capsule border-3 bg-surface text-title-1 ${
-            stamp.isNew ? "border-transparent" : "border-mango"
+            stamp.isNew ? "border-transparent" : "border-accent"
           }`}
         >
           {stamp.isNew && <DrawnRing />}
@@ -95,7 +95,7 @@ export function OutlineStamp({
         onClick={onOpen}
         className={`${CELL} min-h-touch`}
       >
-        <span className="flex size-stamp items-center justify-center rounded-capsule border-2 border-dashed border-mango text-title-1">
+        <span className="flex size-stamp items-center justify-center rounded-capsule border-2 border-dashed border-accent text-title-1">
           <PlaceMark flag={place.flag} className="opacity-50" />
         </span>
         <span aria-hidden="true" className={NAME}>

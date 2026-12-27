@@ -1,6 +1,6 @@
 /**
  * Cook at home / Eat out toggle on Today (issue #68, feature 02): the default by day and time and the remembered
- * choice with mode_switched (AC-02-09), the Mango marker "has your taste of home pick" on the other segment
+ * choice with mode_switched (AC-02-09), the accent marker "has your taste of home pick" on the other segment
  * (AC-02-10), and nothing home-related for a user with no home (AC-02-13).
  *
  * POST /api/today/picks is answered by the test (page.route) with made-up picks, as in e2e/today.spec.ts (the local
