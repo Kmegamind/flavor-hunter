@@ -237,7 +237,7 @@ Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sar
 **Rating tool (20–30 people)**
 
 - AC-11-29: Given a rater opens the study link, then a consent screen states what is collected, that results use a random study id only, and how to withdraw; nothing is stored before "I agree".
-- AC-11-30: Given consent, then the rater answers the onboarding questions (home, 3 favourites, rules, heat) with the same components as 01, so the models get exactly the input a real user gives.
+- AC-11-30: Given consent, then the rater answers the onboarding questions (home, 3 favourites, rules, heat) with the same components as 01, so the models get exactly the input a real user gives. The study reuses onboarding steps 1 to 4 only: its progress bar reads "Step n of 4" and reaches 100 % at step 4, and it has no card stack (no step 5); onboarding itself reads "Step n of 5" (AC-01-01, AC-01-24) (sentence added 2026-12-27, coordinator default).
 - AC-11-31: Given the rating step, then about 30 dishes are shown one at a time — 10 from the rater's home region, 10 widely known, 10 random — all eligible under the rater's rules, never their favourites, shuffled with a recorded seed.
 - AC-11-32 (revised 2026-12-23): Given a dish, then the rater answers on the shared scale: Crave, Would order, Wouldn't order or No impression (Crave and Would order are collected separately), and for No impression "Want to eat? Yes / No"; each answer saves on tap, progress shows "{n} of 30", and the session resumes where it stopped. The provisional constants in 12 are recalibrated from this data (development users only, AC-11-28).
 - AC-11-33: Given a rater withdraws (link on every screen), then all their study rows are deleted and excluded from analysis.
