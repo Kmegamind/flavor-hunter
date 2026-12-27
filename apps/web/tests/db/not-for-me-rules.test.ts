@@ -87,6 +87,7 @@ describe("Not for me in the user's rules (AC-11-48, AC-12-12; issue #266)", () =
           source: "card",
           created_at: "2026-12-20T10:00:00.000Z",
           removed_at: null,
+          removal_reason: null,
         },
         {
           user_id: A,
@@ -96,6 +97,8 @@ describe("Not for me in the user's rules (AC-11-48, AC-12-12; issue #266)", () =
           source: "card",
           created_at: "2026-12-20T10:00:00.000Z",
           removed_at: "2026-12-20T11:00:00.000Z",
+          // #311 (AC-11-58): a removed row carries its reason.
+          removal_reason: "remove",
         },
       ]);
       expect(error).toBeNull();

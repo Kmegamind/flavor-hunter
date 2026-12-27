@@ -32,7 +32,7 @@ const DISH_KEYS: (keyof Dish)[] = [
   "dishId", "conceptId", "source", "batch", "canonicalName", "variantLabel", "region", "subregion", "countryCode",
   "mealRole", "isGated", "isEligibleAfterConsensus", "ratingSource", "labelVersion", "flavour", "dietary",
   "hiddenIngredientRisks", "flavourGrammar", "numbingLevel", "makeTimeMin", "homeMakeDifficulty", "eatOutUs",
-  "origin",
+  "origin", "regionTileHue",
 ];
 
 /** Insert `n` dishes as the owner, with ids PREFIX + 4 digits from `first`; `rules` dietary rows each. */

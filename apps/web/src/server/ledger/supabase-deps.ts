@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { ProfileSignal, SignalSource } from "../../engine/profile/types";
-import { SHOWN_DISH_SOURCE } from "../catalog/snapshot";
+import { SHOWN_DISH_SOURCE, tileHueFromRow } from "../catalog/snapshot";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
@@ -47,7 +47,11 @@ async function ledgerSignals(client: SupabaseClient, userId: string): Promise<Pr
   return [...signals, ...listed];
 }
 
-/** Sets or clears a timestamp column on rows of one of the user's tables; the ids it changed. */
+/**
+ * Sets or clears a timestamp column on rows of one of the user's tables; the ids it changed. On a list row the Remove
+ * also writes `removal_reason` 'remove' and the restore clears both columns in the same update (AC-11-58); a restore
+ * puts back only rows its own Remove took off (an explicit Remove wins over every other writer).
+ */
 async function stamp(
   client: SupabaseClient,
   table: "user_signals" | "user_dish_lists",
@@ -56,12 +60,11 @@ async function stamp(
   restoreSince: Date | null,
 ): Promise<string[]> {
   const column = table === "user_signals" ? "undone_at" : "removed_at";
-  const base = client
-    .from(table)
-    .update({ [column]: restoreSince ? null : new Date().toISOString() })
-    .eq("user_id", userId)
-    .in("id", [...ids]);
-  const { data, error } = await (restoreSince ? base.gte(column, restoreSince.toISOString()) : base.is(column, null)).select("id");
+  const values: Record<string, string | null> = { [column]: restoreSince ? null : new Date().toISOString() };
+  if (table === "user_dish_lists") values.removal_reason = restoreSince ? null : "remove";
+  const base = client.from(table).update(values).eq("user_id", userId).in("id", [...ids]);
+  const scoped = restoreSince && table === "user_dish_lists" ? base.eq("removal_reason", "remove") : base;
+  const { data, error } = await (restoreSince ? scoped.gte(column, restoreSince.toISOString()) : scoped.is(column, null)).select("id");
   if (error) throw new Error(`${restoreSince ? "restoring" : "undoing"} ${table} rows failed: ${error.message}`);
   return ((data ?? []) as { id: string }[]).map((r) => r.id);
 }
@@ -79,14 +82,28 @@ export function supabaseLedgerDeps(client: SupabaseClient): LedgerDeps {
     async dishes(ids) {
       const { data, error } = await client
         .from("dishes")
-        .select("dish_id, canonical_name, country_code, region")
+        .select("dish_id, canonical_name, country_code, region, region_tile_hue") // region_tile_hue: AC-11-41
         .eq("source", SHOWN_DISH_SOURCE) // AC-11-49: a signal on a relabel_pending dish gives no row
         .in("dish_id", [...ids]);
       if (error) throw new Error(`reading dishes failed: ${error.message}`);
       return new Map(
-        ((data ?? []) as { dish_id: string; canonical_name: string; country_code: string | null; region: string }[]).map(
-          (r): [string, LedgerDish] => [r.dish_id, { name: r.canonical_name, countryCode: r.country_code, region: r.region }],
-        ),
+        (
+          (data ?? []) as {
+            dish_id: string;
+            canonical_name: string;
+            country_code: string | null;
+            region: string;
+            region_tile_hue?: number | null;
+          }[]
+        ).map((r): [string, LedgerDish] => [
+          r.dish_id,
+          {
+            name: r.canonical_name,
+            countryCode: r.country_code,
+            region: r.region,
+            regionTileHue: tileHueFromRow(r.region_tile_hue),
+          },
+        ]),
       );
     },
     places: () => getPlaces(client),

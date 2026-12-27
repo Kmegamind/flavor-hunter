@@ -2,7 +2,7 @@ import "server-only";
 
 import type { FlavourVector } from "../../engine/types";
 import type { FavouriteAnswer } from "../../features/onboarding/flow/answers";
-import { tileHue, tileSeed, type FavouriteCard, type FavouritePlace } from "../../features/onboarding/favourites/card";
+import { dishTileHue, tileHue, tileSeed, type FavouriteCard, type FavouritePlace } from "../../features/onboarding/favourites/card";
 import type { PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
 import type { CustomDish } from "../repos/onboarding";
@@ -29,6 +29,8 @@ export interface CatalogFavouriteDish {
   readonly countryCode: string | null;
   readonly region: string;
   readonly flavour: FlavourVector;
+  /** `dishes.region_tile_hue` (AC-11-41): the tile's hue; null or absent without one (the row hashes the place). */
+  readonly regionTileHue?: number | null;
 }
 
 export interface FavouritesDeps {
@@ -99,7 +101,8 @@ export async function favouriteCards(
         name: dish.name,
         variantLabel: dish.variantLabel,
         place: placeOf(places, dish.countryCode),
-        tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
+        // The cuisine region's hue (AC-11-41), else the per-place hash.
+        tileHue: dishTileHue(dish.regionTileHue, dish.countryCode, dish.name),
         words: flavourWords(dish.flavour),
       };
     }

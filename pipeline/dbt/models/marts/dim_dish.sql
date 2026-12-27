@@ -33,6 +33,10 @@
 -- common row when that row is a catalog row; else on the concept's catalog `<concept>/ref` row; false elsewhere and
 -- on every row of a concept with no catalog row. It is what the app shows without a version_choice (AC-12-24) and
 -- what the version_id insert trigger stores (AC-11-48). No dietary model reads it.
+--
+-- #235 (AC-11-41): region_tile_hue is the hue (0-359) of the dish's cuisine region from the seed region_hues
+-- (data/seed/places/region_hues.csv). Every region has a seed row (error test), so it is never null. Display only:
+-- the app tints the dish tile with it; no ranking or dietary model reads it.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -190,8 +194,11 @@ select
             when cc.has_catalog_common then c.is_common_version
             else c.dish_id = c.concept_id || '/ref'
         end,
-        false)::boolean        as shown_common_version
+        false)::boolean        as shown_common_version,
+    -- #235 (AC-11-41): the region's tile hue; display only
+    h.tile_hue::smallint       as region_tile_hue
 from {{ ref('stg_catalog__dishes') }} as c
+left join {{ ref('region_hues') }} as h on h.region = c.region
 left join concept_common as cc on cc.concept_id = c.concept_id
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

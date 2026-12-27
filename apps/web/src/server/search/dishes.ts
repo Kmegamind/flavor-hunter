@@ -44,6 +44,8 @@ export interface DishRow {
   canonical_name: string;
   variant_label: string | null;
   country_code: string | null;
+  /** The tile hue of the dish's region (AC-11-41); not a search key. Absent or null without one. */
+  region_tile_hue?: number | null;
 }
 
 /** The `dish_aliases` columns the search reads. Alias text is a search key only; it is never returned. */
