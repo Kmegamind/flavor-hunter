@@ -63,7 +63,11 @@ model and a popular-dish baseline on real people's held-out ratings, with the de
 
 - ~~AC-11-39~~ Retired 2026-12-24 (owner): the separate `dish_form` field and its LLM draft are replaced by `eat_format` from the one relabel run (frozen field list, AC-11-42); dish-form icons key on `eat_format`.
 - AC-11-40 (added 2026-12-21, owner decision; rewritten 2026-12-24, owner decision: storage): Given the dish image asset table `dish_images` (`dish_id`, image path in Supabase Storage, `model`, `prompt_version`, `status` draft / approved / rejected, `approved_by`, `approved_at`, `created_at`, review note; at most one approved image per dish; catalog-table rules), then the app shows only `approved` images and falls back to the dish-form icon for every other dish; an image is approved only after the review checklist of DESIGN 4.6 (ingredients match `flavour_grammar`, no conflict with dietary statuses, no cultural stereotype, no text, flags or national symbols, checked against a real photo); `approved_by` is a role name, never an email.
-- AC-11-41 (added 2026-12-21, owner decision): Given the places and regions data, then each cuisine region has one tile hue (0–359) kept as seed data and published with the catalog; the app tints a dish tile with its region's hue, and no code chooses a hue for a particular region.
+- AC-11-41 (added 2026-12-21, owner decision; rewritten 2026-12-26, coordinator default, #235): region tile hues: data source, checks and use (DESIGN 4.6).
+  - Given the seed file `data/seed/places/region_hues.csv` (columns `region`, `tile_hue`, `note`; one row per cuisine region, keyed by the exact catalog `region` value; loaded as the dbt seed `region_hues`), then every hue is an integer 0–359 and every `region` appears once; the hues are a hand-picked design choice (coordinator default 2026-12-26, owner UI review pending) and live only in this file, so no code chooses a hue for a particular region.
+  - Given `dbt build`, then error-severity tests stop the build when a seed `tile_hue` is null, not an integer or outside 0–359, when a seed `region` is null or repeated, or when a distinct `region` of `marts.dim_dish` (every dish, `relabel_pending` included) has no seed row; a seed row whose region has no dish only warns.
+  - Given the catalog publish, then each dish's region hue is carried from the seed into `marts.dim_dish` and `public.dishes` as `region_tile_hue` (smallint, check 0–359; column added by a migration); the allowed null rate of `region_tile_hue` over `public.dishes` after the load is 0.
+  - Given any surface that draws a dish tile (DESIGN 4.6), when the dish is a catalog dish, then the tile's `--tile-hue` is its `region_tile_hue`, so two dishes of one region show the same tile colour; when the dish has no catalog row (a custom dish or an AI lookup not in the catalog, 08) or no `region_tile_hue`, then the hue falls back to the stable hash of its place code, else its name (the per-place hash used before this criterion). Saturation and lightness stay the `--tile-saturation` / `--tile-lightness` tokens; the hue never colours the card itself (DESIGN 4.2.1 rule 5).
 
 **17-dimension validation (before any dimension carries ranking weight)**
 
@@ -212,7 +216,7 @@ Patterns: `sour_savoury` (v2.4) is sour-led with little heat (e.g. sinigang, sar
 
 ## Data dependencies
 
-- Inputs: catalog CSV + per-dish country JSON (configured paths), WorldCuisines `food-kb` text columns, Wikidata SPARQL results, ingredient lexicon, place overrides.
+- Inputs: catalog CSV + per-dish country JSON (configured paths), WorldCuisines `food-kb` text columns, Wikidata SPARQL results, ingredient lexicon, place overrides, region tile hues (AC-11-41).
 - App tables loaded from marts (taste-model fields in the frozen field list above; `<dim>_v1` snapshots kept): `dishes`, `dish_dietary`, `dish_ingredients`, `dish_aliases`, `dish_external_refs`, `places`, `region_priors`, `engine_config` (weighted dims, constants, version).
 - Study tables: `study_participants` (study_id, consent_at, withdrawn_at), `study_ratings` (study_id, dish_id, version_id, answer `crave`/`would_order`/`wouldnt_order`/`no_impression`, want_to_eat, created_at), `study_annotations` (study_id, dish_id, dimension, value, sure 1–3, note).
 - Analysis: `analysis/` (uv, Python 3.12) reads exports with study ids only; outputs to `docs/research/`.

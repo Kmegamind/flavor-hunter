@@ -149,7 +149,7 @@ What ends up in the database:
 |---|---|---|
 | `raw` | migrations + `load` | one table per staging CSV: `catalog_dishes`, `catalog_rejects`, `wc_dishes`, `wc_aliases`, `wd_items`, `wd_aliases`, `wd_dropped`, `countries`, `country_label_map`; list cells as `jsonb`; every row has `_loaded_at` |
 | `staging` | dbt (views) | `stg_catalog__dishes`, `stg_catalog__dietary` (long: dish_id, rule, status), `stg_wc__dishes`, `stg_wc__aliases`, `stg_wd__items`, `stg_wd__aliases`, `stg_countries`, `stg_places`; list columns as `text[]` |
-| `seeds` | dbt seed | `place_overrides` (from `data/seed/places/place_overrides.csv`: display-name overrides and search aliases; `countries.py` reads the same file) |
+| `seeds` | dbt seed | `place_overrides` (from `data/seed/places/place_overrides.csv`: display-name overrides and search aliases; `countries.py` reads the same file); `region_hues` (from `data/seed/places/region_hues.csv`: one tile hue 0-359 per cuisine region, #235 AC-11-41) |
 | `marts` | dbt (tables) | `dim_place` (one row per ISO code: display name, flag, cuisine region, search aliases), `region_priors` (mean/SD per cuisine region × meal group × dimension; regions under 10 dishes borrow from the parent area, then from all dishes) |
 | `supabase_migrations` | `migrate` | `schema_migrations`: which migration files have run (same table the Supabase CLI uses) |
 | `extensions` | migration | `vector` (pgvector) |
