@@ -1202,3 +1202,84 @@ describe("[safety] onboarding replacement cards never break a rule (issue #250; 
     }
   });
 });
+
+/**
+ * PR #354 round 2 (review-correctness findings 3 and 4; AC-01-24, AC-03-13, AC-03-23, PRD rule 4):
+ * - Undo of an onboarding No impression takes back the unanswered replacement it drew; the batch returns to the
+ *   cards it had before (LIFO), so the step still ends after ONBOARDING_CARDS counted answers.
+ * - A replacement draw or trim that fails after the answer or the undo is stored does not turn into a failure: the
+ *   service answers the batch as stored (without the extra card, or still with it), never an error.
+ */
+describe("onboarding replacements: Undo takes the replacement back; a failed draw is not a failed save (PR #354 round 2)", () => {
+  const pool = mains("M", 16, 0);
+  const newUser = () => setup({ dishes: pool, now: T0 });
+
+  it("Undo of a No impression removes its replacement: total back to ONBOARDING_CARDS and the drawn dish gone", async () => {
+    const { deps } = newUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    const ni = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "no_impression", input: "button" });
+    if (ni.kind !== "batch") throw new Error(`expected a batch, got ${ni.kind}`);
+    expect(ni.total).toBe(K.ONBOARDING_CARDS + 1);
+    const drawn = ni.cards.at(-1)!.dishId;
+
+    const undone = await undoLastSwipe(deps, { batchId: first.batchId, position: 1 });
+    if (undone.kind !== "batch") throw new Error(`expected a batch, got ${undone.kind}`);
+    expect(undone.total).toBe(K.ONBOARDING_CARDS);
+    expect(cardsOf(undone)).toEqual(cardsOf(first));
+    expect(cardsOf(undone)).not.toContain(drawn);
+    expect(cardsOf(await getSwipeState(deps))).toEqual(cardsOf(first));
+  });
+
+  it("three No impressions then one Undo: 12 cards, the last replacement gone, the first two kept", async () => {
+    const { deps } = newUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    let state: SwipeState = first;
+    for (let p = 1; p <= 3; p += 1) {
+      state = await recordSwipe(deps, { batchId: first.batchId, position: p, action: "no_impression", input: "button" });
+    }
+    if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+    expect(state.total).toBe(K.ONBOARDING_CARDS + 3);
+    const before = cardsOf(state);
+    const undone = await undoLastSwipe(deps, { batchId: first.batchId, position: 3 });
+    if (undone.kind !== "batch") throw new Error(`expected a batch, got ${undone.kind}`);
+    expect(undone.total).toBe(K.ONBOARDING_CARDS + 2);
+    expect(cardsOf(undone)).toEqual(before.slice(0, K.ONBOARDING_CARDS + 2));
+    // Answered to the end, the batch ends after ONBOARDING_CARDS counted answers (2 No impressions + 10 Would order).
+    let end: SwipeState = undone;
+    for (let p = 3; end.kind === "batch" && end.swiped < end.total; p += 1) {
+      end = await recordSwipe(deps, { batchId: first.batchId, position: p, action: "would_order", input: "button" });
+    }
+    if (end.kind !== "batch") throw new Error(`expected the recap, got ${end.kind}`);
+    expect(end.cards.filter((c) => c.action === "would_order")).toHaveLength(K.ONBOARDING_CARDS);
+  });
+
+  it("a replacement draw that fails after the No impression is stored answers the batch as stored, not an error (AC-03-23)", async () => {
+    const { deps, mem } = newUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    mem.store.setBatchCards = async () => {
+      throw new Error("database down");
+    };
+    const ni = await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "no_impression", input: "button" });
+    if (ni.kind !== "batch") throw new Error(`expected a batch, got ${ni.kind}`);
+    expect(ni.swiped).toBe(1);
+    expect(ni.cards[0]!.action).toBe("no_impression");
+    expect(ni.total).toBe(K.ONBOARDING_CARDS);
+  });
+
+  it("a trim that fails after the Undo is stored answers the batch, not an error (AC-03-13)", async () => {
+    const { deps, mem } = newUser();
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    await recordSwipe(deps, { batchId: first.batchId, position: 1, action: "no_impression", input: "button" });
+    mem.store.setBatchCards = async () => {
+      throw new Error("database down");
+    };
+    const undone = await undoLastSwipe(deps, { batchId: first.batchId, position: 1 });
+    if (undone.kind !== "batch") throw new Error(`expected a batch, got ${undone.kind}`);
+    expect(undone.swiped).toBe(0);
+    expect(undone.cards[0]!.action).toBeNull();
+  });
+});

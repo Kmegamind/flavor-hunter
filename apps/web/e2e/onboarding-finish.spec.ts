@@ -326,4 +326,29 @@ test.describe("onboarding finish", () => {
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
   });
+  // PR #354 round 2, review-design 1 (DESIGN 6.5 "Fits without scrolling at 375 x 667", 6.2 step-5 shell, AC-07-15):
+  // step 5 has no onboarding bottom action bar, so it keeps no room for one: the answer buttons sit at the bottom
+  // (only the safe area and the screen's own spacing below them), and the top card's content is not cut off.
+  test("step 5 at 375 x 667 reserves no bottom action-bar space and the card is not cut off (#250, DESIGN 6.5)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await newUserOnStep4(page, null);
+    await page.getByRole("button", { name: "Build my taste" }).click();
+    await expect(stepFiveBar(page)).toBeVisible({ timeout: 15_000 });
+    const buttons = page.getByRole("group", { name: "Swipe actions" });
+    const box = await buttons.boundingBox();
+    expect(box).not.toBeNull();
+    // The old reserve was 94 px (button + touch spacing) under the buttons; the screen's own bottom margin is far less.
+    expect(667 - (box!.y + box!.height)).toBeLessThan(48);
+    const card = page.getByTestId("swipe-top-card");
+    const clipped = await card.evaluate((el) =>
+      Array.from(el.querySelectorAll<HTMLElement>("*")).some((c) => {
+        const r = c.getBoundingClientRect();
+        const outer = el.getBoundingClientRect();
+        return r.height > 0 && c.textContent?.trim() && r.bottom > outer.bottom + 1;
+      }),
+    );
+    expect(clipped).toBe(false);
+  });
 });
