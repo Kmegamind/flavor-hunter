@@ -44,7 +44,7 @@ describe("swipe handlers", () => {
     service.recordSwipe.mockRejectedValueOnce(new SwipeError("stale", "x"));
     expect((await swipeActionResponse(post({ batchId: BATCH, position: 1, action: "nope", input: "button" }), deps)).status).toBe(409);
     service.undoLastSwipe.mockRejectedValueOnce(new SwipeError("nothing_to_undo", "x"));
-    expect((await swipeUndoResponse(post({ batchId: BATCH }), deps)).status).toBe(409);
+    expect((await swipeUndoResponse(post({ batchId: BATCH, position: 1 }), deps)).status).toBe(409);
   });
 
   it("passes a valid swipe to the service", async () => {

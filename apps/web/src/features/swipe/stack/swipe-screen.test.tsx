@@ -132,7 +132,7 @@ describe("Swipe screen: progress and Undo (AC-03-12, AC-03-13)", () => {
     expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
-    expect(fake.undo).toHaveBeenCalledWith("b");
+    expect(fake.undo).toHaveBeenCalledWith("b", 1);
     expect(progressNow()).toBe("0");
     expect(topName()).toBe("Test stew");
   });
