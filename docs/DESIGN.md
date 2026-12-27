@@ -509,6 +509,10 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    (gap 12) the origin line, footnote secondary "{flag} {place}" (`aria-label="Origin: {place}"`), and the context tag
    4 below it.
 2. **Dish name**: title-2, wraps, never truncated. **Native name** (when known) 2 below: subheadline secondary with `lang`.
+   **Version line** (only when AC-02-14 shows it; which concepts count: AC-11-59; coordinator default 2026-12-27,
+   pending owner UI sign-off, #300): 2 below the native name (or the name), the `variant_label` in subheadline 600
+   `--color-label`, then 2 below it the `version_note` in footnote `--color-label-secondary`; both wrap and are never
+   truncated; a missing part draws no element and leaves no gap. Plain text, read in order after the names.
 3. **Description**: body, max 3 lines (line clamp; full text in the detail sheet).
 4. **Meta line**: footnote secondary; it starts with the heat mark (0–3 chili icons, 4.6, AC-02-37; nothing at level 0),
    then items with leading icons (clock, basket, fork): Cook "35 min · Easy" or "5 key ingredients · Easy"
@@ -564,7 +568,7 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
 - **Card** (S3–S6, AC-03-06): `--color-surface`, `--radius-card`, `--shadow-float`, padding 16; fills the width inside the
   margin and the height between the progress bar and the action row (gap 16 each). Same order and wording as the
   Today card, without Why this, actions or swaps: tile `tile-lg` centred, origin line, name title-1, native name,
-  description 3 lines, ingredients line (footnote secondary), up to 3 flavour word tags led on the same line by the
+  version line (5.7 item 2), description 3 lines, ingredients line (footnote secondary), up to 3 flavour word tags led on the same line by the
   heat mark (4.6, AC-02-37: 0–3 chili icons from `chili_heat`, the value the heat filter of AC-07-10 reads; gap 8; nothing
   at level 0; owner decision 2026-12-24), diet tags. Below 700 px viewport
   height: tile 80, description 2 lines. The whole card is a button ("Details for {dish}") that opens the detail sheet.
@@ -693,8 +697,9 @@ What each mode lists and stores is set in the PRD; this section only sets the lo
   title the ingredient as the catalog writes it (body, `--color-label`); no subtitle, icon or checkmark.
 - Version mode: title "Which version do you know?"; one inset grouped list, one row per version of AC-12-30, row title
   the dish name with its `variant_label` (as on a card, AC-02-14) in the form "Dish (Variant)" (coordinator default
-  2026-12-26), subtitle its `version_note` when it has one (footnote, `--color-label-secondary`; not built yet: issue
-  #300 reads `version_note` into the catalog snapshot). Empty state, when no version fits: the footnote line "No other version fits your rules."
+  2026-12-26), subtitle its `version_note` when it has one (footnote, `--color-label-secondary`; no subtitle element
+  when the note is null; the row's options carry the note from the catalog snapshot, AC-11-59; built with #300 in the
+  Today batch #251, until then rows show no subtitle). Empty state, when no version fits: the footnote line "No other version fits your rules."
   (`--color-label-secondary`, padding 16) and no list; closing it records nothing (AC-12-30).
 - Tapping a row confirms it: the row is the button. When the pick is recorded is set by the opener's PRD (at once on
   Today and in the feedback sheet, AC-02-36, AC-04-07, AC-04-17; at the recap's Done in Swipe, AC-03-17). While a
