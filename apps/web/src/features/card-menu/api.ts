@@ -1,4 +1,4 @@
-import type { CardSignalRequest, CardSignalResult, CardUndoResult } from "../../server/signals/card-signals";
+import type { CardSignalRequest, CardSignalResult, CardSignalUndoResult } from "../../server/signals/card-signals";
 
 /**
  * POST /api/signals and /api/signals/undo (issues 71 and 251) from the browser. Both throw on a network failure or a
@@ -11,8 +11,11 @@ export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId"> & {
 
 export interface CardSignalApi {
   send(body: CardSignalBody): Promise<CardSignalResult>;
-  /** The server's answer; `restorable: false` after Not for me means the old dish may not come back (AC-02-36). */
-  undo(signalId: string): Promise<CardUndoResult | void>;
+  /**
+   * Undo (PRD rule 4). For a Not for me pass the card's slot and session: the answer's `restored` is the old dish
+   * re-checked against the user's rules now, or null (issue 227, AC-02-36). A stand-in may answer nothing.
+   */
+  undo(signalId: string, where?: { slot: number; sessionId: string }): Promise<CardSignalUndoResult | void>;
 }
 
 async function post(url: string, body: unknown): Promise<Response> {
@@ -29,7 +32,7 @@ export const cardSignalApi: CardSignalApi = {
   async send(body) {
     return (await (await post("/api/signals", body)).json()) as CardSignalResult;
   },
-  async undo(signalId) {
-    return (await (await post("/api/signals/undo", { signalId })).json()) as CardUndoResult;
+  async undo(signalId, where) {
+    return (await (await post("/api/signals/undo", { signalId, ...where })).json()) as CardSignalUndoResult;
   },
 };

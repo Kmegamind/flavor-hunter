@@ -28,13 +28,24 @@ const Captions = createContext<CaptionStore | null>(null);
 /** The key of one card's caption. */
 export const captionKey = (sessionId: string, slot: number, dishId: string) => `${sessionId}|${slot}|${dishId}`;
 
-export function MenuCaptionProvider({ children }: { children: ReactNode }) {
+/** `resetKey`: a new value (picks loaded or refreshed) drops every caption (issue 227: captions stay until refresh). */
+export function MenuCaptionProvider({ children, resetKey = 0 }: { children: ReactNode; resetKey?: number }) {
   const [captions, setCaptions] = useState<ReadonlyMap<string, MenuCaption>>(new Map());
+  const [seenKey, setSeenKey] = useState(resetKey);
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey);
+    setCaptions(new Map());
+  }
   const set = useCallback((key: string, caption: MenuCaption | null) => {
     setCaptions((current) => {
       const next = new Map(current);
-      if (caption) next.set(key, caption);
-      else next.delete(key);
+      next.delete(key);
+      if (caption) {
+        // One caption per card slot: a later caption in the slot replaces the earlier one (issue 227, AC-02-36).
+        const slot = key.slice(0, key.lastIndexOf("|") + 1);
+        for (const k of [...next.keys()]) if (k.startsWith(slot)) next.delete(k);
+        next.set(key, caption);
+      }
       return next;
     });
   }, []);

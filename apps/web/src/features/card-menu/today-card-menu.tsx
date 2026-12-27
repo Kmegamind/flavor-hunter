@@ -26,6 +26,10 @@ import { shareDish, sharePayload } from "./share";
  * first (DESIGN 5.9a, AC-12-05); cancelling it records and shows nothing. "Not the version I know" stores only the
  * version choice (the picker route) and switches the card to the picked version. Share sends the dish name and place
  * only (./share.ts). "Report this reason" hides the card's reason and stores it for review (src/features/reasons/).
+ *
+ * Undo of Not for me sends the card's slot and session and shows the dish the server answers (`restored`, re-checked
+ * against the user's rules now, issue 227), never the remembered copy [safety]; when the server answers null the
+ * replacement stays and the caption goes.
  */
 
 import { MY_RULES_HREF } from "../../lib/routes";
@@ -193,9 +197,13 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       const next = answer.replacement ?? null;
       if (replaced) board.replace(pick.slot, next);
       const undo = undoOnce(replaced ? next : null, async () => {
-        const result = await api.undo(answer.signalId!);
-        // The old dish comes back only when the shared eligibility function returns it again (AC-02-36).
-        if (replaced && (result ?? {}).restorable !== false) board.replace(pick.slot, pick);
+        if (!replaced) {
+          await api.undo(answer.signalId!);
+          return;
+        }
+        // The server's re-checked pick, never the remembered copy [safety]; null keeps the replacement (AC-02-36).
+        const result = await api.undo(answer.signalId!, { slot: pick.slot, sessionId: board.sessionId });
+        if (result && result.restored) board.replace(pick.slot, result.restored);
       });
       const key = next ? keyOf(next) : null;
       if (replaced && next && key) setCaption(key, { text: `Replaced ${name}`, onUndo: undo });

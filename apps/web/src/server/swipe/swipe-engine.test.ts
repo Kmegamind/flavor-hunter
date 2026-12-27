@@ -37,7 +37,7 @@ import { MAIN_LABELS, mainTagId } from "../../engine/taste/tags";import type { U
 import type { DishRow } from "../catalog/snapshot";
 import type { AppEventRow } from "../events/log-event";
 import type { ProfileStore } from "../profile/profile-service";
-import { getSwipeState, recordSwipe, undoLastSwipe, type RecordSwipeInput, type SwipeDeps, type SwipeState, type SwipeStore } from "./swipe";
+import { finishBatch, getSwipeState, recordSwipe, undoLastSwipe, type RecordSwipeInput, type SwipeDeps, type SwipeState, type SwipeStore } from "./swipe";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 /** The day the seeded history was answered; the tests move `now` from here. */
@@ -242,8 +242,15 @@ function setup(s: Setup) {
   return { deps, mem, clock, events, setDishes };
 }
 
-const answer = (deps: SwipeDeps, batchId: string, position: number, kind: Answer | string) =>
-  recordSwipe(deps, { batchId, position, action: kind as RecordSwipeInput["action"], input: "button" });
+/**
+ * One card answer. Issue #249 (AC-03-17, AC-03-33): the last card opens the recap; these tests then tap Done with no
+ * change, which applies the answers as swiped.
+ */
+async function answer(deps: SwipeDeps, batchId: string, position: number, kind: Answer | string): Promise<SwipeState> {
+  const state = await recordSwipe(deps, { batchId, position, action: kind as RecordSwipeInput["action"], input: "button" });
+  if (state.kind === "batch" && state.swiped === state.total) return finishBatch(deps, { batchId, answers: [] });
+  return state;
+}
 
 function cardsOf(state: SwipeState): string[] {
   if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);

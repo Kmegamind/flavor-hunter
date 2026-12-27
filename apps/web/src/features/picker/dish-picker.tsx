@@ -12,8 +12,9 @@ import { versionName, type IngredientOptionView, type PickerApi, type VersionOpt
  * ingredient rows) and "Not the version I know" (`mode="version"`, the other versions that pass the user's rules).
  *
  * A medium sheet stacked over its opener: leading Cancel, title-2, one inset grouped list. Tapping a row is the
- * confirmation: the picker writes the pick itself (the same on every surface) and calls `onPicked` only after the write
- * succeeded; a failed write keeps the sheet open, records nothing and says "Couldn't save. Try again.". Cancel, the
+ * confirmation: the picker writes the pick itself (on every surface but the Swipe recap, whose picks wait for Done:
+ * `deferred`) and calls `onPicked` only after the write succeeded; a failed write keeps the sheet open, records
+ * nothing and says "Couldn't save. Try again.". Cancel, the
  * scrim and Escape close it with nothing recorded (`onCancel`). With no other version that fits, it says "No other
  * version fits your rules." and closing records nothing (AC-12-30). Nothing on it is a number or score (AC-04-14).
  */
@@ -48,6 +49,7 @@ export function DishPicker({
   api,
   onPicked,
   onCancel,
+  deferred = false,
 }: {
   mode: PickerMode;
   /** The version the picker is about: its ingredients, or the other versions of its concept. */
@@ -55,6 +57,11 @@ export function DishPicker({
   api: PickerApi;
   onPicked: (pick: PickerPick) => void;
   onCancel: () => void;
+  /**
+   * The Swipe recap (03 open question 6, issue 249): the pick is not written here; the caller sends it with "Done".
+   * A deferred version pick has no `choiceId` (empty).
+   */
+  deferred?: boolean;
 }) {
   const titleId = useId();
   const emptyId = useId();
@@ -188,6 +195,7 @@ export function DishPicker({
                     title={o.ingredient}
                     onClick={() =>
                       pick(async () => {
+                        if (deferred) return { kind: "ingredient", term: o.term, ingredient: o.ingredient };
                         const { term } = await api.pickIngredient(versionId, o.term, o.ingredient);
                         return { kind: "ingredient", term, ingredient: o.ingredient };
                       })
@@ -207,7 +215,7 @@ export function DishPicker({
                     subtitle={o.versionNote ?? undefined}
                     onClick={() =>
                       pick(async () => {
-                        const { choiceId } = await api.pickVersion(versionId, o.versionId);
+                        const { choiceId } = deferred ? { choiceId: "" } : await api.pickVersion(versionId, o.versionId);
                         return {
                           kind: "version",
                           versionId: o.versionId,

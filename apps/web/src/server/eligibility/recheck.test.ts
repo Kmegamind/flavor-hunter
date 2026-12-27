@@ -15,7 +15,7 @@ import type { ProfileStore } from "../../server/profile/profile-service";
 import type { Dish, MealRole, UserRules } from "../../engine/types";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import type { AppEventRow } from "../events/log-event";
-import { getSwipeState, recordSwipe, type StoredAction, type SwipeDeps, type SwipeStore } from "../swipe/swipe";
+import { finishBatch, getSwipeState, recordSwipe, type StoredAction, type SwipeDeps, type SwipeStore } from "../swipe/swipe";
 import { buildTodayPicks, type TodayPicksDeps, type TodayUserContext } from "../today/picks";
 import type { NewTodaySession, StoredPick, TodaySession, TodaySessionStore } from "../today/sessions";
 import { recheckBatchCards, recheckTodayPicks, todayRecheck } from "./recheck";
@@ -400,6 +400,9 @@ describe("the remaining Swipe cards are re-checked on every read (AC-03-24, AC-0
     for (let p = 1; p <= safeCount; p += 1) {
       state = await recordSwipe(deps, { batchId: first.batchId, position: p, action: "want", input: "button" });
     }
+    // Issue #249 (AC-03-17): the shortened batch ends on the recap; Done applies it.
+    expect(state.kind === "batch" && state.swiped === state.total).toBe(true);
+    state = await finishBatch(deps, { batchId: first.batchId, answers: [] });
     expect(state.kind).toBe("applied");
   });
 

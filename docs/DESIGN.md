@@ -651,7 +651,7 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
   I know", "Don't show again", wrapping, gap 8. No heading. "Too spicy", "Too sweet" and "Don't show again" are toggle
   chips; "Has something I don't eat" and "Not the version I know" open their pickers (AC-12-05). Off: `--color-fill`,
   `--color-label`; on: `--color-tint` fill, `--color-on-tint` text + leading checkmark; `aria-pressed`. Several may be
-  on; all are optional.
+  on, except that "Not the version I know" and "Don't show again" turn each other off (AC-03-37); all are optional.
 - **Want to eat chip** (AC-03-34): inside each row of the No impression pile, under the subtitle (gap 8): one toggle chip
   "+ Want to eat" (off: plus icon) that turns into checkmark + "Want to eat" when on; `aria-pressed`.
 - **Moving by drag** (AC-03-33): press and hold a row for 300 ms with touch (or press and move 8 px with a mouse) to
@@ -665,8 +665,9 @@ tab (no URL of its own; it resumes like the batch, AC-03-05).
   drop would. The row is a button named "{dish}, {pile}" with `aria-haspopup="menu"`. After a move, focus stays on the
   moved row in its new pile, and a visually hidden polite live region says "{dish} moved to {pile}".
 - **Done.** Applies the final answers in one update (AC-03-17); while saving, the button is disabled with its label
-  kept; on failure a toast "Couldn't save your answers. Try again." and the recap stays as it was. After the onboarding
-  batch, Done opens the reveal (6.2, AC-01-25); after every later batch it opens Picks Refreshed (6.6).
+  kept; on failure the recap stays as it was, with the toast of AC-03-17 and no sheet. After the onboarding
+  batch, Done opens the reveal (6.2, AC-01-25); after every later batch the recap is dismissed and Picks Refreshed (6.6)
+  opens over the next Swipe state, never over the recap (AC-03-17).
 - **Accessibility.** On entry, focus moves to the first pile header. Tab order: piles top to bottom, in each row the row
   button, then its star or chips, then Done.
 
@@ -920,7 +921,7 @@ Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no ca
 | Batch | Top card + peek, Crave star on the top card, progress n of N (10 onboarding, 5 later) | AC-03-06, AC-03-08, AC-03-12 · [start](design/reference/light/swipe-start.png), [mid](design/reference/light/swipe-mid-batch.png) |
 | Dragging | Card follows, the direction's label fades in (down: "No impression", grey, top-centre); star and edge labels fade out | AC-03-07 · [dragging](design/reference/light/swipe-dragging.png) |
 | First batch ever | Faint edge labels on the card's four edges, this batch only | AC-03-35 |
-| Recap | After the last card: the batch recap (5.8a); Done applies the batch and opens Picks Refreshed (the reveal after the onboarding batch) | AC-03-17, AC-03-33, AC-03-34, AC-01-25 |
+| Recap | After the last card: the batch recap (5.8a); Done applies the batch, dismisses the recap and opens Picks Refreshed over the next batch or out-of-cards state (the reveal after the onboarding batch) | AC-03-17, AC-03-33, AC-03-34, AC-03-37, AC-01-25 |
 | Detail | Dish detail sheet, medium detent | AC-03-15, AC-03-16 · [detail](design/reference/light/swipe-detail-sheet.png) |
 | Enrichment pending | Catalog text at once, updates in place (cross-fade) | AC-03-22, S11 (replaces [enriching busy](design/reference/light/swipe-enriching-busy.png)) |
 | Save failed | Card returns to top (spring back) + toast "Couldn't save that swipe. Try again." | AC-03-23 |
@@ -930,8 +931,10 @@ Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no ca
 ### 6.6 Picks Refreshed (option A; features 03, 05)
 
 Trigger: "Done" on the batch recap (5.8a) is saved (AC-03-17). Sequence, no interstitial (A13 holds):
-1. The recap's Done button shows its saving state.
-2. A sheet presents within 1.5 s of Done (system sheet motion, `--duration-sheet`): at the **large** detent when a
+1. The recap's Done button shows its saving state. On failure the sequence stops here: the recap stays (AC-03-17).
+2. After the save, the recap is dismissed and the next Swipe state (the next batch, built after the save, or out of
+   cards, 6.5) is underneath; the sheet presents over it, never over the recap (AC-03-17; coordinator default 2026-12-27),
+   within 1.5 s of Done (system sheet motion, `--duration-sheet`): at the **large** detent when a
    tag or anchor changed, at the **medium** (half-height) detent when the taste is steady, so a steady sheet has no large
    empty area (AC-03-18; UX review G12, R3).
 3. Sheet content, top to bottom:
@@ -944,7 +947,8 @@ Trigger: "Done" on the batch recap (5.8a) is saved (AC-03-17). Sequence, no inte
      (never on the band, 4.2.1 C4).
 4. No animation beyond the sheet itself (the band slide is retired with the bands, 2026-12-23). Reduce Motion: the sheet
    appears with a fade.
-5. "See new picks" opens Today and refreshes picks; "Keep swiping" (or dismissing the sheet) starts the next batch.
+5. "See new picks" opens Today and refreshes picks; "Keep swiping" (or dismissing the sheet) closes the sheet onto the
+   Swipe state already behind it; nothing returns to the recap (AC-03-17, AC-03-18).
 6. The My Taste tab gets the badge (AC-03-19; `badge-in` only if the owner picks it, section 7 motion 12).
 
 Accessibility: focus moves to the title; the change lines are read in order; native names are not used in these sentences.

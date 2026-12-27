@@ -251,6 +251,30 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(button).toBeFocused();
   });
 
+  // The groups and items this batch needs (AC-02-26 revised 2026-12-23, DESIGN 5.10); the rest of the list is #251's.
+  // Round 2 (coordinator 2026-12-27): no "Has something I don't eat" or "Not the version I know" in the Today menu yet.
+  test("the menu offers the AC-02-26 actions; Escape closes it (AC-02-26)", async ({ page }) => {
+    await newUser(page);
+    await showPicks(page);
+    const button = page.getByRole("button", { name: "More for Dish two" });
+    await button.click();
+    const groups = page.getByRole("menu").getByRole("group");
+    await expect(groups).toHaveCount(4);
+    await expect(groups.nth(0).getByRole("menuitem")).toHaveText(["Not for me"]);
+    const chips = await groups.nth(1).getByRole("menuitem").allTextContents();
+    expect(chips.slice(0, 2)).toEqual(["Too spicy", "Too sweet"]);
+    await expect(page.getByRole("menuitem", { name: "Has something I don't eat" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Not the version I know" })).toHaveCount(0);
+    await expect(groups.nth(2).getByRole("menuitem", { name: "Share" })).toHaveCount(1);
+    await expect(groups.nth(3).getByRole("menuitem")).toHaveText(["Report this reason"]);
+    await expect(page.getByRole("menuitem", { name: "Not for me" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Too spicy" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+
   test("Not for me: the replacement shows Replaced {dish} with Undo, keeps the Taste of home pick; Undo restores (AC-02-27, AC-02-36, AC-04-11)", async ({
     page,
   }) => {
@@ -274,6 +298,75 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(headings(page)).toHaveText(["Home noodles", "Dish two", "Dish three"]);
     await expect(cards(page).first()).not.toContainText("Replaced");
     expect(writes.filter((w) => w.url === "/api/signals/undo")).toHaveLength(1);
+  });
+
+  test("Too spicy, Too mild, Too heavy and Save for later store a card signal, keep the card, and Undo undoes it (AC-04-10)", async ({
+    page,
+  }) => {
+    const email = await newUser(page);
+    await showPicks(page);
+    const dish = PICKS[1].dish;
+    const steps = [
+      // AC-02-36: exactly "Noted: {chip}." (checked below: no longer sentence after it).
+      ["Too spicy", "Noted: too spicy.", "too_spicy"],
+      ["Too mild", "Noted: too mild. We'll bring more heat.", "too_mild"],
+      ["Too heavy", "Noted: too heavy. We'll keep it lighter.", "too_heavy"],
+      ["Save for later", "Saved to Want to try.", "save"],
+    ] as const;
+    for (const [action, message] of steps) {
+      await choose(page, dish.name, action);
+      await expect(toast(page)).toContainText(message);
+      if (action === "Too spicy") await expect(toast(page)).not.toContainText("keep the heat lower");
+      await expect(cards(page).getByRole("heading")).toHaveText(["Home noodles", "Dish two", "Dish three"]);
+      const undone = page.waitForResponse((r) => r.url().endsWith("/api/signals/undo") && r.ok());
+      await toast(page).getByRole("button", { name: "Undo" }).click();
+      await undone;
+      await expect(toast(page)).toHaveCount(0);
+    }
+
+    expect(await signalsOf(email)).toEqual([
+      { kind: "too_much", dish_id: dish.dishId, dimension: "chili_heat", source: "card", undone: true },
+      { kind: "too_little", dish_id: dish.dishId, dimension: "chili_heat", source: "card", undone: true },
+      { kind: "too_much", dish_id: dish.dishId, dimension: "richness", source: "card", undone: true },
+      { kind: "positive", dish_id: dish.dishId, dimension: null, source: "card", undone: true },
+    ]);
+    expect(await eventsOf(email)).toEqual(
+      steps.flatMap(([, , signal]) => [
+        { event_name: "card_signal", props: { dish_id: dish.dishId, signal, segment: "cook" } },
+        { event_name: "card_signal_undone", props: { dish_id: dish.dishId, signal } },
+      ]),
+    );
+  });
+
+  test("Not for me replaces the card in the same segment, keeps the Taste of home pick, and Undo brings the dish back (AC-02-27, AC-04-11)", async ({
+    page,
+  }) => {
+    await newUser(page);
+    const sent: Record<string, unknown>[] = [];
+    // The only home pick (slot 1) is replaced by another home dish, as the server's re-check guarantees.
+    const replacement = pick(1, "Other home dish", true);
+    await page.route("**/api/signals", async (route) => {
+      sent.push(route.request().postDataJSON() as Record<string, unknown>);
+      await route.fulfill({ json: { signalId: "e2e-signal", replacement } });
+    });
+    // Issue #227 (AC-02-36): Undo shows the old dish as the server re-checked it (`restored`), never the remembered copy.
+    await page.route("**/api/signals/undo", (route) => route.fulfill({ json: { signalId: "e2e-signal", restored: PICKS[0] } }));
+    await showPicks(page);
+
+    await choose(page, "Home noodles", "Not for me");
+    await expect(toast(page)).toContainText("Got it. We'll show fewer dishes like this.");
+    await expect(cards(page).getByRole("heading")).toHaveText(["Other home dish", "Dish two", "Dish three"]);
+    await expect(cards(page).first().locator('[data-part="tag"]')).toHaveText("Taste of home");
+    // Diet tags stay on the replacement card (AC-07-14).
+    await expect(cards(page).first().getByRole("list", { name: "Diet" }).getByRole("listitem")).toHaveText([
+      "No dairy",
+    ]);
+    expect(sent).toEqual([
+      { signal: "not_for_me", dishId: PICKS[0].dish.dishId, segment: "cook", slot: 1, sessionId: SESSION },
+    ]);
+
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(cards(page).getByRole("heading")).toHaveText(["Home noodles", "Dish two", "Dish three"]);
   });
 
   test("[coordinator default pending, Q2] Not for me with no eligible replacement: the card leaves with no Replaced caption; toast Undo brings it back", async ({
@@ -460,6 +553,17 @@ async function dishIdOf(name: string): Promise<string> {
     const { rows } = await db.query<{ dish_id: string }>("select dish_id from public.dishes where canonical_name = $1", [name]);
     expect(rows, `one catalog dish named ${name}`).toHaveLength(1);
     return rows[0]!.dish_id;
+  });
+}
+
+async function eventsOf(email: string) {
+  return withDb(async (db) => {
+    const { rows } = await db.query<{ event_name: string; props: Record<string, unknown> }>(
+      `select e.event_name, e.props from public.app_events e join auth.users u on u.id = e.user_id
+        where u.email = $1 and e.event_name like 'card_signal%' order by e.server_ts`,
+      [email],
+    );
+    return rows;
   });
 }
 

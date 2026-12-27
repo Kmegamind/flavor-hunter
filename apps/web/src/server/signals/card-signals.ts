@@ -11,7 +11,7 @@ import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today
  * AC-02-36, AC-02-42, AC-02-43; 04-feedback.md AC-04-10, AC-04-11; 07 AC-07-18; 11 AC-11-58; 12 AC-12-05, AC-12-08):
  *
  *   POST /api/signals       `{ signal, dishId, segment, slot?, sessionId? }`  store one card answer or save
- *   POST /api/signals/undo  `{ signalId }`                                    the toast's or caption's Undo
+ *   POST /api/signals/undo  `{ signalId, slot?, sessionId? }`                 the toast's or caption's Undo
  *
  * What each menu item stores (source `card`, on the card's shown version):
  *   not_for_me   Wouldn't order + chip dont_show (`user_signals`) and a live Not for me row (`user_dish_lists`); a live
@@ -28,8 +28,11 @@ import { fromStoredTag, type StoredPick, type TodaySessionStore } from "../today
  * guarantee. A pick leaves the server only when it is in getEligibleDishes(userId, "today").
  *
  * Undo takes a `user_signals` id (the answer; a Not for me row is then ended with `removal_reason` `undo`) or a
- * `user_dish_lists` id (a save, ended with `undo`). The skip term of has_avoided stays (AC-12-08). Events `card_signal`
- * / `card_signal_undone` go through logEvent; a lost event never fails the signal.
+ * `user_dish_lists` id (a save, ended with `undo`). The skip term of has_avoided stays (AC-12-08). Undo of a Not for me
+ * answers `restored` (issue 227, AC-02-36): the old dish as the slot's pick, built only from
+ * getEligibleDishes(userId, "today") read after the undo, or null when it no longer passes the user's rules (a rule
+ * added since, or unknown composition for it) [safety]. The card shows `restored`, never a remembered copy. Events
+ * `card_signal` / `card_signal_undone` go through logEvent; a lost event never fails the signal.
  */
 
 export const CARD_SIGNALS = ["not_for_me", "too_spicy", "too_sweet", "has_avoided", "save"] as const;
@@ -129,13 +132,14 @@ export interface CardSignalResult {
   readonly already?: "want_to_eat" | "liked";
 }
 
-export interface CardUndoResult {
+/** What POST /api/signals/undo answers (issue 227). */
+export interface CardSignalUndoResult {
   readonly signalId: string;
   /**
-   * Not for me only: whether the shared eligibility function returns the old dish again, so the card may bring it
-   * back; false when it now breaks a rule or its composition is unknown (AC-02-36, AC-02-43).
+   * Not for me only: the old dish as the slot's pick, re-checked against the user's rules now, or null when it no
+   * longer passes them (or the slot or session is unknown). Absent for every other signal.
    */
-  readonly restorable?: boolean;
+  readonly restored?: TodayPickView | null;
 }
 
 const DISH_ID = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,63}$/;
@@ -175,7 +179,7 @@ async function safeLog(deps: CardSignalDeps, userId: string, eventName: string, 
 /** A stored pick as the card shows it; null unless its dish is in the eligible dishes (only those may leave). */
 async function pickView(
   userId: string,
-  stored: StoredPick,
+  stored: Pick<StoredPick, "slot" | "segment" | "dishId" | "tag">,
   eligible: EligibleDishes,
   deps: CardSignalDeps,
 ): Promise<TodayPickView | null> {
@@ -197,6 +201,26 @@ async function pickView(
     notes: entry.notes,
     dish: dishView(entry.dish),
   };
+}
+
+/**
+ * The old dish back in its slot after Undo of Not for me (AC-02-36), read after the undo so the dish is eligible again
+ * unless a rule now refuses it [safety]. The segment is the slot's; the old dish's tag is not stored, so it has none.
+ */
+async function restoredPick(
+  userId: string,
+  dishId: string,
+  slot: number | null,
+  sessionId: string | null,
+  deps: CardSignalDeps,
+): Promise<TodayPickView | null> {
+  if (slot === null || sessionId === null) return null;
+  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
+  if (!eligible.dishById.has(dishId)) return null;
+  const session = await deps.sessions.latestSince(userId, new Date(0), eligible);
+  if (!session || session.id !== sessionId) return null;
+  const segment = session.picks.find((p) => p.slot === slot)?.segment ?? (slot <= 3 ? "cook" : "eat");
+  return pickView(userId, { slot, segment, dishId, tag: null }, eligible, deps);
 }
 
 /** The pick now in the card's slot, read back through the re-checking session store; null when none fits. */
@@ -306,8 +330,16 @@ export async function applyCardSignal(
   return { signalId: stored.id };
 }
 
-/** Undo one card signal or save (PRD rule 4). Null when nothing of the user's is left to undo. */
-export async function undoCardSignal(userId: string, id: string, deps: CardSignalDeps): Promise<CardUndoResult | null> {
+/**
+ * Undo one card signal or save (PRD rule 4). Null when nothing of the user's is left to undo. For a Not for me, `where`
+ * is the card's slot and session; the answer's `restored` is the old dish re-checked now, or null (AC-02-36) [safety].
+ */
+export async function undoCardSignal(
+  userId: string,
+  id: string,
+  deps: CardSignalDeps,
+  where: { readonly slot: number | null; readonly sessionId: string | null } = { slot: null, sessionId: null },
+): Promise<CardSignalUndoResult | null> {
   const undone = await deps.signals.undo(userId, id);
   if (!undone) {
     // A save: its id is the Want to eat row's (AC-02-42, AC-11-58).
@@ -321,9 +353,8 @@ export async function undoCardSignal(userId: string, id: string, deps: CardSigna
   const versionId = undone.versionId ?? undone.dishId;
   const live = await deps.lists.live(userId, versionId);
   if (live?.list === "not_for_me") await deps.lists.end(userId, live.id, "undo");
-  // The old card comes back only when the shared eligibility function returns it again (AC-02-36).
-  const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
-  return { signalId: undone.id, restorable: eligible.dishById.has(undone.dishId) };
+  // The old card comes back only as the shared eligibility function returns it now (AC-02-36).
+  return { signalId: undone.id, restored: await restoredPick(userId, undone.dishId, where.slot, where.sessionId, deps) };
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -355,11 +386,18 @@ export async function undoCardSignalResponse(request: Request, deps: CardSignalD
   const userId = await deps.eligibility.sessionUserId();
   if (!userId) return json({ error: "unauthorized" }, 401);
   const body = await bodyOf(request);
-  const signalId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).signalId : null;
+  const fields = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const { signalId, slot = null, sessionId = null } = fields;
   if (typeof signalId !== "string" || signalId.length === 0 || signalId.length > 64)
     return json({ error: "bad_request" }, 400);
+  if (slot !== null && (typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 || slot > 6))
+    return json({ error: "bad_request" }, 400);
+  if (sessionId !== null && (typeof sessionId !== "string" || !isUuid(sessionId))) return json({ error: "bad_request" }, 400);
   try {
-    const undone = await undoCardSignal(userId, signalId, deps);
+    const undone = await undoCardSignal(userId, signalId, deps, {
+      slot: slot as number | null,
+      sessionId: sessionId as string | null,
+    });
     return undone ? json(undone) : json({ error: "not_found" }, 404);
   } catch (err) {
     console.error("card signal undo failed", err instanceof Error ? err.message : err);

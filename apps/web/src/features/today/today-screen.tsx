@@ -67,6 +67,8 @@ export function TodayScreen({
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<TodayPicksResult | null>(null);
   const latest = useRef(0);
+  // Each load or refresh of picks drops the card captions (issue 227, AC-02-36).
+  const [loads, setLoads] = useState(0);
   // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
   const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
 
@@ -75,6 +77,7 @@ export function TodayScreen({
     const isRefresh = status !== "idle";
     setStatus("loading");
     setResult(null);
+    setLoads((n) => n + 1);
     try {
       const answer = await loadPicks({ hunger, mode, isRefresh, utcOffsetMinutes: -now().getTimezoneOffset() });
       if (id !== latest.current) return; // a newer request owns the screen
@@ -161,13 +164,17 @@ export function TodayScreen({
     <ToastProvider>
       <EatThisProvider>
         {/* Card menu captions (DESIGN 5.7 item 10), keyed by session: new picks or leaving Today drop them. */}
-        <MenuCaptionProvider>{content}</MenuCaptionProvider>
+        <MenuCaptionProvider resetKey={loads}>{content}</MenuCaptionProvider>
       </EatThisProvider>
     </ToastProvider>
   );
 }
 
-/** Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. */
+/**
+ * Replaces the pick in one slot of the current session (null empties it); a newer session is left alone. Card captions
+ * live in MenuCaptionProvider (../card-menu/captions.tsx), keyed by the card (session, slot and dish), so a swap or a
+ * replacement in the slot shows none of the old card's.
+ */
 function cardBoard(sessionId: string, setResult: Dispatch<SetStateAction<TodayPicksResult | null>>): TodayBoard {
   return {
     sessionId,
