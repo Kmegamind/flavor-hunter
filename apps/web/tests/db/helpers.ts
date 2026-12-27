@@ -489,3 +489,33 @@ export async function deleteTestUserRows(
     [userIds],
   );
 }
+
+/**
+ * Makes sure `public.places` has a row for each code (a minimal test row where one is missing) and returns a cleanup
+ * that removes only the rows it added. Homes are saved through `public.save_homes`, which refuses a code the places
+ * table lacks (docs/features/05-my-taste.md AC-05-39), so a test that saves homes needs its codes there.
+ */
+export async function ensureTestPlaces(db: pg.ClientBase, codes: readonly string[]): Promise<() => Promise<void>> {
+  const { rows } = await db.query<{ iso2: string }>("select iso2 from public.places where iso2 = any ($1::text[])", [
+    [...codes],
+  ]);
+  const present = new Set(rows.map((r) => r.iso2));
+  const added = [...new Set(codes)].filter((c) => !present.has(c));
+  for (const iso2 of added) {
+    await insertAsOwner(db, { schema: "public", name: "places", qualified: "public.places" }, {
+      iso2,
+      display_name: `Test place ${iso2}`,
+      display_name_source: "place_overrides",
+      flag_emoji: null,
+      cuisine_region: "Test Region",
+      alt_names: [],
+      n_catalog_dishes: 0,
+      n_catalog_mains: 0,
+      n_wc_dishes: 0,
+      n_wd_items: 0,
+    });
+  }
+  return async () => {
+    if (added.length > 0) await db.query("delete from public.places where iso2 = any ($1::text[])", [added]);
+  };
+}

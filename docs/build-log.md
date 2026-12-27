@@ -2150,6 +2150,38 @@ The client no longer builds or remembers cards after a change. The server answer
 shared eligibility function, or nothing, for a version pick and for both Undo paths. The client sends the board it
 shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
 in dbt instead of blocking the publish (AC-11-59).
+## 63 · 2026-12-27 · Swipe batch recap: answers apply at Done, then Picks Refreshed (#249, #227, #234, #231 part 2)
+Area: product
+
+**Q: What was the situation?**
+A Swipe batch applied itself on the last card, so the user could not check or correct the answers. Today changes had
+no caption with Undo, and Picks Refreshed had no hero band.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The final answers (moves, reason chips, Want to eat, skip terms, version pick) feed eligibility and the taste model,
+so they must land in one transaction or not at all. The next batch must be built from that committed state, or it can
+show a dish the user has just excluded. Undo must not bring back a dish that now breaks a rule.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Done runs `finish_swipe_batch` in one transaction. After it commits, the recap is dismissed and Picks Refreshed opens
+over the next Swipe state, never over the recap. A confirmed "Not the version I know" and "Don't show again" turn each
+other off (last tap wins) and the server refuses both. The recap version pick waits for Done. Undo keeps the
+replacement when the old dish is no longer eligible.
+## 63 · 2026-12-27 · Homes are saved in one transaction (#320)
+Area: platform
+
+**Q: What was the situation?**
+Onboarding step 1 and the My Taste Home screen saved a user's home list with two requests (delete, then upsert). The
+#288 correctness review raised it once homes became editable after onboarding.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A failure between the two writes could leave a user with no homes or a position gap, and homes drive the Taste of home
+pick. The write had no atomicity, no server-side check of place codes and no serialisation of concurrent saves.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+One database function, `public.save_homes(place_codes text[])`, for both writers. It runs as `security invoker` on
+`auth.uid()` with no user id parameter, so the own-row RLS stays in force and a caller cannot name another user. It
+checks codes against the `places` table and takes a per-user advisory lock.
 
 **Q: What changed? (before → after, with numbers)**
 
@@ -2179,3 +2211,41 @@ client-remembered cards could break a user's rules.
 `apps/web/src/server/today/pick-view.ts`, `apps/web/src/features/card-menu/today-card-menu.tsx`,
 `pipeline/dbt/tests/warn/assert_dim_dish_version_note_multi_version.sql`, `docs/features/02-today.md` (AC-02-36,
 AC-02-42, AC-02-43), commits `6c68b51` to `917d0af`.
+| End of a batch | applied on the last card | recap with four piles; applied once at Done |
+| Picks Refreshed | band row | full-width hero band over the next Swipe state |
+| Today Not for me / Too spicy / Too sweet | no caption on the card | caption with Undo |
+| Unit tests (round 1 → final) | 5,808 passed, 4 failed, 4 skipped | 5,849 passed, 4 skipped |
+| DB tests (round 1 → final) | 558 passed, 14 failed | 579 passed |
+| End-to-end tests (round 1 → final) | 215 passed, 2 failed, 3 skipped | 227 passed, 3 skipped |
+| Token check (final) | | 0 problems in 405 files |
+
+The round 1 failures were tests that still expected the old behaviour (test change requests). Reviews: safety PASS in
+round 1. Correctness CHANGES (a version pick together with "Don't show again" still excluded the dish), then PASS.
+Design CHANGES in both rounds; the round 2 finding (tab bar missing after leaving the recap with back) was fixed in
+`c169f3e`, with no re-review on file. The migration `20261227400000_swipe_finish.sql` must be live before the code.
+
+**Q: How would I describe it in one line?**
+Shipped a review-before-save step for swipe answers that applies them in one transaction, with review catching a
+contradictory-answer bug that would have hidden a dish.
+
+**Evidence:** `apps/web/src/features/swipe/recap/`, `apps/web/src/server/swipe/`,
+`supabase/migrations/20261227400000_swipe_finish.sql`, `docs/features/03-swipe.md` (AC-03-17, AC-03-18, AC-03-37),
+`docs/features/02-today.md` (AC-02-36), commits `00fa51e` to `c169f3e`, `docs/process/agent-runs.md`.
+| A homes save | delete, then upsert (2 requests) | 1 function call, 1 transaction |
+| Failure after the delete | rows lost or a position gap | rows unchanged |
+| Code the `places` table lacks (onboarding step 1) | stored | refused (`invalid_input`), nothing written |
+| Two saves at once for one user | not serialised | one full list wins (tested over 10 rounds) |
+| `save-homes` DB tests | failing at the test commit | 26 passed |
+| `save-homes` unit tests | 10 of 10 failing | 10 passed |
+
+Full run on the implementation commit: unit 5,758 passed, 3 skipped; DB 635 passed, 8 todo. Review round 1: safety PASS
+and correctness PASS, no blocking finding. The migration has been applied only to the local stack; it goes live in the
+owner's live-database step, before the merge, because the app has no fallback without the function.
+
+**Q: How would I describe it in one line?**
+Replaced a two-step client write with one atomic, row-secured database function, proven by forced-failure and
+concurrency tests.
+
+**Evidence:** `supabase/migrations/20261227320000_save_homes.sql`, `apps/web/tests/db/save-homes.test.ts`,
+`apps/web/src/server/onboarding/save-homes.test.ts`, `docs/features/05-my-taste.md` (AC-05-39, AC-05-40), commits
+`9ae3bb8`, `6864a18`, `2846c0a`.

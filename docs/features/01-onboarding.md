@@ -82,7 +82,7 @@ user's starting dishes and lands on Today. (Revised 2026-12-23, decisions.md.)
 ## Data dependencies
 
 - Reads: catalog dishes (name, aliases, country code, region, 3 top flavour words) via a search endpoint; `places` list with display names (11); region priors per place (11).
-- Writes: `profiles` (display name, onboarding step, completed_at), `user_homes` (place code, order), `user_favourites` (dish_id or custom_dish_id, position), `user_rules` (13 booleans), `user_skip_terms`, `user_heat` (level 0–4, numbing 0–2), first `taste_profile` snapshot.
+- Writes: `profiles` (display name, onboarding step, completed_at), `user_homes` (place code, order; one call to `public.save_homes`, 05 AC-05-39, added 2026-12-27), `user_favourites` (dish_id or custom_dish_id, position), `user_rules` (13 booleans), `user_skip_terms`, `user_heat` (level 0–4, numbing 0–2), first `taste_profile` snapshot.
 - Model: initial profile = home country (familiarity and reference baseline) + favourites as Crave anchors + the 10 stack answers (12); heat and rules are filters (07).
 - AI: dish lookup (08) for favourites not in the catalog; result stored as a user-only provisional dish, never recommended.
 
