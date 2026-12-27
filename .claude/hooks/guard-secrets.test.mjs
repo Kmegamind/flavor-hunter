@@ -89,7 +89,7 @@ test('denies git push to main', () => {
 });
 
 test('allows a plain push of main whose new commits change only Markdown docs (owner 2026-12-27)', () => {
-  const docs = ['CLAUDE.md', 'docs/decisions.md', 'docs/features/05-my-taste.md', 'README.md'];
+  const docs = ['docs/decisions.md', 'docs/build-log.md', 'docs/known-issues.md', 'docs/process/merging.md', 'README.md'];
   for (const c of ['git push origin main', 'git push -u origin main', 'git push origin HEAD:main', 'git push', 'git push origin HEAD']) {
     assert.equal(decision(bash(c, 'main', docs)), 'none', c);
   }
@@ -100,6 +100,11 @@ test('still denies a push of main that is not a plain docs-only fast-forward', (
   const cases = [
     ['git push origin main', 'main', ['docs/decisions.md', 'apps/web/src/a.ts'], 'code file'],
     ['git push origin main', 'main', ['docs/DESIGN.md'], 'DESIGN.md'],
+    ['git push origin main', 'main', ['CLAUDE.md'], 'CLAUDE.md'],
+    ['git push origin main', 'main', ['apps/web/CLAUDE.md'], 'nested CLAUDE.md'],
+    ['git push origin main', 'main', ['AGENTS.md'], 'AGENTS.md'],
+    ['git push origin main', 'main', ['docs/features/07-dietary-safety.md'], 'dietary ACs'],
+    ['git push origin main', 'main', ['docs/decisions.md', 'docs/features/02-today.md'], 'feature ACs with a plain doc'],
     ['git push origin main', 'main', ['.claude/agents/implementer.md'], 'guardrail md'],
     ['git push origin main', 'main', ['.github/pull_request_template.md'], '.github md'],
     ['git push origin main', 'main', [], 'nothing ahead'],

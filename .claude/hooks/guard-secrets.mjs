@@ -20,7 +20,8 @@ const ENV_REASON =
 const PUSH_REASON =
   'Blocked by the guard-secrets hook: pushing to main is not allowed. Push a branch (feat/, fix/, docs/, chore/, ' +
   'wave/) and open a pull request; only the owner merges into main. Exception: a plain `git push origin main` from ' +
-  'the main checkout whose new commits change only Markdown docs (not docs/DESIGN.md, not under .claude/ or .github/).';
+  'the main checkout whose new commits change only plain Markdown docs (not CLAUDE.md, AGENTS.md, docs/features/, ' +
+  'docs/DESIGN.md, .claude/ or .github/).';
 
 // A `.env` file name: starts a word or follows a slash, quote, `=`, `<`, `>` or `:`.
 const ENV_FILE = /(?:^|[\s/'"=<>:(])(\.env[A-Za-z0-9_.-]*)/g;
@@ -137,10 +138,19 @@ function filesAheadOfMain(cwd) {
   }
 }
 
-/** A Markdown doc that may reach main without a PR: not DESIGN.md (CI treats it as code), not a guardrail folder. */
+/**
+ * A Markdown doc that may reach main without a PR (owner, 2026-12-27): not a rule doc. Rule docs still need a PR:
+ * CLAUDE.md and AGENTS.md (the coordinator checks them), docs/features/ (the ACs are the spec, dietary ones included),
+ * docs/DESIGN.md (CI treats it as code) and anything under .claude/ or .github/ (guardrails).
+ */
 export function isPlainDoc(file) {
   return (
-    /\.md$/i.test(file) && file !== 'docs/DESIGN.md' && !file.startsWith('.claude/') && !file.startsWith('.github/')
+    /\.md$/i.test(file) &&
+    file !== 'docs/DESIGN.md' &&
+    !/(^|\/)(CLAUDE|AGENTS)\.md$/.test(file) &&
+    !file.startsWith('docs/features/') &&
+    !file.startsWith('.claude/') &&
+    !file.startsWith('.github/')
   );
 }
 
