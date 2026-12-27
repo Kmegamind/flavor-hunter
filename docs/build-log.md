@@ -2131,3 +2131,51 @@ Shipped editable taste lists and home countries, with a review that caught a que
 **Evidence:** `apps/web/src/server/my-taste/`, `apps/web/src/features/my-taste/home-screen.tsx`,
 `docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
 commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
+
+## 64 · 2026-12-27 · Today batch: the card menu on the shared answer scale, and version notes (#251, #300)
+Area: product
+
+**Q: What was the situation?**
+The Today card menu still used the old answers (Too mild, Too heavy, Save for later), the two picker chips were not on
+it, and versions of one dish carried no note that told them apart. The Swipe batch (#249) was merged into the same
+branch.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A menu chip can change the dietary rules while picks are on screen. Every card already shown, including a swapped or
+version-switched one, then has to be checked again, and an Undo must not bring back a card the rules now exclude.
+`version_note` also became a field the UI reads, so it needed a data source and an allowed null rate.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The client no longer builds or remembers cards after a change. The server answers the card from a fresh read of the
+shared eligibility function, or nothing, for a version pick and for both Undo paths. The client sends the board it
+shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
+in dbt instead of blocking the publish (AC-11-59).
+
+**Q: What changed? (before → after, with numbers)**
+
+| | Before | After |
+|---|---|---|
+| Card menu | old answers, no picker chips | 8 items in 4 groups (AC-02-26) |
+| Card after "Not the version I know" | built on the client from the old pick (review round 1) | built by the server (AC-02-36) |
+| Undo of a version pick | showed the remembered card without a check (review round 2) | shows the re-checked card, or keeps the switched one |
+| `version_note` in the version picker | not shown | subtitle, none when blank |
+| Unit tests (round 1 → final) | 5,791 passed, 8 skipped | 5,931 passed, 4 skipped |
+| DB tests (`test:db`, round 1 → final) | 571 passed, 1 failed | 579 passed |
+| End-to-end tests (round 1 → final) | 215 passed | 242 passed |
+
+Final run: build succeeded; token check 0 problems. The round 1 and final test counts are not a like-for-like
+comparison, because the #249 merge came between them.
+
+Reviews, two rounds and one safety re-check: safety CHANGES (2 blocking), then CHANGES (1 blocking: the version-pick
+Undo), then PASS on `917d0af`; correctness CHANGES (3 blocking), then CHANGES (the same Undo finding); design CHANGES
+in round 1 (2 blocking: lost focus, stale safety notes), not re-run. The branch carries one migration from #249,
+`20261227400000_swipe_finish.sql`; the #251 and #300 work adds none and does not touch the eligibility core.
+
+**Q: How would I describe it in one line?**
+Made every card change on Today come from a fresh server-side dietary check, after independent reviews showed that
+client-remembered cards could break a user's rules.
+
+**Evidence:** `apps/web/src/server/signals/card-signals.ts`, `apps/web/src/server/picker/picker.ts`,
+`apps/web/src/server/today/pick-view.ts`, `apps/web/src/features/card-menu/today-card-menu.tsx`,
+`pipeline/dbt/tests/warn/assert_dim_dish_version_note_multi_version.sql`, `docs/features/02-today.md` (AC-02-36,
+AC-02-42, AC-02-43), commits `6c68b51` to `917d0af`.
