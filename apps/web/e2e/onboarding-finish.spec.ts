@@ -1,6 +1,6 @@
 /**
- * Onboarding finish (issue #62, feature 01): "Build my taste" builds the first profile and shows the reveal within
- * 2 s (AC-01-21); a server or network error shows "We couldn't save your answers. Try again." with the answers kept,
+ * Onboarding finish (issue #62, feature 01): "Build my taste" builds the first profile and shows the 10-card stack of
+ * step 5 (AC-01-24, issue #330); Done on its recap shows the reveal "Your starting dishes" within 2 s (AC-01-21, AC-01-25); a server or network error shows "We couldn't save your answers. Try again." with the answers kept,
  * and Try again works (AC-01-22); "Show my picks" finishes onboarding, logs onboarding_completed and opens Today
  * (AC-01-23).
  *
@@ -14,6 +14,8 @@ import { randomUUID } from "node:crypto";
 
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
+
+import { answerOnboardingStack, finishOnboardingStack, REVEAL_TITLE, stepFiveBar } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -181,16 +183,21 @@ test.describe("onboarding finish", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Build my taste shows the reveal within 2 s; Show my picks opens Today and logs onboarding_completed (AC-01-21, AC-01-23)", async ({
+  test("Build my taste shows the 10-card stack; its Done shows the reveal within 2 s; Show my picks opens Today and logs onboarding_completed (AC-01-21, AC-01-23, AC-01-24, AC-01-25)", async ({
     page,
   }) => {
     const email = await newUserOnStep4(page, "Mei");
     await page.getByRole("radio", { name: "Hot", exact: true }).click();
 
-    const started = Date.now();
+    // Step 5 (AC-01-24, issue #330): the 10-card stack first, then its recap; Done applies the answers and the reveal
+    // shows within 2 s of Done (AC-01-21, AC-01-25), never Picks Refreshed.
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeVisible({ timeout: BUDGET_MS });
+    await answerOnboardingStack(page);
+    const started = Date.now();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible({ timeout: BUDGET_MS });
     expect(Date.now() - started).toBeLessThan(BUDGET_MS);
+    await expect(page.getByRole("dialog", { name: "Picks refreshed" })).toHaveCount(0);
 
     // The reveal: identity tags, the three favourites, "Show my picks"; no Back and no progress bar.
     const tags = page.getByRole("list", { name: "Your taste" }).getByRole("listitem");
@@ -242,7 +249,7 @@ test.describe("onboarding finish", () => {
     expect(JSON.stringify(completed[0])).not.toContain("Mei");
   });
 
-  test("a server error shows the save error with the answers kept; Try again shows the reveal (AC-01-22)", async ({
+  test("a server error shows the save error with the answers kept; Try again goes on to step 5 and then the reveal (AC-01-22)", async ({
     page,
   }) => {
     const email = await newUserOnStep4(page, null);
@@ -259,13 +266,35 @@ test.describe("onboarding finish", () => {
     // (Next.js adds its own route announcer with role alert; look for ours by its text.)
     await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: /you're a/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toHaveCount(0);
+    await expect(stepFiveBar(page)).toHaveCount(0);
     await expect(page.getByRole("radio", { name: "Hot", exact: true })).toHaveAttribute("aria-checked", "true");
     expect(await stateOf(email)).toEqual({ completed: false, snapshots: 0 });
 
     await page.unroute("**/onboarding");
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "You're a…" })).toBeVisible();
+    // Without a first name the title is the same (AC-01-21, AC-01-08).
+    await finishOnboardingStack(page);
+    await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
     expect(await stateOf(email)).toEqual({ completed: false, snapshots: 1 });
+  });
+  // Coordinator default 2026-12-27 (#330): leaving during step 5 resumes at step 4; Build my taste again shows the same
+  // open batch at the card the user reached (AC-03-05), not a new stack.
+  test("leaving during step 5 resumes at step 4; Build my taste again resumes the same stack (AC-01-24, #330)", async ({
+    page,
+  }) => {
+    await newUserOnStep4(page, null);
+    await page.getByRole("button", { name: "Build my taste" }).click();
+    await answerOnboardingStack(page, 2);
+    await expect(stepFiveBar(page)).toHaveAttribute("aria-valuenow", "2");
+    // Step 5 has no Back (coordinator default 2026-12-27).
+    await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+    const third = await page.getByTestId("swipe-top-card").getAttribute("data-dish-name");
+
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
+    await page.getByRole("button", { name: "Build my taste" }).click();
+    await expect(stepFiveBar(page)).toHaveAttribute("aria-valuenow", "2");
+    await expect(page.getByTestId("swipe-top-card")).toHaveAttribute("data-dish-name", third!);
   });
 });

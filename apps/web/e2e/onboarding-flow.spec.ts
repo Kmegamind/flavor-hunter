@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
+import { finishOnboardingStack } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -207,7 +208,9 @@ test.describe("onboarding flow", () => {
     await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
     await expect(progress(page)).toHaveAttribute("aria-label", "Step 4 of 4");
     await page.getByRole("button", { name: "Build my taste" }).click();
-    // The reveal (issue #62) comes first; "Show my picks" finishes onboarding and lands on Today.
+    // Step 5, the 10-card stack, then its recap's Done opens the reveal (AC-01-24, AC-01-25, issue #330);
+    // "Show my picks" finishes onboarding and lands on Today.
+    await finishOnboardingStack(page);
     await page.getByRole("button", { name: "Show my picks" }).click();
     await expect(page).toHaveURL(/\/today$/);
 

@@ -210,6 +210,7 @@ describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner d
     expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull();
     expect(screen.queryByLabelText(/Step \d+ of \d+/)).toBeNull();
     expect(screen.queryByText(/you're a/i)).toBeNull();
+    expect(screen.queryByText("Your starting dishes")).toBeNull(); // the onboarding reveal title (AC-01-21)
   };
 
   // Round 8: the normal bar has no caption (AC-03-12 revised 2026-12-23); its value reads "0 of ONBOARDING_CARDS".

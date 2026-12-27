@@ -217,3 +217,96 @@ describe("onboarding step 5: Done on the recap opens the reveal, never Picks Ref
     expect(picksRefreshed()).toBeNull();
   });
 });
+
+/**
+ * Coordinator defaults 2026-12-27 (#330), when Build my taste cannot show a stack:
+ *   (a) nothing eligible to build one (the Swipe state is `rules_empty` or `out_of_cards`, or no stack at all): the
+ *       reveal shows at once, as before;
+ *   (b) the stack failed to load (`stack: { kind: "unavailable" }`): a visible failure state with "Try again", never a
+ *       silent skip of step 5. Try again asks `actions.loadStack()` for the stack again: a batch shows step 5; nothing
+ *       eligible then shows the reveal; another failure (throws, or `unavailable`) keeps the failure state.
+ * Step 5 has no Back (coordinator default 2026-12-27); leaving during step 5 resumes at step 4 with the same open batch
+ * (e2e/onboarding-finish.spec.ts).
+ * Pinned interface addition: `OnboardingFlowActions.loadStack?(): Promise<SwipeView>`.
+ */
+describe("onboarding step 5 when no stack can be shown (issue #330; coordinator defaults 2026-12-27)", () => {
+  const withStack = (view: SwipeView | undefined, loadStack?: () => Promise<SwipeView>) => {
+    const a = actions(stack(0), swipeApi()) as unknown as Record<string, unknown>;
+    a.finish = vi.fn(async () => ({ ok: true as const, reveal: { displayName: "Mei", tags: [] }, ...(view ? { stack: view } : {}) }));
+    if (loadStack) a.loadStack = vi.fn(loadStack);
+    return a as unknown as OnboardingFlowActions & { loadStack: ReturnType<typeof vi.fn> };
+  };
+
+  it.each<[string, SwipeView | undefined]>([
+    ["no stack", undefined],
+    ["rules_empty", { kind: "rules_empty" }],
+    ["out_of_cards", { kind: "out_of_cards" }],
+  ])("(a) nothing eligible (%s): the reveal shows at once", async (_, view) => {
+    const a = withStack(view);
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    expect(revealShown()).toBe(true);
+    expect(screen.queryByTestId("swipe-top-card")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("(b) a load error shows a failure state with Try again, not the reveal and not step 5", async () => {
+    const a = withStack({ kind: "unavailable" }, async () => stack(0));
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(revealShown()).toBe(false);
+    expect(screen.queryByTestId("swipe-top-card")).toBeNull();
+    expect(a.loadStack).not.toHaveBeenCalled();
+    expect(a.onFinished).not.toHaveBeenCalled();
+  });
+
+  it("(b) Try again that loads the stack shows step 5", async () => {
+    const a = withStack({ kind: "unavailable" }, async () => stack(0));
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(a.loadStack).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("progressbar", { name: "Step 5 of 5" })).toBeTruthy();
+    expect(screen.getByTestId("swipe-top-card").getAttribute("data-dish-name")).toBe("Starter 1");
+    expect(revealShown()).toBe(false);
+  });
+
+  it("(b) Try again that finds nothing eligible shows the reveal", async () => {
+    const a = withStack({ kind: "unavailable" }, async () => ({ kind: "rules_empty" }));
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(a.loadStack).toHaveBeenCalledTimes(1);
+    expect(revealShown()).toBe(true);
+  });
+
+  it("(b) Try again that fails again keeps the failure state; the next Try again can still succeed", async () => {
+    let calls = 0;
+    const a = withStack({ kind: "unavailable" }, async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("offline");
+      if (calls === 2) return { kind: "unavailable" };
+      return stack(0);
+    });
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+      expect(revealShown()).toBe(false);
+      expect(screen.queryByTestId("swipe-top-card")).toBeNull();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    }
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(a.loadStack).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("progressbar", { name: "Step 5 of 5" })).toBeTruthy();
+  });
+
+  it("step 5 has no Back", async () => {
+    const a = actions(stack(2), swipeApi());
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    expect(screen.getByRole("progressbar", { name: "Step 5 of 5" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+});

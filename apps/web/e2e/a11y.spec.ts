@@ -21,6 +21,7 @@ import pg from "pg";
 
 import { snapshot } from "../src/engine/bands/test-fixtures";
 import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
+import { answerOnboardingStack, REVEAL_TITLE, stepFiveBar } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -491,7 +492,13 @@ test.describe("accessibility: the main flow", () => {
       }
 
       await page.getByRole("button", { name: "Build my taste" }).click();
-      await expect(page.getByRole("heading", { level: 1, name: /you're a/i })).toBeVisible();
+      // Step 5 (AC-01-24, issue #330): the 10-card stack and its recap are scanned too.
+      await expect(stepFiveBar(page)).toBeVisible({ timeout: 15_000 });
+      await scan("onboarding-step5");
+      await answerOnboardingStack(page);
+      await scan("onboarding-step5-recap");
+      await page.getByRole("button", { name: "Done" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
       await scan("onboarding-reveal");
       expect(found).toEqual([]);
     });
