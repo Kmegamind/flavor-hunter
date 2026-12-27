@@ -38,6 +38,9 @@
 -- is_draft_approved) is published as `catalog` with its approved grammar; catalog_source stays
 -- flavor_hunter_relabel, so tests/marts/assert_catalog_dish_has_country.sql can find it. It counts as a catalog row
 -- for shown_common_version (AC-11-53). country_source is published next to country_code.
+-- #235 (AC-11-41): region_tile_hue is the hue (0-359) of the dish's cuisine region from the seed region_hues
+-- (data/seed/places/region_hues.csv). Every region has a seed row (error test), so it is never null. Display only:
+-- the app tints the dish tile with it; no ranking or dietary model reads it.
 {%- set sweet_threshold = 0.6 %}
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
                 'warm_earthy_spice', 'herbaceous_green', 'allium_pungent', 'hardness', 'elasticity',
@@ -200,8 +203,11 @@ select
         false)::boolean        as shown_common_version,
     -- #264 (AC-11-56): how country_code was set (stg_catalog__dishes: catalog rule, dish origins, concept, region,
     -- or the side file's source; `shared` = no single country). Display and audit only.
-    c.country_source::text     as country_source
+    c.country_source::text     as country_source,
+    -- #235 (AC-11-41): the region's tile hue; display only
+    h.tile_hue::smallint       as region_tile_hue
 from {{ ref('stg_catalog__dishes') }} as c
+left join {{ ref('region_hues') }} as h on h.region = c.region
 left join concept_common as cc on cc.concept_id = c.concept_id
 left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id

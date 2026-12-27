@@ -39,8 +39,9 @@ owner decision
   -> coordinator: issue(s), worktree per issue, stack lock plan
   -> test-writer   (tests fail for the right reason)
   -> implementer   (tests pass, checks green)
-  -> reviewers, in parallel: correctness always; safety when dishes, user data, prompts or the database change;
-     design and a11y when the UI changes
+  -> reviewers, in parallel with each other and with the full test suite (at most 2 rounds per PR):
+     correctness on every code PR; safety only when the diff touches eligibility, dietary data, migrations, RLS or
+     auth; one combined design + a11y review only when it touches UI; docs-only PRs get no reviewers
        any "Verdict: CHANGES" -> back to the implementer (round 2)
        still CHANGES after round 2 -> coordinator decides or asks the owner
   -> coordinator merges the issue branch into the wave branch, runs the full checks
@@ -48,6 +49,16 @@ owner decision
   -> owner merges where merging.md says so
   -> scribe (build log, decisions, known issues, metrics row)
 ```
+
+One test-writer and implementer pair works on a whole batch PR (one screen), not one pair per issue, and the scribe
+runs once per batch PR.
+
+**Briefs stay narrow** (coordinator default 2026-12-27, to cut tokens): a brief cites the AC ids and the DESIGN
+section numbers that apply, and the agent reads only those sections, not the whole of `docs/DESIGN.md` or the feature
+files.
+
+**Messages to the coordinator chat** go out only for a merge (one line), a tagged question with a default, a blocker,
+or a live-step result; routine state goes into the coordinator's HANDOFF file instead.
 
 Analysis issues use `data-scientist` in place of test writer and implementer, then `reviewer-correctness`.
 Docs-only issues use `spec-writer` and the coordinator, without the code steps.
@@ -115,6 +126,7 @@ throwaway `fh_test_*` database (`pipeline/README.md`). Point them at the local P
 
 ## Metrics
 
-The scribe adds one row per issue to `agent-runs.md`. After the pilot (two issues), the coordinator compares them
+The scribe adds one row per batch PR to `agent-runs.md`: issue(s), review rounds, blocking findings, CI reruns
+(token and wall-time columns only when they were measured). After the pilot (two issues), the coordinator compares them
 with the one-agent-per-issue flow on: blocking findings caught before CI, CI failures after review, owner
 round-trips, wall time and tokens. The owner decides whether to keep the pipeline for all product work.

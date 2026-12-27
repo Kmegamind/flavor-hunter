@@ -122,6 +122,11 @@ export interface TodayDishView {
    * null for a dish without the taste fields. Optional so views built elsewhere keep working; dishView always sets it.
    */
   readonly eatFormat?: string | null;
+  /**
+   * The catalog `region_tile_hue` (AC-11-41): the tile's hue, shared by every dish of the cuisine region; null when
+   * the dish has none (the card then hashes the place). Optional so views built elsewhere keep working.
+   */
+  readonly regionTileHue?: number | null;
 }
 
 export interface TodayPickView {
@@ -202,6 +207,7 @@ export function dishView(d: Dish): TodayDishView {
     hiddenIngredientRisks: d.hiddenIngredientRisks,
     origin: d.origin ?? null,
     eatFormat: d.taste?.eatFormat ?? null,
+    regionTileHue: d.regionTileHue ?? null,
   };
 }
 

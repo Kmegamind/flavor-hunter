@@ -34,7 +34,7 @@ body {
  * so the shape is simply there.
  * - `confirm` (motion 9, AC-02-35): the Eat this checkmark is revealed from its leading edge, as if drawn, while the
  *   button turns Matcha. The Phosphor check is a filled outline, so the reveal is a clip, not a stroke offset.
- * - `stamp-in` (motion 10, AC-06-05): the new stamp's Mango ring is an svg circle (path length 1) laid over the
+ * - `stamp-in` (motion 10, AC-06-05): the new stamp's accent ring is an svg circle (path length 1) laid over the
  *   stamp's edge; its stroke offset, inherited from the svg, runs from 1 (nothing drawn) to 0 (the whole ring). The
  *   circle's radius and stroke match the stamp's 3 px ring (0.75 of the 4 px spacing unit).
  */

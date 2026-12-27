@@ -7,7 +7,7 @@ import { useRef, type KeyboardEvent } from "react";
  * selected segment is in the tab order; arrow keys (and Home / End) move the selection and the focus, wrapping at
  * the ends. The selected pill slides with `--duration-base` (instant under Reduce Motion, via globals.css).
  *
- * `marker` (AC-02-10): an 8 px Mango dot after the label while the segment is NOT selected; its accessible name then
+ * `marker` (AC-02-10): an 8 px accent dot after the label while the segment is NOT selected; its accessible name then
  * gains ", has your taste of home pick".
  */
 export type Segment = { value: string; label: string; marker?: boolean };
@@ -90,7 +90,7 @@ export function SegmentedControl({
             )}
             <span className="truncate">{segment.label}</span>
             {showMarker && (
-              <span data-testid="segment-marker" aria-hidden="true" className="size-2 shrink-0 rounded-capsule bg-mango" />
+              <span data-testid="segment-marker" aria-hidden="true" className="size-2 shrink-0 rounded-capsule bg-accent" />
             )}
           </button>
         );

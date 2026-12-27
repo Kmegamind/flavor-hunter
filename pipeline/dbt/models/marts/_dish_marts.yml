@@ -42,7 +42,19 @@ models:
       - name: name_norm
         data_tests: [not_null]
       - name: region
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          # #235 (AC-11-41): every region (relabel_pending dishes included) has a tile hue in the seed
+          - relationships:
+              arguments: {to: ref('region_hues'), field: region}
+      - name: region_tile_hue
+        description: >
+          #235 (AC-11-41): tile hue (degrees 0-359) of the dish's cuisine region, from the seed region_hues
+          (data/seed/places/region_hues.csv). Display only: the app tints the dish tile with it.
+        data_tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 0, max_value: 359}
       - name: country_code
         description: ISO 3166 alpha-2, or null for the few dishes with no single country.
         data_tests:
@@ -519,6 +531,10 @@ unit_tests:
                  null::numeric as pop_home_cn, null::text as pop_home_cn_source, null::text as china_tier,
                  null::text as version, null::date as computed_at, null::timestamptz as loaded_at
           where false
+      - input: ref('region_hues')
+        format: sql
+        rows: |
+          select null::text as region, null::integer as tile_hue, null::text as note where false
     expect:
       rows:
         - {dish_id: M1, course_group: main}
@@ -532,13 +548,15 @@ unit_tests:
   - name: dim_dish_joins_attributes_and_native_names
     description: >
       A gets its numbing level and two native-name candidates (sorted by lang); B has none (empty array) and
-      source is always `catalog`, with the staging source kept as catalog_source.
+      source is always `catalog`, with the staging source kept as catalog_source. A takes its region's tile hue
+      from the seed region_hues (#235, AC-11-41); B's region has no seed row (the relationships test stops that
+      build), so the left join leaves it null.
     model: dim_dish
     given:
       - input: ref('stg_catalog__dishes')
         rows:
-          - {dish_id: A, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1}
-          - {dish_id: B, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1}
+          - {dish_id: A, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1, region: Testregion}
+          - {dish_id: B, source: flavor_hunter_catalog, meal_role: main, sweet: 0.1, region: Otherregion}
       - input: ref('int_dish_derived_attributes')
         format: sql
         rows: |
@@ -568,13 +586,16 @@ unit_tests:
                  null::numeric as pop_home_cn, null::text as pop_home_cn_source, null::text as china_tier,
                  null::text as version, null::date as computed_at, null::timestamptz as loaded_at
           where false
+      - input: ref('region_hues')
+        rows:
+          - {region: Testregion, tile_hue: 137, note: synthetic}
     expect:
       rows:
         - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,
            native_name_candidates: '[{"lang": "lo", "name": "ຜັດໄທ", "qid": "Q1"}, {"lang": "th", "name": "ผัดไทย", "qid": "Q1"}]',
-           origin_kind: fusion, origin_blurb: A blurb.}
+           origin_kind: fusion, origin_blurb: A blurb., region_tile_hue: 137}
         - {dish_id: B, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 0,
-           native_name_candidates: '[]', origin_kind: null, origin_blurb: null}
+           native_name_candidates: '[]', origin_kind: null, origin_blurb: null, region_tile_hue: null}
 
   - name: dish_dietary_passes_derived_statuses_through
     description: Status, its source and the hidden-risk note come through unchanged, one row per dish and rule.

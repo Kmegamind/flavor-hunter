@@ -3,7 +3,7 @@ name: reviewer-a11y
 description: "Independent accessibility review of one issue's UI changes: Reduce Motion, screen reader text, focus, keyboard, targets and contrast. Read-only. Use after the implementer on every UI issue."
 tools: Read, Grep, Glob, Bash, Write
 disallowedTools: Agent, Edit, NotebookEdit
-model: inherit
+model: sonnet
 color: cyan
 hooks:
   PreToolUse:

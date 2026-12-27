@@ -35,6 +35,9 @@ seeds:
     +full_refresh: true
     place_overrides:
       +column_types: {iso2: text, display_name: text, alt_names: text, flag: text, note: text}
+    # #235 (AC-11-41): one tile hue (integer degrees 0-359) per cuisine region; tests in models/marts/_dish_marts.yml
+    region_hues:
+      +column_types: {region: text, tile_hue: integer, note: text}
 
 data_tests:
   flavor_hunter:

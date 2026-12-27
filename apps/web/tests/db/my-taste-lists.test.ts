@@ -32,7 +32,7 @@ import { FLAVOUR_DIMENSIONS, type Dish } from "../../src/engine/types";
 import type { CatalogSnapshot } from "../../src/server/catalog/snapshot";
 import { getEligibleDishes } from "../../src/server/eligibility/service";
 import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-deps";
-import { answerFeedback } from "../../src/server/feedback/answer";
+import { answerFeedback, undoFeedback } from "../../src/server/feedback/answer";
 import { supabaseFeedbackAnswerDeps } from "../../src/server/feedback/supabase-deps";
 import { ledgerRemoveResponse, ledgerRestoreResponse } from "../../src/server/ledger/actions";
 import { loadLedgerCounts, loadLedgerList } from "../../src/server/ledger/ledger";
@@ -364,6 +364,110 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
 
       expect(await counts()).toEqual({ loved: 0, want_to_try: 7, not_for_me: 3 });
       expect(await listIds("want_to_try")).toEqual([...wanted].sort());
+    });
+
+    /**
+     * Issue #311, AC-11-58: the user's Remove in My dishes writes `removal_reason` `remove` (here the Not for me row's
+     * "Undo" button, AC-05-21, the Remove on main); its toast Undo clears `removed_at` and `removal_reason` in one
+     * update; and an explicit Remove wins: a later "How was it?" Undo, of the answer that wrote the row or of another
+     * one, neither puts the row back nor turns it into `undo` (coordinator default 2026-12-26: also for the same answer).
+     * Remove on Liked / Want to eat list rows and the reader that withdraws answers ship in #253 (pending notes below).
+     */
+    describe("removal_reason: the user's Remove (AC-11-58, #311)", () => {
+      const post = (path: string, body: unknown) =>
+        new Request(`http://localhost${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const removeNotForMe = async (dishId: string) => {
+        const res = await ledgerRemoveResponse(post("/api/ledger/remove", { list: "not_for_me", dishId }), supabaseLedgerActionDeps(asA));
+        expect(res.status).toBe(200);
+        return ((await res.json()) as { signalIds: string[] }).signalIds;
+      };
+      const eatAndAnswer = async (dishId: string, hoursAgo: number, answer: "crave" | "would_order" | "wouldnt_order", reasons: "dont_show"[] = []) => {
+        const { rows } = await db.query<{ id: string }>(
+          `insert into public.meal_logs (user_id, dish_id, source, eaten_at, feedback_state)
+           values ($1, $2, 'today', now() - make_interval(hours => $3), 'pending') returning id`,
+          [A, dishId, hoursAgo],
+        );
+        const r = await answerFeedback(supabaseFeedbackAnswerDeps(asA), A, { mealLogId: rows[0]!.id, answer, reasons });
+        if (!r.ok) throw new Error(`answer ${answer} refused`);
+        return r.result.feedbackId;
+      };
+      /** Every list row of the dish, oldest first. */
+      const rowsOf = async (dishId: string) =>
+        (
+          await db.query<{ id: string; list: string; live: boolean; removal_reason: string | null; removed_at: Date | null }>(
+            `select id, list, removed_at is null as live, removal_reason, removed_at from public.user_dish_lists
+              where user_id = $1 and dish_id = $2 order by created_at, removed_at nulls last`,
+            [A, dishId],
+          )
+        ).rows;
+
+      it("Undo on a Not for me row writes remove; the toast's Undo clears removed_at and removal_reason (AC-05-21)", async () => {
+        const ids = await swipeStarterBatch(() => "curious");
+        const x = ids[0]!;
+        await eatAndAnswer(x, 2, "wouldnt_order", ["dont_show"]);
+        const [row] = await rowsOf(x);
+        expect(row).toMatchObject({ list: "not_for_me", live: true, removal_reason: null });
+
+        const signalIds = await removeNotForMe(x);
+        expect(signalIds).toContain(row!.id);
+        expect(await rowsOf(x)).toEqual([expect.objectContaining({ id: row!.id, live: false, removal_reason: "remove" })]);
+
+        const restored = await ledgerRestoreResponse(post("/api/ledger/restore", { signalIds }), supabaseLedgerActionDeps(asA));
+        expect(restored.status).toBe(200);
+        expect(await rowsOf(x)).toEqual([{ id: row!.id, list: "not_for_me", live: true, removal_reason: null, removed_at: null }]);
+        expect((await eligibleIds()).has(x)).toBe(false);
+      });
+
+      it("Remove wins over the Undo of the answer that wrote the row: the row stays removed as remove (coordinator default)", async () => {
+        const ids = await swipeStarterBatch(() => "curious");
+        const x = ids[0]!;
+        const f = await eatAndAnswer(x, 2, "wouldnt_order", ["dont_show"]);
+        await removeNotForMe(x);
+        const [removed] = await rowsOf(x);
+
+        expect((await undoFeedback(supabaseFeedbackAnswerDeps(asA), A, f)).ok).toBe(true);
+
+        expect(await rowsOf(x)).toEqual([removed]);
+        expect(removed).toMatchObject({ live: false, removal_reason: "remove" });
+        expect(await listIds("not_for_me")).toEqual([]);
+        expect((await eligibleIds()).has(x)).toBe(true);
+      });
+
+      it("a Remove followed by the Undo of a different answer does not restore: the dish stays off Not for me (AC-11-58)", async () => {
+        const ids = await swipeStarterBatch(() => "curious");
+        const x = ids[0]!;
+        const f1 = await eatAndAnswer(x, 5, "would_order");
+        await eatAndAnswer(x, 3, "wouldnt_order", ["dont_show"]);
+        await removeNotForMe(x);
+        const before = await rowsOf(x);
+        expect(before.map((r) => [r.list, r.live, r.removal_reason])).toEqual([
+          ["liked", false, "move"],
+          ["not_for_me", false, "remove"],
+        ]);
+
+        // Undo of the earlier Would order, a separate answer: the Remove of the later answer's row stands.
+        expect((await undoFeedback(supabaseFeedbackAnswerDeps(asA), A, f1)).ok).toBe(true);
+
+        const after = await rowsOf(x);
+        expect(after.find((r) => r.id === before[1]!.id), "the remove row is unchanged").toEqual(before[1]);
+        expect(after.filter((r) => r.live), "nothing put back on any list").toEqual([]);
+        expect(await listIds("not_for_me")).toEqual([]);
+        expect((await eligibleIds()).has(x), "the user took the dish off Not for me; it stays shown").toBe(true);
+      });
+
+      // Pending for #253 (the reader and the Liked / Want to eat list-row Remove are not on main; AC-11-58 "Reading").
+      it.todo("#253: Remove on a Liked row writes remove on the list row (AC-05-19, AC-11-58)");
+      it.todo("#253: Remove on a Want to eat row writes remove on the list row (AC-05-20, AC-11-58)");
+      it.todo("#253: Remove on an answered favourite writes remove (AC-05-17, AC-11-58)");
+      it.todo("#253: Remove, then the toast Undo of that Remove: the withdrawn answers and saves count again in tasteEvents (AC-12-08)");
+      it.todo("#253: Remove, then the Undo of a different answer: the answers the Remove withdrew stay withdrawn in tasteEvents (AC-12-08)");
+      it.todo("#253: Remove, then the Undo of the answer that wrote the row: answers older than it stay withdrawn (AC-12-08)");
+      it.todo("#253: only remove rows withdraw earlier answers; move and undo rows withdraw nothing beyond their own answer (AC-11-58)");
+      it.todo("#253: the Crave star toggle on a Liked row takes the old row off as move (AC-05-19)");
     });
   });
 });

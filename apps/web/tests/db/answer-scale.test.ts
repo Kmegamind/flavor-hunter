@@ -334,7 +334,8 @@ describe("shared answer scale (#247)", () => {
       it("a dish is on at most one live list; a removed row frees it", async () => {
         await expectAccepted(ins, [A, "want_to_eat", d(1), false, "swipe"]);
         await expectRefused(ins, [A, "liked", d(1), false, "feedback"]);
-        await db.query("update public.user_dish_lists set removed_at = now() where user_id = $1 and version_id = $2", [
+        // #311 (AC-11-58): a removed row carries its reason, set in the same update.
+        await db.query("update public.user_dish_lists set removed_at = now(), removal_reason = 'move' where user_id = $1 and version_id = $2", [
           A,
           d(1),
         ]);

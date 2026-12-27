@@ -55,7 +55,7 @@ export function PicksRefreshedSheet({
     <Sheet open onClose={() => choose("dismissed")} title="Picks refreshed" titleHidden detent="large">
       <div className="flex min-h-full flex-col">
         <div className="flex flex-col">
-          <Icon name="sparkles" className="size-7 text-mango" />
+          <Icon name="sparkles" className="size-7 text-accent" />
           <p ref={title} tabIndex={-1} className="mt-2 text-title-1 text-label outline-none">
             Picks refreshed
           </p>
