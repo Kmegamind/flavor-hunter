@@ -170,6 +170,21 @@ describe("Not for me: the replacement card says \"Replaced {old dish} · Undo\" 
     expect(screen.queryByText(/^Replaced /)).toBeNull();
   });
 
+  // Coordinator-confirmed default (2026-12-27, tests.md open question 2): when the old dish now breaks a rule, the
+  // replacement stays in its slot, the caption goes, and the old dish never shows.
+  it("[safety] caption Undo with restored: null keeps the replacement, removes the caption, and asks the server with the slot", async () => {
+    await showPicks(notForMeRoutes(null));
+    await choose("Test noodles", "Not for me");
+    await act(async () => fireEvent.click(within(card("Test dumplings")!).getByRole("button", { name: "Undo" })));
+    await act(async () => {});
+    expect(undoCalls()[0]!.body).toMatchObject({ signalId: "sig-1", slot: 1, sessionId: "s1" });
+    expect(cardNames()).toEqual(["Test dumplings", "Test rice", "Test soup"]);
+    const kept = card("Test dumplings")!;
+    expect(within(kept).queryByText(/^Replaced /)).toBeNull();
+    expect(within(kept).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByText(/Test noodles/)).toBeNull();
+  });
+
   it("[safety] the toast's Undo follows the same rule: the remembered dish never comes back unchecked", async () => {
     await showPicks(notForMeRoutes(null));
     await choose("Test noodles", "Not for me");
@@ -178,6 +193,9 @@ describe("Not for me: the replacement card says \"Replaced {old dish} · Undo\" 
     await act(async () => {});
     expect(undoCalls()).toHaveLength(1);
     expect(card("Test noodles")).toBeNull();
+    // Default 2026-12-27: the replacement stays and its caption goes.
+    expect(cardNames()).toEqual(["Test dumplings", "Test rice", "Test soup"]);
+    expect(screen.queryByText(/^Replaced /)).toBeNull();
   });
 });
 

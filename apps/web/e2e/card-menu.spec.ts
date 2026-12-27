@@ -180,20 +180,19 @@ test.describe("Today card menu", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("the menu offers the seven actions; Escape closes it (AC-02-26)", async ({ page }) => {
+  // The groups and items this batch needs (AC-02-26 revised 2026-12-23, DESIGN 5.10); the rest of the list is #251's.
+  test("the menu offers the AC-02-26 actions; Escape closes it (AC-02-26)", async ({ page }) => {
     await newUser(page);
     await showPicks(page);
     const button = page.getByRole("button", { name: "More for Dish two" });
     await button.click();
-    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
-      "Not for me",
-      "Too spicy",
-      "Too mild",
-      "Too heavy",
-      "Save for later",
-      "Share",
-      "Report this reason",
-    ]);
+    const groups = page.getByRole("menu").getByRole("group");
+    await expect(groups).toHaveCount(4);
+    await expect(groups.nth(0).getByRole("menuitem")).toHaveText(["Not for me"]);
+    const chips = await groups.nth(1).getByRole("menuitem").allTextContents();
+    expect(chips.slice(0, 4)).toEqual(["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know"]);
+    await expect(groups.nth(2).getByRole("menuitem", { name: "Share" })).toHaveCount(1);
+    await expect(groups.nth(3).getByRole("menuitem")).toHaveText(["Report this reason"]);
     await expect(page.getByRole("menuitem", { name: "Not for me" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Too spicy" })).toBeFocused();

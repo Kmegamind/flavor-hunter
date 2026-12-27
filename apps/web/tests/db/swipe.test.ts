@@ -19,7 +19,7 @@ import type { CatalogSnapshot } from "../../src/server/catalog/snapshot";
 import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-deps";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
-import { getSwipeState, recordSwipe, undoLastSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
+import { finishBatch, getSwipeState, recordSwipe, undoLastSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
 import { supabaseTasteRows } from "../../src/server/taste/taste-input";
 import { withTaste } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
@@ -135,10 +135,20 @@ describe("swipe batch service", () => {
       expect(rows).toEqual([{ undone: true }]);
     });
 
-    it("applies at the last card in one update, and undo cannot reach into it afterwards (AC-03-14, AC-03-17)", async () => {
+    it("the last card opens the recap; Done applies in one update, and undo cannot reach into it afterwards (AC-03-14, AC-03-17)", async () => {
       const batch = await startedBatch();
       await swipeAllButLast(batch.batchId, batch.total);
-      const done = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "no_impression", input: "keyboard" });
+      const last = await recordSwipe(depsFor(asA), { batchId: batch.batchId, position: 10, action: "no_impression", input: "keyboard" });
+      // Issue #249: the last answer opens the recap; nothing is applied before Done.
+      expect(last.kind === "batch" && last.swiped === last.total).toBe(true);
+      const pending = await db.query<{ open: boolean; snaps: number }>(
+        `select completed_at is null as open,
+                (select count(*)::int from public.taste_profile_snapshots where user_id = $2) as snaps
+           from public.swipe_batches where id = $1`,
+        [batch.batchId, A],
+      );
+      expect(pending.rows[0]).toEqual({ open: true, snaps: 0 });
+      const done = await finishBatch(depsFor(asA), { batchId: batch.batchId, answers: [] });
       expect(done.kind).toBe("applied");
       if (done.kind !== "applied") return;
 
@@ -185,18 +195,28 @@ describe("swipe batch service", () => {
       ]);
       expect(live.rows[0].n).toBe(10);
 
-      // A second apply is a no-op.
-      const again = await asA.rpc("apply_swipe_batch", {
+      // A second Done is refused by the service and is a no-op in the database (either function).
+      await expect(finishBatch(depsFor(asA), { batchId: batch.batchId, answers: [] })).rejects.toMatchObject({ code: "stale" });
+      const again = await asA.rpc("finish_swipe_batch", {
+        p_batch_id: batch.batchId,
+        p_signals: [],
+        p_snapshot: {},
+        p_engine_version: "x",
+        p_final: [],
+      });
+      expect(again.error).toBeNull();
+      expect(again.data).toBeNull();
+      const old = await asA.rpc("apply_swipe_batch", {
         p_batch_id: batch.batchId,
         p_signals: [],
         p_snapshot: {},
         p_engine_version: "x",
       });
-      expect(again.error).toBeNull();
-      expect(again.data).toBeNull();
+      expect(old.error).toBeNull();
+      expect(old.data).toBeNull();
     });
 
-    it("apply is atomic: a failing apply writes nothing and leaves the batch open", async () => {
+    it("Done is atomic: a failing finish_swipe_batch writes nothing and leaves the batch open (AC-03-17)", async () => {
       const batch = await startedBatch();
       await swipeAllButLast(batch.batchId, batch.total);
       const good = { id: crypto.randomUUID(), kind: "positive", dish_id: DISHES[0]!.dishId, source: "swipe", created_at: new Date().toISOString() };
@@ -211,7 +231,7 @@ describe("swipe batch service", () => {
       };
 
       // Card 10 is not swiped yet.
-      const early = await asA.rpc("apply_swipe_batch", { p_batch_id: batch.batchId, p_signals: [good], p_snapshot: {}, p_engine_version: "x" });
+      const early = await asA.rpc("finish_swipe_batch", { p_batch_id: batch.batchId, p_signals: [good], p_snapshot: {}, p_engine_version: "x", p_final: [] });
       expect(early.error).not.toBeNull();
       expect(await counts()).toEqual({ signals: 0, snaps: 0, open: true });
 
@@ -221,27 +241,32 @@ describe("swipe batch service", () => {
 
       // The last signal breaks a table check (bad dish id) after the batch row and the first signal were written.
       const bad = { ...good, id: crypto.randomUUID(), dish_id: "not a dish id!" };
-      const failed = await asA.rpc("apply_swipe_batch", {
+      const failed = await asA.rpc("finish_swipe_batch", {
         p_batch_id: batch.batchId,
         p_signals: [good, bad],
         p_snapshot: {},
         p_engine_version: "x",
+        p_final: [],
       });
       expect(failed.error).not.toBeNull();
       expect(await counts()).toEqual({ signals: 0, snaps: 0, open: true });
 
       // A kind a batch never writes is refused too.
-      const neutral = await asA.rpc("apply_swipe_batch", {
+      const neutral = await asA.rpc("finish_swipe_batch", {
         p_batch_id: batch.batchId,
         p_signals: [{ ...good, kind: "neutral" }],
         p_snapshot: {},
         p_engine_version: "x",
+        p_final: [],
       });
       expect(neutral.error).not.toBeNull();
       expect(await counts()).toEqual({ signals: 0, snaps: 0, open: true });
 
-      // The next visit applies it.
-      const retried = await getSwipeState(depsFor(asA));
+      // The next visit shows the recap again (issue #249: nothing applies before Done); Done then applies it.
+      const resumed = await getSwipeState(depsFor(asA));
+      expect(resumed.kind === "batch" && resumed.swiped === resumed.total).toBe(true);
+      expect(await counts()).toEqual({ signals: 0, snaps: 0, open: true });
+      const retried = await finishBatch(depsFor(asA), { batchId: batch.batchId, answers: [] });
       expect(retried.kind).toBe("applied");
       expect((await counts())?.open).toBe(false);
     });
@@ -251,6 +276,15 @@ describe("swipe batch service", () => {
       await swipeAllButLast(batch.batchId, batch.total);
       const res = await asB.rpc("apply_swipe_batch", { p_batch_id: batch.batchId, p_signals: [], p_snapshot: {}, p_engine_version: "x" });
       expect(res.data).toBeNull();
+      const finish = await asB.rpc("finish_swipe_batch", {
+        p_batch_id: batch.batchId,
+        p_signals: [],
+        p_snapshot: {},
+        p_engine_version: "x",
+        p_final: [],
+      });
+      expect(finish.data).toBeNull();
+      await expect(finishBatch(depsFor(asB), { batchId: batch.batchId, answers: [] })).rejects.toMatchObject({ code: "stale" });
       await expect(recordSwipe(depsFor(asB), { batchId: batch.batchId, position: 10, action: "wouldnt_order", input: "button" })).rejects.toMatchObject({
         code: "stale",
       });
@@ -268,6 +302,14 @@ describe("swipe batch service", () => {
       const { apiClient } = await import("./helpers");
       const res = await apiClient().rpc("apply_swipe_batch", { p_batch_id: crypto.randomUUID(), p_signals: [], p_snapshot: {}, p_engine_version: "x" });
       expect(res.error).not.toBeNull();
+      const finish = await apiClient().rpc("finish_swipe_batch", {
+        p_batch_id: crypto.randomUUID(),
+        p_signals: [],
+        p_snapshot: {},
+        p_engine_version: "x",
+        p_final: [],
+      });
+      expect(finish.error).not.toBeNull();
     });
   });
 });

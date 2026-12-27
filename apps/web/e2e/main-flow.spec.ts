@@ -346,6 +346,8 @@ test.describe("main flow", () => {
       await page.getByRole("button", { name: "Would order" }).click();
       if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
+    // The last card opens the batch recap; Done applies the batch (issue #249, AC-03-17).
+    await page.getByRole("button", { name: "Done", exact: true }).click();
     await expect(refreshedSheet(page)).toBeVisible({ timeout: 5_000 });
     const newPicks = page.waitForRequest((r) => r.url().endsWith("/api/today/picks") && r.method() === "POST", {
       timeout: 10_000,

@@ -59,7 +59,10 @@ const choose = async (name: string) => {
 const toast = () => screen.getByRole("status");
 
 describe("TodayCardMenu (AC-02-26)", () => {
-  it("offers the seven actions in their groups, Not for me in destructive style", () => {
+  // AC-02-26 (revised 2026-12-23) and DESIGN 5.10 fix the groups and the items this batch needs: Not for me alone and
+  // first, the four shared reason chips in order, Share, Report this reason alone and last. Whether the old Too mild /
+  // Too heavy / Save for later rows go (and "Save to Want to eat" comes) is issue #251's, so it is not pinned here.
+  it("offers the AC-02-26 actions in their groups, Not for me in destructive style", () => {
     setup();
     const button = screen.getByRole("button", {
       name: "More for Test noodles",
@@ -68,31 +71,28 @@ describe("TodayCardMenu (AC-02-26)", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     open();
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-    expect(items).toEqual([
-      "Not for me",
-      "Too spicy",
-      "Too mild",
-      "Too heavy",
-      "Save for later",
-      "Share",
-      "Report this reason",
-    ]);
+    const groups = screen.getAllByRole("group").map((g) => Array.from(g.querySelectorAll('[role="menuitem"]'), (i) => i.textContent));
+    expect(groups).toHaveLength(4);
+    expect(groups[0]).toEqual(["Not for me"]);
+    expect(groups[1]!.slice(0, 4)).toEqual(["Too spicy", "Too sweet", "Has something I don't eat", "Not the version I know"]);
+    expect(groups[2]).toContain("Share");
+    expect(groups[3]).toEqual(["Report this reason"]);
     expect(screen.getByRole("menuitem", { name: "Not for me" }).className).toContain("text-destructive");
-    expect(screen.getAllByRole("group")).toHaveLength(4);
   });
 
   it("moves with arrow keys and closes with Escape, returning focus to the button", () => {
     setup();
     open();
     const items = screen.getAllByRole("menuitem");
+    const last = items[items.length - 1]!;
+    expect(last.textContent).toBe("Report this reason");
     expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[1]);
-    fireEvent.keyDown(items[1], { key: "ArrowUp" });
-    fireEvent.keyDown(items[0], { key: "ArrowUp" });
-    expect(document.activeElement).toBe(items[6]);
-    fireEvent.keyDown(items[6], { key: "Escape" });
+    fireEvent.keyDown(items[1]!, { key: "ArrowUp" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Test noodles" }));
   });
@@ -118,15 +118,32 @@ describe("TodayCardMenu (AC-02-26)", () => {
     expect(api.undo).toHaveBeenCalledWith("sig-1");
   });
 
-  it("Not for me replaces the card and Undo puts the dish back (AC-02-27, AC-04-11)", async () => {
+  it("Not for me replaces the card and Undo shows the dish the server re-checked (AC-02-27, AC-04-11, AC-02-36)", async () => {
     const replacement = pick(2, "Next best");
+    // The server's re-checked copy of the old dish: a different object from the one the card remembers.
+    const restored = { ...pick(2, "Test noodles"), notes: [] };
     const { api, board, original } = setup({ replacement });
+    api.undo.mockImplementation((async () => ({ signalId: "sig-1", restored })) as never);
     await choose("Not for me");
     expect(board.replace).toHaveBeenCalledWith(2, replacement);
     expect(toast().textContent).toContain("Got it. We'll show fewer dishes like this.");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
-    expect(api.undo).toHaveBeenCalledWith("sig-1");
-    expect(board.replace).toHaveBeenLastCalledWith(2, original);
+    expect(api.undo).toHaveBeenCalledWith("sig-1", { slot: 2, sessionId: "s-1" });
+    const last = (board.replace as ReturnType<typeof vi.fn>).mock.lastCall;
+    expect(last?.[0]).toBe(2);
+    expect(last?.[1]).toBe(restored);
+    expect(last?.[1]).not.toBe(original);
+  });
+
+  it("[safety] Undo of Not for me keeps the replacement when the server answers restored: null (AC-02-36, AC-07-18)", async () => {
+    const replacement = pick(2, "Next best");
+    const { api, board } = setup({ replacement });
+    api.undo.mockImplementation((async () => ({ signalId: "sig-1", restored: null })) as never);
+    await choose("Not for me");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(api.undo).toHaveBeenCalledWith("sig-1", { slot: 2, sessionId: "s-1" });
+    expect(board.replace).toHaveBeenCalledTimes(1);
+    expect(board.replace).toHaveBeenLastCalledWith(2, replacement);
   });
 
   it("Too mild at the heat ceiling adds the My rules hint with a way there (AC-04-13)", async () => {

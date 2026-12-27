@@ -415,6 +415,54 @@ describe("reason chips under Wouldn't order and + Want to eat under No impressio
     await act(async () => fireEvent.click(doneButton()));
     expect(lastDone(api).answers.find((a) => a.position === 3)).toMatchObject({ chips: [] });
   });
+
+  // Coordinator-confirmed default (2026-12-27, tests.md open question 1): in the recap a confirmed version pick is not
+  // written on confirm; it travels with Done as `versionId`, only while "Not the version I know" is still on (AC-12-05).
+  async function pickVersionInRecap() {
+    await act(async () => fireEvent.click(within(pile(WOULDNT)).getByRole("button", { name: "Not the version I know" })));
+    const dialog = await screen.findByRole("dialog", { name: "Which version do you know?" });
+    await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Test soup \(Clear\)/ })));
+    expect(screen.queryByRole("dialog", { name: "Which version do you know?" })).toBeNull();
+  }
+
+  it("a confirmed version pick turns the chip on and travels with Done, not before (AC-12-05, default 2026-12-27)", async () => {
+    const { api, picker } = await renderRecap();
+    await pickVersionInRecap();
+    expect(within(pile(WOULDNT)).getByRole("button", { name: "Not the version I know" }).getAttribute("aria-pressed")).toBe("true");
+    expect(picker.pickVersion).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(doneButton()));
+    expect(lastDone(api).answers.find((a) => a.position === 3)).toMatchObject({
+      position: 3,
+      action: "wouldnt_order",
+      chips: ["other_version"],
+      versionId: "D-3/other",
+    });
+    expect(picker.pickVersion).not.toHaveBeenCalled();
+  });
+
+  it("a version pick whose chip is turned off before Done is not sent (AC-12-05, default 2026-12-27)", async () => {
+    const { api, picker } = await renderRecap();
+    await pickVersionInRecap();
+    await act(async () => fireEvent.click(within(pile(WOULDNT)).getByRole("button", { name: "Not the version I know" })));
+    await act(async () => fireEvent.click(doneButton()));
+    const answer = lastDone(api).answers.find((a) => a.position === 3)!;
+    expect(answer).toMatchObject({ action: "wouldnt_order", chips: [] });
+    expect(answer.versionId).toBeUndefined();
+    expect(picker.pickVersion).not.toHaveBeenCalled();
+  });
+
+  it("a version pick cleared by a pile move is not sent, and does not come back on a move back (AC-03-33, AC-12-05)", async () => {
+    const { api, picker } = await renderRecap();
+    await pickVersionInRecap();
+    await moveByMenu("Test soup", "Wouldn't order", WOULD);
+    await moveByMenu("Test soup", "Would order", WOULDNT);
+    expect(within(pile(WOULDNT)).getByRole("button", { name: "Not the version I know" }).getAttribute("aria-pressed")).toBe("false");
+    await act(async () => fireEvent.click(doneButton()));
+    const answer = lastDone(api).answers.find((a) => a.position === 3)!;
+    expect(answer).toMatchObject({ action: "wouldnt_order", chips: [] });
+    expect(answer.versionId).toBeUndefined();
+    expect(picker.pickVersion).not.toHaveBeenCalled();
+  });
 });
 
 describe("Done applies the final answers in one update, then Picks Refreshed (AC-03-17; DESIGN 5.8a Done, 6.6)", () => {

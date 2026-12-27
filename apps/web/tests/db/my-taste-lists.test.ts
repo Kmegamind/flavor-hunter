@@ -44,7 +44,7 @@ import { loadLedgerCounts, loadLedgerList } from "../../src/server/ledger/ledger
 import { supabaseLedgerActionDeps, supabaseLedgerDeps } from "../../src/server/ledger/supabase-deps";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
-import { getSwipeState, recordSwipe, type SwipeDeps, type SwipeState } from "../../src/server/swipe/swipe";
+import { finishBatch, getSwipeState, recordSwipe, type SwipeDeps, type SwipeState } from "../../src/server/swipe/swipe";
 import { engineCatalog, supabaseTasteRows, tasteEvents } from "../../src/server/taste/taste-input";
 import { withTaste } from "../taste/route-fixtures";
 import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
@@ -136,7 +136,10 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
     const eligibleIds = async () =>
       new Set((await getEligibleDishes(A, "swipe", supabaseEligibilityDeps(asA, catalog))).dishes.map((d) => d.dish.dishId));
 
-    /** The first (starter) batch, answered card by card as POST /api/swipe/action does; the last card applies it. */
+    /**
+     * The first (starter) batch, answered card by card as POST /api/swipe/action does; the last card opens the recap
+     * and Done (POST /api/swipe/done, no change) applies it (issue #249, AC-03-17).
+     */
     async function swipeStarterBatch(answerOf: (position: number) => "nope" | "want" | "curious") {
       const batch = batchOf(await getSwipeState(swipeDeps(asA)));
       expect(batch.total).toBe(10);
@@ -145,7 +148,9 @@ describe("My Taste lists read every answer through the AC-11-48 reader (AC-05-17
       for (let p = 1; p <= batch.total; p += 1) {
         last = await recordSwipe(swipeDeps(asA), { batchId: batch.batchId, position: p, action: answerOf(p), input: "button" });
       }
-      expect(last.kind).toBe("applied");
+      expect(last.kind === "batch" && last.swiped === last.total).toBe(true);
+      const applied = await finishBatch(swipeDeps(asA), { batchId: batch.batchId, answers: [] });
+      expect(applied.kind).toBe("applied");
       return ids;
     }
 

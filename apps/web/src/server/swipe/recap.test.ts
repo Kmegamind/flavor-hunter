@@ -65,6 +65,7 @@ interface FinalAnswer {
   reasons: readonly string[];
   wantToEat: boolean;
   skipTerms: readonly { term: string; ingredient: string }[];
+  versionChoice?: { conceptId: string; versionId: string };
 }
 
 interface ApplyCall {
@@ -465,5 +466,87 @@ describe("[safety] after Done, Picks Refreshed names no dish the user's rules re
       expect(line).not.toContain(porky.canonicalName);
       expect(line).not.toContain(unknown.canonicalName);
     }
+  });
+});
+
+// Coordinator-confirmed default (2026-12-27, tests.md open question 1): a recap "Not the version I know" pick travels
+// with Done (`versionId` on the answer) and is stored only while that chip is still on at Done; the dish then gets no
+// answer and the version choice is stored (AC-12-05). The picker offers only versions that pass the rules (AC-12-30).
+describe("Not the version I know in the recap: the pick waits for Done (AC-12-05, AC-12-30, default 2026-12-27)", () => {
+  /** Every concept R-i has a second version R-i/alt; `alt` overrides that version's fields. */
+  function withAlternates(alt: Parameters<typeof makeDish>[0] = {}): Dish[] {
+    return Array.from({ length: 16 }, (_, i) => [
+      dish(i),
+      dish(i, { dishId: `R-${i}/alt`, canonicalName: `Recap dish X${String.fromCharCode(65 + i)} (other)`, ...alt }),
+    ]).flat();
+  }
+  const otherVersionOf = (dishes: readonly Dish[], shown: string) => {
+    const concept = dishes.find((d) => d.dishId === shown)!.conceptId;
+    return dishes.find((d) => d.conceptId === concept && d.dishId !== shown)!;
+  };
+
+  it("with the chip on at Done the version choice is stored and the dish gets no answer: no signal names it", async () => {
+    const dishes = withAlternates();
+    const { deps, mem } = setup({ dishes });
+    const { first } = await answerAll(deps, ["wouldnt_order"]);
+    const shown = first.cards[0]!.dishId;
+    const other = otherVersionOf(dishes, shown);
+    const state = await finishBatch(deps, {
+      batchId: first.batchId,
+      answers: [{ position: 1, action: "wouldnt_order", chips: ["other_version"], versionId: other.dishId }],
+    });
+    expect(state.kind).toBe("applied");
+    const final = mem.applied[0]!.final.find((f) => f.position === 1)!;
+    expect(final.versionChoice).toEqual({ conceptId: other.conceptId, versionId: other.dishId });
+    expect(final.reasons).toContain("other_version");
+    expect(mem.applied[0]!.signals.filter((s) => s.dishId === shown)).toEqual([]);
+  });
+
+  it.each([
+    ["the chip is off at Done", { action: "wouldnt_order", chips: [] as string[] }],
+    ["the dish was moved to another pile", { action: "would_order", chips: ["other_version"] }],
+  ])("no version choice is stored when %s; the dish keeps its answer", async (_name, answer) => {
+    const dishes = withAlternates();
+    const { deps, mem } = setup({ dishes });
+    const { first } = await answerAll(deps, ["wouldnt_order"]);
+    const other = otherVersionOf(dishes, first.cards[0]!.dishId);
+    try {
+      await finishBatch(deps, { batchId: first.batchId, answers: [{ position: 1, ...answer, versionId: other.dishId }] });
+    } catch (error) {
+      // Refusing the request is also correct; then nothing is applied.
+      expect(error).toBeInstanceOf(SwipeError);
+      expect(mem.applied).toEqual([]);
+      return;
+    }
+    expect(mem.applied[0]!.final.filter((f) => f.versionChoice !== undefined)).toEqual([]);
+    expect(mem.applied[0]!.final.find((f) => f.position === 1)).toMatchObject({ action: answer.action });
+    expect(mem.applied[0]!.final.find((f) => f.position === 1)?.reasons ?? []).not.toContain("other_version");
+  });
+
+  it.each([
+    ["breaks a rule", "not_compatible"],
+    ["has unknown composition for a rule", "unknown"],
+  ] as const)("[safety] a version that %s is never stored as the choice", async (_name, status) => {
+    const dishes = withAlternates();
+    const rules = { current: makeRules() };
+    const { deps, mem } = setup({ dishes, rules });
+    const { first } = await answerAll(deps, ["wouldnt_order"]);
+    const card = first.cards[0]!;
+    const refused = otherVersionOf(dishes, card.dishId);
+    // Before Done the user adds pork_free, which the other version breaks (or is unknown for); the shown one passes.
+    // (The catalog holds these same objects, so this is the label the eligibility function reads at Done.)
+    (refused as { dietary: Dish["dietary"] }).dietary = { ...refused.dietary, pork_free: status };
+    rules.current = makeRules(["pork_free"]);
+    try {
+      await finishBatch(deps, {
+        batchId: first.batchId,
+        answers: [{ position: card.position, action: "wouldnt_order", chips: ["other_version"], versionId: refused.dishId }],
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(SwipeError);
+      expect(mem.applied).toEqual([]);
+      return;
+    }
+    expect(mem.applied[0]!.final.filter((f) => f.versionChoice !== undefined)).toEqual([]);
   });
 });
