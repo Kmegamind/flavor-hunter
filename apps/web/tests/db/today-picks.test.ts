@@ -193,6 +193,33 @@ describe("Today picks on the local stack", () => {
       });
     });
 
+    // Issue #288 (05 AC-05-37, 12 AC-12-27, 02 AC-02-13): after the user removes their last home in My Taste, the next
+    // picks build has no home slot: it is a best match pick, and no pick is a Taste of home pick. Imported lazily so
+    // only this test fails until src/server/my-taste/homes.ts exists.
+    it("removing the last home makes the next picks' home slot a best match pick (AC-05-37, AC-12-27)", async () => {
+      const { saveMyHomes } = await import("../../src/server/my-taste/homes");
+      const { supabaseOnboardingStore } = await import("../../src/server/onboarding/supabase-store");
+      const { supabaseEventStore } = await import("../../src/server/events/supabase-store");
+      const save = (homes: string[], action: string) =>
+        saveMyHomes(supabaseOnboardingStore(clientA), supabaseEventStore(clientA), A, { homes, action });
+      try {
+        expect(await save(["XH"], "add")).toEqual({ ok: true, homes: ["XH"] });
+        const withHome = await buildTodayPicks(A, request, depsFor(clientA));
+        // A home is set: the engine looked for a home dish (none of the seeded dishes has a country).
+        expect(withHome.home.status).not.toBe("no_home");
+
+        expect(await save([], "remove")).toEqual({ ok: true, homes: [] });
+        const after = await buildTodayPicks(A, { ...request, isRefresh: true }, depsFor(clientA));
+        expect(after.home.status).toBe("no_home");
+        expect(after.picks).toHaveLength(6);
+        expect(after.picks.filter((p) => p.isHomePick)).toEqual([]);
+        expect(after.picks.map((p) => p.tag)).not.toContain("taste_of_home");
+        for (const id of after.picks.map((p) => p.dish.dishId)) expect(PEANUT).not.toContain(id);
+      } finally {
+        await db.query(`delete from public.user_homes where user_id = $1`, [A]);
+      }
+    });
+
     it("user B's session cannot read or build user A's picks", async () => {
       await expect(buildTodayPicks(A, request, depsFor(clientB))).rejects.toThrow();
       const { data } = await clientB.from("today_sessions").select("id").eq("user_id", A);
