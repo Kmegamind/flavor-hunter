@@ -2132,24 +2132,6 @@ Shipped editable taste lists and home countries, with a review that caught a que
 `docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
 commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
 
-## 64 · 2026-12-27 · Today batch: the card menu on the shared answer scale, and version notes (#251, #300)
-Area: product
-
-**Q: What was the situation?**
-The Today card menu still used the old answers (Too mild, Too heavy, Save for later), the two picker chips were not on
-it, and versions of one dish carried no note that told them apart. The Swipe batch (#249) was merged into the same
-branch.
-
-**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
-A menu chip can change the dietary rules while picks are on screen. Every card already shown, including a swapped or
-version-switched one, then has to be checked again, and an Undo must not bring back a card the rules now exclude.
-`version_note` also became a field the UI reads, so it needed a data source and an allowed null rate.
-
-**Q: What options did we weigh, and what did we decide? Why?**
-The client no longer builds or remembers cards after a change. The server answers the card from a fresh read of the
-shared eligibility function, or nothing, for a version pick and for both Undo paths. The client sends the board it
-shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
-in dbt instead of blocking the publish (AC-11-59).
 ## 63 · 2026-12-27 · Swipe batch recap: answers apply at Done, then Picks Refreshed (#249, #227, #234, #231 part 2)
 Area: product
 
@@ -2167,7 +2149,7 @@ Done runs `finish_swipe_batch` in one transaction. After it commits, the recap i
 over the next Swipe state, never over the recap. A confirmed "Not the version I know" and "Don't show again" turn each
 other off (last tap wins) and the server refuses both. The recap version pick waits for Done. Undo keeps the
 replacement when the old dish is no longer eligible.
-## 63 · 2026-12-27 · Homes are saved in one transaction (#320)
+## 64 · 2026-12-27 · Homes are saved in one transaction (#320)
 Area: platform
 
 **Q: What was the situation?**
@@ -2249,3 +2231,22 @@ concurrency tests.
 **Evidence:** `supabase/migrations/20261227320000_save_homes.sql`, `apps/web/tests/db/save-homes.test.ts`,
 `apps/web/src/server/onboarding/save-homes.test.ts`, `docs/features/05-my-taste.md` (AC-05-39, AC-05-40), commits
 `9ae3bb8`, `6864a18`, `2846c0a`.
+
+## 65 · 2026-12-27 · Today batch: the card menu on the shared answer scale, and version notes (#251, #300)
+Area: product
+
+**Q: What was the situation?**
+The Today card menu still used the old answers (Too mild, Too heavy, Save for later), the two picker chips were not on
+it, and versions of one dish carried no note that told them apart. The Swipe batch (#249) was merged into the same
+branch.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A menu chip can change the dietary rules while picks are on screen. Every card already shown, including a swapped or
+version-switched one, then has to be checked again, and an Undo must not bring back a card the rules now exclude.
+`version_note` also became a field the UI reads, so it needed a data source and an allowed null rate.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The client no longer builds or remembers cards after a change. The server answers the card from a fresh read of the
+shared eligibility function, or nothing, for a version pick and for both Undo paths. The client sends the board it
+shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
+in dbt instead of blocking the publish (AC-11-59).
