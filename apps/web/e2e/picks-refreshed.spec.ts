@@ -38,7 +38,7 @@ async function toLastCard(page: Page, state?: string) {
   await page.goto(state ? `/dev/swipe?state=${state}` : "/dev/swipe");
   await expect(page.getByTestId("swipe-log")).toHaveAttribute("data-scenario", state ?? "");
   for (let i = 1; i < 4; i += 1) {
-    await page.getByRole("button", { name: "Want to try" }).click();
+    await page.getByRole("button", { name: "Would order" }).click();
     await expect(log(page)).toHaveCount(i);
   }
   return async () => {
@@ -55,7 +55,7 @@ async function toLastCard(page: Page, state?: string) {
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     const start = Date.now();
-    await page.getByRole("button", { name: "Want to try" }).click();
+    await page.getByRole("button", { name: "Would order" }).click();
     await expect(sheet(page)).toBeVisible({ timeout: WITHIN_MS });
     const elapsed = Date.now() - start;
     expect(elapsed).toBeLessThanOrEqual(WITHIN_MS);
@@ -259,11 +259,11 @@ async function swipeBatch(page: Page): Promise<number> {
   const total = await progress.locator("[data-segment]").count();
   expect(total).toBe(10);
   for (let i = 1; i < total; i += 1) {
-    await page.getByRole("button", { name: "Want to try" }).click();
+    await page.getByRole("button", { name: "Would order" }).click();
     await expect(progress).toHaveAttribute("aria-valuenow", String(i));
   }
   const start = Date.now();
-  await page.getByRole("button", { name: "Want to try" }).click();
+  await page.getByRole("button", { name: "Would order" }).click();
   await expect(sheet(page)).toBeVisible({ timeout: WITHIN_MS });
   return Date.now() - start;
 }

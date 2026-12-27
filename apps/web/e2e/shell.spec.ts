@@ -150,7 +150,7 @@ test.describe("My Taste badge (DESIGN 5.1, AC-05-24)", () => {
     const box = (await dot.boundingBox())!;
     expect(Math.round(box.width)).toBe(8);
     expect(Math.round(box.height)).toBe(8);
-    expect(await dot.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 182, 39)");
+    expect(await dot.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(180, 67, 108)"); // --color-accent (Hibiscus), light
     await page.screenshot({ path: testInfo.outputPath("today-badge-light.png") });
   });
 });

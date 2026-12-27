@@ -389,12 +389,19 @@ test.describe("accessibility: screens without a stack", () => {
     await expect(top).toHaveAttribute("data-dish-name", "Oyakodon");
     const actions = page.getByRole("group", { name: "Swipe actions" });
 
-    // The three action buttons are reachable with Tab and work with Enter and Space.
-    expect(await tabTo(page, actions.getByRole("button", { name: "Nope" }))).toEqual([]);
+    // The action buttons are reachable with Tab and work with Enter and Space (issue #248: new answer labels).
+    expect(await tabTo(page, actions.getByRole("button", { name: "Wouldn't order" }))).toEqual([]);
     await page.keyboard.press("Enter");
     await expect(top).toHaveAttribute("data-dish-name", "Stamppot");
-    expect(await tabTo(page, actions.getByRole("button", { name: "Curious" }))).toEqual([]);
+    expect(await tabTo(page, actions.getByRole("button", { name: "No impression" }))).toEqual([]);
     await page.keyboard.press(" ");
+    await expect(top).toHaveAttribute("data-dish-name", "Test stew");
+    // The Crave star on the card is its own tab stop and works with Enter (AC-03-08; DESIGN 5.8).
+    expect(await tabTo(page, top.getByRole("button", { name: "Crave" }))).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(top).toHaveAttribute("data-dish-name", "Test pie");
+    expect(await tabTo(page, page.getByRole("button", { name: "Undo" }))).toEqual([]);
+    await page.keyboard.press("Enter");
     await expect(top).toHaveAttribute("data-dish-name", "Test stew");
 
     // Undo with its button, from the keyboard.
@@ -422,7 +429,7 @@ test.describe("accessibility: screens without a stack", () => {
     await page.goto("/dev/swipe");
     const top = page.getByTestId("swipe-top-card");
     await expect(top).toHaveAttribute("data-dish-name", "Oyakodon");
-    await page.getByRole("button", { name: "Want to try" }).click();
+    await page.getByRole("button", { name: "Would order" }).click();
     await expect(top).toHaveAttribute("data-dish-name", "Stamppot");
     await page.keyboard.press("ArrowLeft");
     await expect(top).toHaveAttribute("data-dish-name", "Test stew");

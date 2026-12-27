@@ -152,7 +152,10 @@ test.describe("Eat this across screens", () => {
     await expect(toast(page)).toContainText("Stamped!");
     await page.getByRole("button", { name: `More for ${name}` }).click();
     await page.getByRole("menuitem", { name: "Save for later" }).click();
-    await expect(toast(page)).toContainText("Saved to Want to try.");
+    // Toasts queue, and a hovered toast pauses (DESIGN 5.11). With the wide tile and the Stamped line the menu item
+    // can sit over the Stamped! toast, so the pointer would hold that toast on screen: move it away first.
+    await page.mouse.move(0, 0);
+    await expect(toast(page)).toContainText("Saved to Want to try.", { timeout: 12_000 });
     expect(await mealsOf(email)).toHaveLength(1);
 
     // From now on the read of today's meals answers only when the test lets it.

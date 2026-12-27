@@ -1,0 +1,26 @@
+version: 2
+
+# #235 (AC-11-41): the region tile hue seed (data/seed/places/region_hues.csv) and its checks. Error severity except
+# the unused-region check; "every dim_dish region has a seed row" is the relationships test on dim_dish.region in
+# _dish_marts.yml. Kept out of _dish_marts.yml because every test there is a gate (error severity,
+# tests/test_gates_fail_on_broken_fixture.py), and the unused-region check only warns.
+
+seeds:
+  - name: region_hues
+    description: >
+      Tile hue (integer degrees 0-359) of each cuisine region, a design choice; the app tints dish tiles with it
+      through dim_dish.region_tile_hue. `note` says why the value was chosen.
+    columns:
+      - name: region
+        data_tests:
+          - not_null
+          - unique
+          # a seed region no dish has: only a warning (a region may come back with the next delivery)
+          - relationships:
+              arguments: {to: ref('dim_dish'), field: region}
+              config: {severity: warn}
+      - name: tile_hue
+        data_tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 0, max_value: 359}

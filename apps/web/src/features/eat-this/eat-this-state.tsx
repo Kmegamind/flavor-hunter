@@ -34,7 +34,8 @@ import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } fr
  */
 
 type Status = "saving" | "eaten" | "undoing";
-type Entry = { readonly status: Status; readonly mealLogId?: string };
+/** `fresh`: the meal was saved by a tap on this screen just now, so the done state's checkmark draws on (motion 9). */
+type Entry = { readonly status: Status; readonly mealLogId?: string; readonly fresh?: boolean };
 
 interface EatThisContextValue {
   readonly entries: ReadonlyMap<string, Entry>;
@@ -155,7 +156,7 @@ export function EatThisProvider({
         .then(
           (r) => {
             pendingKeys.current.delete(dish.dishId);
-            put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId });
+            put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId, fresh: true });
             haptic(EAT_THIS_HAPTIC_MS);
             if (r.newStamp) showTabBadge("my-taste");
             let levelToast: number | null = null;
@@ -202,7 +203,9 @@ export function useEatenTodayKnown(): boolean {
 
 /**
  * The button state of one dish: `eating` is true while saving, once eaten today, and while an undo runs; `done` only
- * once the meal is saved (or was eaten earlier today), for the Matcha done state (DESIGN 5.2).
+ * once the meal is saved (or was eaten earlier today), for the Matcha done state (DESIGN 5.2) and the Today card's
+ * Stamped line (AC-02-35); `justSaved` only when that done state came from a tap on this screen, for the checkmark
+ * draw-on (DESIGN 7 motion 9): a dish read back as eaten earlier today shows the check complete.
  */
 export function useEatThis(dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) {
   const ctx = useContext(EatThisContext);
@@ -211,6 +214,7 @@ export function useEatThis(dish: EatThisDish, source: EatThisSource, today?: Tod
   return {
     eating: entry !== undefined,
     done: entry !== undefined && entry.status !== "saving",
+    justSaved: entry?.status === "eaten" && entry.fresh === true,
     eat: () => ctx.eat(dish, source, today),
   };
 }

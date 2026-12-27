@@ -78,6 +78,26 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
       const row = data?.[0];
       return row ? { dishId: row.dish_id as string } : null;
     },
+    async reaskVersion(userId, mealLogId, versionId) {
+      const { data: meal, error: mealError } = await client
+        .from("meal_logs")
+        .select("dish_id")
+        .eq("user_id", userId)
+        .eq("id", mealLogId)
+        .maybeSingle();
+      if (mealError) throw new Error(`reading the meal log failed: ${mealError.message}`);
+      if (!meal || meal.dish_id === versionId) return false;
+      // Both must be shown catalog dishes (AC-11-49) of one concept.
+      const { data: dishes, error } = await client
+        .from("dishes")
+        .select("dish_id, concept_id")
+        .eq("source", SHOWN_DISH_SOURCE)
+        .in("dish_id", [meal.dish_id as string, versionId]);
+      if (error) throw new Error(`reading the versions failed: ${error.message}`);
+      const conceptOf = new Map((dishes ?? []).map((d) => [d.dish_id as string, d.concept_id as string]));
+      const concept = conceptOf.get(versionId);
+      return concept !== undefined && concept === conceptOf.get(meal.dish_id as string);
+    },
     async release(userId, mealLogId) {
       const { error } = await client
         .from("meal_logs")
@@ -168,7 +188,7 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
     async moveToList(userId, move) {
       const { error: removeError } = await client
         .from("user_dish_lists")
-        .update({ removed_at: move.at })
+        .update({ removed_at: move.at, removal_reason: "move" })
         .eq("user_id", userId)
         .eq("version_id", move.versionId)
         .is("removed_at", null);
@@ -193,7 +213,7 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
           .eq("version_id", version.versionId),
         client
           .from("user_dish_lists")
-          .select("id, list, crave, source, created_at, removed_at")
+          .select("id, list, crave, source, created_at, removed_at, removal_reason")
           .eq("user_id", userId)
           .eq("version_id", version.versionId),
       ]);
@@ -213,11 +233,20 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
         source: string;
         created_at: string;
         removed_at: string | null;
+        removal_reason: "remove" | "move" | "undo" | null;
       }[];
 
+      // An explicit Remove wins (AC-11-58): the answers and entries a `remove` row withdrew (at or before that row's
+      // removed_at, i.e. before the Remove) are never applied or put back again here; only the Remove's own toast
+      // Undo restores them.
+      const withdrawnUntil = Math.max(
+        -Infinity,
+        ...lists.filter((r) => r.removal_reason === "remove").map((r) => Date.parse(r.removed_at!)),
+      );
       // The latest live answer that moves a list decides.
       const desired = all
         .filter((f) => f.undone_at === null && f.id !== version.excludeFeedbackId && f.answer !== null)
+        .filter((f) => Date.parse(f.answered_at) > withdrawnUntil)
         .sort((x, y) => Date.parse(y.answered_at) - Date.parse(x.answered_at))
         .map((f) => {
           const move = listMoveFor(f.answer!, f.reasons);
@@ -234,7 +263,8 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
         const removedAt = Date.now() > Date.parse(live.created_at) + 1 ? new Date().toISOString() : live.created_at;
         const { error } = await client
           .from("user_dish_lists")
-          .update({ removed_at: removedAt })
+          // `undo` when an answer's Undo takes off the row it wrote (AC-04-09), `move` for the repair after a new answer.
+          .update({ removed_at: removedAt, removal_reason: version.excludeFeedbackId ? "undo" : "move" })
           .eq("user_id", userId)
           .eq("id", live.id)
           .is("removed_at", null);
@@ -260,13 +290,16 @@ export function supabaseFeedbackAnswerStore(client: SupabaseClient): FeedbackAns
       const answerTimes = new Set(all.map((f) => f.answered_at));
       const before = lists
         .filter((r) => r.source !== "feedback" && r.removed_at !== null && answerTimes.has(r.removed_at))
+        .filter((r) => r.removal_reason !== "remove" && Date.parse(r.removed_at!) > withdrawnUntil)
         .sort((x, y) => Date.parse(y.removed_at!) - Date.parse(x.removed_at!))[0];
       if (!before) return;
+      // A put-back clears both columns in one update (AC-11-58), and never touches a `remove` row.
       const { error } = await client
         .from("user_dish_lists")
-        .update({ removed_at: null })
+        .update({ removed_at: null, removal_reason: null })
         .eq("user_id", userId)
-        .eq("id", before.id);
+        .eq("id", before.id)
+        .neq("removal_reason", "remove");
       if (error) throw new Error(`putting the dish back on its list failed: ${error.message}`);
     },
   };

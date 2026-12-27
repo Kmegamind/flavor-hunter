@@ -192,10 +192,10 @@ test.describe("My Taste screen", () => {
     const light = await page.screenshot({ path: testInfo.outputPath("my-taste-light.png") });
     await testInfo.attach("my-taste-light", { body: light, contentType: "image/png" });
 
-    // AC-05-26: dark mode uses the dark semantic tokens (tint card, on-tint text).
+    // AC-05-26 + DESIGN 4.2.1 C3: the identity card is deep Ube in both themes (tint-block card, on-tint-block text).
     await page.emulateMedia({ colorScheme: "dark" });
-    expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(185, 162, 230)");
-    expect(await card.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(28, 23, 20)");
+    expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(91, 58, 140)");
+    expect(await card.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
     const dark = await page.screenshot({ path: testInfo.outputPath("my-taste-dark.png") });
     await testInfo.attach("my-taste-dark", { body: dark, contentType: "image/png" });
   });

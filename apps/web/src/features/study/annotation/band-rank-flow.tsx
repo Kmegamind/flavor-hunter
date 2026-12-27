@@ -103,7 +103,7 @@ function Progress({ index, total }: { index: number; total: number }) {
         className="h-track w-full overflow-hidden rounded-capsule bg-fill"
       >
         <div
-          className="h-full rounded-capsule bg-tint transition-[width] duration-(--duration-fast)"
+          className="h-full rounded-capsule bg-label transition-[width] duration-(--duration-fast)"
           style={{ width: `${percent}%` }}
         />
       </div>

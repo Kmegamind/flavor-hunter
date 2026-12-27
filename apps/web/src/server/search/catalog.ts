@@ -1,5 +1,6 @@
 import "server-only";
 
+import { tileHueFromRow } from "../catalog/snapshot";
 import { buildDishIndex, type DishAliasRow, type DishIndex, type DishRow, type DishSearchNameRow } from "./dishes";
 
 /**
@@ -110,7 +111,8 @@ const loadDishIndex = cached(async () => {
     readAll<DishRow & { source: string }>(
       client,
       "dishes",
-      "dish_id, canonical_name, variant_label, country_code, source",
+      // region_tile_hue: the suggestion row's tile hue (AC-11-41, migration 20261226235000_region_tile_hue.sql)
+      "dish_id, canonical_name, variant_label, country_code, region_tile_hue, source",
       ["dish_id"],
     ),
     readAll<DishAliasRow>(client, "dish_aliases", "dish_id, alias", ["dish_id", "alias_norm"]),
@@ -118,7 +120,13 @@ const loadDishIndex = cached(async () => {
   ]);
   const dishes = allDishes
     .filter((d) => d.source === SEARCHABLE_SOURCE)
-    .map(({ dish_id, canonical_name, variant_label, country_code }) => ({ dish_id, canonical_name, variant_label, country_code }));
+    .map(({ dish_id, canonical_name, variant_label, country_code, region_tile_hue }) => ({
+      dish_id,
+      canonical_name,
+      variant_label,
+      country_code,
+      region_tile_hue: tileHueFromRow(region_tile_hue),
+    }));
   const kept = new Set(dishes.map((d) => d.dish_id));
   const aliases = allAliases.filter((a) => kept.has(a.dish_id));
   const searchNames = allSearchNames.filter((n) => kept.has(n.dish_id));

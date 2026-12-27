@@ -25,6 +25,7 @@ import {
   signalRow,
   snapshotFromRows,
   swipeRow,
+  versionChoiceRow,
   type DishListRow,
   type RowArgs,
   type SwipeActionRow,
@@ -868,5 +869,120 @@ describe("undo restores the batch and the next batch exactly (PRD rule 4, AC-03-
       await answer(detour.deps, d1.batchId, p, kindAt(p));
     }
     expect(cardsOf(await getSwipeState(detour.deps))).toEqual(straightNext);
+  });
+});
+
+describe("#282: Swipe shows the user's version_choice for a concept (AC-12-24, AC-12-05, AC-12-30)", () => {
+  const prior = priorAnswers(0);
+  const v = (id: string, extra: Partial<RowArgs> = {}) =>
+    dishRow({ id, country: "FR", format: "pancake", main: "egg", pattern: "sweet", isCommonVersion: false, ...extra });
+  const common = v("kv/common", { isCommonVersion: true });
+  const other = v("kv/other");
+  const filler = mains("M", 4, 6);
+  const dishes = [...prior.dishes, common, other, ...filler];
+
+  it("baseline: without a choice the common version is the card", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+  });
+
+  it("a stored choice of another version: that version is the card and the common one never shows", async () => {
+    const { deps } = setup({ dishes, swipes: prior.swipes, taste: { versionChoices: [versionChoiceRow(other.dish_id, BEFORE_T0)] } });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(other.dish_id);
+    expect(shown).not.toContain(common.dish_id);
+  });
+
+  it("an undone choice is no choice: the common version is the card again (AC-02-36, PRD rule 4)", async () => {
+    const undone = versionChoiceRow(other.dish_id, BEFORE_T0, { undone_at: T0 });
+    const { deps } = setup({ dishes, swipes: prior.swipes, taste: { versionChoices: [undone] } });
+    const shown = (await swipeUntilOut(deps)).batches.flat();
+    expect(shown).toContain(common.dish_id);
+    expect(shown).not.toContain(other.dish_id);
+  });
+
+  it("[safety] a chosen version that breaks a rule set later, or is relabel_pending, never shows (AC-07-17, AC-11-49)", async () => {
+    const ham = v("kv/ham", { dietary: { pork_free: "not_compatible" } });
+    const pending = v("kv/pending", { source: "relabel_pending" });
+    for (const chosen of [ham, pending]) {
+      const { deps } = setup({
+        dishes: [...dishes, ham, pending],
+        swipes: prior.swipes,
+        rules: makeRules(["pork_free"]),
+        taste: { versionChoices: [versionChoiceRow(chosen.dish_id, BEFORE_T0)] },
+      });
+      const shown = (await swipeUntilOut(deps)).batches.flat();
+      expect(shown, chosen.dish_id).not.toContain(ham.dish_id);
+      expect(shown, chosen.dish_id).not.toContain(pending.dish_id);
+    }
+  });
+});
+
+// Issue #248: the new card answers (star, No impression button, keys, drags) all reach the server as one of the four
+// shared-scale answers. AC-03-31: each is stored as a pending action with the dish's version_id; Wouldn't order on its
+// own excludes nothing (no Don't show again, unlike the old Nope button, AC-11-48).
+describe("the four card answers are stored as they are, with the version_id (AC-03-31, AC-03-32; issue #248)", () => {
+  const prior = priorAnswers(0);
+  const dishes = [...prior.dishes, ...mains("C", 8, 3)];
+
+  it.each([
+    ["crave", "button"],
+    ["would_order", "keyboard"],
+    ["wouldnt_order", "gesture"],
+    ["no_impression", "button"],
+  ] as const)("%s from %s: one pending row with that action, the card's version_id and no reason chip", async (kind, input) => {
+    const { deps, mem } = setup({ dishes, swipes: prior.swipes });
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+    const top = state.cards[0]!;
+    const after = await recordSwipe(deps, { batchId: state.batchId, position: 1, action: kind, input });
+    expect(after.kind === "batch" && after.swiped).toBe(1);
+    const mine = mem.rows().filter((r) => r.batch_id === state.batchId);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ position: 1, dish_id: top.dishId, action: kind, input, undone_at: null });
+    // Every field the taste model reads from the new row is set (CLAUDE.md spec rule 4).
+    expect(mine[0]!.version_id).toBeTruthy();
+    expect(mine[0]!.created_at).toBeTruthy();
+    expect(mine[0]!.reasons).toEqual([]);
+    // Nothing is applied before the batch ends (AC-03-11).
+    expect(mine[0]!.batch_completed_at).toBeNull();
+  });
+});
+
+// CLAUDE.md hard rule: every surface that shows dishes is tested for safety. The No impression answer (issue #248) adds
+// one path back onto the Swipe card: a dish returning after its cooldown (AC-03-32). It must pass the user's rules as
+// they are now, not as they were when it was first shown.
+describe("[safety] a No impression dish that comes back after its cooldown still passes today's rules (AC-03-02, AC-03-32; issue #248)", () => {
+  const prior = priorAnswers(0);
+  const breaks = mains("NB", 1, 5, { dietary: { pork_free: "not_compatible" } })[0]!;
+  const unknown = mains("NU", 1, 6, { dietary: { pork_free: "unknown" } })[0]!;
+  const fine = mains("NF", 1, 7)[0]!;
+  // A Would order between the No impression answers keeps the streak below NOIMP_STREAK, so no staple mode (AC-12-26).
+  const between = mains("NW", 1, 8)[0]!;
+  const dishes = [...prior.dishes, breaks, unknown, fine, between];
+  const swipes = [
+    ...prior.swipes,
+    swipeRow(breaks.dish_id, "no_impression", "2026-09-01T12:00:00.000Z"),
+    swipeRow(unknown.dish_id, "no_impression", "2026-09-01T12:01:00.000Z"),
+    swipeRow(between.dish_id, "would_order", "2026-09-01T12:02:00.000Z"),
+    swipeRow(fine.dish_id, "no_impression", "2026-09-01T12:03:00.000Z"),
+  ];
+  const afterCooldown = addDays("2026-09-01T12:03:00.000Z", K.NO_IMPRESSION_COOLDOWN_DAYS);
+
+  it("control: with no rules, all three come back after the cooldown", async () => {
+    const { deps } = setup({ dishes, swipes, now: afterCooldown });
+    const shown = (await swipeUntilOut(deps, ["no_impression", "would_order", "crave", "wouldnt_order"])).batches.flat();
+    for (const id of [breaks.dish_id, unknown.dish_id, fine.dish_id]) expect(shown).toContain(id);
+  });
+
+  it("with a pork_free rule added since: the dish that breaks it and the one with unknown composition never come back", async () => {
+    const { deps } = setup({ dishes, swipes, now: afterCooldown, rules: makeRules(["pork_free"]) });
+    const run = await swipeUntilOut(deps, ["no_impression", "would_order", "crave", "wouldnt_order"]);
+    const shown = run.batches.flat();
+    expect(shown).not.toContain(breaks.dish_id);
+    expect(shown).not.toContain(unknown.dish_id);
+    expect(shown).toContain(fine.dish_id);
   });
 });

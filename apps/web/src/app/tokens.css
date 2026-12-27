@@ -31,12 +31,16 @@
   --color-toast-label: #FFFFFF;
   --color-toast-action: #B9A2E6;
 
-  /* Colour: brand, measured from the prototype (DESIGN 4.2) */
+  /* Colour: brand, measured from the prototype except the chosen accent and the identity card block (DESIGN 4.2) */
   --color-tint: #5B3A8C;
   --color-on-tint: #FFFFFF;
   --color-tint-soft: rgba(91, 58, 140, 0.12);
-  --color-mango: #FFB627;
-  --color-on-mango: #2A1E1A;
+  --color-tint-block: #5B3A8C;
+  --color-on-tint-block: #FFFFFF;
+  --color-on-tint-block-soft: rgba(255, 255, 255, 0.16);
+  --color-on-tint-block-track: rgba(255, 255, 255, 0.24);
+  --color-accent: #B4436C;
+  --color-on-accent: #FFFFFF;
   --color-chili: #E4572E;
   --color-chili-text: #B03A15;
   --color-matcha: #8DB580;
@@ -114,6 +118,7 @@
   --blur-bar: 20px;
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
 
   /* Motion and image-tile tokens (DESIGN 4.5, 4.6). Not Tailwind utility namespaces: components use them as
      var(--...); they sit in @theme so every token is declared, and emitted, in one place. */
@@ -124,6 +129,8 @@
   --duration-sheet: 350ms;
   --duration-band: 600ms;
   --duration-toast: 5000ms;
+  --duration-confirm: 300ms;
+  --duration-stamp: 450ms;
   --tile-saturation: 92%;
   --tile-lightness: 95%;
 }
@@ -152,8 +159,9 @@
     --color-tint: #B9A2E6;
     --color-on-tint: #1C1714;
     --color-tint-soft: rgba(185, 162, 230, 0.16);
-    --color-mango: #FFC24F;
-    --color-on-mango: #2A1E1A;
+    /* --color-tint-block and its on-colours stay deep Ube in dark too (DESIGN 4.2.1 C1), so they have no override. */
+    --color-accent: #F2A0BE;
+    --color-on-accent: #3A0F22;
     --color-chili: #FF7A52;
     --color-chili-text: #FF8F6B;
     --color-matcha: #A6CF98;

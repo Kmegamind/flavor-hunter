@@ -41,7 +41,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 **Cook at home / Eat out toggle**
 
 - AC-02-09: Given picks are shown, then a two-segment toggle "Cook at home · Eat out" sits above the cards. Default when the user never chose: Eat out on Saturday/Sunday or after 19:00 local time, otherwise Cook at home. Once the user taps a segment, that choice is remembered across sessions.
-- AC-02-10: Given the Taste of home pick is in the segment that is not selected, then that segment shows a Mango marker with the accessible label "has your taste of home pick".
+- AC-02-10: Given the Taste of home pick is in the segment that is not selected, then that segment shows an accent marker (DESIGN 5.3) with the accessible label "has your taste of home pick".
 
 **Taste of home guarantee**
 

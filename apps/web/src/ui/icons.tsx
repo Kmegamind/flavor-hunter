@@ -6,6 +6,7 @@ import { Heart } from "@phosphor-icons/react/dist/ssr/Heart";
 import { Pepper } from "@phosphor-icons/react/dist/ssr/Pepper";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { MapPin } from "@phosphor-icons/react/dist/ssr/MapPin";
+import { Minus } from "@phosphor-icons/react/dist/ssr/Minus";
 import { Plus } from "@phosphor-icons/react/dist/ssr/Plus";
 import { Sparkle } from "@phosphor-icons/react/dist/ssr/Sparkle";
 import { Star } from "@phosphor-icons/react/dist/ssr/Star";
@@ -56,6 +57,14 @@ const ICONS: Record<IconName, typeof Check> = {
 };
 
 /**
+ * Icons outside the kit list above: the Swipe No impression button's minus (issue 248, DESIGN 5.8). Kept apart so
+ * the kit's IconName (and its test table in icons.test.tsx) stays as it is until that table lists it.
+ */
+export type ExtraIconName = "minus";
+
+const EXTRA_ICONS: Record<ExtraIconName, typeof Check> = { minus: Minus };
+
+/**
  * Phosphor draws strokes by weight, not by width. On a 24-unit grid its light weight is about 1.1 units, regular
  * 1.5 and bold 2.25, so a caller's stroke width picks the nearest weight; the default (1.8) is regular.
  */
@@ -71,13 +80,13 @@ export function Icon({
   strokeWidth = 1.8,
   filled = false,
 }: {
-  name: IconName;
+  name: IconName | ExtraIconName;
   className?: string;
   strokeWidth?: number;
-  /** The solid glyph (e.g. the lit Crave star, DESIGN 6.8 and 6.9); the stroke width is then ignored. */
+  /** The solid glyph (the pressed Crave star, DESIGN 5.8; the lit My Taste star, 6.8 and 6.9); otherwise the outline. */
   filled?: boolean;
 }) {
-  const Phosphor = ICONS[name];
+  const Phosphor = name === "minus" ? EXTRA_ICONS[name] : ICONS[name];
   return (
     <Phosphor
       // 1em by default (the adjacent text size); a size class from the caller wins over these attributes.

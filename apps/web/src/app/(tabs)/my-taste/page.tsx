@@ -10,12 +10,12 @@ import type { MyTasteResult } from "@/features/my-taste/model";
 import { MyTasteScreen } from "@/features/my-taste/my-taste-screen";
 import type { PassportStampsView } from "@/features/passport/model";
 import { pageTitle } from "@/lib/site";
-import { supabaseComfortZoneDeps } from "@/server/bands/supabase-deps";
 import { loadRecentlyEaten } from "@/server/feedback/recent";
 import { supabaseRecentlyEatenDeps } from "@/server/feedback/supabase-deps";
 import { loadMyTaste, openMyTaste } from "@/server/my-taste/my-taste";
 import { cacheOwnerKey, sessionUserId, supabaseMyTasteDeps } from "@/server/my-taste/supabase-deps";
 import { loadPassportStamps } from "@/server/passport/passport-view";
+import { lastStampsSeenAt } from "@/server/passport/stamps-seen";
 import { supabasePassportViewDeps } from "@/server/passport/view-deps";
 import { createServerSupabaseClient } from "@/server/supabase/server";
 import { PlaceholderCard } from "@/ui";
@@ -24,9 +24,10 @@ export const metadata: Metadata = { title: pageTitle("My Taste") };
 
 /**
  * My Taste tab (features 05, 06; issue #87; DESIGN 6.8). Per request: clears the tab's badge and logs
- * my_taste_opened (AC-05-24), then loads the identity card and the Taste profile (issue 253). The last visit is read
- * before this one is logged, so a stamp first earned since then fades in (AC-06-05). A failed load renders the screen's error state,
- * which shows the browser's last good copy read-only when there is one (AC-05-25).
+ * my_taste_opened (AC-05-24), then loads the identity card and the Taste profile (issue 253). The last My Taste or
+ * Passport visit is read before this one is logged, so a stamp first earned since then plays stamp-in once (AC-06-05).
+ * A failed load renders the screen's error state, which shows the browser's last good copy read-only when there is one
+ * (AC-05-25).
  */
 export default function MyTastePage() {
   return (
@@ -53,13 +54,11 @@ async function OpenedMyTaste() {
   if (!userId) redirect("/welcome");
 
   const deps = supabaseMyTasteDeps(supabase);
-  // The last visit, read before this one is logged; a failed read marks no stamp new (undefined).
-  const seenAt = supabaseComfortZoneDeps(supabase)
-    .lastMyTasteOpenedAt(userId)
-    .catch((err: unknown): string | null | undefined => {
-      console.error("the last My Taste visit could not be read:", err instanceof Error ? err.message : err);
-      return undefined;
-    });
+  // The last My Taste or Passport visit, read before this one is logged; a failed read marks no stamp new (undefined).
+  const seenAt = lastStampsSeenAt(supabase, userId).catch((err: unknown): string | null | undefined => {
+    console.error("the last stamps visit could not be read:", err instanceof Error ? err.message : err);
+    return undefined;
+  });
   // Recently eaten (issue #85): feedback is reached here, never by a pop-up. A failed read hides the group.
   const recent = loadRecentlyEaten(supabaseRecentlyEatenDeps(supabase), userId).catch((err: unknown) => {
     console.error("Recently eaten could not load:", err instanceof Error ? err.message : err);

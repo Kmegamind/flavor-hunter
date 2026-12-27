@@ -59,9 +59,9 @@ function groupHead(g: Exclude<PassportGroup, { kind: "unknown" }>): {
 /**
  * The stamps for My Taste and the full Passport. Throws when a read fails.
  *
- * `seenAt` (My Taste only): when the user last opened My Taste (their newest `my_taste_opened`, or null if never).
- * A stamp first earned after it is marked `isNew` so it fades in (AC-06-05); a repeat meal of an older stamp is not a
- * new stamp. Without `seenAt` nothing is marked.
+ * `seenAt`: when the user last saw their stamps (their newest `my_taste_opened` or `passport_opened`, or null if
+ * never; src/server/passport/stamps-seen.ts). A stamp first earned after it is marked `isNew` so it plays stamp-in
+ * (AC-06-05); a repeat meal of an older stamp is not a new stamp. Without `seenAt` nothing is marked.
  */
 export async function loadPassportStamps(
   deps: PassportViewDeps,
@@ -113,9 +113,16 @@ export async function loadPassportStamps(
   return { nDishes: summary.nDishes, nPlaces: summary.nPlaces, recent, groups };
 }
 
-/** The full Passport: the stamps and the Want to try outline stamps. Throws when a read fails. */
-export async function loadPassport(deps: PassportViewDeps, userId: string): Promise<PassportView> {
-  const [stamps, lists] = await Promise.all([loadPassportStamps(deps, userId), deps.lists(userId)]);
+/**
+ * The full Passport: the stamps and the Want to try outline stamps. Throws when a read fails. `seenAt` as in
+ * loadPassportStamps: with it, a stamp earned since the last My Taste or Passport visit is marked new (AC-06-05).
+ */
+export async function loadPassport(
+  deps: PassportViewDeps,
+  userId: string,
+  opts: { seenAt?: string | null } = {},
+): Promise<PassportView> {
+  const [stamps, lists] = await Promise.all([loadPassportStamps(deps, userId, opts), deps.lists(userId)]);
   // In the list's order (newest first, AC-05-17).
   const ids = lists.want_to_try.map((e) => e.dishId);
   if (ids.length === 0) return { ...stamps, wantToTry: [] };

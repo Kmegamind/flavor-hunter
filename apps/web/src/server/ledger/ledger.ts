@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { ProfileSignal, SignalSource } from "../../engine/profile/types";
-import { tileHue, tileSeed } from "../../features/onboarding/favourites/card";
+import { dishTileHue } from "../../features/onboarding/favourites/card";
 import {
   LEDGER_LISTS,
   type LedgerCounts,
@@ -39,6 +39,8 @@ export interface LedgerDish {
   readonly name: string;
   readonly countryCode: string | null;
   readonly region: string;
+  /** `dishes.region_tile_hue` (AC-11-41): the row tile's hue; null or absent without one (the row hashes the place). */
+  readonly regionTileHue?: number | null;
 }
 
 export interface LedgerDeps {
@@ -169,7 +171,8 @@ export async function loadLedgerList(deps: LedgerDeps, userId: string, list: Led
       dishId: e.dishId,
       name: dish.name,
       place: hit ? { name: hit.displayName, flag: hit.flag } : { name: dish.region, flag: null },
-      tileHue: tileHue(tileSeed(dish.countryCode, dish.name)),
+      // The cuisine region's hue (AC-11-41), else the per-place hash.
+      tileHue: dishTileHue(dish.regionTileHue, dish.countryCode, dish.name),
       at: e.at,
       source: e.source,
       crave: list === "loved" && !e.favourite && (e.crave ?? true),

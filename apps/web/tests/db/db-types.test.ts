@@ -70,6 +70,11 @@ describe("generated Supabase types match the local stack (#265)", () => {
     expect(Object.keys(tables)).toEqual(expect.arrayContaining(["user_dish_lists", "user_hidden_tags", "my_versions"]));
   });
 
+  // Needs no stack: reads types.ts only.
+  it("#311: user_dish_lists.removal_reason is in types.ts (AC-11-58)", () => {
+    expect(generated("Tables").user_dish_lists ?? []).toContain("removal_reason");
+  });
+
   describe.runIf(hasStack)("on the local stack", () => {
     let db: pg.Client;
 

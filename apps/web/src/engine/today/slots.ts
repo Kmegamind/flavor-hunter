@@ -24,6 +24,7 @@ import {
   filterCandidate,
   pEaten,
   replay,
+  withVersionChoices,
   scoreDish,
   similarity,
   type PopularityRow,
@@ -73,6 +74,11 @@ export interface BuildTodayInput {
   readonly catalog: ReadonlyMap<string, TodayRow>;
   /** The shared server-side eligibility function (07). */
   readonly isEligible: (row: TodayRow) => boolean;
+  /**
+   * The user's stored version choices, concept id -> version id (`user_version_choices`, AC-11-54, AC-12-24); they
+   * override the replayed profile's version_choice. The caller passes only choices whose version passes the rules.
+   */
+  readonly versionChoices?: Readonly<Record<string, string>>;
 }
 
 export type SlotKind = "home" | "familiar" | "best_match" | "explore";
@@ -418,10 +424,13 @@ interface Chosen {
  */
 export function buildToday(input: BuildTodayInput): TodaySlots {
   const { catalog } = input;
-  const p = replay(
-    createProfile({ home_countries: input.homes.map((h) => h.country) }),
-    input.events.map((e) => e.event),
-    catalog,
+  const p = withVersionChoices(
+    replay(
+      createProfile({ home_countries: input.homes.map((h) => h.country) }),
+      input.events.map((e) => e.event),
+      catalog,
+    ),
+    input.versionChoices,
   );
   const pool = candidates(input, p);
   const nowMs = Date.parse(input.now);

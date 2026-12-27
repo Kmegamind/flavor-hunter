@@ -9,7 +9,7 @@ import { CHANGED, STILL_LEARNING } from "./wording";
  * One tolerance band row (DESIGN 5.13; AC-05-05 to AC-05-09), a `<li>` for a grouped list. Read-only: the whole row
  * is one `role="img"` carrying the spoken label, with no handles, no hover or pressed state and nothing focusable.
  *
- * Line 1: name and, trailing, "Changed" (tint) or "Still learning" (secondary). Line 2: the track with the mango
+ * Line 1: name and, trailing, "Changed" (tint) or "Still learning" (secondary). Line 2: the track with the accent
  * comfort band (dashed edges at 60 % opacity while uncertain) and the tint sweet-spot marker. Line 3: end labels.
  *
  * Change animation (AC-05-07, DESIGN 7 motion 4): a changed row first draws the band and marker at the extent the
@@ -49,14 +49,14 @@ export function BandRow({ row }: { row: BandRowView }) {
           )}
           <span
             data-testid="band"
-            className={`absolute h-band rounded-capsule bg-mango transition-[left,width] duration-(--duration-band) ease-standard ${
+            className={`absolute h-band rounded-capsule bg-accent transition-[left,width] duration-(--duration-band) ease-standard ${
               row.uncertain ? "border-x border-dashed border-label-secondary opacity-60" : ""
             }`}
             style={extentStyle(at)}
           />
           <span
             data-testid="sweet-spot"
-            className="absolute size-marker -translate-x-1/2 rounded-capsule bg-tint ring-2 ring-surface transition-[left] duration-(--duration-band) ease-standard"
+            className="absolute size-marker -translate-x-1/2 rounded-capsule bg-label ring-2 ring-surface transition-[left] duration-(--duration-band) ease-standard"
             style={{ left: percent(at.sweetSpot) }}
           />
         </div>

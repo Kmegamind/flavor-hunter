@@ -3,28 +3,14 @@ import "server-only";
 import type { FlavourRowModel } from "../../features/dish-card/dish-card";
 import { cardOrigin, type PlaceRef } from "../../features/dish-card/origin-model";
 import type { SwipeDeckCard, SwipeView, WhatGoesIn, WhatGoesInItem } from "../../features/swipe/stack/types";
+import { dishTileHue } from "../../features/onboarding/favourites/card";
 import { TAG_DIMENSIONS, type TagDimension } from "../../engine/templates/identity-tags";
 import type { Dish, FlavourGrammar, GrammarIngredient, MealRole } from "../../engine/types";
 import type { EligibleDishes } from "../eligibility/service";
 import { FLAVOUR_WORDS, flavourWords } from "../favourites/flavour-words";
 import { placeName, type PlaceIndex } from "../places/places";
 import { placeHitOf } from "../search/places";
-import type { SwipeAnswerKind, SwipeCard, SwipeState } from "./swipe";
-
-/**
- * A stored answer as the current card UI shows it. The UI still has the old buttons until issue 248; a shared-scale answer
- * shows as the button that maps onto it (owner answer 4, issue 266; the inverse of storedKindOf in ./swipe.ts).
- */
-const BUTTON_OF_ANSWER: Readonly<Record<SwipeAnswerKind, SwipeDeckCard["action"]>> = {
-  nope: "nope",
-  curious: "curious",
-  want: "want",
-  eat: "eat",
-  wouldnt_order: "nope",
-  no_impression: "curious",
-  would_order: "want",
-  crave: "eat",
-};
+import type { SwipeCard, SwipeState } from "./swipe";
 
 /**
  * The Swipe deck's card models (issue #73; docs/features/03-swipe.md AC-03-06; DESIGN 5.8): for each batch card, in
@@ -92,13 +78,6 @@ function flavourRows(dish: Dish): FlavourRowModel[] {
   });
 }
 
-/** A stable tile hue (0-359) from the place code or, without one, the region (DESIGN 4.6). */
-function tileHue(seed: string): number {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  return hash % 360;
-}
-
 /** One place by code from the places table (name and flag), or null when the table lacks it. */
 function placeRef(places: PlaceIndex, code: string): PlaceRef | null {
   const row = places.byCode.get(code);
@@ -130,7 +109,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
       {
         position: c.position,
         dishId: c.dishId,
-        action: c.action === null ? null : BUTTON_OF_ANSWER[c.action],
+        // The stored answer as is (issue 248: the card UI speaks the shared scale; an old kind only marks a card answered).
+        action: c.action,
         card: {
           name: dish.variantLabel ? `${dish.canonicalName} (${dish.variantLabel})` : dish.canonicalName,
           nativeName: null,
@@ -138,7 +118,8 @@ export function swipeDeck(cards: readonly SwipeCard[], eligibility: SwipeEligibi
           emoji: null,
           // The tile's dish-form icon (AC-02-38); null (plate icon) for a dish without the taste fields.
           eatFormat: dish.taste?.eatFormat ?? null,
-          tileHue: tileHue(dish.countryCode ?? dish.region),
+          // The cuisine region's hue (AC-11-41), else the per-place hash, else the dish-name hash (as every surface).
+          tileHue: dishTileHue(dish.regionTileHue, dish.countryCode, dish.canonicalName),
           place,
           tag: null,
           meta: ingredients ? { icon: "basket", text: ingredients } : null,
@@ -173,6 +154,6 @@ export function swipeView(state: SwipeState, eligibility: SwipeEligibility, plac
     total: state.total,
     swiped: state.swiped,
     canUndo: state.canUndo,
-    firstVisit: state.firstVisit,
+    firstBatch: state.firstBatch,
   };
 }

@@ -19,7 +19,7 @@ import type { DietaryRule, Dish, DishOrigin, MealRole } from "../../engine/types
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
 import { logEvent, type EventStore } from "../events/log-event";
 import type { SwapChipView } from "../swaps/swaps";
-import { EMPTY_TASTE_ROWS, engineCatalog, tasteEvents, type TasteRows } from "../taste/taste-input";
+import { EMPTY_TASTE_ROWS, engineCatalog, liveVersionChoices, tasteEvents, type TasteRows } from "../taste/taste-input";
 import { TODAY_MODES, toStoredTag, type StoredPick, type TodayMode, type TodaySessionStore } from "./sessions";
 import { logTodayEmpty, logTodayError, TODAY_ERROR_PICKS_UNAVAILABLE } from "./states";
 
@@ -122,6 +122,11 @@ export interface TodayDishView {
    * null for a dish without the taste fields. Optional so views built elsewhere keep working; dishView always sets it.
    */
   readonly eatFormat?: string | null;
+  /**
+   * The catalog `region_tile_hue` (AC-11-41): the tile's hue, shared by every dish of the cuisine region; null when
+   * the dish has none (the card then hashes the place). Optional so views built elsewhere keep working.
+   */
+  readonly regionTileHue?: number | null;
 }
 
 export interface TodayPickView {
@@ -202,6 +207,7 @@ export function dishView(d: Dish): TodayDishView {
     hiddenIngredientRisks: d.hiddenIngredientRisks,
     origin: d.origin ?? null,
     eatFormat: d.taste?.eatFormat ?? null,
+    regionTileHue: d.regionTileHue ?? null,
   };
 }
 
@@ -299,6 +305,8 @@ async function rankWithTasteModel(
   ]);
   const engine = engineCatalog(catalog);
   const events = tasteEvents(rows, catalog);
+  // A stored version choice decides the version shown, only while it passes the rules (AC-12-24, AC-11-54).
+  const versionChoices = liveVersionChoices(rows, (v) => eligible.dishById.has(v));
   const build = (skip: ReadonlySet<string>): TodaySlots =>
     buildToday({
       hunger: req.hunger,
@@ -308,6 +316,7 @@ async function rankWithTasteModel(
       events,
       catalog: engine.rows,
       isEligible: (row) => eligible.dishById.has(row.version_id) && !skip.has(row.version_id),
+      versionChoices,
     });
   const all = build(new Set());
   const fresh = req.previousPicks.length > 0 ? build(new Set(req.previousPicks)) : all;

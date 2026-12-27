@@ -1,0 +1,6 @@
+# Append-only docs: when two branches add rows at the end, keep both sides instead of a conflict.
+# Check the result after a merge: rows stay in order (ours first), nothing is dropped.
+docs/decisions.md merge=union
+docs/build-log.md merge=union
+docs/known-issues.md merge=union
+docs/process/agent-runs.md merge=union

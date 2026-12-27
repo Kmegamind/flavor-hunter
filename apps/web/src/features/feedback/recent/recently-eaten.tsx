@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 
 import { Button, ListRow, ListSection, Sheet } from "../../../ui";
+import { pickerApi as realPickerApi, type PickerApi } from "../../picker/api";
 import { FeedbackAnswers } from "../answers/feedback-answers";
 import { feedbackApi, type FeedbackAnswerKind, type FeedbackApi, type RecentMealView } from "../api";
 
@@ -12,7 +13,8 @@ import { feedbackApi, type FeedbackAnswerKind, type FeedbackApi, type RecentMeal
  * over): the meals of the last 7 days from the server (src/server/feedback/recent.ts), each with its day and a "How
  * was it?" button, or the answer already given. The button opens the feedback sheet with the shared answers; the app
  * never opens it on its own. Closing the sheet without an answer stores nothing. An answer shows on the row at once,
- * and its toast's Undo brings the button back. Needs a `ToastProvider` above (My Taste has one).
+ * and its toast's Undo brings the button back. The two picker chips open the shared picker on the meal's dish, and a
+ * confirmed version re-asks in the same sheet (issue 282, AC-04-17). Needs a `ToastProvider` above (My Taste has one).
  */
 
 const ANSWER_LABEL: Readonly<Record<FeedbackAnswerKind, string>> = {
@@ -42,10 +44,13 @@ const subscribeNothing = () => () => {};
 export function RecentlyEaten({
   meals,
   api = feedbackApi,
+  pickerApi = realPickerApi,
   now = () => new Date(),
 }: {
   meals: readonly RecentMealView[];
   api?: FeedbackApi;
+  /** The shared picker behind the two picker chips (issue 282); the real one by default. */
+  pickerApi?: PickerApi;
   now?: () => Date;
 }) {
   // The day depends on the browser's time zone, so it is shown only in the browser (no hydration mismatch).
@@ -54,12 +59,15 @@ export function RecentlyEaten({
     Object.fromEntries(meals.map((m) => [m.mealLogId, m.answer ? { answer: m.answer.answer } : null])),
   );
   const [open, setOpen] = useState<RecentMealView | null>(null);
+  /** The sheet re-asks about a chosen version (AC-04-17): the id of the new title its content draws, which names it. */
+  const [reaskTitleId, setReaskTitleId] = useState<string | null>(null);
 
   if (meals.length === 0) return null;
   const today = now();
 
   function ask(meal: RecentMealView) {
     api.opened(meal.mealLogId).catch(() => {});
+    setReaskTitleId(null);
     setOpen(meal);
   }
 
@@ -86,11 +94,20 @@ export function RecentlyEaten({
           );
         })}
       </ListSection>
-      <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? `How was the ${open.dishName}?` : ""}>
+      <Sheet
+        open={open !== null}
+        onClose={() => setOpen(null)}
+        title={open ? `How was the ${open.dishName}?` : ""}
+        titleHidden={reaskTitleId !== null}
+        labelledBy={reaskTitleId ?? undefined}
+      >
         {open && (
           <FeedbackAnswers
             mealLogId={open.mealLogId}
+            versionId={open.dishId}
             api={api}
+            pickerApi={pickerApi}
+            onReask={setReaskTitleId}
             onAnswered={({ answer }) => {
               const id = open.mealLogId;
               setAnswers((a) => ({ ...a, [id]: { answer } }));

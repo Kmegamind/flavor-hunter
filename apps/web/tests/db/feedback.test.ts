@@ -474,5 +474,139 @@ describe("Recently eaten and feedback answers", () => {
       expect(await liveLists(A)).toEqual([]);
       expect(await liveSignals(A)).toEqual([]);
     });
+
+    /**
+     * Issue #311, AC-11-58: each "How was it?" writer that sets `removed_at` writes `removal_reason` in the same update
+     * (`move` when a new answer moves the dish, `undo` when an answer's Undo takes off the row that answer wrote), and a
+     * put-back clears both columns. The Remove cases (`remove`, and "an explicit Remove wins") need the ledger and live
+     * in tests/db/my-taste-lists.test.ts.
+     */
+    describe("removal_reason writers (AC-11-58, #311)", () => {
+      /** Every list row of the user's dish, oldest first: list, crave, live, reason. */
+      const listRows = async (userId: string) =>
+        (
+          await db.query(
+            `select list, crave, removed_at is null as live, removal_reason from public.user_dish_lists
+              where user_id = $1 and dish_id = $2 order by created_at, removed_at nulls last`,
+            [userId, DISH],
+          )
+        ).rows;
+
+      it("a new answer that moves the dish (moveToList) takes the old row off as move; the new row has no reason", async () => {
+        await wantToEat(A, DISH);
+        await answered(await meal(A, DISH, 3), "would_order");
+        expect(await listRows(A)).toEqual([
+          { list: "want_to_eat", crave: false, live: false, removal_reason: "move" },
+          { list: "liked", crave: false, live: true, removal_reason: null },
+        ]);
+      });
+
+      it("a second answer that changes the star (Crave, then Would order) takes the Crave row off as move", async () => {
+        await answered(await meal(A, DISH, 5), "crave");
+        await answered(await meal(A, DISH, 3), "would_order");
+        expect(await listRows(A)).toEqual([
+          { list: "liked", crave: true, live: false, removal_reason: "move" },
+          { list: "liked", crave: false, live: true, removal_reason: null },
+        ]);
+      });
+
+      it("the Undo of the answer that wrote the row (syncList, Undo path) takes it off as undo (AC-04-09)", async () => {
+        const f = await answered(await meal(A, DISH, 3), "crave");
+        expect((await undoFeedback(answerA, A, f)).ok).toBe(true);
+        expect(await listRows(A)).toEqual([{ list: "liked", crave: true, live: false, removal_reason: "undo" }]);
+      });
+
+      it("Undo of the latest of two answers: its row goes as undo, the earlier answer's row is written again (AC-04-09)", async () => {
+        await answered(await meal(A, DISH, 5), "crave");
+        const f2 = await answered(await meal(A, DISH, 3), "would_order");
+        expect((await undoFeedback(answerA, A, f2)).ok).toBe(true);
+        const rows = await listRows(A);
+        expect(rows.filter((r) => r.live)).toEqual([{ list: "liked", crave: true, live: true, removal_reason: null }]);
+        // The Crave row the second answer moved away stays `move`; the Would order row goes with its Undo as `undo`.
+        expect(rows.filter((r) => !r.live).map((r) => [r.crave, r.removal_reason])).toEqual([
+          [true, "move"],
+          [false, "undo"],
+        ]);
+      });
+
+      it("the put-back after an Undo clears removed_at and removal_reason in one update (AC-04-09)", async () => {
+        await wantToEat(A, DISH);
+        const f = await answered(await meal(A, DISH, 3), "would_order");
+        expect((await undoFeedback(answerA, A, f)).ok).toBe(true);
+        expect(await listRows(A)).toEqual([
+          { list: "want_to_eat", crave: false, live: true, removal_reason: null },
+          { list: "liked", crave: false, live: false, removal_reason: "undo" },
+        ]);
+      });
+
+      it("syncList outside an Undo (the repair after a new answer) takes the old feedback row off as move", async () => {
+        await answered(await meal(A, DISH, 5), "crave");
+        // A newer live answer whose list move is not written yet (as after a failure part way), Don't show again.
+        const m2 = await meal(A, DISH, 3);
+        await db.query("update public.meal_logs set feedback_state = 'answered' where id = $1", [m2]);
+        await db.query(
+          `insert into public.feedback (user_id, meal_log_id, version_id, answer, reasons)
+           values ($1, $2, $3, 'wouldnt_order', array['dont_show'])`,
+          [A, m2, DISH],
+        );
+        await answerA.feedback.syncList(A, { dishId: DISH, versionId: DISH });
+        expect(await listRows(A)).toEqual([
+          { list: "liked", crave: true, live: false, removal_reason: "move" },
+          { list: "not_for_me", crave: false, live: true, removal_reason: null },
+        ]);
+      });
+
+      it("the put-back never picks a remove row, even one removed at an answer's time", async () => {
+        await wantToEat(A, DISH);
+        const f = await answered(await meal(A, DISH, 3), "would_order");
+        // The Want to eat row went with the answer's move; mark it as an explicit Remove at that same instant (the
+        // put-back matches rows by time, so only the reason tells them apart).
+        await db.query(
+          `update public.user_dish_lists set removal_reason = 'remove'
+            where user_id = $1 and dish_id = $2 and list = 'want_to_eat'`,
+          [A, DISH],
+        );
+        expect((await undoFeedback(answerA, A, f)).ok).toBe(true);
+        expect(await liveLists(A)).toEqual([]);
+        expect(
+          (await listRows(A)).find((r) => r.list === "want_to_eat"),
+          "an explicit Remove is never put back by an answer's Undo",
+        ).toEqual({ list: "want_to_eat", crave: false, live: false, removal_reason: "remove" });
+      });
+
+      it("an answer that fails half way: the moved row is put back with both columns cleared (PRD rule 4)", async () => {
+        await wantToEat(A, DISH);
+        const id = await meal(A, DISH, 3);
+        await db.query(`
+          create function public.fh_test_block_liked() returns trigger language plpgsql as $f$
+          begin
+            if new.list = 'liked' then raise exception 'fh_test: liked blocked'; end if;
+            return new;
+          end $f$;
+          create trigger fh_test_block_liked before insert or update on public.user_dish_lists
+            for each row execute function public.fh_test_block_liked();
+        `);
+        try {
+          await expect(answerFeedback(answerA, A, { mealLogId: id, answer: "crave", reasons: [] })).rejects.toThrow();
+        } finally {
+          await db.query("drop trigger fh_test_block_liked on public.user_dish_lists; drop function public.fh_test_block_liked()");
+        }
+        expect(await listRows(A)).toEqual([{ list: "want_to_eat", crave: false, live: true, removal_reason: null }]);
+      });
+
+      it("null rate 0: after every writer above, no removed row lacks a reason (spec rule 4)", async () => {
+        await wantToEat(A, DISH);
+        const f1 = await answered(await meal(A, DISH, 5), "crave");
+        await answered(await meal(A, DISH, 3), "would_order");
+        expect((await undoFeedback(answerA, A, f1)).ok).toBe(true);
+        const { rows } = await db.query(
+          `select count(*)::int as removed, count(removal_reason)::int as with_reason
+             from public.user_dish_lists where user_id = $1 and removed_at is not null`,
+          [A],
+        );
+        expect(rows[0].removed).toBeGreaterThan(0);
+        expect(rows[0].with_reason).toBe(rows[0].removed);
+      });
+    });
   });
 });

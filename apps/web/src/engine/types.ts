@@ -140,6 +140,11 @@ export interface Dish {
   /** Origin labels; absent until the catalog has the origin columns (see src/server/catalog/snapshot.ts). */
   readonly origin?: DishOrigin;
   /**
+   * The cuisine region's tile hue, 0-359 (`dishes.region_tile_hue`, AC-11-41). Display only: no ranking or eligibility
+   * code reads it. Null (or absent on a dish built elsewhere) when the row has none: the tile then hashes the place.
+   */
+  readonly regionTileHue?: number | null;
+  /**
    * The taste-model fields (12; layer 3 from issue 258, popularity from issue 259, `meal_eligible` from issue 281). Absent when the
    * row lacks any field the model needs: such a dish is hidden on Swipe and Today (issue 266, owner answer 3).
    */

@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 /**
- * Swipe states (issue #74; docs/features/03-swipe.md AC-03-20, AC-03-21; docs/features/07-dietary-safety.md AC-07-16).
+ * Swipe states (issue #74; docs/features/03-swipe.md AC-03-20; docs/features/07-dietary-safety.md AC-07-16).
+ * Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23 and replaced by first-batch edge labels (AC-03-35);
+ * its tests are replaced by a check that the tip is gone.
  */
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SwipeOutOfCards, SwipeRulesEmpty, SwipeTip } from "./swipe-states";
-import { TIP_SEEN_KEY, useSwipeTip } from "./tip";
+import * as states from "./swipe-states";
+import { SwipeOutOfCards, SwipeRulesEmpty } from "./swipe-states";
 
 afterEach(cleanup);
-beforeEach(() => window.localStorage.clear());
 
 describe("SwipeOutOfCards (AC-03-20)", () => {
   it("says there is nothing left today and goes back to Today", () => {
@@ -32,34 +33,8 @@ describe("SwipeRulesEmpty (AC-07-16)", () => {
   });
 });
 
-describe("SwipeTip (AC-03-21)", () => {
-  it("shows the three directions with their labels and a Got it button", () => {
-    const onDismiss = vi.fn();
-    render(<SwipeTip onDismiss={onDismiss} />);
-    const tip = screen.getByRole("note", { name: "How to swipe" });
-    expect(tip.textContent).toContain("Nope");
-    expect(tip.textContent).toContain("Curious");
-    expect(tip.textContent).toContain("Want to try");
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    expect(onDismiss).toHaveBeenCalledOnce();
-  });
-});
-
-describe("useSwipeTip (AC-03-21)", () => {
-  it("shows on a first visit until dismissed, and never again after (remembered on this device)", () => {
-    const first = renderHook(() => useSwipeTip(true));
-    expect(first.result.current.show).toBe(true);
-    act(() => first.result.current.dismiss());
-    expect(first.result.current.show).toBe(false);
-    expect(window.localStorage.getItem(TIP_SEEN_KEY)).toBe("1");
-    first.unmount();
-
-    const later = renderHook(() => useSwipeTip(true));
-    expect(later.result.current.show).toBe(false);
-  });
-
-  it("never shows when the server says this is not the first visit", () => {
-    const { result } = renderHook(() => useSwipeTip(false));
-    expect(result.current.show).toBe(false);
+describe("the one-time tip is retired (AC-03-21 retired, AC-03-35; issue #248)", () => {
+  it("the Swipe states no longer export a tip component", () => {
+    expect(Object.keys(states)).not.toContain("SwipeTip");
   });
 });
