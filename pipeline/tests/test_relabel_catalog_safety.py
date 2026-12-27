@@ -55,6 +55,20 @@ USER_SCHEMAS = "table_schema not in ('pg_catalog', 'information_schema', 'pg_toa
 NEW_IDS = {"T-7/egg", "T-N1/ref", "T-N2/ref"}  # in the relabel fixture, not in the staging fixture catalog
 # Every relabel fixture grammar has this base ingredient and no catalog grammar has it (fixtures/relabel/README.md)
 RELABEL_ONLY_INGREDIENT = "seasoning base"
+# AC-11-55 / AC-11-43 (rewritten 2026-12-26): the only relations outside raw and the relabel staging models that may
+# carry the relabel grammar besides `flavour_grammar_relabel` columns: the draft composition of the relabel_pending
+# dishes, which lives only in `intermediate` and is never published. Named exactly; nothing else is allowed.
+DRAFT_GRAMMAR_COLUMNS = {
+    ("intermediate", "int_composition_draft", "flavour_grammar_draft"),
+    ("intermediate", "int_dish_ingredients_draft", "ingredient"),
+    ("intermediate", "int_dish_ingredients_draft", "ingredient_norm"),
+}
+DRAFT_GRAMMAR_RELATIONS = {(s, t) for s, t, _ in DRAFT_GRAMMAR_COLUMNS}
+# Catalog relations that must never carry the relabel grammar (the draft exception must not leak into them)
+CATALOG_COMPOSITION_RELATIONS = [
+    ("marts", "dish_ingredients"), ("marts", "dish_dietary"), ("intermediate", "int_dietary_derived"),
+    ("public", "dish_ingredients"), ("public", "dish_dietary"),
+]
 OLD_T6_SWEET = "0.6"  # T-6/ref in the later v2.3 delivery; the v2.4 row says 0.15
 BLANK = "   "  # a delivered variant_label / version_note of spaces only (AC-11-44: counts as empty)
 T2_CATALOG_LABEL = "street style"  # the catalog label T-2/ref gets in the without_t10 database (no lexicon term)
@@ -214,8 +228,14 @@ def test_dietary_data_is_byte_identical_before_and_after_the_load(before_after):
 def test_relabel_grammar_never_reaches_composition_or_dietary_models(before_after):
     """AC-11-43 [safety]: the relabel's flavour_grammar is reference and display only. No ingredient of it appears in
     any ingredient or dietary table or view (app, marts, intermediate), and a dish new after the load has no
-    composition rows (its only grammar is the relabel's)."""
+    composition rows (its only grammar is the relabel's).
+
+    Exception (AC-11-55, AC-11-43 rewritten 2026-12-26): `intermediate.int_dish_ingredients_draft` is built from the
+    relabel grammar of the relabel_pending dishes, so only its `ingredient` / `ingredient_norm` columns may carry it,
+    and only on rows of dishes new after the load. Every other column of it, and every other relation (including
+    `int_dietary_derived_draft`), is checked as before."""
     url, _, _, _, _ = before_after
+    marker = f"%{RELABEL_ONLY_INGREDIENT}%"
     with psycopg.connect(url) as c:
         rels = c.execute(
             "select n.nspname, k.relname from pg_class k join pg_namespace n on n.oid = k.relnamespace "
@@ -223,8 +243,23 @@ def test_relabel_grammar_never_reaches_composition_or_dietary_models(before_afte
             "and (k.relname like '%%dietary%%' or k.relname like '%%ingredient%%')").fetchall()
         assert ("public", "dish_ingredients") in rels and ("marts", "dish_dietary") in rels
         for schema, rel in rels:
+            if (schema, rel) in DRAFT_GRAMMAR_RELATIONS:
+                allowed = {col for s, t, col in DRAFT_GRAMMAR_COLUMNS if (s, t) == (schema, rel)}
+                other = [r[0] for r in c.execute(
+                    "select column_name from information_schema.columns where table_schema = %s and table_name = %s",
+                    (schema, rel)).fetchall() if r[0] not in allowed]
+                assert other, f"{schema}.{rel} has no column besides the allowed draft columns"
+                n = c.execute(sql.SQL("select count(*) from {} t where (row_to_json(t)::jsonb - %s::text[])"
+                                      "::text ilike %s").format(sql.Identifier(schema, rel)),
+                              (sorted(allowed), marker)).fetchone()[0]
+                assert n == 0, f"{schema}.{rel} carries the relabel grammar outside {sorted(allowed)}"
+                stray = c.execute(sql.SQL("select distinct dish_id from {} t where t::text ilike %s "
+                                          "and not (dish_id = any(%s))").format(sql.Identifier(schema, rel)),
+                                  (marker, sorted(NEW_IDS))).fetchall()
+                assert stray == [], f"{schema}.{rel} carries the relabel grammar for non-pending dishes {stray}"
+                continue
             n = c.execute(sql.SQL("select count(*) from {} t where t::text ilike %s").format(
-                sql.Identifier(schema, rel)), (f"%{RELABEL_ONLY_INGREDIENT}%",)).fetchone()[0]
+                sql.Identifier(schema, rel)), (marker,)).fetchone()[0]
             assert n == 0, f"{schema}.{rel} carries ingredients from the relabel grammar"
         for schema in ("public", "marts"):
             n = c.execute(sql.SQL("select count(*) from {} where dish_id = any(%s)").format(
@@ -675,9 +710,24 @@ def test_relabel_grammar_marker_is_only_in_flavour_grammar_relabel_and_raw(befor
             if n:
                 hits.append((schema, table, column))
     assert ("public", "dishes", "flavour_grammar_relabel") in hits, "the relabel grammar is not on public.dishes"
+    # AC-11-55: the draft composition of the pending dishes must exist (it is what the exception below is for)
+    assert ("intermediate", "int_composition_draft", "flavour_grammar_draft") in hits, \
+        "int_composition_draft does not hold the relabel grammar of the pending dishes (AC-11-55)"
     bad = [h for h in hits if h[2] != "flavour_grammar_relabel"
-           and not (h[0] not in ("public", "marts") and "relabel" in h[2])]
+           and not (h[0] not in ("public", "marts") and "relabel" in h[2])
+           and h not in DRAFT_GRAMMAR_COLUMNS]
     assert bad == [], f"the relabel grammar reaches {bad}"
+    # The draft exception does not leak: no catalog composition or dietary relation, no catalog grammar and no
+    # public relation other than flavour_grammar_relabel carries the marker (AC-11-43).
+    leaked = [h for h in hits if (h[0], h[1]) in CATALOG_COMPOSITION_RELATIONS
+              or (h[:2] == ("marts", "dim_dish") and h[2] == "flavour_grammar")
+              or (h[0] in ("public", "marts") and h[2] != "flavour_grammar_relabel")
+              or (h[0] == "intermediate" and h[1] == "int_dietary_derived_draft")]
+    assert leaked == [], f"the draft exception leaks the relabel grammar into {leaked}"
+    for schema, table in [*CATALOG_COMPOSITION_RELATIONS, ("marts", "dim_dish"), ("public", "dishes")]:
+        with psycopg.connect(url) as c:
+            exists = c.execute("select to_regclass(%s) is not null", (f"{schema}.{table}",)).fetchone()[0]
+        assert exists, f"{schema}.{table} is missing, so the leak check above checked nothing"
 
 
 # ------------------------------------------------------------------------------- round 5 (reviews of feadb61)

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flavor_pipeline import countries, native_draft, origin_draft, origins, search_names
+from flavor_pipeline import composition_draft, countries, native_draft, origin_draft, origins, search_names
 from flavor_pipeline.config import Config
 from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
@@ -43,6 +43,7 @@ OUT = {
     "search_name_forms": "search_name_forms.csv",
     "dietary_llm_labels": "dietary_llm_labels.csv",
     "dish_origins": "dish_origins.csv",
+    "composition_draft_approvals": "composition_draft_approvals.csv",
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -192,6 +193,10 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     origin_rows, step = origins.stage_origins(cat_rows, origins_seed, origin_draft_rows)
     report.add(step)
 
+    # ---- draft composition of the relabel_pending dishes (#264): approvals only behind the owner's spot check
+    approval_rows, step = composition_draft.gate(cfg.external_dir / composition_draft.DRAFT_DIR)
+    report.add(step)
+
     # ---- external matching (candidates only; never changes a catalog value)
     match_rows, step = build_candidates(cat_rows, wd_rows, wc_rows)
     report.add(step)
@@ -223,6 +228,7 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["search_name_forms"]: (form_rows, search_names.FORM_COLUMNS),
         OUT["dietary_llm_labels"]: (dietary_label_rows, llm_dietary.LOAD_COLUMNS),
         OUT["dish_origins"]: (origin_rows, origins.STAGING_COLUMNS),
+        OUT["composition_draft_approvals"]: (approval_rows, composition_draft.APPROVAL_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)
