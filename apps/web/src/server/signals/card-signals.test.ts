@@ -169,6 +169,17 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
       row.removalReason = reason;
       return true;
     },
+    /** As the real store: clears removedAt / removalReason on this one row, only if it was ended as `move`;
+     * refused (as the one-live-row index does) while another row of the version is live. */
+    async restore(_userId: string, rowId: string) {
+      const row = rows.find((r) => r.id === rowId && r.removedAt !== null && r.removalReason === "move");
+      if (!row) return false;
+      if (rows.some((r) => r.versionId === row.versionId && r.removedAt === null))
+        throw new Error("one live row per (user_id, version_id)");
+      row.removedAt = null;
+      row.removalReason = null;
+      return true;
+    },
   };
 }
 
