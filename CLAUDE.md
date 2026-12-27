@@ -55,7 +55,7 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 | Analysis | Python notebooks/scripts in `analysis/`; write-ups in `docs/research/` |
 | Tests | Vitest (logic), Playwright (key flows), pytest (pipeline), dbt tests |
 | Styling | Tailwind CSS v4; every design token defined once as a CSS variable (`@theme`), light and dark; no hard-coded colours or sizes in components |
-| CI | GitHub Actions: `web` (lint, unit, build, e2e), `pipeline` (ruff, pytest, migrate, load, `dbt build` on Postgres 15), `docs` (English-only guard) |
+| CI | GitHub Actions: `web` (lint, unit, build; e2e only when app, e2e or `supabase/` files change), three parallel pipeline jobs (`pipeline tests`: ruff + pytest; `pipeline fixtures`: migrate, load + `dbt build` on Postgres 15; `pipeline seed catalog`: build + eligibility on all 8,192 rule sets), `secrets` (gitleaks), `docs` (English-only guard); docs-only changes skip the code jobs |
 Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → record why in `docs/decisions.md`.
 
 ## Commands
@@ -80,7 +80,7 @@ Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → 
 | repo root | `uv run --project pipeline flavor-pipeline export-study` | Write the model-study export (`flavor-hunter-eval-export/1`) for `npm run eval:score`: random study ids only, no user id, email or typed text (`--out`, default git-ignored `data/staging/model_eval/study-export.json`; `--test-study-id`, `--engine-version`); needs `DATABASE_URL` |
 | repo root | `uv run --project pipeline flavor-pipeline export-regression-catalog --benchmarks <file> --benchmarks-sha256 <hex> [--out <file>]` | Write the regression catalog for `npm run eval:regression` from `public.dishes` and `dish_dietary` (statuses copied unchanged) and the private benchmark file (outside git, sha256 checked, exactly 7 benchmarks); stops on any null layer-3 slot (default git-ignored `data/staging/regression/regression-catalog.json`); needs `DATABASE_URL` |
 | `pipeline` | `DAGSTER_HOME=~/.dagster uv run dagster dev` | Dagster UI: the asset graph of every pipeline step, run by hand (CI uses `flavor-pipeline all`) |
-| repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases) |
+| repo root | `uv run --project pipeline pytest pipeline/tests && uv run --project pipeline ruff check pipeline` | Pipeline tests and lint (database tests use throwaway `fh_test_*` databases; locally point `FH_TEST_DATABASE_URL` at Postgres.app, e.g. `postgresql://localhost:5432/postgres`: no Supabase stack or stack lock needed, safe in parallel) |
 | repo root | `uv run --project analysis python analysis/dim_audit/audit.py` | Re-run the 17-dimension audit |
 | repo root | `uv run --project analysis python analysis/llm_consistency/analyse.py` | Re-run the LLM self-consistency analysis from the saved replies in git-ignored `data/llm_consistency/` (no API calls) |
 | repo root | `uv run --project analysis python analysis/model_eval/evaluate.py --synthetic` | Model-evaluation harness on synthetic data; on real data pass `--participants`, `--ratings` and `--scores` from `eval:score` (output in git-ignored `data/staging/model_eval/`) |
@@ -118,16 +118,38 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 
 ## Workflow
 - Steps 1–6 of the rebuild run in order; stop after each step for the owner's confirmation.
+- **Who is who.** The *main session* (orchestrator: the terminal Claude Code session that runs role agents, pushes,
+  merges and runs live steps) is what "the coordinator" means below. The *coordinator chat* (a separate Claude
+  Desktop session, design and decision reviewer) answers questions and relays owner decisions; it never merges.
 - From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`).
-  Never commit to `main` directly once the remote exists. The coordinator turns on auto-merge for PRs it opens
-  (GitHub merges once the four required checks are green); the owner clicks merge for eligibility-core and
-  live-database PRs. Small doc and copy changes ride along in the next wave PR. See `docs/process/merging.md`.
+  Never commit to `main` directly once the remote exists. The coordinator (main session) turns on auto-merge for PRs it opens
+  (GitHub merges once the four required checks are green). **Owner authority v3 (owner decision 2026-12-26):**
+  the coordinator merges dietary-safety and eligibility-core PRs itself once reviewer-safety passes and CI is green,
+  and runs live database steps itself: first back up the affected tables outside the repo, run a read-only
+  pre-check, use only reviewed helper scripts, and stop and report on any mismatch. CLAUDE.md changes merge after the
+  coordinator chat has checked them; changes under `.claude/` still need the owner. Product changes, taste judgements,
+  loosening dietary safety and spending money stay with the owner. Small doc and copy changes ride along in the next
+  wave PR. See `docs/process/merging.md`.
 - **Wave PRs** (from Sprint 2 wave 5, decision 2026-12-18): the issues worked on in parallel in one wave ship as
   one PR. Issue agents push their branches but open no PR; the coordinator merges those branches into
   `wave/<sprint>-<n>`, resolves conflicts once, keeps one commit (or commit range) per issue, runs the full
   checks and opens one PR that closes every issue in it. A branch that fails is dropped from the wave and
   retried later. **Own PR instead:** live database changes, and changes to the eligibility (dietary safety)
   core. Procedure: `docs/process/merging.md`.
+- **How work flows** (detail in `docs/process/merging.md` and `docs/process/agents.md`):
+  - Questions: product, design and spec questions go to the coordinator chat by SendMessage, tagged ([spec gap],
+    [found in code], [housekeeping]) with a recommended default; keep working on the default meanwhile. Only these go
+    to the owner (through the coordinator chat): product feature changes, anything that leaves the app less complete,
+    taste judgements, loosening dietary safety, spending money, and UI look sign-off.
+  - Batching: one PR per screen; dietary-safety and migration PRs stay separate. Merge one PR at a time in queue
+    order, and bring only the next PR in line up to date with `main`.
+  - Reviews: correctness, safety and design reviewers run in parallel, and in parallel with the full test suite. At
+    most 2 review rounds per PR; a round-2 finding blocks only for dietary safety, data loss or a user-visible bug in
+    the PR's own feature, otherwise it goes to `docs/known-issues.md` with an issue link and the PR merges.
+  - Hang rule: an agent silent for 15 minutes gets a ping; no answer within 5 more, stop it and restart it with a
+    narrower brief. Nobody holds the local Supabase stack lock during work that does not need the stack.
+  - Docs sync: after every 10 merged PRs, one docs PR checks the feature ACs, DESIGN, CLAUDE.md, decisions and known
+    issues against what merged; the counter lives in the coordinator's HANDOFF file.
 - UI PRs follow the visual PR gate in `docs/DESIGN.md` §10 (screenshots light + dark, token check output).
 - Product work runs through role agents (spec writer, test writer, implementer, independent reviewers, release watcher,
   scribe) defined in `.claude/agents/`; pipeline, handoff files and gates: `docs/process/agents.md`.

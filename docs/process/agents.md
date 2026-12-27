@@ -109,6 +109,10 @@ avoid overwrites.
 (`mkdir <scratchpad>/stack.lock`), runs `npm run db:start` / `db:reset` and its tests, then `npm run db:stop` and
 `rmdir` the lock. The `SubagentStop` hook warns if a role leaves either behind.
 
+**Pipeline database tests** do not use the Supabase stack and need no lock: each test creates and drops its own
+throwaway `fh_test_*` database (`pipeline/README.md`). Point them at the local Postgres.app server with
+`FH_TEST_DATABASE_URL=postgresql://localhost:5432/postgres`, so they never fall back to `DATABASE_URL`.
+
 ## Metrics
 
 The scribe adds one row per issue to `agent-runs.md`. After the pilot (two issues), the coordinator compares them
