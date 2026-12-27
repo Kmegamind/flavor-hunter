@@ -1168,3 +1168,39 @@ def test_a_dish_flagged_after_the_sheet_passed_gets_no_approval(base, passed, tm
         assert _sources(url)[target] == "relabel_pending"
     finally:
         _drop(base["admin"], name)
+
+
+def test_a_draft_changed_off_the_sheet_before_the_gate_gets_no_approval_and_does_not_switch(base, passed,
+                                                                                            tmp_path_factory):
+    """AC-11-56 Fail [safety] (review-correctness round 3, finding 1): sheet 1 was written and marked all `ok`; then a
+    corrected relabel changed the draft of a dish that is NOT on the sheet, and only then did the gate run. No sheet
+    ever covered the new draft, so the gate writes no approval for that dish (on any hash) and it stays
+    relabel_pending; the dishes whose current hash equals the hash saved in drafts.csv when the sheet was written are
+    approved on that hash and switch (coordinator brief 2026-12-27). The flag re-check is kept (no flagged row)."""
+    cd = _cd()
+    approved = {r["dish_id"] for r in passed[1]}
+    on_sheet = set(_sampled_ids(passed[0] / cd.SHEET_FILE))
+    target = sorted(approved - on_sheet - set(sc.PENDING_COMMONS) - FLAGGED)[0]
+    name, url = _new_db(base["admin"], "offsheet", template=base["name"])
+    try:
+        sha_before = _drafts(url)[target][1]
+        with psycopg.connect(url, autocommit=True) as c:
+            assert c.execute("update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
+                             (CORRECTED, target)).rowcount == 1
+        _rebuild_and_publish(url)
+        current = _drafts(url)
+        assert current[target][1] != sha_before, "the scenario needs a changed draft_sha256"
+        d = _copy_dir(passed[0], tmp_path_factory.mktemp("offsheet") / cd.DRAFT_DIR)  # sheet + drafts.csv of then
+        rows, _ = _gate(d, url)
+        got = {r["dish_id"]: r["draft_sha256"] for r in rows}
+        assert target not in got, f"{target} approved on a draft no sheet covered ({got.get(target, '')[:8]}...)"
+        assert set(got) == approved - {target}
+        assert all(h == current[i][1] for i, h in got.items())
+        assert set(got) & FLAGGED == set()
+        _load_approvals(url, rows, tmp_path_factory.mktemp("offsheet_stg") / "staging")
+        _rebuild_and_publish(url)
+        src = _sources(url)
+        assert src[target] == "relabel_pending"
+        assert all(src[x] == "catalog" for x in approved - {target})
+    finally:
+        _drop(base["admin"], name)
