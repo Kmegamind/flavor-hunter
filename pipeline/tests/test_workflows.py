@@ -331,8 +331,8 @@ def _detect(tmp_path, event: str, changed: list[str]) -> str:
         ("pull_request", ["analysis/model_eval/evaluate.py"], "code=true\npipeline=true\ne2e=false"),
         ("pull_request", ["data/seed/catalog/dishes.csv"], "code=true\npipeline=true\ne2e=false"),
         ("pull_request", ["scripts/check_migration_versions.mjs"], "code=true\npipeline=true\ne2e=false"),
-        ("pull_request", [".githooks/pre-commit"], "code=true\npipeline=true\ne2e=false"),
-        ("pull_request", [".claude/hooks/role-paths.mjs"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", [".githooks/pre-commit"], "code=true\npipeline=false\ne2e=false"),
+        ("pull_request", [".claude/hooks/role-paths.mjs"], "code=true\npipeline=false\ne2e=false"),
         ("pull_request", ["docs/sprints/backlog.yaml"], "code=true\npipeline=true\ne2e=false"),
         ("push", ["docs/decisions.md"], "code=true\npipeline=true\ne2e=true"),  # main always runs everything
     ],

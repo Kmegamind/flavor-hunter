@@ -33,7 +33,7 @@ vi.mock("server-only", () => ({}));
 import { legacyRemovalUpdates, readLegacyAnswers } from "../../src/server/legacy/legacy-answers";
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { saveHomes } from "../../src/server/repos/onboarding";
-import { connectDb, dbUrl, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+import { connectDb, dbUrl, ensureTestPlaces, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
 const B = TEST_USERS.B.id;
@@ -630,12 +630,17 @@ describe("shared answer scale (#247)", () => {
     let db: pg.Client;
     let asA: SupabaseClient;
 
+    let removePlaces: (() => Promise<void>) | undefined;
+
     beforeAll(async () => {
       db = await connectDb();
       asA = await signedInClient("A");
+      // save_homes refuses a code the places table lacks (AC-05-39, issue #320).
+      removePlaces = await ensureTestPlaces(db, ["JP", "KR"]);
     });
     afterAll(async () => {
       await db?.query("delete from public.user_homes where user_id = $1", [A]);
+      await removePlaces?.();
       await db?.end();
     });
 
