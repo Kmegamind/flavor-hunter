@@ -618,17 +618,23 @@ isOneToOne: false
                   ]
                 },"user_dish_lists": {
                   Row: {
-                    "crave": boolean,"created_at": string,"dish_id": string,"id": string,"list": string,"removal_reason": string | null,"removed_at": string | null,"source": string,"user_id": string,"version_id": string
+                    "crave": boolean,"created_at": string,"dish_id": string,"id": string,"list": string,"moved_from": string | null,"removal_reason": string | null,"removed_at": string | null,"source": string,"user_id": string,"version_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "crave"?: boolean,"created_at"?: string,"dish_id": string,"id"?: string,"list": string,"removal_reason"?: string | null,"removed_at"?: string | null,"source": string,"user_id": string,"version_id": string
+                    "crave"?: boolean,"created_at"?: string,"dish_id": string,"id"?: string,"list": string,"moved_from"?: string | null,"removal_reason"?: string | null,"removed_at"?: string | null,"source": string,"user_id": string,"version_id": string
                   }
                   Update: {
-                    "crave"?: boolean,"created_at"?: string,"dish_id"?: string,"id"?: string,"list"?: string,"removal_reason"?: string | null,"removed_at"?: string | null,"source"?: string,"user_id"?: string,"version_id"?: string
+                    "crave"?: boolean,"created_at"?: string,"dish_id"?: string,"id"?: string,"list"?: string,"moved_from"?: string | null,"removal_reason"?: string | null,"removed_at"?: string | null,"source"?: string,"user_id"?: string,"version_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "user_dish_lists_moved_from_fkey"
+      columns: ["moved_from","user_id"]
+isOneToOne: false
+      referencedRelation: "user_dish_lists"
+      referencedColumns: ["id","user_id"]
+    }
                   ]
                 },"user_favourites": {
                   Row: {
@@ -856,16 +862,24 @@ isOneToOne: true
 "finish_swipe_batch":
 { Args: { "p_batch_id": string,"p_engine_version": string,"p_final": Json,"p_signals": Json,"p_snapshot": Json }; Returns: string
                            },
+"not_for_me_list":
+{ Args: { "p_dish_id": string,"p_version_id": string }; Returns: {
+              "moved_from_id": string,"not_for_me_id": string
+            }[]
+                           },
 "retry_account_deletions":
 { Args: Record<PropertyKey, never>; Returns: {
               "account_id": string,"outcome": string
             }[]
                            },
 "save_homes":
-{ Args: { "place_codes": string[] }; Returns: undefined
+{ Args: { "place_codes": (string)[] }; Returns: undefined
                            },
 "start_over":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"undo_not_for_me_list":
+{ Args: { "p_not_for_me_id": string }; Returns: boolean
                            }
           }
           Enums: {
