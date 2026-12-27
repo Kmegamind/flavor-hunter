@@ -471,3 +471,27 @@ describe("[safety] the version picker lists only other versions that pass the us
     expect(versionOptions(await eligibleFor(dishes, rules), otherConcept.dish_id)).toEqual([]);
   });
 });
+
+// ------------------------------------------------------------------------------ version picker: the version note
+
+describe("version picker rows carry the version note from the catalog snapshot (DESIGN 5.9a, AC-11-59; #300)", () => {
+  const v = (id: string, note: string | null, extra: Partial<RowArgs> = {}) => ({
+    ...dishRow({ id, country: "FR", format: "pancake", main: "egg", pattern: "sweet", isCommonVersion: false, ...extra }),
+    version_note: note,
+  });
+  const common = v("crepe/common", "The plain buttered crepe.", { isCommonVersion: true });
+  const savoury = v("crepe/savoury", "Buckwheat batter with ham and cheese.");
+  const sweet = v("crepe/sweet", null);
+  const blank = v("crepe/blank", "   ");
+  const dishes = [common, savoury, sweet, blank, ...mains("M", 3, 0)];
+
+  it("each option has versionNote: the note when the version has one, null when it has none or a blank one", async () => {
+    const options = versionOptions(await eligibleFor(dishes, makeRules()), common.dish_id);
+    const byId = Object.fromEntries(options.map((o) => [o.versionId, (o as { versionNote?: unknown }).versionNote]));
+    expect(byId).toEqual({
+      [savoury.dish_id]: "Buckwheat batter with ham and cheese.",
+      [sweet.dish_id]: null,
+      [blank.dish_id]: null,
+    });
+  });
+});
