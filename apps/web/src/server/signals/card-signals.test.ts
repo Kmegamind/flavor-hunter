@@ -693,13 +693,19 @@ describe("round 2: Not for me acts on the shown dish; the replacement is the nex
     const picked = dish("PHO", { dishId: "PHO/chicken", conceptId: "PHO", flavourGrammar: grammar({ ingredient: "chicken" }) });
     const dishes = [...boardDishes(), before, picked, dish("SPARE-A"), dish("SPARE-B")];
     const { deps, signals } = setup(dishes, boardWith(2, "PHO/beef"));
-    const r = await send(deps, { signal: "not_for_me", dishId: "PHO/chicken", ...at(2), shown: shownOf(boardWith(2, "PHO/chicken")) });
+    const shown = boardWith(2, "PHO/chicken");
+    const r = await send(deps, { signal: "not_for_me", dishId: "PHO/chicken", ...at(2), shown: shownOf(shown) });
     expect(r.status).toBe(200);
     expect(signals.rows[0]).toMatchObject({ dishId: "PHO/chicken", versionId: "PHO/chicken" });
     const replacement = r.body.replacement as TodayPickView | null;
     expect(replacement, "a spare is left, so the card is replaced").not.toBeNull();
+    // Any eligible dish may be the next best (seed-independent, test change request R2-2), but never the excluded
+    // dish, the version shown before the switch, or a dish already on screen.
     expect(["PHO/chicken", "PHO/beef"]).not.toContain(replacement!.dish.dishId);
-    expect(["SPARE-A/ref", "SPARE-B/ref"]).toContain(replacement!.dish.dishId);
+    expect(shown).not.toContain(replacement!.dish.dishId);
+    const allowed = dishes.map((d) => d.dishId).filter((id) => !id.startsWith("PHO/") && !shown.includes(id));
+    expect(allowed).toContain(replacement!.dish.dishId);
+    expect(replacement).toMatchObject({ slot: 2, segment: "cook" });
   });
 
   it("[safety] the replacement is never a dish already shown elsewhere on the board (a swapped-in one included)", async () => {

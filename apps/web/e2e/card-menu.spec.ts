@@ -135,7 +135,17 @@ const VEGAN_VERSION_PICK = (() => {
   const base = pick(2, "Dish two", false, {
     notes: [{ limit: "skip", ingredient: "Spring onion", text: "Skip the Spring onion." }],
   });
-  return { ...base, dish: { ...base.dish, dishId: "e2e-menu-2-dish-two/vegan", variantLabel: "Vegan" } };
+  // The real server always sends the version line on a version pick (dishView -> versionLine, AC-02-14; the picked
+  // concept has more than one shown version), so the stub does too (test change request R2-1).
+  return {
+    ...base,
+    dish: {
+      ...base.dish,
+      dishId: "e2e-menu-2-dish-two/vegan",
+      variantLabel: "Vegan",
+      version: { label: "Vegan", note: "Tofu instead of the pork, same broth." },
+    },
+  };
 })();
 
 async function showPicks(page: Page) {
