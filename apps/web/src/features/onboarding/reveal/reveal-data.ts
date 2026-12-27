@@ -6,7 +6,7 @@
 export interface RevealData {
   /** The first name, or null (AC-01-08); the reveal title does not use it (AC-01-21). */
   readonly displayName: string | null;
-  /** 1-3 identity tags from the new profile snapshot (feature 05, AC-05-02). */
+  /** Taste-profile tags that already meet the evidence rule (AC-12-19), often none; never an identity tag (AC-01-21). */
   readonly tags: readonly string[];
 }
 

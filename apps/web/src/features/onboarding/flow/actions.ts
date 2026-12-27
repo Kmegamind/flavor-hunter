@@ -5,6 +5,8 @@ import type { RevealData } from "../reveal/reveal-data";
 import { createServerSupabaseClient } from "../../../server/supabase/server";
 import { buildMyTaste, completeOnboarding } from "../../../server/onboarding/finish";
 import { goBack, saveStep, type SaveStepResult } from "../../../server/onboarding/flow";
+import { supabaseTasteProfileDeps } from "../../../server/my-taste/supabase-deps";
+import { loadTasteProfile } from "../../../server/my-taste/taste-profile";
 import { loadSwipeView } from "../../../server/swipe/load-view";
 import type { SwipeView } from "../../swipe/stack/types";
 import {
@@ -61,7 +63,15 @@ export async function buildMyTasteAction(): Promise<{ ok: true; reveal: RevealDa
   try {
     const session = await signedIn();
     if (!session) return { ok: false };
-    const result = await buildMyTaste(supabaseFinishDeps(session.supabase, session.userId), session.userId);
+    const result = await buildMyTaste(
+      {
+        ...supabaseFinishDeps(session.supabase, session.userId),
+        // The reveal's tags are the Taste profile's (AC-01-21, AC-12-19), the same reader My Taste uses.
+        tasteTags: async (userId) =>
+          (await loadTasteProfile(supabaseTasteProfileDeps(session.supabase), userId)).tags.map((t) => t.name),
+      },
+      session.userId,
+    );
     if (!result.ok) return { ok: false };
     return { ok: true, reveal: result.reveal, stack: await onboardingStack(session.supabase) };
   } catch (err) {
