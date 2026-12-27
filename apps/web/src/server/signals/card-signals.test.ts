@@ -382,12 +382,8 @@ describe("Not for me = Wouldn't order + Don't show again (AC-02-27, AC-04-11, AC
     expect(lists.rows.filter((row) => row.list === "not_for_me" && row.removedAt === null)).toHaveLength(1);
   });
 
-  it("sends no replacement for an older session (the screen is stale)", async () => {
-    const { deps } = setup([...boardDishes(), dish("SPARE")], BOARD);
-    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2), sessionId: "33333333-3333-4333-8333-333333333333" });
-    expect(r.status).toBe(200);
-    expect(r.body.replacement).toBeNull();
-  });
+  // The round-1 test "sends no replacement for an older session" is replaced by the #341 block at the end of this file
+  // (coordinator chat ruling 2026-12-27: a stale screen's card is still replaced, AC-02-27).
 
   it("Undo undoes the answer and ends the Not for me row with removal_reason undo; the dish is eligible again (AC-11-58)", async () => {
     const { deps, signals, lists, eligibleIds } = setup([...boardDishes(), dish("SPARE")], BOARD);
@@ -729,5 +725,134 @@ describe("round 2: the undo route answers 400 or 404 for an id that is not a UUI
       lists: { ...deps.lists, end: async () => Promise.reject(uuidError()) },
     } as CardSignalDeps;
     expect([400, 404]).toContain(await undo(strict, "not-a-uuid"));
+  });
+});
+
+/**
+ * Blocking fixes #339 and #341 (coordinator chat ruling 2026-12-27: data loss and a user-visible bug in the batch's own
+ * feature). Synthetic data only.
+ */
+describe("#339 [data loss] Not for me is all-or-nothing: on any failure nothing changes (AC-04-11, AC-11-58, PRD rule 4)", () => {
+  /** A list store whose `add` (the Not for me row, the write after ending the old row) fails. */
+  function failingAdd(deps: CardSignalDeps): CardSignalDeps {
+    return {
+      ...deps,
+      lists: {
+        ...deps.lists,
+        add: async () => {
+          throw new Error("putting the dish on not_for_me failed: connection reset");
+        },
+      },
+    } as CardSignalDeps;
+  }
+  /** A list store whose `end` (moving the old row off its list) fails. */
+  function failingEnd(deps: CardSignalDeps): CardSignalDeps {
+    return {
+      ...deps,
+      lists: {
+        ...deps.lists,
+        end: async () => {
+          throw new Error("ending the list row failed: connection reset");
+        },
+      },
+    } as CardSignalDeps;
+  }
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "the dish's %s row stays live when adding the Not for me row fails; no standing answer; the error reaches the client",
+    async (list) => {
+      const { deps, signals, lists, sessions, eligibleIds } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const oldRow = lists.rows[0]!;
+      const r = await send(failingAdd(deps), { signal: "not_for_me", dishId: "C2/ref", ...at(2), shown: shownOf(BOARD) });
+      // The user gets the error; the client keeps the card unchanged (today-card-menu.test.tsx "Couldn't save").
+      expect(r.status).toBe(503);
+      expect(r.body.replacement).toBeUndefined();
+      // The signal is not stored (or not standing).
+      expect(signals.rows.filter((s) => s.undoneAt === null), "no standing dont_show answer").toHaveLength(0);
+      // The old list row is still the live row of the version, untouched.
+      const live = lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null);
+      expect(live, `the ${list} row is still live`).toEqual([expect.objectContaining({ id: oldRow.id, list })]);
+      expect(oldRow.removalReason, "the old row was never left ended").toBeNull();
+      // Nothing changed on Today: the dish is still eligible and still in its slot.
+      expect((await eligibleIds()).has("C2/ref")).toBe(true);
+      expect(sessions.current.picks.map((p) => p.dishId)).toEqual(BOARD);
+    },
+  );
+
+  it("the dish's Liked row stays live when ending it fails; no standing answer, no Not for me row", async () => {
+    const { deps, signals, lists } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    const r = await send(failingEnd(deps), { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(r.status).toBe(503);
+    expect(signals.rows.filter((s) => s.undoneAt === null)).toHaveLength(0);
+    expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ list: "liked", dishId: "C2/ref" })]);
+  });
+
+  it("with no earlier list row: adding the Not for me row fails, so no answer stands and no row is written", async () => {
+    const { deps, signals, lists } = setup([...boardDishes(), dish("SPARE")], BOARD);
+    const r = await send(failingAdd(deps), { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(r.status).toBe(503);
+    expect(signals.rows.filter((s) => s.undoneAt === null)).toHaveLength(0);
+    expect(lists.rows.filter((x) => x.removedAt === null)).toHaveLength(0);
+  });
+});
+
+describe("#341 Not for me on a card from an outdated session is still replaced (AC-02-27, AC-02-43, AC-02-30, AC-07-17)", () => {
+  /** The screen's session; the user's latest session (another tab or device refreshed the picks) is SESSION. */
+  const STALE = "33333333-3333-4333-8333-333333333333";
+  /** The refreshed picks the latest session holds; the stale screen still shows BOARD. */
+  const REFRESHED = ["N1/ref", "N2/ref", "N3/ref", "N4/ref", "N5/ref", "N6/ref"];
+  const refreshedDishes = () => ["N1", "N2", "N3", "N4", "N5", "N6"].map((id) => dish(id));
+
+  it("the tapped card is replaced by an eligible dish in its slot and segment: never the excluded dish or one on screen", async () => {
+    const dishes = [...boardDishes(), ...refreshedDishes(), dish("SPARE-A"), dish("SPARE-B")];
+    const { deps, signals, lists, eligibleIds } = setup(dishes, REFRESHED);
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2), sessionId: STALE, shown: shownOf(BOARD) });
+    expect(r.status).toBe(200);
+    expect(signals.rows[0]).toMatchObject({ dishId: "C2/ref", chip: "dont_show" });
+    expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ list: "not_for_me", dishId: "C2/ref" })]);
+    const replacement = r.body.replacement as TodayPickView | null;
+    expect(replacement, "eligible dishes are left, so the card is replaced").not.toBeNull();
+    expect(replacement).toMatchObject({ slot: 2, segment: "cook" });
+    expect(replacement!.dish.dishId, "never the excluded dish").not.toBe("C2/ref");
+    expect(BOARD, "never a dish already on screen").not.toContain(replacement!.dish.dishId);
+    expect((await eligibleIds()).has(replacement!.dish.dishId), "built from the shared eligibility function").toBe(true);
+  });
+
+  it("[safety] a dish that breaks a rule or has unknown composition for it never replaces the stale card", async () => {
+    const breaks = dish("BREAKS", { dietary: { dairy_free: "not_compatible" } });
+    const unknown = dish("UNKNOWN", { dietary: { dairy_free: "unknown" } });
+    const dishes = [...boardDishes(), breaks, unknown, dish("SPARE")];
+    // The latest session holds the board too, so the only dishes off screen are BREAKS, UNKNOWN and SPARE.
+    const { deps } = setup(dishes, BOARD, { base: makeRules(["dairy_free"]) });
+    const r = await send(deps, { signal: "not_for_me", dishId: "C1/ref", ...at(1), sessionId: STALE, shown: shownOf(BOARD) });
+    expect(r.status).toBe(200);
+    expect((r.body.replacement as TodayPickView | null)?.dish.dishId).toBe("SPARE/ref");
+    const sent = JSON.stringify(r.body);
+    expect(sent).not.toContain("BREAKS/ref");
+    expect(sent).not.toContain("UNKNOWN/ref");
+  });
+
+  it("keeps the Taste of home guarantee (PRD rule 6): the stale screen's only home pick is replaced by a home dish", async () => {
+    const home = (id: string) => dish(id, { countryCode: "JP", region: "East Asia" });
+    const dishes = [home("H1"), ...boardDishes().slice(1), ...refreshedDishes(), dish("SPARE-A"), home("H2")];
+    const shown = ["H1/ref", ...BOARD.slice(1)];
+    const { deps } = setup(dishes, REFRESHED, { ctx: { homes: [{ countryCode: "JP", cuisineRegion: "East Asia" }] } });
+    const r = await send(deps, { signal: "not_for_me", dishId: "H1/ref", ...at(1), sessionId: STALE, shown: shownOf(shown) });
+    const replacement = r.body.replacement as TodayPickView | null;
+    expect(replacement?.dish.dishId).toBe("H2/ref");
+    expect(replacement?.isHomePick).toBe(true);
+  });
+
+  it("no eligible dish left: replacement is null as for a fresh session (AC-02-43, then AC-02-30); the answer and row are stored", async () => {
+    const { deps, signals, lists } = setup(boardDishes(), BOARD);
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2), sessionId: STALE, shown: shownOf(BOARD) });
+    expect(r.status).toBe(200);
+    expect(r.body.replacement).toBeNull();
+    expect(signals.rows).toHaveLength(1);
+    expect(lists.rows.filter((row) => row.list === "not_for_me" && row.removedAt === null)).toHaveLength(1);
   });
 });
