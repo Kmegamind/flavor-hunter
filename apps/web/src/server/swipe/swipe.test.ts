@@ -505,6 +505,48 @@ describe("undo (AC-03-13, AC-03-14)", () => {
   });
 });
 
+// Issue #329 (AC-03-13; AC-03-38, coordinator default 2026-12-27): the undo request names the card whose swipe it
+// undoes, so a retry that lands twice (a double tap, or a retry after a request that was stored but whose reply was
+// lost) undoes that one swipe only and never reaches the swipe before it. Before this, the request carried only the
+// batch id and the service undid whatever action was last, so a second landing undid the previous swipe too.
+describe("undo is idempotent per card (issue #329; AC-03-13, AC-03-38)", () => {
+  type UndoInput = Parameters<typeof undoLastSwipe>[1] & { readonly position: number };
+  const undo = (deps: Parameters<typeof undoLastSwipe>[0], input: UndoInput) =>
+    undoLastSwipe(deps, input as Parameters<typeof undoLastSwipe>[1]);
+
+  it("a repeat of the same undo answers the current state and changes nothing", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" });
+    await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "want", input: "button" });
+
+    const first = await undo(deps, { batchId: state.batchId, position: 2 });
+    expect(first.kind === "batch" && first.swiped).toBe(1);
+
+    const again = await undo(deps, { batchId: state.batchId, position: 2 });
+    expect(again.kind).toBe("batch");
+    expect(again.kind === "batch" && again.swiped).toBe(1);
+    expect(again.kind === "batch" && again.cards[0]?.action).not.toBeNull();
+    expect(again.kind === "batch" && again.canUndo).toBe(true);
+    // Card 1 keeps its answer; only card 2 was undone, once.
+    expect(mem.actions.filter((a) => a.undoneAt !== null).map((a) => a.position)).toEqual([2]);
+    expect(named("swipe_undone").map((e) => e.props)).toEqual([{ batch_id: state.batchId, position: 2 }]);
+  });
+
+  it("refuses (stale) an undo for a card that is not the last answered one, and changes nothing", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "nope", input: "button" });
+    await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "want", input: "button" });
+
+    await expect(undo(deps, { batchId: state.batchId, position: 1 })).rejects.toMatchObject({ code: "stale" });
+    expect(mem.actions.every((a) => a.undoneAt === null)).toBe(true);
+    expect(named("swipe_undone")).toHaveLength(0);
+  });
+});
+
 describe("apply at Done on the recap (AC-03-17; issue #249)", () => {
   it("applies the pending actions in one update and returns what changed", async () => {
     const { deps, mem, named } = setup();

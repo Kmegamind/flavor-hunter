@@ -88,6 +88,19 @@ describe("swipe handlers", () => {
     expect((await swipeUndoResponse(post({}), deps)).status).toBe(400);
   });
 
+  // Issue #329 (AC-03-38): the undo names the card whose swipe it undoes, so a retry that lands twice undoes it once.
+  it("undo needs the card position (400 without one) and passes it to the service (issue #329)", async () => {
+    service.undoLastSwipe.mockReset();
+    service.undoLastSwipe.mockResolvedValue({ kind: "out_of_cards" });
+    for (const body of [{ batchId: BATCH }, { batchId: BATCH, position: 0 }, { batchId: BATCH, position: "2" }, { batchId: BATCH, position: 1.5 }]) {
+      expect((await swipeUndoResponse(post(body), deps)).status).toBe(400);
+    }
+    expect(service.undoLastSwipe).not.toHaveBeenCalled();
+    expect((await swipeUndoResponse(post({ batchId: BATCH, position: 2 }), deps)).status).toBe(200);
+    expect(service.undoLastSwipe).toHaveBeenLastCalledWith(deps, { batchId: BATCH, position: 2 });
+    service.undoLastSwipe.mockReset();
+  });
+
   it("POST /api/swipe/detail logs the opened card through the service (204), and maps errors", async () => {
     service.recordDetailOpened.mockResolvedValueOnce(undefined);
     const res = await swipeDetailResponse(post({ batchId: BATCH, position: 2 }), deps);

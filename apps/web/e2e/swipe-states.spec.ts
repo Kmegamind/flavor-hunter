@@ -71,6 +71,35 @@ test("a failed save keeps the card on top and the progress where it was (AC-03-2
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
 });
 
+// Issue #329 (AC-03-13; AC-03-38, coordinator default 2026-12-27): `?state=undo-fails` is the plain batch whose first
+// Undo request fails once (log "undo {n} failed"); the next one works (log "undo {n}"). The toast's "Try again" re-sends
+// the same Undo; until it works, the card and the progress stay where they are.
+test("a failed Undo shows a toast with Try again; Try again brings the card back and steps progress back (#329, AC-03-38)", async ({
+  page,
+}) => {
+  await open(page, "undo-fails");
+  await page.getByRole("button", { name: "Wouldn't order" }).click();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
+  await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
+
+  await undo(page).click();
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Couldn't");
+  await expect(toast.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
+  await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
+
+  await toast.getByRole("button", { name: "Try again" }).click();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
+  await expect(progress(page)).toHaveAttribute("aria-valuenow", "0");
+  await expect(undo(page)).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("swipe-log").getByRole("listitem")).toHaveText([
+    "1 wouldnt_order button",
+    "undo 1 failed",
+    "undo 1",
+  ]);
+});
+
 // Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23. In the user's first batch ever, faint edge labels sit
 // on the card's four edges for the whole batch (AC-03-35; DESIGN 5.8 "Edge labels"). `?state=first-batch` is that batch.
 const edgeLabels = (page: Page) => top(page).getByTestId("swipe-edge-label");
