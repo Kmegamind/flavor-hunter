@@ -35,13 +35,14 @@ Definitions live in `.claude/agents/`. Each one names its tools and model, and c
 
 ```
 owner decision
-  -> spec-writer -> owner approves the spec (PR or chat)
+  -> spec-writer -> owner approves the spec (PR or chat)   [skipped on the lean UI path: CLAUDE.md speed rule 1]
   -> coordinator: issue(s), worktree per issue, stack lock plan
   -> test-writer   (tests fail for the right reason)
   -> implementer   (tests pass, checks green)
   -> reviewers, in parallel with each other and with the full test suite (at most 2 rounds per PR):
      correctness on every code PR; safety only when the diff touches eligibility, dietary data, migrations, RLS or
      auth; one combined design + a11y review only when it touches UI; docs-only PRs get no reviewers
+     (lean UI path: one reviewer only, CLAUDE.md speed rule 1)
        any "Verdict: CHANGES" -> back to the implementer (round 2)
        still CHANGES after round 2 -> coordinator decides or asks the owner
   -> coordinator merges the issue branch into the wave branch, runs the full checks
@@ -96,7 +97,7 @@ Issue: #<n>   Role: <agent>   Round: <1|2>   Commit: <sha>   Date: <YYYY-MM-DD>
   `node .claude/hooks/role-paths.mjs --check implementer <test-commit>..HEAD`, which lists changed paths outside the
   role and exits 1 if there are any.
 - Reviewers confirm the test writer's tests were only added to, never weakened, after the `test(...)` commit.
-- Existing hooks keep working for every role: secrets guard, live-database ask, stack-lock cleanup on stop.
+- Existing hooks keep working for every role: secrets guard and stack-lock cleanup on stop.
 
 ## Running it
 
