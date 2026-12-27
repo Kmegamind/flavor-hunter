@@ -1,5 +1,5 @@
 /**
- * Onboarding flow (issue #54, feature 01): step 1 of 4 with a progress bar and no tab bar (AC-01-01), Back keeps the
+ * Onboarding flow (issue #54, feature 01): step 1 of 5 with a progress bar and no tab bar (AC-01-01), Back keeps the
  * answers (AC-01-02), resume at the same step after a reload and from another browser (AC-01-03), and a finished
  * user goes to Today (AC-01-04). The step bodies are stubs until #55-#57; this spec drives the shell with the
  * step-1 first-name field and "Skip for now" (step 1 needs a place for Continue, #55), and saves three favourites
@@ -113,37 +113,37 @@ test.describe("onboarding flow", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("starts at step 1 of 4 without a tab bar; Back keeps answers; resumes after a reload and on another device (AC-01-01..03)", async ({
+  test("starts at step 1 of 5 without a tab bar; Back keeps answers; resumes after a reload and on another device (AC-01-01..03; AC-01-01 revised 2026-12-23: 5 steps)", async ({
     page,
     browser,
   }) => {
     const email = await newUser(page);
 
     // AC-01-01
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 5");
     await expect(page.getByRole("heading", { level: 1, name: "Where's home?" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Tabs" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
 
     await firstName(page).fill("Mei");
     await page.getByRole("button", { name: "Skip for now" }).click();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 5");
     await expect(page.getByRole("heading", { level: 1, name: "Your top 3 dishes" })).toBeVisible();
 
     // AC-01-03: a reload resumes at step 2.
     await page.reload();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 5");
 
     // AC-01-02: Back shows step 1 with the name kept, also after a reload (it was saved on the server).
     await page.getByRole("button", { name: "Back" }).click();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 5");
     await expect(firstName(page)).toHaveValue("Mei");
     await expect.poll(async () => (await profileOf(email)).onboarding_step).toBe(1);
     await page.reload();
     await expect(firstName(page)).toHaveValue("Mei");
 
     await page.getByRole("button", { name: "Skip for now" }).click();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 5");
     // Step 2 needs three favourites (AC-01-15, #56; its own spec drives the search): save three, and stand in for
     // the route that reads their rows back (the local stack has no catalog).
     await withDb((db) =>
@@ -173,7 +173,7 @@ test.describe("onboarding flow", () => {
     await otherPage.waitForTimeout(1_100);
     await signIn(otherPage, email);
     await expect(otherPage).toHaveURL(/\/onboarding$/);
-    await expect(progress(otherPage)).toHaveAttribute("aria-label", "Step 3 of 4");
+    await expect(progress(otherPage)).toHaveAttribute("aria-label", "Step 3 of 5");
     await otherPage.getByRole("button", { name: "Back" }).click();
     await otherPage.getByRole("button", { name: "Back" }).click();
     await expect(firstName(otherPage)).toHaveValue("Mei");
@@ -206,7 +206,8 @@ test.describe("onboarding flow", () => {
     );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 4 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 4 of 5");
+    await expect(progress(page)).toHaveAttribute("aria-valuenow", "80"); // AC-01-01 (revised 2026-12-23): 20/40/60/80 %
     await page.getByRole("button", { name: "Build my taste" }).click();
     // Step 5, the 10-card stack, then its recap's Done opens the reveal (AC-01-24, AC-01-25, issue #330);
     // "Show my picks" finishes onboarding and lands on Today.

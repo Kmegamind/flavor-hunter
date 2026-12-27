@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Issue #54: the onboarding shell (DESIGN 6.2): step n of 4 with a progress bar (AC-01-01), Back keeps the answers
+ * Issue #54: the onboarding shell (DESIGN 6.2): step n of 5 with a progress bar (AC-01-01), Back keeps the answers
  * (AC-01-02), each Continue saves that step on the server (AC-01-03), a failed save keeps the answers (AC-01-22).
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -49,10 +49,11 @@ const skipButton = () => screen.getByRole("button", { name: "Skip for now" });
 const SKIP_NOTE = "No home set, so we won't promise a taste of home. You can add one in My Taste.";
 
 describe("OnboardingFlow", () => {
-  it("shows step 1 of 4 with a progress bar, a title and no Back (AC-01-01)", () => {
+  it("shows step 1 of 5 with a progress bar, a title and no Back (AC-01-01, revised 2026-12-23)", () => {
     render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={actions()} />);
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
-    expect(progress().getAttribute("aria-valuenow")).toBe("25");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
+    // AC-01-01 (revised 2026-12-23), DESIGN 6.2: five steps; steps 1-4 fill 20/40/60/80 %, step 5 is the card stack.
+    expect(progress().getAttribute("aria-valuenow")).toBe("20");
     expect(screen.getByRole("heading", { level: 1, name: "Where's home?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
@@ -78,7 +79,8 @@ describe("OnboardingFlow", () => {
     render(
       <OnboardingFlow initialStep={3} initialAnswers={{ ...DEFAULT_ANSWERS, displayName: "Mei" }} actions={actions()} />,
     );
-    expect(progress().getAttribute("aria-label")).toBe("Step 3 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 3 of 5");
+    expect(progress().getAttribute("aria-valuenow")).toBe("60"); // AC-01-01
     expect(screen.getByRole("heading", { level: 1, name: "Anything you can't eat?" })).toBeTruthy();
   });
 
@@ -88,7 +90,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(continueButton()));
     expect(a.save).toHaveBeenCalledWith({ step: 1, displayName: "Mei", homes: ["TW"] }, expect.any(Number));
-    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 5");
     expect(screen.getByRole("heading", { level: 1, name: "Your top 3 dishes" })).toBeTruthy();
     expect(screen.queryByText(SKIP_NOTE)).toBeNull();
   });
@@ -103,7 +105,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     expect(a.save).toHaveBeenCalledWith({ step: 1, displayName: "Mei", homes: [] }, expect.any(Number));
-    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 5");
     expect(screen.getByRole("status").textContent).toBe(SKIP_NOTE);
 
     // The note belongs to that arrival only; Back clears it.
@@ -126,7 +128,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })));
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
     expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
     expect(a.back).toHaveBeenCalledWith(2);
   });
@@ -137,7 +139,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
     expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
   });
 

@@ -165,7 +165,7 @@ test.describe("main flow", () => {
 
     // 2. Onboarding step 1: home.
     await expect(page.getByRole("heading", { level: 1, name: "Where's home?" })).toBeVisible();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 5");
     await page.getByRole("list", { name: "Places" }).getByRole("checkbox", { name: "Japan" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
 

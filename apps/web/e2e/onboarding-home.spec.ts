@@ -133,7 +133,7 @@ test.describe("onboarding step 1: Where's home?", () => {
     await expect(page.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Continue" }).click();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 5");
     await expect(page.getByText(NO_HOME_NOTE)).toHaveCount(0);
     expect(await homesOf(email)).toEqual(["KR", "JP"]);
 
@@ -150,10 +150,10 @@ test.describe("onboarding step 1: Where's home?", () => {
     const continueButton = page.getByRole("button", { name: "Continue" });
     await expect(continueButton).toHaveAttribute("aria-disabled", "true");
     await continueButton.click({ force: true }); // aria-disabled: the tap does nothing
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 5");
 
     await page.getByRole("button", { name: "Skip for now" }).click();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 2 of 5");
     await expect(page.getByRole("status").filter({ hasText: NO_HOME_NOTE })).toBeVisible();
     expect(await homesOf(email)).toEqual([]);
   });
