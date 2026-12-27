@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { decide } from './guard-secrets.mjs';
 
-const onBranch = (b) => ({ branchOf: () => b });
-const bash = (command, branch = 'feat/1-x') =>
-  decide({ tool_name: 'Bash', tool_input: { command }, cwd: '/repo' }, onBranch(branch));
+const onBranch = (b, files = null) => ({ branchOf: () => b, filesAhead: () => files });
+const bash = (command, branch = 'feat/1-x', files = null) =>
+  decide({ tool_name: 'Bash', tool_input: { command }, cwd: '/repo' }, onBranch(branch, files));
 const decision = (out) => out?.hookSpecificOutput?.permissionDecision ?? 'none';
 
 test('denies reading, sourcing or copying a .env file', () => {
@@ -86,6 +86,35 @@ test('denies git push to main', () => {
   }
   assert.equal(decision(bash('git push', 'main')), 'deny', 'bare push while on main');
   assert.equal(decision(bash('git push origin HEAD', 'main')), 'deny', 'push HEAD while on main');
+});
+
+test('allows a plain push of main whose new commits change only Markdown docs (owner 2026-12-27)', () => {
+  const docs = ['CLAUDE.md', 'docs/decisions.md', 'docs/features/05-my-taste.md', 'README.md'];
+  for (const c of ['git push origin main', 'git push -u origin main', 'git push origin HEAD:main', 'git push', 'git push origin HEAD']) {
+    assert.equal(decision(bash(c, 'main', docs)), 'none', c);
+  }
+});
+
+test('still denies a push of main that is not a plain docs-only fast-forward', () => {
+  const docs = ['docs/decisions.md'];
+  const cases = [
+    ['git push origin main', 'main', ['docs/decisions.md', 'apps/web/src/a.ts'], 'code file'],
+    ['git push origin main', 'main', ['docs/DESIGN.md'], 'DESIGN.md'],
+    ['git push origin main', 'main', ['.claude/agents/implementer.md'], 'guardrail md'],
+    ['git push origin main', 'main', ['.github/pull_request_template.md'], '.github md'],
+    ['git push origin main', 'main', [], 'nothing ahead'],
+    ['git push origin main', 'main', null, 'not a fast-forward'],
+    ['git push -f origin main', 'main', docs, 'force'],
+    ['git push --force-with-lease origin main', 'main', docs, 'force with lease'],
+    ['git push origin +main', 'main', docs, 'plus refspec'],
+    ['git push origin :main', 'main', docs, 'delete'],
+    ['git push --all origin', 'main', docs, 'all'],
+    ['git push origin feat/1-x:main', 'main', docs, 'other branch to main'],
+    ['git push origin main', 'feat/1-x', docs, 'not on main'],
+    ['git push upstream main', 'main', docs, 'other remote'],
+    ['git push origin main && git push origin main:other', 'main', docs, 'two pushes'],
+  ];
+  for (const [c, b, f, why] of cases) assert.equal(decision(bash(c, b, f)), 'deny', why);
 });
 
 test('allows pushes of feature and wave branches', () => {
