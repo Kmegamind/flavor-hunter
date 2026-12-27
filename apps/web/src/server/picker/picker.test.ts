@@ -30,7 +30,7 @@ import type { UserRules } from "../../engine/types";
 import type { DishRow } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps, type EligibilitySurface } from "../eligibility/service";
 import type { AppEventRow, EventStore } from "../events/log-event";
-import { pickIngredientResponse, pickVersionResponse } from "./http";
+import { pickIngredientResponse, pickVersionResponse, undoVersionResponse } from "./http";
 import { ingredientOptions, pickIngredient, versionOptions, type DishIngredientRow, type PickerDeps } from "./picker";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -586,5 +586,123 @@ describe("[safety] a version pick on a Today card answers the picked version's c
     expect(result.pick, "the answer carries the server-built card").toBeTruthy();
     expect(result.pick!.dish.dishId).toBe(herb.dish_id);
     expect(result.pick!.notes.map((n) => n.text).join(" ")).toMatch(/Skip the cilantro\./i);
+  });
+});
+
+// ------------------------------------------------------------------- Undo of a version pick on a Today card (round 2)
+
+// Today batch round 2 [safety] (review-safety-r2 finding 1, coordinator 2026-12-27): the caption's Undo of "Not the
+// version I know" must never put back the old version when a rule added since the switch excludes it (PRD rule 2,
+// AC-02-36, AC-07-17, AC-07-18, AC-07-26), the same contract as Not for me's Undo (`restored`, #249).
+//
+// Interface pinned here (proposed by the safety reviewer; a rename goes through a test change request): POST
+// /api/picker/undo-version also takes `versionId` (the version the card showed before the pick) and the Today card's
+// `slot`, `segment` and `sessionId`; with them its `result` carries `pick`: the old version as a TodayPickView built
+// from a fresh getEligibleDishes(userId, "today") read, or null when that read no longer returns it. Other surfaces
+// send `{ choiceId }` alone and are unchanged.
+describe("[safety] Undo of a version pick on a Today card answers the old version re-checked, never a rule breaker (AC-02-36, AC-07-17, AC-07-18, AC-07-26)", () => {
+  const SESSION = "22222222-2222-4222-8222-222222222222";
+  const CHOICE = "33333333-3333-4333-8333-333333333333";
+  // A: the version the card showed first; it holds peanut (not optional). B: the version the user switched to.
+  const satayA = {
+    ...dishWith("satay/common", { body: [{ ingredient: "chicken" }], accent: [{ ingredient: "peanut" }] }, { country: "ID" }),
+    is_common_version: true,
+  } as DishRow;
+  const satayB = {
+    ...dishWith("satay/plain", { body: [{ ingredient: "chicken" }] }, { country: "ID" }),
+    is_common_version: false,
+  } as DishRow;
+
+  /** Version A with a pork_free status of its own (same id and grammar). */
+  const oldWith = (pork_free: "not_compatible" | "unknown") =>
+    ({
+      ...dishRow({ id: satayA.dish_id, country: "ID", format: "noodle_soup", main: "beef", dietary: { pork_free } }),
+      flavour_grammar: satayA.flavour_grammar,
+      is_common_version: true,
+    }) as DishRow;
+
+  function depsFor(dishes: readonly DishRow[], rules: { current: UserRules }) {
+    const catalog = snapshotFromRows(dishes);
+    const undone: string[] = [];
+    const deps = {
+      eligibility: {
+        sessionUserId: async () => USER,
+        userRules: async () => rules.current,
+        catalog: async () => catalog,
+        events: memoryEvents(),
+        warn: () => {},
+      },
+      catalog: async () => catalog,
+      ingredients: async () => [],
+      addSkipTerms: async () => {},
+      insertVersionChoice: async () => ({ id: CHOICE }),
+      undoVersionChoice: async (_user: string, id: string) => {
+        undone.push(id);
+        return true;
+      },
+      userContext: async () => ({
+        homes: [],
+        favourites: [],
+        profile: null,
+        history: { homes: [], eaten: [], loved: [], liked: [] },
+        afterFirstBatch: false,
+      }),
+    };
+    return { deps: deps as unknown as PickerDeps, undone };
+  }
+
+  async function undoOnCard(deps: PickerDeps) {
+    const response = await undoVersionResponse(
+      new Request("http://test/api/picker/undo-version", {
+        method: "POST",
+        body: JSON.stringify({ choiceId: CHOICE, versionId: satayA.dish_id, slot: 2, segment: "cook", sessionId: SESSION }),
+      }),
+      deps,
+    );
+    const body = (await response.json()) as { result?: Record<string, unknown> };
+    return { status: response.status, body, result: (body.result ?? {}) as { choiceId?: string; pick?: { slot: number; segment: string; dish: { dishId: string } } | null } };
+  }
+
+  it("rules unchanged since the switch: the answer's pick is the old version's card, from the strict read", async () => {
+    const rules = { current: makeRules() };
+    const { deps, undone } = depsFor([satayA, satayB, ...mains("M", 4, 0)], rules);
+    const { status, result } = await undoOnCard(deps);
+    expect(status).toBe(200);
+    expect(undone).toEqual([CHOICE]);
+    expect(result, "the answer carries the re-checked old card").toHaveProperty("pick");
+    expect(result.pick).toMatchObject({ slot: 2, segment: "cook", dish: { dishId: satayA.dish_id } });
+  });
+
+  it.each([
+    ["a skip term the old version holds (peanut, added on another card)", { ...makeRules(), skipTerms: ["peanut"] } as UserRules, satayA],
+    ["a diet rule the old version breaks", makeRules(["pork_free"]), oldWith("not_compatible")],
+    ["a diet rule the old version has unknown composition for", makeRules(["pork_free"]), oldWith("unknown")],
+  ])("after %s: the answer's pick is null and never names the old version", async (_name, added, oldVersion) => {
+    const rules = { current: makeRules() };
+    const catalogRows = [oldVersion, satayB, ...mains("M", 4, 0)];
+    // Fixture guard: before the rule both versions pass; after it the old one does not and the switched one does.
+    expect(idsOf(await eligibleFor(catalogRows, makeRules()))).toEqual(expect.arrayContaining([satayA.dish_id, satayB.dish_id]));
+    const after = idsOf(await eligibleFor(catalogRows, added));
+    expect(after).not.toContain(satayA.dish_id);
+    expect(after).toContain(satayB.dish_id);
+    const { deps } = depsFor(catalogRows, rules);
+    // The rule is added between the switch and the caption's Undo.
+    rules.current = added;
+    const { status, body, result } = await undoOnCard(deps);
+    expect(status).toBe(200);
+    expect(result, "the answer says the old card cannot come back").toHaveProperty("pick", null);
+    expect(JSON.stringify(body)).not.toContain(satayA.dish_id);
+  });
+
+  it("without the card fields (other surfaces) the route still answers `{ choiceId }` as before", async () => {
+    const rules = { current: makeRules() };
+    const { deps, undone } = depsFor([satayA, satayB, ...mains("M", 4, 0)], rules);
+    const response = await undoVersionResponse(
+      new Request("http://test/api/picker/undo-version", { method: "POST", body: JSON.stringify({ choiceId: CHOICE }) }),
+      deps,
+    );
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { result: { choiceId: string } }).result.choiceId).toBe(CHOICE);
+    expect(undone).toEqual([CHOICE]);
   });
 });

@@ -237,7 +237,9 @@ async function recordWrites(page: Page, answer: (body: Record<string, unknown>) 
                     // Round 2 [safety]: the picked version's card as the server builds it (its own notes, AC-07-04).
                     pick: VEGAN_VERSION_PICK,
                   }
-                : { choiceId: body.choiceId },
+                : // Round 2 [safety] (review-safety-r2 finding 1): Undo answers the old version re-checked by the
+                  // server; here nothing changed since the switch, so it is the old card.
+                  { choiceId: body.choiceId, pick: PICKS[1] },
         },
       });
     });
@@ -523,6 +525,13 @@ test.describe("Today card menu (made-up picks)", () => {
     await expect(card).not.toContainText("Vegan");
     await expect(card).not.toContainText("Noted");
     expect(writes.map((w) => w.url)).toEqual(["/api/picker/version", "/api/picker/undo-version"]);
+    expect(writes[1]!.body).toMatchObject({
+      choiceId: "e2e-choice",
+      versionId: PICKS[1]!.dish.dishId,
+      slot: 2,
+      segment: "cook",
+      sessionId: SESSION,
+    });
     expect(writes.some((w) => w.url === "/api/signals")).toBe(false);
   });
 

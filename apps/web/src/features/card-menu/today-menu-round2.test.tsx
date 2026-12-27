@@ -331,3 +331,67 @@ describe("focus and announcements after a card changes (DESIGN 5.9a, 8; WCAG 2.4
     focusIsIn("Test rice");
   });
 });
+
+// Round 2 [safety] (review-safety-r2 finding 1, coordinator 2026-12-27). Interface pinned (proposed by the safety
+// reviewer; a rename goes through a test change request): the caption's Undo of a version pick sends POST
+// /api/picker/undo-version `{ choiceId, versionId, slot, segment, sessionId }`, `versionId` being the version the card
+// showed before the pick. Its `result.pick` is the old version re-checked by the server through the shared eligibility
+// function (src/server/picker/picker.test.ts, "Undo of a version pick on a Today card"), or null. The card shows only
+// that pick; on null it keeps the switched version and the caption goes. Never the remembered old card.
+describe("[safety] Undo of Not the version I know shows only the server's re-checked old card (AC-02-36, AC-07-17, AC-07-18, AC-07-26)", () => {
+  const OLD = PICKS[1]!; // "Test rice", hidden-ingredient risk "Peanut oil": the version that holds peanut.
+  const peanutRoutes = (undoPick: TodayPickView | null): Record<string, Route> => ({
+    ...pickerRoutes,
+    "/api/picker/ingredients": () => ({
+      result: { options: [{ ingredient: "Peanuts", term: "peanut", terms: ["peanut"], optional: false }] },
+    }),
+    // The skip term is stored; no card on the board holds peanut any more (the switched version does not), so
+    // nothing is replaced.
+    "/api/signals": () => ({ signalId: "sig-1", replacement: null, replacements: [] }),
+    "/api/picker/undo-version": (body) => ({ result: { choiceId: body.choiceId, pick: undoPick } }),
+  });
+
+  async function switchThenSkipPeanutElsewhere(undoPick: TodayPickView | null) {
+    await showPicks(peanutRoutes(undoPick));
+    await pickVersion("Test rice");
+    // "Has something I don't eat" > Peanuts on another card, after the switch.
+    await openMenu("Test soup", "Has something I don't eat");
+    const dialog = await screen.findByRole("dialog", { name: "What don't you eat?" });
+    await act(async () => fireEvent.click(await within(dialog).findByRole("button", { name: /Peanuts/ })));
+    await settle();
+    expect(callsTo("/api/picker/ingredient")).toHaveLength(1);
+    const switched = card("Test rice")!;
+    expect(within(switched).getByText("Ask for it without the pork.")).toBeTruthy();
+    await act(async () => fireEvent.click(within(switched).getByRole("button", { name: "Undo" })));
+    await settle();
+  }
+
+  it("when the server answers no card (the old version now breaks a rule), the switched version stays, the old card never comes back and the caption goes", async () => {
+    await switchThenSkipPeanutElsewhere(null);
+    const slot2 = card("Test rice");
+    expect(slot2, "slot 2 still shows a card").not.toBeNull();
+    expect(within(slot2!).queryByText("Check with the cook: peanut oil."), "the remembered peanut card is not put back").toBeNull();
+    expect(within(slot2!).getByText("Ask for it without the pork.")).toBeTruthy();
+    expect(within(slot2!).queryByText(/Noted: not the version I know/)).toBeNull();
+    expect(within(slot2!).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(callsTo("/api/picker/undo-version")[0]?.body).toMatchObject({
+      choiceId: "c-1",
+      versionId: OLD.dish.dishId,
+      slot: 2,
+      segment: "cook",
+      sessionId: "s1",
+    });
+  });
+
+  it("when the server answers the old version's card, the card shows exactly that card, not the remembered copy", async () => {
+    // The server's re-checked card for the old version carries a note the remembered copy does not have.
+    const rechecked = pick(2, "Test rice", {
+      notes: [{ limit: "skip", ingredient: "Sesame", text: "Skip the sesame." }],
+    });
+    await switchThenSkipPeanutElsewhere(rechecked);
+    const slot2 = card("Test rice")!;
+    expect(within(slot2).getByText("Skip the sesame.")).toBeTruthy();
+    expect(within(slot2).queryByText("Ask for it without the pork.")).toBeNull();
+    expect(callsTo("/api/picker/undo-version")[0]?.body).toMatchObject({ versionId: OLD.dish.dishId, slot: 2, segment: "cook", sessionId: "s1" });
+  });
+});
