@@ -220,6 +220,8 @@ test.describe("two devices, one account", () => {
       await a.getByRole("button", { name: i % 3 === 0 ? "Wouldn't order" : "Would order" }).click();
       if (i < 10) await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", String(i));
     }
+    // The last card opens the batch recap (issue #249, AC-03-17, AC-03-33); Done applies the batch.
+    await a.getByRole("button", { name: "Done", exact: true }).click();
     const refreshed = a.getByRole("dialog", { name: "Picks refreshed" });
     await refreshed.getByRole("button", { name: "Keep swiping" }).click();
     await expect(refreshed).toHaveCount(0);

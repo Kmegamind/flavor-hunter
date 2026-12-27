@@ -1,16 +1,18 @@
 /**
- * Picks Refreshed (issue #82; docs/features/03-swipe.md AC-03-17 to AC-03-19; DESIGN 6.6, option A).
+ * Picks Refreshed (issue #82; issues #249 and #231 part 2; docs/features/03-swipe.md AC-03-17 to AC-03-19; DESIGN 6.6,
+ * 4.2.1 rule 2).
  *
  * Sheet tests run on the dev-only /dev/swipe page (the real Swipe screen, made-up cards, an in-memory Swipe API whose
- * last card answers with two change lines and the Heat band moving; `?state=steady-refresh` answers steady): the sheet
- * opens within 1.5 s of the last card with nothing in between, the one band animation (none under Reduce Motion),
- * the buttons and dismissing, light and dark screenshots and axe.
+ * last card opens the batch recap and whose Done answers with two change lines; `?state=steady-refresh` answers
+ * steady): the sheet opens within 1.5 s of Done with nothing in between, the accent hero band, the detents, the
+ * buttons and dismissing, light and dark screenshots and axe. The band row and its slide are retired (DESIGN 6.6
+ * step 4, 2026-12-23).
  *
  * Stack tests run the real flow on the local Supabase stack (the catalog dishes e2e/global-setup.ts seeds): ten
- * swipes on /swipe apply the batch, the sheet shows within 1.5 s, the My Taste tab shows its dot (and still does after
- * a reload, from profiles.my_taste_badge), `picks_refreshed_shown` and `picks_refreshed_choice` are logged, "Keep
- * swiping" starts batch 2 and "See new picks" opens Today loading picks. Without a stack those are skipped, unless
- * FH_REQUIRE_SUPABASE_TESTS=1 (CI), where a missing stack is a failure.
+ * swipes on /swipe end on the recap, Done applies the batch, the sheet shows within 1.5 s, the My Taste tab shows its
+ * dot (and still does after a reload, from profiles.my_taste_badge), `picks_refreshed_shown` and
+ * `picks_refreshed_choice` are logged, "Keep swiping" starts batch 2 and "See new picks" opens Today loading picks.
+ * Without a stack those are skipped, unless FH_REQUIRE_SUPABASE_TESTS=1 (CI), where a missing stack is a failure.
  */
 import { randomUUID } from "node:crypto";
 
@@ -19,43 +21,39 @@ import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-/** AC-03-17: the moment shows within 1.5 s of the last action. */
+/** AC-03-17: the moment shows within 1.5 s of Done. */
 const WITHIN_MS = 1500;
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Picks refreshed" });
 const log = (page: Page) => page.getByTestId("swipe-log").getByRole("listitem");
-const heatBand = (page: Page) => sheet(page).getByRole("img", { name: /^Heat:/ }).getByTestId("band");
+/** The accent hero band (pinned: `data-testid="refreshed-band"`, .agent-handoff/swipe/tests.md). */
+const band = (page: Page) => sheet(page).getByTestId("refreshed-band");
+const done = (page: Page) => page.getByRole("button", { name: "Done", exact: true });
 
-/** The band's left edge as a share of its track, in whole percent. */
-const bandLeft = (page: Page) =>
-  heatBand(page).evaluate((el) => {
-    const track = el.parentElement!.getBoundingClientRect();
-    return Math.round(((el.getBoundingClientRect().left - track.left) / track.width) * 100);
-  });
-
-/** Opens /dev/swipe, swipes all but the last card, and returns a function that swipes the last one and times it. */
-async function toLastCard(page: Page, state?: string) {
+/** Opens /dev/swipe, answers every card, waits for the recap, and returns a function that taps Done and times the sheet. */
+async function toRecap(page: Page, state?: string) {
   await page.goto(state ? `/dev/swipe?state=${state}` : "/dev/swipe");
   await expect(page.getByTestId("swipe-log")).toHaveAttribute("data-scenario", state ?? "");
-  for (let i = 1; i < 4; i += 1) {
+  for (let i = 1; i <= 4; i += 1) {
     await page.getByRole("button", { name: "Would order" }).click();
     await expect(log(page)).toHaveCount(i);
   }
+  // AC-03-17, AC-03-33: the last card's action shows the recap, not the sheet.
+  await expect(page.getByRole("heading", { level: 2, name: /Would order$/ })).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
   return async () => {
-    // Anything that shows between the last card and the sheet (an "updating" step) is recorded here.
+    // Anything that shows between Done and the sheet (an "updating" step) is recorded here.
     await page.evaluate(() => {
       const seen: string[] = [];
       (window as unknown as { __between: string[] }).__between = seen;
       const observer = new MutationObserver(() => {
         if (document.querySelector('[role="dialog"]')) return observer.disconnect();
-        const busy = document.querySelector('[aria-busy="true"]');
-        if (busy) seen.push(busy.outerHTML.slice(0, 80));
         if (/updating|calculating/i.test(document.body.innerText)) seen.push("updating text");
       });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     const start = Date.now();
-    await page.getByRole("button", { name: "Would order" }).click();
+    await done(page).click();
     await expect(sheet(page)).toBeVisible({ timeout: WITHIN_MS });
     const elapsed = Date.now() - start;
     expect(elapsed).toBeLessThanOrEqual(WITHIN_MS);
@@ -64,28 +62,52 @@ async function toLastCard(page: Page, state?: string) {
   };
 }
 
-test.describe("Picks Refreshed sheet (dev page)", () => {
-  test.use({ deviceScaleFactor: 1 });
+/** The band's height as a share of the viewport height, in whole percent, once the sheet has settled. */
+async function bandShare(page: Page): Promise<number> {
+  await expect.poll(async () => Math.round((await sheet(page).boundingBox())?.y ?? 9999), { timeout: 2000 }).toBeLessThan(
+    page.viewportSize()!.height,
+  );
+  const box = (await band(page).boundingBox())!;
+  return Math.round((box.height / page.viewportSize()!.height) * 100);
+}
 
-  test("opens within 1.5 s of the last card with the title, two change lines, one band and two buttons (AC-03-17, -18)", async ({
+test.describe("Picks Refreshed sheet (dev page)", () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 } });
+
+  test("opens within 1.5 s of Done at the large detent: band, title, two change lines, two buttons (AC-03-17, -18)", async ({
     page,
   }, testInfo) => {
-    const last = await toLastCard(page);
-    await last();
+    const tap = await toRecap(page);
+    await tap();
     const dialog = sheet(page);
     await expect(dialog).toHaveAttribute("data-detent", "large");
-    // The visible title (the dialog's header title is for screen readers only).
-    await expect(dialog.locator("p", { hasText: /^Picks refreshed$/ })).toBeVisible();
-    await expect(dialog.getByText("Heat: you're fine with more heat than we thought.")).toBeVisible();
-    await expect(dialog.getByText("You're warming up to sour.")).toBeVisible();
-    await expect(dialog.getByRole("img")).toHaveCount(1);
+    await expect(band(page)).toBeVisible();
+    await expect(band(page)).toHaveText("Picks refreshed");
+    await expect(dialog.getByText("New in your taste profile: Sweet-savory sauce.")).toBeVisible();
+    await expect(dialog.getByText("More like Oyakodon in your picks.")).toBeVisible();
+    // The band row is retired: no band image in the sheet.
+    await expect(dialog.getByTestId("band")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "See new picks" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Keep swiping" })).toBeVisible();
+    await expect(band(page).getByRole("button")).toHaveCount(0);
     // Focus moves to the title; no numbers anywhere in the sheet (PRD rule 7).
     await expect(page.locator(":focus")).toHaveText("Picks refreshed");
     expect(await dialog.innerText()).not.toMatch(/\d/);
+    // DESIGN 4.2.1 rule 2: about 35 % of the viewport at the large detent (issue #231: 30-40 %).
+    const share = await bandShare(page);
+    expect(share).toBeGreaterThanOrEqual(30);
+    expect(share).toBeLessThanOrEqual(40);
+    const fill = await band(page).evaluate((el) => getComputedStyle(el).backgroundColor);
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = "var(--color-accent)";
+      document.body.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
+    });
+    expect(fill).toBe(accent);
 
-    await expect.poll(() => bandLeft(page)).toBe(45);
     const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
     expect(results.violations).toEqual([]);
     const light = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-light.png") });
@@ -97,54 +119,35 @@ test.describe("Picks Refreshed sheet (dev page)", () => {
     await testInfo.attach("picks-refreshed-dark", { body: dark, contentType: "image/png" });
   });
 
-  test("the steady line, with no band, when nothing changed (AC-03-18)", async ({ page }, testInfo) => {
-    const last = await toLastCard(page, "steady-refresh");
-    await last();
-    await expect(sheet(page).getByText("Your taste is steady. Your picks are still a good fit.")).toBeVisible();
-    await expect(sheet(page).getByRole("img")).toHaveCount(0);
-    const shot = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-steady-light.png") });
-    await testInfo.attach("picks-refreshed-steady-light", { body: shot, contentType: "image/png" });
-  });
-
-  test("one band animation: the band slides from its old extent to its new one after the sheet settles", async ({
-    page,
-  }) => {
-    const last = await toLastCard(page);
-    await last();
-    // Sample the band's left edge every frame until it rests.
-    const lefts = await heatBand(page).evaluate(
-      (el) =>
-        new Promise<number[]>((resolve) => {
-          const out: number[] = [];
-          const started = performance.now();
-          const step = () => {
-            const track = el.parentElement!.getBoundingClientRect();
-            out.push(Math.round(((el.getBoundingClientRect().left - track.left) / track.width) * 100));
-            if (performance.now() - started < 1600) requestAnimationFrame(step);
-            else resolve(out);
-          };
-          step();
-        }),
-    );
-    expect(lefts.at(-1)).toBe(45);
-    // It moved through positions in between (a slide, not a jump), once: never back.
-    expect(lefts.some((l) => l > 25 && l < 45)).toBe(true);
-    for (let i = 1; i < lefts.length; i += 1) expect(lefts[i]!).toBeGreaterThanOrEqual(lefts[i - 1]!);
-    await expect(sheet(page).getByTestId("band-previous")).toBeVisible();
-    const duration = await heatBand(page).evaluate((el) => getComputedStyle(el).transitionDuration);
-    expect(parseFloat(duration)).toBeGreaterThan(0.1);
-  });
-
-  test("under Reduce Motion nothing slides: the band is at its new extent, the old one as an outline", async ({
+  test("steady: the medium detent, the steady line, and a band that holds only the icon and the title (AC-03-18; DESIGN 6.6)", async ({
     page,
   }, testInfo) => {
+    const tap = await toRecap(page, "steady-refresh");
+    await tap();
+    await expect(sheet(page)).toHaveAttribute("data-detent", "medium");
+    await expect(sheet(page).getByText("Your taste is steady. Your picks are still a good fit.")).toBeVisible();
+    await expect(band(page)).toHaveText("Picks refreshed");
+    await expect(band(page).locator("svg")).toHaveCount(1);
+    // About a third of the medium sheet.
+    const sheetBox = (await sheet(page).boundingBox())!;
+    const bandBox = (await band(page).boundingBox())!;
+    const share = bandBox.height / sheetBox.height;
+    expect(share).toBeGreaterThan(0.2);
+    expect(share).toBeLessThan(0.45);
+    await expect(page.locator(":focus")).toHaveText("Picks refreshed");
+    const shot = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-steady-light.png") });
+    await testInfo.attach("picks-refreshed-steady-light", { body: shot, contentType: "image/png" });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const dark = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-steady-dark.png") });
+    await testInfo.attach("picks-refreshed-steady-dark", { body: dark, contentType: "image/png" });
+  });
+
+  test("under Reduce Motion the sheet appears with no slide; the band is static", async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const last = await toLastCard(page);
-    await last();
-    const duration = await heatBand(page).evaluate((el) => getComputedStyle(el).transitionDuration);
+    const tap = await toRecap(page);
+    await tap();
+    const duration = await band(page).evaluate((el) => getComputedStyle(el).transitionDuration);
     expect(parseFloat(duration)).toBeLessThan(0.01);
-    await expect.poll(() => bandLeft(page), { timeout: 200 }).toBe(45);
-    await expect(sheet(page).getByTestId("band-previous")).toBeVisible();
     const shot = await page.screenshot({ path: testInfo.outputPath("picks-refreshed-reduce-motion-light.png") });
     await testInfo.attach("picks-refreshed-reduce-motion-light", { body: shot, contentType: "image/png" });
   });
@@ -154,8 +157,8 @@ test.describe("Picks Refreshed sheet (dev page)", () => {
     ["Escape", "dismissed"],
   ] as const) {
     test(`${how} answers ${choice} and closes the sheet`, async ({ page }) => {
-      const last = await toLastCard(page);
-      await last();
+      const tap = await toRecap(page);
+      await tap();
       if (how === "Escape") await page.keyboard.press("Escape");
       else await sheet(page).getByRole("button", { name: how }).click();
       await expect(sheet(page)).toHaveCount(0);
@@ -164,8 +167,8 @@ test.describe("Picks Refreshed sheet (dev page)", () => {
   }
 
   test("See new picks answers see_new_picks and opens Today with picks loading", async ({ page }) => {
-    const last = await toLastCard(page);
-    await last();
+    const tap = await toRecap(page);
+    await tap();
     await sheet(page).getByRole("button", { name: "See new picks" }).click();
     // The event itself is checked on the local stack below. Signed out, Today sends the visitor to /welcome; either way the app left Swipe for Today.
     await page.waitForURL((url) => url.pathname !== "/dev/swipe");
@@ -251,7 +254,7 @@ const events = (userId: string, name: string) =>
 
 const topDish = (page: Page) => page.getByTestId("swipe-top-card").getAttribute("data-dish-name");
 
-/** Swipes a whole batch with Want to try and returns how long the sheet took after the last card. */
+/** Swipes a whole batch with Would order, taps Done on the recap and returns how long the sheet took after Done. */
 async function swipeBatch(page: Page): Promise<number> {
   await page.goto("/swipe");
   const progress = page.getByRole("progressbar", { name: "Batch progress" });
@@ -262,8 +265,11 @@ async function swipeBatch(page: Page): Promise<number> {
     await page.getByRole("button", { name: "Would order" }).click();
     await expect(progress).toHaveAttribute("aria-valuenow", String(i));
   }
-  const start = Date.now();
   await page.getByRole("button", { name: "Would order" }).click();
+  // Issue #249 (AC-03-17, AC-03-33): the last card opens the recap; Done applies the batch.
+  await expect(done(page)).toBeVisible();
+  const start = Date.now();
+  await done(page).click();
   await expect(sheet(page)).toBeVisible({ timeout: WITHIN_MS });
   return Date.now() - start;
 }
@@ -281,7 +287,7 @@ test.describe("Picks Refreshed on the local stack", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("card 10 applies the batch, the sheet shows within 1.5 s, the badge shows, Keep swiping starts batch 2 (AC-03-17 to -19)", async ({
+  test("Done on the recap after card 10 applies the batch, the sheet shows within 1.5 s, the badge shows, Keep swiping starts batch 2 (AC-03-17 to -19)", async ({
     page,
   }, testInfo) => {
     const userId = await newUser(page);

@@ -408,3 +408,64 @@ describe("Reduce Motion: the committing control holds its pressed state (DESIGN 
     }
   });
 });
+
+// Issue #234 (Swipe part): the commit cue, DESIGN 7 motion 2 and 5.8 "Commit cue" (owner decisions 2026-12-21 and
+// 2026-12-24). Past the commit threshold the matching bottom button grows to 1.1 (`scale-110`), and back below it
+// returns to 1; on an up-drag the Crave star capsule grows instead. Reduce Motion is covered above (no scale).
+describe("the commit cue: the matching control grows to 1.1 past the commit threshold (AC-03-07; DESIGN 7 motion 2)", () => {
+  const realCapture = Element.prototype.setPointerCapture;
+  beforeEach(() => {
+    Element.prototype.setPointerCapture = () => {};
+  });
+  afterEach(() => {
+    Element.prototype.setPointerCapture = realCapture;
+  });
+
+  const pointer = (clientX: number, clientY: number) => ({ pointerId: 9, button: 0, pointerType: "touch", clientX, clientY });
+  const grown = (el: Element) => [el, ...Array.from(el.querySelectorAll("*"))].some((n) => n.classList.contains("scale-110"));
+  const grownButtons = () =>
+    within(actionRow())
+      .getAllByRole("button")
+      .filter(grown)
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent?.replace(/^[^A-Za-z]+/, "").trim());
+  const starGrown = () => grown(screen.getByTestId("swipe-crave-star"));
+
+  it.each([
+    ["right", "Would order", 1, 0],
+    ["left", "Wouldn't order", -1, 0],
+    ["down", "No impression", 0, 1],
+  ] as const)("a %s drag: %s grows past the threshold, and only then; back below, it returns", async (_dir, name, sx, sy) => {
+    const { api } = await renderScreen();
+    const card = topCard();
+    const x0 = 200;
+    const y0 = 300;
+    const threshold = sx !== 0 ? window.innerWidth * 0.35 : window.innerHeight * 0.25;
+    const below = Math.floor(threshold * 0.5);
+    const past = Math.ceil(threshold) + 40;
+    await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
+    await act(async () => fireEvent.pointerMove(card, pointer(x0 + sx * below, y0 + sy * below)));
+    expect(grownButtons()).toEqual([]);
+    await act(async () => fireEvent.pointerMove(card, pointer(x0 + sx * past, y0 + sy * past)));
+    expect(grownButtons()).toEqual([name]);
+    expect(starGrown()).toBe(false);
+    await act(async () => fireEvent.pointerMove(card, pointer(x0 + sx * below, y0 + sy * below)));
+    expect(grownButtons()).toEqual([]);
+    expect(api.act).not.toHaveBeenCalled();
+  });
+
+  it("an up-drag: the Crave star capsule grows past the threshold and no bottom button does; back below, it returns", async () => {
+    await renderScreen();
+    const card = topCard();
+    const x0 = 200;
+    const y0 = 600;
+    const threshold = window.innerHeight * 0.25;
+    await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
+    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.floor(threshold * 0.5))));
+    expect(starGrown()).toBe(false);
+    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.ceil(threshold) - 40)));
+    expect(starGrown()).toBe(true);
+    expect(grownButtons()).toEqual([]);
+    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.floor(threshold * 0.5))));
+    expect(starGrown()).toBe(false);
+  });
+});

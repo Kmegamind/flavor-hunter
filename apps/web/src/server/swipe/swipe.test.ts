@@ -18,6 +18,7 @@ import type { AppEventRow } from "../events/log-event";
 import type { ProfileStore } from "../profile/profile-service";
 import type { SignalInput } from "../signals/signals";
 import {
+  finishBatch,
   getSwipeState,
   recordDetailOpened,
   recordPicksRefreshedChoice,
@@ -233,6 +234,9 @@ async function swipeAll(deps: SwipeDeps, kinds: readonly Kind[]) {
   for (let i = 0; i < state.total; i += 1) {
     last = await recordSwipe(deps, { batchId, position: i + 1, action: kinds[i % kinds.length], input: "button" });
   }
+  // Issue #249 (AC-03-17, AC-03-33): the last card opens the recap; Done applies the answers as swiped.
+  if (last!.kind !== "batch" || last!.swiped !== last!.total) throw new Error(`expected the recap, got ${last!.kind}`);
+  last = await finishBatch(deps, { batchId, answers: [] });
   state = await getSwipeState(deps);
   return { batchId, last: last!, after: state };
 }
@@ -501,7 +505,7 @@ describe("undo (AC-03-13, AC-03-14)", () => {
   });
 });
 
-describe("apply at the last card (AC-03-17)", () => {
+describe("apply at Done on the recap (AC-03-17; issue #249)", () => {
   it("applies the pending actions in one update and returns what changed", async () => {
     const { deps, mem, named } = setup();
     // Issue #266: answers on the shared scale (AC-03-31). The swipe_actions rows are what the taste model replays
@@ -532,22 +536,24 @@ describe("apply at the last card (AC-03-17)", () => {
     expect(after.kind).toBe("batch");
   });
 
-  it("keeps the batch open when apply fails, and applies it on the next visit", async () => {
+  it("keeps the batch open on the recap when apply fails, and Done applies it on the next try (AC-03-17, AC-03-05)", async () => {
     const { deps, mem } = setup();
     mem.failApply(true);
     const state = await getSwipeState(deps);
     if (state.kind !== "batch") throw new Error("expected a batch");
-    for (let p = 1; p < 10; p += 1) {
+    for (let p = 1; p <= 10; p += 1) {
       await recordSwipe(deps, { batchId: state.batchId, position: p, action: "want", input: "button" });
     }
-    await expect(recordSwipe(deps, { batchId: state.batchId, position: 10, action: "want", input: "button" })).rejects.toThrow(
-      "database down",
-    );
+    await expect(finishBatch(deps, { batchId: state.batchId, answers: [] })).rejects.toThrow("database down");
     expect(mem.applied).toEqual([]);
     expect(mem.batches[0]?.completedAt).toBeNull();
 
     mem.failApply(false);
-    const retried = await getSwipeState(deps);
+    // The next visit resumes on the recap (every card answered); nothing is applied by reading.
+    const resumed = await getSwipeState(deps);
+    expect(resumed.kind === "batch" && resumed.swiped === resumed.total).toBe(true);
+    expect(mem.applied).toEqual([]);
+    const retried = await finishBatch(deps, { batchId: state.batchId, answers: [] });
     expect(retried.kind).toBe("applied");
     expect(mem.applied).toHaveLength(1);
   });
@@ -591,12 +597,8 @@ describe("Picks Refreshed (issue #82; AC-03-18, AC-03-19)", () => {
     const { refresh } = last;
     expect(refresh.lines.length).toBeGreaterThanOrEqual(1);
     expect(refresh.lines.length).toBeLessThanOrEqual(2);
-    if (refresh.steady) {
-      expect(refresh.lines).toEqual(["Your taste is steady. Your picks are still a good fit."]);
-      expect(refresh.band).toBeNull();
-    } else {
-      expect(refresh.band?.changed).toBe(true);
-    }
+    // The band row is retired (DESIGN 6.6 step 4); the lines are the whole sheet content.
+    if (refresh.steady) expect(refresh.lines).toEqual(["Your taste is steady. Your picks are still a good fit."]);
     for (const line of refresh.lines) expect(line).not.toMatch(/\d/);
   });
 
@@ -623,6 +625,9 @@ describe("Picks Refreshed (issue #82; AC-03-18, AC-03-19)", () => {
     }
     expect(badged).toEqual([]);
     await recordSwipe(deps, { batchId: state.batchId, position: 10, action: "want", input: "button" });
+    // The last card opens the recap: still no badge until Done (AC-03-17, AC-03-19).
+    expect(badged).toEqual([]);
+    await finishBatch(deps, { batchId: state.batchId, answers: [] });
     expect(badged).toEqual([USER]);
   });
 

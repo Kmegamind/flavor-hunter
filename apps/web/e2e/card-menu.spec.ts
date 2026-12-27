@@ -249,7 +249,8 @@ test.describe("Today card menu", () => {
       sent.push(route.request().postDataJSON() as Record<string, unknown>);
       await route.fulfill({ json: { signalId: "e2e-signal", replacement } });
     });
-    await page.route("**/api/signals/undo", (route) => route.fulfill({ json: { signalId: "e2e-signal" } }));
+    // Issue #227 (AC-02-36): Undo shows the old dish as the server re-checked it (`restored`), never the remembered copy.
+    await page.route("**/api/signals/undo", (route) => route.fulfill({ json: { signalId: "e2e-signal", restored: PICKS[0] } }));
     await showPicks(page);
 
     await choose(page, "Home noodles", "Not for me");
