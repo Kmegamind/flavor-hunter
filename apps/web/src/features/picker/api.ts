@@ -1,3 +1,6 @@
+import type { Segment } from "../../engine/today/rank-today";
+import type { TodayPickView } from "../../server/today/picks";
+
 /**
  * The shared picker from the browser (issue 282): POST /api/picker/* (src/server/picker/). Each call throws on a
  * network failure or a non-2xx answer. Used by How was it? (04) now, and the Swipe recap (03) and the Today card menu
@@ -33,8 +36,15 @@ export interface PickerApi {
    * first term stay apart. `term` in the answer is the first term stored.
    */
   pickIngredient(versionId: string, term: string, ingredient: string): Promise<{ term: string }>;
-  /** Stores the version choice (AC-11-54); `choiceId` is what Undo needs. */
-  pickVersion(versionId: string, pickedVersionId: string): Promise<{ choiceId: string }>;
+  /**
+   * Stores the version choice (AC-11-54); `choiceId` is what Undo needs. From a Today card pass its slot, segment and
+   * session: `pick` is then the picked version's card as the server built it (AC-02-36), which the card shows as is.
+   */
+  pickVersion(
+    versionId: string,
+    pickedVersionId: string,
+    card?: { readonly slot: number; readonly segment: Segment; readonly sessionId: string },
+  ): Promise<{ choiceId: string; pick?: TodayPickView | null }>;
   /** Undo of a version pick (AC-02-36). */
   undoVersion(choiceId: string): Promise<void>;
 }
@@ -65,9 +75,13 @@ export const pickerApi: PickerApi = {
     const { term: stored } = await post<{ term: string }>("/api/picker/ingredient", { versionId, term, ingredient });
     return { term: stored };
   },
-  async pickVersion(versionId, pickedVersionId) {
-    const { choiceId } = await post<{ choiceId: string }>("/api/picker/version", { versionId, pickedVersionId });
-    return { choiceId };
+  async pickVersion(versionId, pickedVersionId, card) {
+    const { choiceId, pick } = await post<{ choiceId: string; pick?: TodayPickView | null }>("/api/picker/version", {
+      versionId,
+      pickedVersionId,
+      ...card,
+    });
+    return card ? { choiceId, pick: pick ?? null } : { choiceId };
   },
   async undoVersion(choiceId) {
     await post("/api/picker/undo-version", { choiceId });

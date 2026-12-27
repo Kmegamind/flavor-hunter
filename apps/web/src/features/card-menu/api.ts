@@ -4,9 +4,11 @@ import type { CardSignalRequest, CardSignalResult, CardSignalUndoResult } from "
  * POST /api/signals and /api/signals/undo (issues 71 and 251) from the browser. Both throw on a network failure or a
  * non-2xx answer; the menu then says "Couldn't save. Try again." and changes nothing on the card.
  */
-export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId"> & {
+export type CardSignalBody = Omit<CardSignalRequest, "slot" | "sessionId" | "shown"> & {
   readonly slot?: number;
   readonly sessionId?: string;
+  /** Every card as the Today screen shows it (AC-02-27, AC-07-18). */
+  readonly shown?: CardSignalRequest["shown"];
 };
 
 export interface CardSignalApi {

@@ -69,6 +69,8 @@ export function TodayScreen({
   const latest = useRef(0);
   // Each load or refresh of picks drops the card captions (issue 227, AC-02-36).
   const [loads, setLoads] = useState(0);
+  // What the card menu says where no toast does (a version pick, an Undo that brings a dish back; DESIGN 8).
+  const [announcement, setAnnouncement] = useState("");
   // Local time is only known in the browser: the server renders no line, the browser fills it in (no live clock).
   const dayTime = useSyncExternalStore(subscribeNever, () => dayTimeLine(now()), () => null);
 
@@ -107,15 +109,32 @@ export function TodayScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
+  // The card menu asks for its picks again (board.reload): load them as Refresh picks does.
+  const [reloads, setReloads] = useState(0);
+  const handledReloads = useRef(0);
+  useEffect(() => {
+    if (handledReloads.current === reloads) return;
+    handledReloads.current = reloads;
+    void showPicks();
+    // Only a new request starts this; showPicks comes from the render that carried it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloads]);
+
   const slots = segmentSlots(result?.picks ?? null, segmentOf(mode));
   // The card menu's Not for me puts the replacement (or, on Undo, the dish) in its slot (issue #71, AC-02-27).
-  const board: TodayBoard | undefined = result ? cardBoard(result.sessionId, setResult) : undefined;
+  // A has_avoided that failed after its skip term was stored reloads the picks (AC-02-36, AC-07-18).
+  const board: TodayBoard | undefined = result
+    ? cardBoard(result, setResult, { reload: () => setReloads((n) => n + 1), announce: setAnnouncement })
+    : undefined;
 
   // Toasts (one at a time, DESIGN 5.11, AC-06-15) and the Eat this state (issue #70) are shared by every card on the screen.
   const content = (
     <div className="flex flex-col pb-8">
       <h1 className="mt-2 pt-navbar text-large-title text-label">Today</h1>
       <p className="min-h-5 text-footnote text-label-secondary">{dayTime}</p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
 
       <div className="mt-6 flex flex-col gap-4">
         <HungerControl value={hunger} onChange={setHunger} />
@@ -175,9 +194,17 @@ export function TodayScreen({
  * live in MenuCaptionProvider (../card-menu/captions.tsx), keyed by the card (session, slot and dish), so a swap or a
  * replacement in the slot shows none of the old card's.
  */
-function cardBoard(sessionId: string, setResult: Dispatch<SetStateAction<TodayPicksResult | null>>): TodayBoard {
+function cardBoard(
+  result: TodayPicksResult,
+  setResult: Dispatch<SetStateAction<TodayPicksResult | null>>,
+  more: Pick<TodayBoard, "reload" | "announce">,
+): TodayBoard {
+  const sessionId = result.sessionId;
   return {
+    ...more,
     sessionId,
+    // The cards as shown: every replace (swap, version switch, Not for me) goes through `result`.
+    shown: () => result.picks.map((p) => ({ slot: p.slot, dishId: p.dish.dishId })),
     replace: (slot, next) =>
       setResult((r) =>
         r?.sessionId === sessionId

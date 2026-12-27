@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import type { CardSignal, CardSignalResult } from "../../server/signals/card-signals";
 import type { TodayPickView } from "../../server/today/picks";
 import { buttonClasses, useToast } from "../../ui";
-import { pickerApi as realPickerApi, type PickerApi } from "../picker/api";
+import { pickerApi as realPickerApi, versionName, type PickerApi } from "../picker/api";
 import { DishPicker, type PickerMode, type PickerPick } from "../picker/dish-picker";
 import { useReportReason } from "../reasons/store";
 
@@ -40,7 +40,19 @@ export { MY_RULES_HREF };
 export interface TodayBoard {
   readonly sessionId: string;
   replace(slot: number, pick: TodayPickView | null): void;
+  /** Every card as the screen shows it now, both segments, after swaps and version switches (sent as `shown`). */
+  shown?(): readonly { readonly slot: number; readonly dishId: string }[];
+  /** Loads Today's picks again, as Refresh picks does. */
+  reload?(): void;
+  /** Says a change no toast says in the screen's polite live region (DESIGN 8). */
+  announce?(message: string): void;
 }
+
+/**
+ * Picks whose card takes focus when it mounts or changes (WCAG 2.4.3, DESIGN 8): the card now in a slot after a
+ * version pick, Not for me or an Undo, so focus never falls back to the page (as ../swaps/today-swaps.tsx does).
+ */
+const focusOnMount = new WeakSet<TodayPickView>();
 
 type Item =
   | { kind: "signal"; signal: CardSignal; label: string }
@@ -110,6 +122,41 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
     if (open) items()[0]?.focus();
   }, [open]);
 
+  // The card that now holds the slot after a change takes focus on its ⋯ button (see focusOnMount).
+  useEffect(() => {
+    if (!focusOnMount.has(pick)) return;
+    focusOnMount.delete(pick);
+    buttonRef.current?.focus();
+  }, [pick]);
+
+  /** Puts `next` in the slot and moves focus to its card. */
+  function putInSlot(slot: number, next: TodayPickView | null) {
+    if (next) focusOnMount.add(next);
+    board?.replace(slot, next);
+  }
+
+  // The version picker writes the choice with the card's slot, segment and session; the server answers the picked
+  // version's card (AC-02-36), kept here until the picker hands the pick back.
+  const versionCard = useRef<TodayPickView | null>(null);
+  const sessionId = board?.sessionId;
+  const cardPickerApi = useMemo<PickerApi>(
+    () => ({
+      ...pickerApi,
+      async pickVersion(versionId, pickedVersionId) {
+        versionCard.current = null;
+        if (sessionId === undefined) return pickerApi.pickVersion(versionId, pickedVersionId);
+        const answer = await pickerApi.pickVersion(versionId, pickedVersionId, {
+          slot: pick.slot,
+          segment: pick.segment,
+          sessionId,
+        });
+        versionCard.current = answer.pick ?? null;
+        return answer;
+      },
+    }),
+    [pickerApi, pick.slot, pick.segment, sessionId],
+  );
+
   // A tap anywhere else closes the menu (no scrim, DESIGN 5.10).
   useEffect(() => {
     if (!open) return;
@@ -151,29 +198,38 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
   /** The caption key of the card a pick shows in this slot, or null without a board. */
   const keyOf = (shown: TodayPickView) => (board ? captionKey(board.sessionId, shown.slot, shown.dish.dishId) : null);
 
-  /** One Undo for the toast and the caption: it runs once, clears the caption, then calls `undo`. */
+  /**
+   * One Undo for the toast and the caption: it runs once, clears the caption, then calls `undo`. When the card stays
+   * and the caption's Undo had focus, focus goes back to the card's ⋯ button (a replaced card takes it on mount).
+   */
   function undoOnce(captioned: TodayPickView | null, undo: () => Promise<void>): () => Promise<void> {
     let done = false;
     return async () => {
       if (done) return;
       done = true;
       const key = captioned ? keyOf(captioned) : null;
+      const card = buttonRef.current?.closest("article") ?? null;
+      const hadFocus = card?.contains(document.activeElement) ?? false;
       if (key) setCaption(key, null);
       try {
         await undo();
       } catch {
         toast.show({ message: FAILED });
       }
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if ((hadFocus || lost) && buttonRef.current?.isConnected) buttonRef.current.focus();
     };
   }
 
   async function send(signal: CardSignal): Promise<CardSignalResult> {
+    const shown = board?.shown?.();
     return api.send({
       signal,
       dishId: pick.dish.dishId,
       segment: pick.segment,
       slot: pick.slot,
       ...(board ? { sessionId: board.sessionId } : {}),
+      ...(shown ? { shown } : {}),
     });
   }
 
@@ -195,7 +251,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       const answer = await send("not_for_me");
       const replaced = board !== undefined && answer.replacement !== undefined;
       const next = answer.replacement ?? null;
-      if (replaced) board.replace(pick.slot, next);
+      if (replaced) putInSlot(pick.slot, next);
       const undo = undoOnce(replaced ? next : null, async () => {
         if (!replaced) {
           await api.undo(answer.signalId!);
@@ -203,7 +259,10 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
         }
         // The server's re-checked pick, never the remembered copy [safety]; null keeps the replacement (AC-02-36).
         const result = await api.undo(answer.signalId!, { slot: pick.slot, sessionId: board.sessionId });
-        if (result && result.restored) board.replace(pick.slot, result.restored);
+        if (result && result.restored) {
+          putInSlot(pick.slot, result.restored);
+          board.announce?.(`${result.restored.dish.name} is back.`);
+        }
       });
       const key = next ? keyOf(next) : null;
       if (replaced && next && key) setCaption(key, { text: `Replaced ${name}`, onUndo: undo });
@@ -242,12 +301,21 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
    */
   const avoided = () =>
     guarded(async () => {
-      const answer = await send("has_avoided");
+      let answer: CardSignalResult;
+      try {
+        answer = await send("has_avoided");
+      } catch (error) {
+        // The skip term is already stored: cards on screen may break it now, so Today loads the server's board again
+        // (AC-02-36, AC-07-18) [safety].
+        board?.reload?.();
+        throw error;
+      }
       const replacements = board ? (answer.replacements ?? []) : [];
       let stays: TodayPickView | null = null;
       for (const { slot, pick: next } of replacements) {
         if (slot === pick.slot && next?.dish.dishId === pick.dish.dishId) stays = next;
-        board?.replace(slot, next);
+        if (slot === pick.slot) putInSlot(slot, next);
+        else board?.replace(slot, next);
       }
       // The tapped card stays when the ingredient is optional in it (AC-07-12); a replaced card gets no caption.
       const replacedOwn = replacements.some((r) => r.slot === pick.slot) && stays === null;
@@ -260,21 +328,28 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       toast.show({ message: `${NOTED.has_avoided}.`, onUndo: undo });
     });
 
-  /** Not the version I know: no answer; the card switches to the picked version (AC-02-36, AC-12-24). */
+  /**
+   * Not the version I know: no answer; the card switches to the picked version (AC-02-36, AC-12-24), shown exactly as
+   * the server built it from the shared eligibility function: its own notes, hidden-ingredient risks and diet tags
+   * (AC-07-04, AC-07-12, AC-07-15) [safety]. Without that card the screen keeps the old one.
+   */
   function switchVersion(picked: Extract<PickerPick, { kind: "version" }>) {
-    const switched: TodayPickView = {
-      ...pick,
-      dish: {
-        ...pick.dish,
-        dishId: picked.versionId,
-        variantLabel: picked.variantLabel,
-        version: { label: picked.variantLabel, note: picked.versionNote ?? null },
-      },
-    };
-    board?.replace(pick.slot, switched);
+    const switched = versionCard.current;
+    versionCard.current = null;
+    if (!switched || switched.dish.dishId !== picked.versionId) {
+      // The choice is stored; the card stays as it is until picks load again, with its Undo.
+      const undo = undoOnce(pick, () => pickerApi.undoVersion(picked.choiceId));
+      const key = keyOf(pick);
+      if (key) setCaption(key, { text: NOTED.other_version, onUndo: undo });
+      board?.announce?.(`${NOTED.other_version}.`);
+      return;
+    }
+    putInSlot(pick.slot, switched);
+    board?.announce?.(`${NOTED.other_version}. Showing ${versionName(picked)}.`);
     const undo = undoOnce(switched, async () => {
       await pickerApi.undoVersion(picked.choiceId);
-      board?.replace(pick.slot, pick);
+      putInSlot(pick.slot, pick);
+      board?.announce?.(`${name} is back.`);
     });
     const key = keyOf(switched);
     if (key) setCaption(key, { text: NOTED.other_version, onUndo: undo });
@@ -356,7 +431,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
         <DishPicker
           mode={picker}
           versionId={pick.dish.dishId}
-          api={pickerApi}
+          api={cardPickerApi}
           onPicked={onPicked}
           onCancel={() => setPicker(null)}
         />

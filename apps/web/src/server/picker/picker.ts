@@ -3,6 +3,9 @@ import "server-only";
 import { findTerms, LEXICON, norm } from "../../engine/lexicon/lexicon";
 import type { CatalogSnapshot } from "../catalog/snapshot";
 import { getEligibleDishes, type EligibilityDeps, type EligibleDishes } from "../eligibility/service";
+import type { Segment } from "../../engine/today/rank-today";
+import { eligiblePickView } from "../today/pick-view";
+import type { TodayPickView, TodayUserContext } from "../today/picks";
 
 /**
  * The shared picker behind the reason chips "Has something I don't eat" (ingredient mode) and "Not the version I know"
@@ -132,6 +135,26 @@ export interface PickerDeps {
   insertVersionChoice(userId: string, choice: { conceptId: string; versionId: string }): Promise<{ id: string }>;
   /** Sets `undone_at` on a live choice of the user's; false when there is none with that id. */
   undoVersionChoice(userId: string, choiceId: string): Promise<boolean>;
+  /** The user's Today context, for the Taste of home flag of a version picked on a Today card (absent: no flag). */
+  userContext?(userId: string): Promise<TodayUserContext>;
+}
+
+/** The Today card a version pick was made on (AC-02-36): its slot, segment and session. */
+export interface TodayCardRef {
+  readonly slot: number;
+  readonly segment: Segment;
+  readonly sessionId: string;
+}
+
+export interface VersionPickResult {
+  readonly choiceId: string;
+  readonly conceptId: string;
+  readonly versionId: string;
+  /**
+   * On a Today card only: the picked version's card, built from getEligibleDishes(userId, "today") (AC-07-17); the
+   * client shows exactly this. Null when it cannot be built (the version is then not eligible, which the pick refused).
+   */
+  readonly pick?: TodayPickView | null;
 }
 
 /** The caller must be the signed-in user: a request never writes or reads another user's rows. */
@@ -221,8 +244,8 @@ export async function listVersions(
 export async function pickVersion(
   deps: PickerDeps,
   userId: string,
-  input: { versionId: string; pickedVersionId: string },
-): Promise<Outcome<{ choiceId: string; conceptId: string; versionId: string }, PickerError>> {
+  input: { versionId: string; pickedVersionId: string; card?: TodayCardRef },
+): Promise<Outcome<VersionPickResult, PickerError>> {
   if (!(await isSessionUser(deps, userId))) return { ok: false, error: "unauthorized" };
   const shown = (await deps.catalog()).dishById.get(input.versionId);
   if (!shown) return { ok: false, error: "not_found" };
@@ -231,7 +254,17 @@ export async function pickVersion(
   const allowed = versionOptions(eligible, input.versionId, shown.conceptId).some((o) => o.versionId === input.pickedVersionId);
   if (!allowed) return { ok: false, error: "not_allowed" };
   const { id } = await deps.insertVersionChoice(userId, { conceptId: shown.conceptId, versionId: input.pickedVersionId });
-  return { ok: true, result: { choiceId: id, conceptId: shown.conceptId, versionId: input.pickedVersionId } };
+  const result = { choiceId: id, conceptId: shown.conceptId, versionId: input.pickedVersionId };
+  if (!input.card) return { ok: true, result };
+  // The Today card for the picked version, from the same strict read that allowed it (AC-02-36, AC-07-04, AC-07-12,
+  // AC-07-15) [safety]: its own notes, hidden-ingredient risks and the user's diet rules, never the old card's.
+  const context = deps.userContext ? await deps.userContext(userId) : null;
+  const pick = eligiblePickView(
+    { slot: input.card.slot, segment: input.card.segment, dishId: input.pickedVersionId, tag: null },
+    eligible,
+    context,
+  );
+  return { ok: true, result: { ...result, pick } };
 }
 
 /** Undo of a version pick (AC-02-36, PRD rule 4): the choice made before it, or none, applies again. */
