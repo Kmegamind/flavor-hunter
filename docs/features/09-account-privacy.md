@@ -42,7 +42,7 @@ delete their account, which deletes all their data. A short privacy page says wh
 **Start over**
 
 - AC-09-11: Given Settings → Start over, then a confirmation dialog says "Start over? This clears your taste, rules, lists and Passport. Your account stays." with a destructive "Start over" and "Cancel".
-- AC-09-12: Given confirmation, then onboarding answers, rules, skips, heat, signals, swipe batches, profile snapshots, My dishes lists, meal logs, stamps, feedback and cached reasons/recipes for that user are deleted, and the user lands on onboarding step 1; the account and display name stay. (Q19)
+- AC-09-12 (version choices added 2026-12-26, coordinator default, #282): Given confirmation, then onboarding answers, rules, skips, heat, signals, version choices (`user_version_choices`, 11 AC-11-54), swipe batches, profile snapshots, My dishes lists, meal logs, stamps, feedback and cached reasons/recipes for that user are deleted, and the user lands on onboarding step 1; the account and display name stay. (Q19)
 
 **Delete account**
 

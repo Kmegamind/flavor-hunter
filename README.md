@@ -6,8 +6,11 @@ Flavor Hunter turns "I'm hungry and can't decide" into one confident choice. It 
 a few dishes for you to cook at home or eat out. Every pick comes with a reason in plain words, and there is
 always something that tastes like home.
 
-> **Status:** in active development (December 2026). The product spec, data pipeline and database layer are done;
-> the design spec and app screens are next. See [Architecture](#architecture) and [Roadmap](#roadmap).
+> **Status:** in active development (December 2026). An early version is live at
+> [flavor-hunter.vercel.app](https://flavor-hunter.vercel.app): sign-in, onboarding, Today, Swipe, My Taste and
+> Passport run on a live Supabase database, with Today and Swipe ranked by the taste model. The redesigned Today,
+> Swipe recap, My Taste and recipe screens, and the launch to friends, are still in progress.
+> See [Architecture](#architecture) and [Roadmap](#roadmap).
 
 ---
 
@@ -137,10 +140,14 @@ The API key never reaches the browser. Every AI-generated recipe is re-checked a
 | Part | Status (December 2026) |
 |---|---|
 | Data pipeline: fetch, clean, match, quality report | Built |
-| Postgres: migrations, raw schema, dbt staging with 73 tests, CI on Postgres 15 | Built (local Postgres; Supabase next) |
-| Web app skeleton on Vercel with CI | Built |
-| Product spec (PRD, 11 feature specs) and design audit | Done |
-| Design spec, dbt marts, Supabase Auth, app screens, taste model, scheduling | In progress / next sprints |
+| Postgres: migrations, dbt staging and marts with tests, gated publish to the app catalog tables, CI on Postgres 15 | Built, running on the live Supabase project |
+| Weekly scheduled pipeline run (GitHub Actions), stops while a migration is pending | Built |
+| Supabase Auth (email link; Google sign-in built), RLS on every user table | Built |
+| Web app on Vercel: welcome and sign-in, onboarding, Today, Swipe, My Taste (lists, food rules), Passport, recipes, Settings and account deletion, rating-study pages | Built; early version live at [flavor-hunter.vercel.app](https://flavor-hunter.vercel.app) |
+| Taste model (profile, scoring, Today's six slots, swaps, Swipe card stack) wired into Today and Swipe | Built |
+| Product spec (PRD, 12 feature specs) and design spec ([`docs/DESIGN.md`](docs/DESIGN.md)) | Done |
+| Redesigned Today, Swipe recap, My Taste profile, recipe card back, UI copy file, visual polish | In progress |
+| Rating study with outside raters, model vs popular-dish baseline, launch to friends | Open |
 
 ## Tech stack
 
@@ -177,9 +184,10 @@ Configuration: copy `.env.example` to `.env` and fill in values. Never commit `.
 - [x] Statistical audit of the flavour dimensions
 - [x] Design audit of the prototype (iOS-native direction)
 - [x] Database layer: migrations, transactional load, dbt staging models with tests
-- [ ] Design spec, dbt marts and scheduled pipeline runs
-- [ ] Accounts, onboarding, Today, Swipe, My Taste, Passport
-- [ ] Taste model in code, evaluated against a popular-dish baseline
+- [x] Design spec, dbt marts and scheduled pipeline runs
+- [x] Accounts, onboarding, Today, Swipe, My Taste, Passport (early version live)
+- [x] Taste model in code, wired into Today and Swipe
+- [ ] Taste model evaluated against a popular-dish baseline
 - [ ] Launch to friends; group picks
 
 ## Where to find things

@@ -7,7 +7,7 @@ import { json, readBody, unavailable, UUID } from "./http";
  * Answers to "How was it?" on the shared scale (issues #86 and 252; docs/features/04-feedback.md AC-04-01, AC-04-03,
  * AC-04-07 to AC-04-09, AC-04-14, AC-04-16; 06-passport.md AC-06-06; 12 AC-12-02).
  *
- *   POST /api/feedback/answer  `{ mealLogId, answer, reasons }`  store one answer
+ *   POST /api/feedback/answer  `{ mealLogId, answer, reasons, versionId? }`  store one answer
  *   POST /api/feedback/undo    `{ feedbackId }`                  the toast's Undo
  *
  * The sheet opens from a Recently eaten row on My Taste (./recent.ts; the app never asks on its own). An answer is
@@ -22,6 +22,11 @@ import { json, readBody, unavailable, UUID } from "./http";
  *     Liked (a dish on Want to eat moves), Wouldn't order with Don't show again → Not for me. Wouldn't order without
  *     it changes no list. A move marks the version's live list row removed and adds the new one, both at the feedback
  *     row's `answered_at`, so Undo can find them again (rows are kept, PRD rule 4).
+ *
+ * The re-ask after "Not the version I know" (issue 282; AC-04-17, AC-12-05) sends `versionId`, the version the user
+ * chose in the version picker: the answer, its signals and its list move are then written on that version, with the
+ * same meal log. It must be another version of the meal's dish's concept (`reaskVersion`), and its reasons never
+ * include `other_version` (AC-04-08: "Not the version I know" never reaches that Done); otherwise nothing is written.
  *
  * Undo reverts the answer, its signals and its list move (the latest answer still live on the version then decides the
  * list; with none, the list is what it was before the first answer), and the meal log goes back to `pending`, so
@@ -142,6 +147,11 @@ export interface FeedbackAnswerStore {
    * the answers) is left as it is.
    */
   syncList(userId: string, version: { dishId: string; versionId: string; excludeFeedbackId?: string }): Promise<void>;
+  /**
+   * True when `versionId` is another shown version of the concept of the meal log's dish (the user's own meal log):
+   * the re-ask after "Not the version I know" (AC-04-17). A store without it refuses every re-ask.
+   */
+  reaskVersion?(userId: string, mealLogId: string, versionId: string): Promise<boolean>;
 }
 
 export interface FeedbackAnswerDeps {
@@ -155,6 +165,8 @@ export interface FeedbackAnswer {
   readonly mealLogId: string;
   readonly answer: FeedbackAnswerKind;
   readonly reasons: readonly FeedbackReason[];
+  /** The version chosen in the re-ask (AC-04-17); absent for an answer on the meal's own version. */
+  readonly versionId?: string;
 }
 
 export type Outcome<T, E extends string> = { ok: true; result: T } | { ok: false; error: E };
@@ -179,16 +191,26 @@ export async function answerFeedback(
   >
 > {
   const reasons = input.answer === "wouldnt_order" ? canonicalReasons(input.reasons) : [];
+  const reask = input.versionId;
+  if (reask !== undefined) {
+    // AC-04-08, AC-04-17: the re-ask never carries "Not the version I know", and its version must be another version
+    // of the meal's concept. Checked before the meal is claimed, so a refusal writes nothing.
+    if (reasons.includes("other_version")) return { ok: false, error: "not_found" };
+    const allowed = deps.feedback.reaskVersion ? await deps.feedback.reaskVersion(userId, input.mealLogId, reask) : false;
+    if (!allowed) return { ok: false, error: "not_found" };
+  }
   const meal = await deps.feedback.claim(userId, input.mealLogId);
   if (!meal) return { ok: false, error: "not_found" };
-  // AC-12-02: the version actually eaten. meal_logs has no version column, so it is the meal's dish id.
-  const versionId = meal.dishId;
+  // AC-12-02: the version actually eaten (meal_logs has no version column, so it is the meal's dish id), or the
+  // version the user chose in the re-ask (AC-04-17), which the answer is about.
+  const versionId = reask ?? meal.dishId;
+  const dishId = reask ?? meal.dishId;
   const move = listMoveFor(input.answer, reasons);
 
   let signalIds: string[] = [];
   let feedbackId: string | null = null;
   try {
-    signalIds = await deps.feedback.recordSignals(userId, feedbackSignals(meal.dishId, versionId, input.answer, reasons));
+    signalIds = await deps.feedback.recordSignals(userId, feedbackSignals(dishId, versionId, input.answer, reasons));
     const row = await deps.feedback.insert(userId, {
       mealLogId: input.mealLogId,
       versionId,
@@ -198,13 +220,13 @@ export async function answerFeedback(
     });
     feedbackId = row.id;
     if (move) {
-      await deps.feedback.moveToList(userId, { dishId: meal.dishId, versionId, ...move, at: row.answeredAt });
+      await deps.feedback.moveToList(userId, { dishId, versionId, ...move, at: row.answeredAt });
     }
   } catch (err) {
     // Put things back as they were, so nothing half done stands and a retry starts clean; then report the failure.
     if (feedbackId) {
       await deps.feedback.markUndone(userId, feedbackId).catch(() => undefined);
-      if (move) await deps.feedback.syncList(userId, { dishId: meal.dishId, versionId }).catch(() => undefined);
+      if (move) await deps.feedback.syncList(userId, { dishId, versionId }).catch(() => undefined);
     }
     for (const id of signalIds) await deps.feedback.undoSignal(userId, id).catch(() => undefined);
     await deps.feedback.release(userId, input.mealLogId).catch(() => undefined);
@@ -249,13 +271,18 @@ const REASON_SET: ReadonlySet<string> = new Set(FEEDBACK_REASONS);
 /** The answer in a request body, or null when it is not one (the retired `rating` key and values are refused). */
 export function parseFeedbackAnswer(body: Record<string, unknown> | null): FeedbackAnswer | null {
   if (!body) return null;
-  const { mealLogId, answer, reasons = [] } = body;
+  const { mealLogId, answer, reasons = [], versionId } = body;
   if (typeof mealLogId !== "string" || !UUID.test(mealLogId)) return null;
   if (typeof answer !== "string" || !ANSWER_SET.has(answer)) return null;
   if (!Array.isArray(reasons) || reasons.length > FEEDBACK_REASONS.length) return null;
   if (!reasons.every((r) => typeof r === "string" && REASON_SET.has(r))) return null;
   if (answer !== "wouldnt_order" && reasons.length > 0) return null;
-  return { mealLogId, answer: answer as FeedbackAnswerKind, reasons: reasons as FeedbackReason[] };
+  const parsed = { mealLogId, answer: answer as FeedbackAnswerKind, reasons: reasons as FeedbackReason[] };
+  if (versionId === undefined) return parsed;
+  // The re-ask's chosen version (AC-04-17): a dish id, 1 to 100 characters; never with "Not the version I know".
+  if (typeof versionId !== "string" || versionId.trim() === "" || versionId.length > 100) return null;
+  if (reasons.includes("other_version")) return null;
+  return { ...parsed, versionId };
 }
 
 /** POST /api/feedback/answer. */

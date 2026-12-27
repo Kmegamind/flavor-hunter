@@ -15,15 +15,16 @@ import { X } from "@phosphor-icons/react/dist/ssr/X";
 import { Heart } from "@phosphor-icons/react/dist/ssr/Heart";
 import { Star } from "@phosphor-icons/react/dist/ssr/Star";
 import { ThumbsDown } from "@phosphor-icons/react/dist/ssr/ThumbsDown";
+import { Minus } from "@phosphor-icons/react/dist/ssr/Minus";
 
-import { Icon, type IconName } from "./icons";
+import { Icon, type ExtraIconName, type IconName } from "./icons";
 
 /** The drawing (the shapes inside the svg) of a rendered icon, without the svg element's own attributes. */
 function shapes(markup: string): string {
   return markup.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
 }
 
-const PHOSPHOR: Record<IconName, typeof Check> = {
+const PHOSPHOR: Record<IconName | ExtraIconName, typeof Check> = {
   "chevron.right": CaretRight,
   checkmark: Check,
   "exclamationmark.triangle": Warning,
@@ -39,10 +40,12 @@ const PHOSPHOR: Record<IconName, typeof Check> = {
   star: Star,
   heart: Heart,
   "hand.thumbsdown": ThumbsDown,
+  // The Swipe No impression button (issue #248, DESIGN 5.8).
+  minus: Minus,
 };
 
 describe("UI kit icons (DESIGN 5.15, Phosphor)", () => {
-  it.each(Object.entries(PHOSPHOR) as [IconName, typeof Check][])(
+  it.each(Object.entries(PHOSPHOR) as [IconName | ExtraIconName, typeof Check][])(
     "%s draws its Phosphor icon in the regular weight",
     (name, Phosphor) => {
       const ours = renderToStaticMarkup(<Icon name={name} />);

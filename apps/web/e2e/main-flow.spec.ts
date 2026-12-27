@@ -242,7 +242,7 @@ test.describe("main flow", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/today$/);
 
-    // 6. A whole Swipe batch: seven Want to try, three Nope; the last card applies the batch.
+    // 6. A whole Swipe batch: seven Would order, three Wouldn't order (issue #248 labels); the last card applies the batch.
     await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: /^Swipe/ }).click();
     await expect(page).toHaveURL(/\/swipe$/);
     const batch = page.getByRole("progressbar", { name: "Batch progress" });
@@ -253,7 +253,7 @@ test.describe("main flow", () => {
       const top = await page.getByTestId("swipe-top-card").getAttribute("data-dish-name");
       const want = i % 3 !== 0;
       if (want) wanted.push(top!);
-      await page.getByRole("button", { name: want ? "Want to try" : "Nope" }).click();
+      await page.getByRole("button", { name: want ? "Would order" : "Wouldn't order" }).click();
       if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
 
@@ -340,7 +340,7 @@ test.describe("main flow", () => {
     const batch = page.getByRole("progressbar", { name: "Batch progress" });
     await expect(batch).toHaveAttribute("aria-valuenow", "0");
     for (let i = 1; i <= 10; i += 1) {
-      await page.getByRole("button", { name: "Want to try" }).click();
+      await page.getByRole("button", { name: "Would order" }).click();
       if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
     await expect(refreshedSheet(page)).toBeVisible({ timeout: 5_000 });

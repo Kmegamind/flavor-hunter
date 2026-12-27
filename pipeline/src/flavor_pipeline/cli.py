@@ -2,7 +2,7 @@
 
 Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, load-popularity,
 load-country-codes, dbt, publish, all,
-export-catalog, export-study.
+export-catalog, export-study, export-regression-catalog.
 """
 
 import argparse
@@ -75,6 +75,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_study.add_argument("--test-study-id", action="append", default=[],
                          help="mark this rater's study id as a test session (repeatable)")
     p_study.add_argument("--engine-version", help="engine_config version to export (default: the active one)")
+    p_reg = sub.add_parser("export-regression-catalog",
+                           help="write the catalog file for `npm run eval:regression` (flavor-hunter-regression-"
+                                "catalog/1, AC-12-21): public.dishes + dish_dietary and the private benchmark file")
+    p_reg.add_argument("--benchmarks", required=True,
+                       help="the private benchmark file (flavor-hunter-regression-benchmarks/1); outside the repo "
+                            "or git-ignored")
+    p_reg.add_argument("--benchmarks-sha256", required=True, help="sha256 hex the benchmark file must match")
+    p_reg.add_argument("--out", help="output JSON file; inside the repo it must be git-ignored "
+                                     "(default data/staging/regression/regression-catalog.json)")
     for p in (p_run, p_fetch, p_all):
         p.add_argument("--refresh", action="store_true", help="re-download even if raw files exist")
         p.add_argument("--offline", action="store_true", help="never use the network; fail if files missing")
@@ -85,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_relabel, p_pop, p_cc, p_dbt, p_pub, p_all, p_exp, p_study):
+    for p in (p_mig, p_load, p_relabel, p_pop, p_cc, p_dbt, p_pub, p_all, p_exp, p_study, p_reg):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -247,6 +256,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"export-study: {s['participants']} raters, {s['ratings']} ratings, {s['app_users']} app users, "
                   f"{s['app_feedback']} feedback answers, {s['app_signals']} signals, {s['dishes']:,} dishes "
                   f"(engine {s['engine_version']}) written to {s['out']}")
+            return 0
+        if args.cmd == "export-regression-catalog":
+            from flavor_pipeline import regression_export as rx
+
+            s = rx.export_regression_catalog(url, args.out or rx.DEFAULT_OUT, benchmarks=args.benchmarks,
+                                             benchmarks_sha256=args.benchmarks_sha256)
+            print(f"export-regression-catalog: {s['n_rows']:,} dish rows and {s['n_benchmarks']} benchmarks "
+                  f"written to {s['out']} (keep it out of git)")
             return 0
         from flavor_pipeline.dbt import run_dbt
 

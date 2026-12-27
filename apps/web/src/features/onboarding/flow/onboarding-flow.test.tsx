@@ -57,6 +57,16 @@ describe("OnboardingFlow", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
+  it("the progress fill uses the label colour on the fill track, never Ube (DESIGN 5.12; #231)", () => {
+    render(<OnboardingFlow initialStep={2} initialAnswers={DEFAULT_ANSWERS} actions={actions()} />);
+    const track = progress();
+    expect(track.className.split(/\s+/)).toContain("bg-fill");
+    const fill = track.firstElementChild as HTMLElement;
+    const classes = fill.className.split(/\s+/);
+    expect(classes).toContain("bg-label");
+    expect(classes).not.toContain("bg-tint");
+  });
+
   it("takes another set of step definitions (the rating study reuses the steps, AC-11-30)", () => {
     const steps = { ...STEPS, 3: { ...STEPS[3], title: "Study rules", primaryLabel: "Next" } };
     render(<OnboardingFlow initialStep={3} initialAnswers={DEFAULT_ANSWERS} actions={actions()} steps={steps} />);

@@ -1,5 +1,5 @@
 /**
- * Swipe progress, Undo and states (issue #74; docs/features/03-swipe.md AC-03-12, -13, -20, -21, -23;
+ * Swipe progress, Undo and states (issue #74; docs/features/03-swipe.md AC-03-12, -13, -20, -23, -35 (issue #248);
  * docs/features/07-dietary-safety.md AC-07-16). Runs on the dev-only /dev/swipe page (the real Swipe screen with
  * made-up cards and an in-memory Swipe API); `?state=` picks the state. The server side of each state (which state
  * applies, and its events) is covered by src/server/swipe/swipe.test.ts.
@@ -39,7 +39,7 @@ test("progress shows one segment per card, no caption, value \"{n} of {N}\"; Und
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await expect(page.getByTestId("swipe-log").getByRole("listitem")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Nope" }).click();
+  await page.getByRole("button", { name: "Wouldn't order" }).click();
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
   await expect(progress(page).locator('[data-segment="done"]')).toHaveCount(1);
   await expect(progress(page)).toHaveAttribute("aria-valuetext", "1 of 4");
@@ -55,51 +55,95 @@ test("progress shows one segment per card, no caption, value \"{n} of {N}\"; Und
 test("a failed save keeps the card on top and the progress where it was (AC-03-23)", async ({ page }) => {
   await open(page, "save-fails");
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
-  await page.getByRole("button", { name: "Want to try" }).click();
+  await page.getByRole("button", { name: "Would order" }).click();
   await expect(page.getByRole("status")).toContainText("Couldn't save that swipe. Try again.");
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await expect(top(page)).toBeVisible();
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "0");
   await expect(undo(page)).toHaveAttribute("aria-disabled", "true");
 
-  await expect(page.getByTestId("swipe-log").getByRole("listitem")).toHaveText(["1 want button failed"]);
+  await expect(page.getByTestId("swipe-log").getByRole("listitem")).toHaveText(["1 would_order button failed"]);
 
   // Once the card has sprung back, trying again works.
   await expect.poll(() => top(page).evaluate((el) => el.getAnimations().length)).toBe(0);
-  await page.getByRole("button", { name: "Want to try" }).click();
+  await page.getByRole("button", { name: "Would order" }).click();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "1");
 });
 
-test("the tip shows on the first visit, goes after the first action and never comes back (AC-03-21)", async ({
+// Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23. In the user's first batch ever, faint edge labels sit
+// on the card's four edges for the whole batch (AC-03-35; DESIGN 5.8 "Edge labels"). `?state=first-batch` is that batch.
+const edgeLabels = (page: Page) => top(page).getByTestId("swipe-edge-label");
+const edge = (page: Page, side: string) => top(page).locator(`[data-testid="swipe-edge-label"][data-edge="${side}"]`);
+
+test("first batch: the four labels sit on the card's four edges, inside the card, clear of the content (AC-03-35)", async ({
   page,
 }) => {
-  await open(page, "first-visit");
-  await expect(tip(page)).toBeVisible();
-  await expect(tip(page)).toContainText("Nope");
-  await expect(tip(page)).toContainText("Curious");
-  await expect(tip(page)).toContainText("Want to try");
-
-  await page.keyboard.press("ArrowLeft");
-  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
-  await expect(tip(page)).toHaveCount(0);
-
-  // Undo back to card 1, then a fresh visit: the tip stays away.
-  await undo(page).click();
+  await open(page, "first-batch");
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
+  await expect(edgeLabels(page)).toHaveCount(4);
+  await expect(edge(page, "top")).toHaveText("Crave");
+  await expect(edge(page, "right")).toHaveText("Would order");
+  await expect(edge(page, "bottom")).toHaveText("No impression");
+  await expect(edge(page, "left")).toHaveText("Wouldn't order");
+  for (const label of await edgeLabels(page).all()) await expect(label).toBeVisible();
+
+  const card = (await top(page).boundingBox())!;
+  const box = async (side: string) => (await edge(page, side).boundingBox())!;
+  const [t, r, b, l] = [await box("top"), await box("right"), await box("bottom"), await box("left")];
+  // Each sits inside the card, nearest its own edge.
+  for (const x of [t, r, b, l]) {
+    expect(x.x).toBeGreaterThanOrEqual(card.x - 1);
+    expect(x.y).toBeGreaterThanOrEqual(card.y - 1);
+    expect(x.x + x.width).toBeLessThanOrEqual(card.x + card.width + 1);
+    expect(x.y + x.height).toBeLessThanOrEqual(card.y + card.height + 1);
+  }
+  expect(t.y - card.y).toBeLessThan(card.height / 8);
+  expect(card.y + card.height - (b.y + b.height)).toBeLessThan(card.height / 8);
+  expect(l.x - card.x).toBeLessThan(card.width / 8);
+  expect(card.x + card.width - (r.x + r.width)).toBeLessThan(card.width / 8);
+  // Left and right run vertically (DESIGN 5.8): taller than wide.
+  expect(l.height).toBeGreaterThan(l.width);
+  expect(r.height).toBeGreaterThan(r.width);
+
+  // The top label never overlaps the Crave star; no label overlaps the dish name.
+  const overlaps = (a: typeof t, c: typeof t) =>
+    a.x < c.x + c.width && c.x < a.x + a.width && a.y < c.y + c.height && c.y < a.y + a.height;
+  const star = (await top(page).getByRole("button", { name: "Crave" }).boundingBox())!;
+  expect(overlaps(t, star)).toBe(false);
+  const name = (await top(page).locator('[data-part="name"]').first().boundingBox())!;
+  for (const x of [t, r, b, l]) expect(overlaps(x, name)).toBe(false);
+
+  // Hidden from screen readers: the buttons carry the same names. No tip, note or tooltip.
+  for (const label of await edgeLabels(page).all()) {
+    expect(await label.evaluate((el) => !!el.closest('[aria-hidden="true"]'))).toBe(true);
+  }
   await expect(tip(page)).toHaveCount(0);
-  await open(page, "first-visit");
-  await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
-  await expect(tip(page)).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Got it" })).toHaveCount(0);
+  await expect(page.locator("[title]")).toHaveCount(0);
 });
 
-test("Got it closes the tip for good (AC-03-21)", async ({ page }) => {
-  await open(page, "first-visit");
-  await page.getByRole("button", { name: "Got it" }).click();
-  await expect(tip(page)).toHaveCount(0);
-  await page.reload();
+test("first batch: the edge labels stay on every card of that batch (AC-03-35)", async ({ page }) => {
+  await open(page, "first-batch");
+  await expect(edgeLabels(page)).toHaveCount(4);
+  await page.keyboard.press("ArrowDown");
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
+  await expect(edgeLabels(page)).toHaveCount(4);
+  await top(page).getByRole("button", { name: "Crave" }).click();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
+  await expect(edgeLabels(page)).toHaveCount(4);
+  await undo(page).click();
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
+  await expect(edgeLabels(page)).toHaveCount(4);
+});
+
+test("a later batch has no edge labels and no tip (AC-03-35, AC-03-21 retired)", async ({ page }) => {
+  await open(page);
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
+  await expect(page.getByTestId("swipe-edge-label")).toHaveCount(0);
   await expect(tip(page)).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
 });
 
 test("out of cards says so and goes back to Today (AC-03-20)", async ({ page }) => {
@@ -124,11 +168,11 @@ test.describe("light and dark", () => {
   for (const colorScheme of ["light", "dark"] as const) {
     test.use({ viewport: { width: 390, height: 844 } });
 
-    test(`${colorScheme}: tip and states have no axe violations; screenshots`, async ({ page }, testInfo) => {
+    test(`${colorScheme}: first batch and states have no axe violations; screenshots`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme });
-      for (const state of ["first-visit", "out-of-cards", "rules-empty"]) {
+      for (const state of ["first-batch", "out-of-cards", "rules-empty"]) {
         await open(page, state);
-        if (state === "first-visit") await expect(tip(page)).toBeVisible();
+        if (state === "first-batch") await expect(edgeLabels(page)).toHaveCount(4);
         else await expect(page.getByRole("heading").last()).toBeVisible();
         const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
         expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
