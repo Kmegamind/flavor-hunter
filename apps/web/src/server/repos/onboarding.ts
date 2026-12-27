@@ -56,20 +56,24 @@ export async function getHomes(client: SupabaseClient, userId: string): Promise<
   return (data ?? []).map((r) => r.place_code as string);
 }
 
-/** Replace the user's homes with `placeCodes`, in that order. An empty list clears them (Skip for now). */
-export async function saveHomes(client: SupabaseClient, userId: string, placeCodes: readonly string[]): Promise<void> {
+/** SQLSTATE `save_homes` raises for a refused code (malformed, duplicate or not in places): invalid_parameter_value. */
+const SAVE_HOMES_REFUSED = "22023";
+
+/**
+ * Replace the signed-in user's homes with `placeCodes`, in that order. An empty list clears them (Skip for now).
+ * One call to `public.save_homes` (AC-05-39, AC-05-40): one transaction on the caller's own rows (`auth.uid()`), so
+ * `_userId` is not sent. A refused code throws OnboardingInputError (invalid_input); any other failure is a plain
+ * error (save_failed, AC-05-35).
+ */
+export async function saveHomes(client: SupabaseClient, _userId: string, placeCodes: readonly string[]): Promise<void> {
   const codes = [...placeCodes];
   for (const code of codes) {
     if (!PLACE_CODE.test(code)) throw new OnboardingInputError(`not an ISO 3166-1 alpha-2 code: ${code}`);
   }
   if (new Set(codes).size !== codes.length) throw new OnboardingInputError("a home is listed twice");
-  // Remove dropped places first so their positions are free for the upsert.
-  let remove = client.from("user_homes").delete().eq("user_id", userId);
-  if (codes.length > 0) remove = remove.not("place_code", "in", `(${codes.join(",")})`);
-  fail("removing homes", (await remove).error);
-  if (codes.length === 0) return;
-  const rows = codes.map((place_code, i) => ({ user_id: userId, place_code, position: i + 1 }));
-  fail("saving homes", (await client.from("user_homes").upsert(rows, { onConflict: "user_id,place_code" })).error);
+  const { error } = await client.rpc("save_homes", { place_codes: codes });
+  if (error?.code === SAVE_HOMES_REFUSED) throw new OnboardingInputError(`homes refused: ${error.message}`);
+  fail("saving homes", error);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
