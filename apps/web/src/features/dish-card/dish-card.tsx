@@ -9,6 +9,7 @@ import type { MetaLine } from "./meta";
 import { OriginLine } from "./origin";
 import type { CardOrigin } from "./origin-model";
 import { ActionsStub, MenuStub, SwapsStub, WhyThisStub } from "./slots";
+import type { DishVersionLine } from "./version";
 
 /**
  * The shared dish card body (issue #64; docs/features/02-today.md AC-02-14, DESIGN 5.7) used by Today, Swipe and
@@ -53,6 +54,11 @@ export interface DishCardModel extends Partial<CardOrigin> {
   /** The template (or AI) reason shown after "Why this". */
   readonly reason: string;
   readonly flavourRows: readonly FlavourRowModel[];
+  /**
+   * The version line (AC-02-14, AC-03-06): the version's label and note when the concept has more than one version;
+   * null or absent draws nothing, and a null part draws no element.
+   */
+  readonly version?: DishVersionLine | null;
   // Origin (owner decision 2026-12-20, option B; from CardOrigin): originKind, inspiredBy, originStory and originBlurb.
   // Optional here so callers that do not know them yet show the card as before; the Today and Swipe models set them.
 }
@@ -223,6 +229,16 @@ export function DishCard({
         {card.nativeName && (
           <p data-part="native-name" lang={card.nativeName.lang} className="text-subheadline text-label-secondary">
             {card.nativeName.text}
+          </p>
+        )}
+        {card.version?.label != null && (
+          <p data-part="variant-label" className="text-subheadline font-semibold text-label">
+            {card.version.label}
+          </p>
+        )}
+        {card.version?.note != null && (
+          <p data-part="version-note" className="text-footnote text-label-secondary">
+            {card.version.note}
           </p>
         )}
       </div>

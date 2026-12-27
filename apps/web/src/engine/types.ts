@@ -117,6 +117,13 @@ export interface Dish {
   readonly batch: string | null;
   readonly canonicalName: string;
   readonly variantLabel: string | null;
+  /** What sets this version apart (AC-11-44); null when none is published. Display only. */
+  readonly versionNote?: string | null;
+  /**
+   * How many shown versions the dish's concept has, set by the catalog snapshot (issue 300); absent means 1.
+   * Display only: the cards show the version line only when it is more than 1 (AC-02-14, AC-03-06).
+   */
+  readonly conceptVersionCount?: number;
   readonly region: string;
   readonly subregion: string | null;
   /** ISO 3166 alpha-2; null for dishes with no single country. */
