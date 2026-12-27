@@ -245,9 +245,11 @@ test.describe("two devices, one account", () => {
     expect(onA.lists).toHaveLength(3);
     // Issue #248: Wouldn't order on its own excludes nothing and lists nothing (AC-03-31); only "Don't show again"
     // on the recap (AC-03-34, #249) puts a dish on Not for me. The old Nope button did that at once (AC-11-48).
-    // Re-enabled by #253 (deferred from #266): Swipe Want to try answers are on Want to eat.
-    expect(onA.lists).toEqual(["Liked\n0", "Want to eat\n7", "Not for me\n0"]);
-    expect(onA.listItems["want-to-eat"]).toHaveLength(7);
+    // Swipe Would order answers are on Liked (AC-03-31, AC-05-17), and so are the three onboarding favourites
+    // (AC-05-17): 7 Would order answers + 3 favourites = 10. Want to eat holds only Save-to-list dishes.
+    expect(onA.lists).toEqual(["Liked\n10", "Want to eat\n0", "Not for me\n0"]);
+    expect(onA.listItems["liked"]).toHaveLength(10);
+    expect(onA.listItems["want-to-eat"]).toHaveLength(0);
     expect(onA.listItems["not-for-me"]).toHaveLength(0);
     expect(onA.recent).toHaveLength(1);
     expect(onA.swipe.done).toBe("3");
