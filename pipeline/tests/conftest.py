@@ -5,6 +5,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+import _sharding
 import pytest
 
 
@@ -16,6 +17,22 @@ def pytest_configure(config):
         base = Path(tempfile.gettempdir()) / f"fh-dbt-{os.getpid()}-{worker}"
         os.environ["DBT_TARGET_PATH"] = str(base / "target")
         os.environ["DBT_LOG_PATH"] = str(base / "logs")
+    try:
+        config._fh_shard_files = _sharding.files_for_current_shard()
+    except ValueError as e:
+        raise pytest.UsageError(str(e)) from None
+
+
+def pytest_ignore_collect(collection_path, config):
+    """CI shards (`PIPELINE_SHARD=i/N`, see _sharding.py): collect only this shard's test files. Unset: collect all."""
+    keep = getattr(config, "_fh_shard_files", None)
+    if keep is None or not collection_path.name.startswith("test_") or collection_path.suffix != ".py":
+        return None
+    try:
+        rel = collection_path.relative_to(_sharding.TESTS_DIR).as_posix()
+    except ValueError:
+        return None
+    return None if rel in keep else True
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

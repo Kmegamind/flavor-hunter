@@ -176,6 +176,18 @@ def test_pipeline_pytest_runs_in_parallel_workers():
     _step(job, "Lint (ruff)")
 
 
+def test_pipeline_pytest_runs_as_three_shards_and_ruff_once():
+    """2026-12-26: pytest is split by file into 3 matrix shards (PIPELINE_SHARD, pipeline/tests/_sharding.py; every
+    file lands in exactly one shard, test_sharding.py). Every shard runs; ruff runs in shard 1 only."""
+    job = _load("ci.yml")["jobs"]["pipeline-tests"]
+    assert job["strategy"]["matrix"] == {"shard": [1, 2, 3]}
+    assert job["strategy"]["fail-fast"] is False
+    assert job["env"]["PIPELINE_SHARD"] == "${{ matrix.shard }}/3"
+    assert "matrix" not in _step(job, "Tests (pytest").get("if", "")  # every shard runs pytest
+    assert _step(job, "Lint (ruff)")["if"] == "matrix.shard == 1"
+    assert "include" not in job["strategy"]["matrix"] and "exclude" not in job["strategy"]["matrix"]
+
+
 def test_each_pipeline_job_runs_its_own_checks_on_a_throwaway_postgres_15():
     """#293: fixtures build (migrate twice, load, dbt build) in pipeline-fixtures; each job has its own database."""
     jobs = _load("ci.yml")["jobs"]
@@ -247,7 +259,11 @@ def test_playwright_runs_only_when_the_changes_job_says_e2e():
     for name in ("Install Playwright browser", "E2E tests (Playwright)"):
         assert _step(web, name)["if"] == "needs.changes.outputs.e2e == 'true'"
     gated = [s.get("name") for s in _steps(web) if "outputs.e2e" in s.get("if", "")]
-    assert gated == ["Install Playwright browser", "E2E tests (Playwright)"]
+    assert gated == ["Playwright version (browser cache key)", "Cache Playwright browser",
+                     "Install Playwright browser", "E2E tests (Playwright)"]
+    cache = _step(web, "Cache Playwright browser")
+    assert cache["with"]["path"] == "~/.cache/ms-playwright"
+    assert "steps.playwright.outputs.version" in cache["with"]["key"]
 
 
 def _detect(tmp_path, event: str, changed: list[str]) -> str:
@@ -283,6 +299,13 @@ def _detect(tmp_path, event: str, changed: list[str]) -> str:
         ("pull_request", ["apps/web/src/engine/bands/test-fixtures.ts"], "code=true\npipeline=true\ne2e=true"),
         ("pull_request", ["apps/web/src/engine/today/slots.test.ts"], "code=true\npipeline=true\ne2e=false"),
         ("pull_request", ["apps/web/scripts/test-catalog.mts"], "code=true\npipeline=true\ne2e=false"),
+        # server-side eligibility and any dietary file: every check, like the engine (2026-12-26)
+        ("pull_request", ["apps/web/src/server/eligibility/service.ts"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/src/server/study/eligibility-deps.ts"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/src/features/diet-tags/diet-tags.tsx"], "code=true\npipeline=true\ne2e=true"),
+        ("pull_request", ["apps/web/src/server/eligibility/recheck.test.ts"], "code=true\npipeline=true\ne2e=false"),
+        ("pull_request", ["apps/web/src/features/diet-tags/diet-tags.test.tsx"],
+         "code=true\npipeline=true\ne2e=false"),
         ("pull_request", ["apps/web/scripts/eval-score.ts"], "code=true\npipeline=false\ne2e=false"),
         ("pull_request", ["apps/web/package-lock.json"], "code=true\npipeline=true\ne2e=true"),
         ("pull_request", ["apps/web/package.json"], "code=true\npipeline=true\ne2e=true"),

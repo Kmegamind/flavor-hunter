@@ -55,7 +55,7 @@ pushing to GitHub, changing the live database, deleting anything, rotating keys,
 | Analysis | Python notebooks/scripts in `analysis/`; write-ups in `docs/research/` |
 | Tests | Vitest (logic), Playwright (key flows), pytest (pipeline), dbt tests |
 | Styling | Tailwind CSS v4; every design token defined once as a CSS variable (`@theme`), light and dark; no hard-coded colours or sizes in components |
-| CI | GitHub Actions: `web` (lint, unit, build; e2e only when app, e2e or `supabase/` files change), three parallel pipeline jobs (`pipeline tests`: ruff + pytest; `pipeline fixtures`: migrate, load + `dbt build` on Postgres 15; `pipeline seed catalog`: build + eligibility on all 8,192 rule sets), `secrets` (gitleaks), `docs` (English-only guard); docs-only changes skip the code jobs |
+| CI | GitHub Actions: `web` (lint, unit, build; e2e only when app, e2e or `supabase/` files change), three parallel pipeline jobs (`pipeline tests`: ruff + pytest in 3 file shards, `PIPELINE_SHARD`; `pipeline fixtures`: migrate, load + `dbt build` on Postgres 15; `pipeline seed catalog`: build + eligibility on all 8,192 rule sets), `secrets` (gitleaks), `docs` (English-only guard); docs-only changes skip the code jobs |
 Do not add tools for résumé keywords (no Kafka, no Spark). New dependency → record why in `docs/decisions.md`.
 
 ## Commands
