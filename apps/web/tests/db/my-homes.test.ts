@@ -15,6 +15,7 @@ vi.mock("server-only", () => ({}));
 import { supabaseEventStore } from "../../src/server/events/supabase-store";
 import { saveMyHomes } from "../../src/server/my-taste/homes";
 import { supabaseOnboardingStore } from "../../src/server/onboarding/supabase-store";
+import { getPlaces } from "../../src/server/places/places";
 import { saveHomes } from "../../src/server/repos/onboarding";
 import { supabaseTasteRows } from "../../src/server/taste/taste-input";
 import { connectDb, hasStack, insertAsOwner, required, signedInClient, TEST_USERS } from "./helpers";
@@ -56,7 +57,9 @@ describe("editing homes (issue #288)", () => {
       ]);
     };
     const save = (homes: string[], action: string) =>
-      saveMyHomes(supabaseOnboardingStore(asA), supabaseEventStore(asA), A, { homes, action });
+      saveMyHomes(supabaseOnboardingStore(asA), supabaseEventStore(asA), A, { homes, action }, () =>
+        getPlaces(asA),
+      );
     const stored = async (userId: string) =>
       (
         await db.query<{ place_code: string; position: number }>(
@@ -205,7 +208,7 @@ describe("editing homes (issue #288)", () => {
         const r = await saveMyHomes(supabaseOnboardingStore(asA), supabaseEventStore(asA), B, {
           homes: ["XK"],
           action: "add",
-        });
+        }, () => getPlaces(asA));
         expect(r.ok).toBe(false);
         expect((await stored(B)).map((r2) => r2.place_code)).toEqual(["XH", "XJ"]);
       });

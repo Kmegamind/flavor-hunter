@@ -21,7 +21,7 @@ import { saveRules } from "../../src/server/repos/onboarding";
 import { buildTodayPicks, TODAY_PICKS_BUDGET_MS, type TodayPicksRequest } from "../../src/server/today/picks";
 import { supabaseTodayPicksDeps } from "../../src/server/today/supabase-deps";
 import { tasteColumns } from "../taste/route-fixtures";
-import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+import { connectDb, hasStack, insertAsOwner, required, signedInClient, TEST_USERS } from "./helpers";
 
 /**
  * Issue #266: the catalog snapshot reads `public.dishes.meal_eligible`, which the #281 migration adds. On a stack
@@ -59,6 +59,8 @@ const PREFIX = "FHTEST-TODAY-";
 const VERSION = "fh-today-picks-test-v1";
 const A = TEST_USERS.A.id;
 const USER_TABLES = ["today_sessions", "user_rules", "app_events"];
+/** ISO 3166 user-assigned code (never a real place): user A's home in the #288 test; seeded into public.places. */
+const HOME_CODE = "XH";
 const RICE = { base: [], body: [{ ingredient: "rice", prominence: 0.9, drives: [] }], accent: [] };
 
 /** 12 safe mains and 6 that break peanut_free; user A keeps peanut_free. */
@@ -95,6 +97,8 @@ async function cleanup(db: pg.ClientBase): Promise<void> {
   for (const table of USER_TABLES) await db.query(`delete from public.${table} where user_id = $1`, [A]);
   await db.query(`delete from public.dishes where dish_id like $1`, [`${PREFIX}%`]);
   await db.query(`delete from public.engine_config where version = $1`, [VERSION]);
+  await db.query(`delete from public.user_homes where user_id = $1`, [A]);
+  await db.query(`delete from public.places where iso2 = $1`, [HOME_CODE]);
 }
 
 describe("Today picks on the local stack", () => {
@@ -132,6 +136,19 @@ describe("Today picks on the local stack", () => {
       for (const id of PEANUT) await seedDish(db, id, "not_compatible");
       // One distinct family per dish, so the no-shared-family rule never shortens the six (AC-12-17).
       for (const [i, id] of [...SAFE, ...PEANUT].entries()) await seedTaste(db, id, i);
+      // Issue #288: saveMyHomes refuses a code not in public.places (AC-05-32, AC-05-35).
+      await insertAsOwner(db, { schema: "public", name: "places", qualified: "public.places" }, {
+        iso2: HOME_CODE,
+        display_name: "Home Test Land",
+        flag_emoji: null,
+        display_name_source: "place_overrides",
+        cuisine_region: "Home Test Region",
+        alt_names: [],
+        n_catalog_dishes: 0,
+        n_catalog_mains: 0,
+        n_wc_dishes: 0,
+        n_wd_items: 0,
+      });
       clientA = await signedInClient("A");
       clientB = await signedInClient("B");
       await saveRules(clientA, A, ["peanut_free"]);
@@ -200,8 +217,11 @@ describe("Today picks on the local stack", () => {
       const { saveMyHomes } = await import("../../src/server/my-taste/homes");
       const { supabaseOnboardingStore } = await import("../../src/server/onboarding/supabase-store");
       const { supabaseEventStore } = await import("../../src/server/events/supabase-store");
+      const { getPlaces } = await import("../../src/server/places/places");
       const save = (homes: string[], action: string) =>
-        saveMyHomes(supabaseOnboardingStore(clientA), supabaseEventStore(clientA), A, { homes, action });
+        saveMyHomes(supabaseOnboardingStore(clientA), supabaseEventStore(clientA), A, { homes, action }, () =>
+          getPlaces(clientA),
+        );
       try {
         expect(await save(["XH"], "add")).toEqual({ ok: true, homes: ["XH"] });
         const withHome = await buildTodayPicks(A, request, depsFor(clientA));
