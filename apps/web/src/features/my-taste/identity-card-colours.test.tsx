@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { IdentityCard } from "./identity-card";
 import type { MyTasteView } from "./model";
 
-// Issue #231 part 1: DESIGN 4.2.1 rules 3 and 4, DESIGN 6.8 row 1, decisions.md (2026-12-21 row, approved by the
-// owner 2026-12-24). AC-05-01, AC-05-26. Synthetic data only.
+// Issue #231 part 1 and the Hibiscus accent (owner decision 2026-12-26): DESIGN 4.2.1 C1 and C3, DESIGN 6.8 row 1,
+// decisions.md. AC-05-01, AC-05-26. Synthetic data only.
 
 afterEach(cleanup);
 
@@ -23,43 +23,57 @@ const VIEW: MyTasteView = {
 };
 
 const classesOf = (el: Element) => [...el.classList];
-const mangoClasses = (el: Element) =>
-  [el, ...el.querySelectorAll("*")].flatMap((node) => classesOf(node).filter((c) => /(^|:)[a-z-]*-mango\b/.test(c)));
+const allClasses = (el: Element) => [el, ...el.querySelectorAll("*")].flatMap((node) => classesOf(node));
 
-describe("identity card colours (DESIGN 4.2.1 rule 4, 6.8; AC-05-01, AC-05-26)", () => {
-  it("draws the level capsule as an on-tint 24 % mix with on-tint text, not Mango", () => {
+/** Colour utilities: bg-, text-, border-, ring-, fill-, stroke-, outline- followed by a colour token name. */
+const COLOUR_CLASS =
+  /^(bg|text|border|ring|fill|stroke|outline)-(tint|on-tint|accent|on-accent|chili|matcha|pea|label|surface|fill|bg|warn|ok|destructive|mango)/;
+
+describe("identity card colours (DESIGN 4.2.1 C1, C3; 6.8; AC-05-01, AC-05-26)", () => {
+  it("draws the level capsule on --color-on-tint-block-soft (the 16 % mix) with on-tint-block text", () => {
     render(<IdentityCard view={VIEW} onShare={() => {}} />);
-    const capsule = screen.getByText("Level 4 · Wanderer");
-    const classes = classesOf(capsule);
-    expect(classes).not.toContain("bg-mango");
-    expect(classes).not.toContain("text-on-mango");
-    expect(classes).toContain("bg-on-tint/24");
-    expect(classes).toContain("text-on-tint");
+    const classes = classesOf(screen.getByText("Level 4 · Wanderer"));
+    expect(classes).toContain("bg-on-tint-block-soft");
+    expect(classes).toContain("text-on-tint-block");
   });
 
-  it("fills the progress bar with --color-on-tint on the on-tint 24 % track, not Mango", () => {
+  it("draws the tags on the same 16 % mix as the level capsule", () => {
+    render(<IdentityCard view={VIEW} onShare={() => {}} />);
+    for (const tag of VIEW.tags) {
+      const classes = classesOf(screen.getByText(tag));
+      expect(classes).toContain("bg-on-tint-block-soft");
+      expect(classes).toContain("text-on-tint-block");
+    }
+  });
+
+  it("fills the progress bar with --color-on-tint-block on the --color-on-tint-block-track (24 %) track", () => {
     render(<IdentityCard view={VIEW} onShare={() => {}} />);
     const bar = screen.getByRole("progressbar");
-    expect(classesOf(bar)).toContain("bg-on-tint/24");
+    expect(classesOf(bar)).toContain("bg-on-tint-block-track");
     const fill = bar.firstElementChild;
     expect(fill).not.toBeNull();
-    expect(classesOf(fill!)).not.toContain("bg-mango");
-    expect(classesOf(fill!)).toContain("bg-on-tint");
+    expect(classesOf(fill!)).toContain("bg-on-tint-block");
   });
 
-  it("uses no Mango anywhere on the Ube card (Mango and Ube never side by side at full saturation)", () => {
+  it("uses only the tint-block tokens on the card: no accent, no theme-following tint, no other colour (C3)", () => {
     const { container } = render(<IdentityCard view={VIEW} onShare={() => {}} />);
-    expect(mangoClasses(container)).toEqual([]);
+    const colours = allClasses(container).filter((c) => COLOUR_CLASS.test(c.split(":").pop() ?? ""));
+    expect(colours.length).toBeGreaterThan(0);
+    expect(colours.filter((c) => !/-(tint-block|on-tint-block|on-tint-block-soft|on-tint-block-track)$/.test(c))).toEqual(
+      [],
+    );
+    // Tailwind alpha modifiers would hide a mix from the contrast check; the mixes are tokens.
+    expect(allClasses(container).filter((c) => c.includes("/"))).toEqual([]);
   });
 
-  it("keeps the Ube card fill because the whole card is the Share button (rule 3), in both the button and read-only copy", () => {
+  it("keeps the deep Ube block fill (the whole card is the Share button, C1) in the button and the read-only copy", () => {
     const { unmount } = render(<IdentityCard view={VIEW} onShare={() => {}} />);
     const button = screen.getByRole("button", { name: /Share your taste/ });
-    expect(classesOf(button)).toContain("bg-tint");
-    expect(classesOf(button)).toContain("text-on-tint");
+    expect(classesOf(button)).toContain("bg-tint-block");
+    expect(classesOf(button)).toContain("text-on-tint-block");
     unmount();
     const readOnly = render(<IdentityCard view={VIEW} />).container.firstElementChild;
     expect(readOnly).not.toBeNull();
-    expect(classesOf(readOnly!)).toContain("bg-tint");
+    expect(classesOf(readOnly!)).toContain("bg-tint-block");
   });
 });

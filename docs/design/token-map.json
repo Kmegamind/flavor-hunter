@@ -1,5 +1,5 @@
 {
-  "$comment": "Machine-readable copy of the token tables in docs/DESIGN.md section 4. \"prototype\" names the computed prototype property (docs/design/prototype-tokens.json) that a kept brand value must equal in both themes. \"contrast\" lists text or icon colours over backgrounds checked for WCAG 2.2 AA (4.5 for text, 3 for icons and large shapes); \"on\" layers are listed top first and alpha layers are composited. Checked by docs/design/check_tokens.mjs.",
+  "$comment": "Machine-readable copy of the token tables in docs/DESIGN.md section 4. \"prototype\" names the computed prototype property (docs/design/prototype-tokens.json) that a kept brand value must equal in both themes. \"chosen\" marks a brand colour the owner chose that is not in the prototype (the accent, DESIGN 1 and 4.2): it is never compared with the prototype and must appear in at least one contrast pair. \"contrast\" lists text or icon colours over backgrounds checked for WCAG 2.2 AA (4.5 for text, 3 for icons and large shapes); \"on\" layers are listed top first and alpha layers are composited. Checked by docs/design/check_tokens.mjs.",
   "tokens": {
     "--color-bg": {
       "light": "#F2F2F7",
@@ -68,14 +68,31 @@
       "dark": "rgba(185, 162, 230, 0.16)",
       "prototype": "--brand-12"
     },
-    "--color-mango": {
-      "light": "#FFB627",
-      "dark": "#FFC24F",
-      "prototype": "--accent"
+    "--color-tint-block": {
+      "light": "#5B3A8C",
+      "dark": "#5B3A8C"
     },
-    "--color-on-mango": {
-      "light": "#2A1E1A",
-      "dark": "#2A1E1A"
+    "--color-on-tint-block": {
+      "light": "#FFFFFF",
+      "dark": "#FFFFFF"
+    },
+    "--color-on-tint-block-soft": {
+      "light": "rgba(255, 255, 255, 0.16)",
+      "dark": "rgba(255, 255, 255, 0.16)"
+    },
+    "--color-on-tint-block-track": {
+      "light": "rgba(255, 255, 255, 0.24)",
+      "dark": "rgba(255, 255, 255, 0.24)"
+    },
+    "--color-accent": {
+      "light": "#B4436C",
+      "dark": "#F2A0BE",
+      "chosen": "Hibiscus, owner 2026-12-26"
+    },
+    "--color-on-accent": {
+      "light": "#FFFFFF",
+      "dark": "#3A0F22",
+      "chosen": "Hibiscus, owner 2026-12-26"
     },
     "--color-chili": {
       "light": "#E4572E",
@@ -410,9 +427,9 @@
       "min": 4.5
     },
     {
-      "text": "--color-on-mango",
+      "text": "--color-on-accent",
       "on": [
-        "--color-mango"
+        "--color-accent"
       ],
       "min": 4.5
     },
@@ -578,6 +595,52 @@
       "text": "--color-label",
       "on": [
         "--color-surface-inset"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-accent",
+      "on": [
+        "--color-fill",
+        "--color-bg"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-accent",
+      "on": [
+        "--color-surface"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-accent",
+      "on": [
+        "--color-bar",
+        "--color-bg"
+      ],
+      "min": 3
+    },
+    {
+      "text": "--color-on-tint-block",
+      "on": [
+        "--color-tint-block"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-on-tint-block",
+      "on": [
+        "--color-on-tint-block-soft",
+        "--color-tint-block"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-on-tint-block",
+      "on": [
+        "--color-on-tint-block-track",
+        "--color-tint-block"
       ],
       "min": 3
     }

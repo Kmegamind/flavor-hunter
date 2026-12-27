@@ -28,12 +28,12 @@ screen names a place the same way.
 - AC-06-02: Given the user eats a dish that already has a stamp, then no new stamp appears; the stamp shows a count badge "×{n}".
 - AC-06-03: Given the Eat this is undone (toast Undo), then that meal's contribution to the stamp (and the count, level and place totals) is removed; if it was the only meal, the stamp disappears.
 - AC-06-04: Given the first stamp from a place the user has never stamped (and it is not their first stamp ever), then the toast reads "Stamped! {flag} First stamp from {place}."; otherwise "Stamped! {Dish} added to your Passport."
-- AC-06-05 (rewritten 2026-12-21, owner decision): Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and on the first My Taste or Passport visit after it the new stamp plays once: its flag fades in while its Mango ring draws around it (about 450 ms, DESIGN 7 `stamp-in`); under Reduce Motion it simply appears complete. No spring or drop. The first visit to either My Taste or Passport marks the new stamp seen, so the ring plays once in total, not once per screen, and under Reduce Motion the stamp shows its final state with no animation (added 2026-12-26, coordinator default).
+- AC-06-05 (rewritten 2026-12-21, owner decision): Given a new stamp, then the My Taste tab shows a dot badge until My Taste is opened, a light haptic plays where supported, and on the first My Taste or Passport visit after it the new stamp plays once: its flag fades in while its accent ring draws around it (about 450 ms, DESIGN 7 `stamp-in`); under Reduce Motion it simply appears complete. No spring or drop. The first visit to either My Taste or Passport marks the new stamp seen, so the ring plays once in total, not once per screen, and under Reduce Motion the stamp shows its final state with no animation (added 2026-12-26, coordinator default).
 - AC-06-06 (revised 2026-12-25 to the shared answer scale): Given any feedback answer on an eaten dish (Wouldn't order and Don't show again included; 04, AC-04-08), then the stamp stays.
 
 **Passport on My Taste**
 
-- AC-06-07: Given My Taste, then a "Food passport" section shows the most recent stamps in a 4-column grid (flag, short dish name, Mango ring, ×n badge), at most one row of faint empty slots, and "See all" when there are more than 8 stamps.
+- AC-06-07: Given My Taste, then a "Food passport" section shows the most recent stamps in a 4-column grid (flag, short dish name, accent ring (DESIGN 5.14), ×n badge), at most one row of faint empty slots, and "See all" when there are more than 8 stamps.
 - AC-06-08: Given no stamps, then the section shows one line: "Tap Eat this on a pick to collect your first stamp." and one row of empty slots.
 
 **Full Passport**

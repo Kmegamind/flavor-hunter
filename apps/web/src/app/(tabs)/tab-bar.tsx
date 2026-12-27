@@ -15,7 +15,7 @@ import { TABS, type TabId, isTabSelected, tabAccessibleName } from "./tabs";
  * `aria-current="page"`; the others are secondary with outline icons. Items are centred in the readable width.
  * During a push/pop slide (DESIGN 7) it is captured on its own (`view-transition-name: tab-bar`) and stays put.
  *
- * A tab in `badged` shows the badge: an 8 px Mango dot at the icon's top-trailing corner, no number, and the tab's
+ * A tab in `badged` shows the badge: an 8 px accent dot at the icon's top-trailing corner, no number, and the tab's
  * accessible name gains ", new" (set as aria-label: hidden text in a separate element would read "My Taste , new").
  */
 export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
@@ -59,7 +59,7 @@ export function TabBar({ badged: stored = [] }: { badged?: readonly TabId[] }) {
                   <span
                     data-testid="tab-badge"
                     aria-hidden="true"
-                    className="absolute top-1/2 left-1/2 ml-2 -mt-5 size-2 rounded-capsule bg-mango"
+                    className="absolute top-1/2 left-1/2 ml-2 -mt-5 size-2 rounded-capsule bg-accent"
                   />
                 )}
               </Link>

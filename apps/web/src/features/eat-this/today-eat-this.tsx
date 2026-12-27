@@ -54,13 +54,13 @@ export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu:
 
 /**
  * "{stamp mark} Stamped · {place mark} {place}" in footnote secondary (DESIGN 5.7 item 8): the stamp mark is a 16 px
- * circle with a 2 px Mango ring, the place mark the table's flag or the map pin (both decorative), so a screen reader
+ * circle with a 2 px accent ring, the place mark the table's flag or the map pin (both decorative), so a screen reader
  * reads "Stamped · {place}". It appears with the card cross-fade (motion 5; instant under Reduce Motion).
  */
 function StampedLine({ place }: { place: StampedPlace }) {
   return (
     <p className="flex items-center gap-1 text-footnote text-label-secondary transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
-      <span aria-hidden="true" className="size-4 shrink-0 rounded-capsule border-2 border-mango" />
+      <span aria-hidden="true" className="size-4 shrink-0 rounded-capsule border-2 border-accent" />
       {"Stamped \u00b7 "}
       <PlaceMark flag={place.flag} />{" "}
       <span>{place.name}</span>

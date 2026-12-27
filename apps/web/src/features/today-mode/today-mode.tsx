@@ -16,7 +16,7 @@ import { defaultTodayMode } from "./default-mode";
  * - `useTodayMode`: the selected mode. A user who never tapped a segment starts on the default by day and time
  *   (./default-mode.ts, device local time); the first tap is remembered on the server (PUT /api/today/mode, which also
  *   logs mode_switched) and the Today page passes it back as `stored` on every later visit.
- * - `ModeControl`: the two segments; the segment holding the Taste of home pick gets the Mango marker and the
+ * - `ModeControl`: the two segments; the segment holding the Taste of home pick gets the accent marker and the
  *   accessible label "has your taste of home pick" while it is not selected (the UI kit's SegmentedControl draws it).
  * - `homePickSegment`: where that pick is, or null. A user with no home never gets a marker (AC-02-13).
  */

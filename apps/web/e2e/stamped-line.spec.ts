@@ -324,7 +324,7 @@ test.describe("stamp-in on My Taste (AC-06-05, DESIGN 5.14)", () => {
   const ring = (page: Page) =>
     page.getByRole("list", { name: "Recent stamps" }).locator('li[data-new=true] [data-motion="stamp-in"]');
 
-  test("a new stamp's Mango ring draws on once over --duration-stamp / --ease-emphasized; under Reduce Motion it is complete at once", async ({
+  test("a new stamp's accent ring draws on once over --duration-stamp / --ease-emphasized; under Reduce Motion it is complete at once", async ({
     page,
   }, testInfo) => {
     const userId = await newUser(page);

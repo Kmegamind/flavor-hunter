@@ -7,7 +7,9 @@
 //   2. apps/web/src/app/tokens.css     the only place the app defines colours and sizes
 //   3. docs/DESIGN.md                  token tables (every row whose first cell is a `--token`)
 //   4. docs/design/prototype-tokens.json  COMPUTED prototype values (light + dark), for the brand
-//      colours the audit keeps; never read values from the prototype HTML by hand.
+//      colours the audit keeps; never read values from the prototype HTML by hand. A token marked "chosen"
+//      (the accent, DESIGN 1 and 4.2) is not in the prototype: it is never compared with it, must be
+//      in at least one contrast pair, and its pairs are printed with their ratios.
 // It also checks WCAG contrast for the text/background pairs listed in token-map.json (both themes)
 // and scans apps/web/src for hard-coded colours and arbitrary sizes outside tokens.css.
 //
@@ -128,6 +130,11 @@ function main() {
   for (const [name, entry] of Object.entries(tokens)) {
     checked++;
     const exp = expected(entry);
+    if (entry.chosen) {
+      if (entry.prototype) fail('CHOSEN', `${name} is chosen, so it must not name a prototype property (${entry.prototype})`);
+      if (!map.contrast.some(p => p.text === name || p.on.includes(name)))
+        fail('CHOSEN', `${name} is chosen but has no contrast pair in token-map.json`);
+    }
     for (const theme of ['light', 'dark']) {
       const app = theme === 'dark' ? (css.dark[name] ?? css.light[name]) : css.light[name];
       if (app === undefined) {
@@ -166,6 +173,8 @@ function main() {
     if (!tokens[name]) fail('UNMAPPED', `${name} has a DESIGN.md row but is not in token-map.json`);
 
   // Contrast, both themes. "on" is a list of layers, top first (alpha layers are composited).
+  const chosen = new Set(Object.keys(tokens).filter(n => tokens[n].chosen));
+  const chosenResults = [];
   for (const pair of map.contrast) {
     for (const theme of ['light', 'dark']) {
       const val = n => resolve(theme === 'dark' ? (css.dark[n] ?? css.light[n]) : css.light[n], theme, css);
@@ -178,6 +187,8 @@ function main() {
       let bg = layers[layers.length - 1];
       for (let i = layers.length - 2; i >= 0; i--) bg = over(layers[i], bg);
       const r = ratio(over(fg, bg), bg);
+      if (chosen.has(pair.text) || pair.on.some(n => chosen.has(n)))
+        chosenResults.push({ label: `${pair.text} on ${pair.on.join(' over ')} (${theme}, min ${pair.min})`, r });
       if (r < pair.min)
         fail('CONTRAST', `${pair.text} on ${pair.on.join(' over ')} (${theme}) is ${r.toFixed(2)}:1, needs ${pair.min}:1`);
     }
@@ -206,6 +217,12 @@ function main() {
   }
 
   for (const p of problems) console.log(p);
+  if (chosenResults.length) {
+    console.log('Chosen (not measured) colour pairs:');
+    for (const { label, r } of chosenResults) console.log(`  ${r.toFixed(2)}:1  ${label}`);
+    const low = chosenResults.reduce((a, b) => (b.r < a.r ? b : a));
+    console.log(`  lowest: ${low.r.toFixed(2)}:1  ${low.label}`);
+  }
   console.log(
     `${checked} tokens checked (${Object.values(tokens).filter(t => t.prototype).length} against the prototype), ` +
       `${map.contrast.length * 2} contrast pairs, ${files.length} source files scanned: ${problems.length} problem(s)`,
