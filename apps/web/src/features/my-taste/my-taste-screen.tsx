@@ -136,7 +136,7 @@ function Screen({
       <div className="mt-4 flex flex-col gap-8 pb-8">
         <IdentityCard view={view} onShare={live ? () => void share() : undefined} />
 
-        {view.onboarded && (
+        {view.onboarded ? (
           <TasteProfileSection
             view={view.tasteProfile ?? EMPTY_TASTE_PROFILE}
             rulesRow={rulesRow}
@@ -145,6 +145,16 @@ function Screen({
             hidden={hiddenTags}
             onHiddenChange={setHiddenTags}
           />
+        ) : (
+          // Before onboarding there is no Taste profile and no Home row (DESIGN 6.8 row 2, AC-05-31), but the Food
+          // rules row still shows on My Taste (AC-05-13 has no onboarding condition): a skip term picked through
+          // "Has something I don't eat" lists there (AC-05-29, 07 AC-07-26).
+          rulesRow !== undefined && (
+            <section className="flex flex-col">
+              <h2 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Food rules</h2>
+              {rulesRow}
+            </section>
+          )
         )}
 
         {lists ?? (
