@@ -366,7 +366,7 @@ def test_sheet_header_says_when_fewer_than_6_asian_dishes(base, tmp_path):
     fills the rest from other dishes and its header (the lines before the column header) says so. Here every plain
     Asian bulk dish is removed, leaving the US and Italian ones."""
     cd = _cd()
-    asian_bulk = [d for d, region in sc.BULK if region in (*ASIAN, "Indonesia")]
+    asian_bulk = [d for d, region in sc.BULK if region in (*ASIAN, "Malaysia, Singapore, Indonesia")]
     name, url = _new_db(base["admin"], "fewasian", template=base["name"])
     try:
         with psycopg.connect(url, autocommit=True) as c:

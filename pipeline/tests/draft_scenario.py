@@ -12,8 +12,9 @@ by `make_relabel_delivery` and edited here so that it holds more than 100 `relab
   names peanut, the draft has none: the version_note part of the check, AC-11-56);
 - `T-S1/ref`: a draft with no body item (`is_structure_known = false`: never switches);
 - `T-C1/ref`: region `Levant`, which is not a country, so it has no country code (the gate never approves it);
-- 124 plain dishes `T-P001/ref` ... `T-P124/ref` over five regions (China 60, Japan 35, Indonesia 20,
-  United States 5, Italy 4) for the sample weighting; `T-P005/ref` names oyster sauce (a shellfish hidden form).
+- 124 plain dishes `T-P001/ref` ... `T-P124/ref` over five regions (China 60, Japan 35,
+  "Malaysia, Singapore, Indonesia" 20, United States 5, Italy 4) for the sample weighting; `T-P005/ref` names
+  oyster sauce (a shellfish hidden form).
 134 relabel_pending dishes in all.
 """
 
@@ -41,7 +42,9 @@ SHRIMP_PASTE = "T-N1/ref"
 FISH_SAUCE = "T-N2/ref"
 OYSTER_SAUCE = "T-P005/ref"
 PLAIN = "T-P010/ref"
-BULK_REGIONS = (("China", 60), ("Japan", 35), ("Indonesia", 20), ("United States", 5), ("Italy", 4))
+BULK_REGIONS = (
+    ("China", 60), ("Japan", 35), ("Malaysia, Singapore, Indonesia", 20), ("United States", 5), ("Italy", 4),
+)
 ITALIAN = ("T-P121/ref", "T-P122/ref", "T-P123/ref", "T-P124/ref")  # the Italy rows of BULK (no country in the fixture)
 
 
@@ -73,7 +76,7 @@ NEW_ROWS: dict[str, tuple[str, str, str, str, str, str, str]] = {
                 _grammar([_item("curry sauce")], [_item("fish balls", 0.8, ["richness"])])),
     "T-9/alt": ("T-9", "China", "", "with noodles", "Invented pending common of T-9.", "True",
                 _grammar([_item("chili oil")], [_item("chicken and hand-pulled noodles", 0.8, ["richness"])])),
-    "T-12/alt": ("T-12", "Indonesia", "", "with rice", "Invented pending common of T-12.", "True",
+    "T-12/alt": ("T-12", "Malaysia, Singapore, Indonesia", "", "with rice", "Invented pending common of T-12.", "True",
                  _grammar([_item("tamarind broth")], [_item("beef and rice", 0.8, ["richness"])])),
     LABEL_HIT: ("T-L1", "China", "", "with shrimp", "Invented fixture row: a noodle soup.", "True",
                 _grammar([_item("clear broth")], [_item("wheat noodles", 0.8, ["richness"])])),

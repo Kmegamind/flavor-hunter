@@ -201,11 +201,12 @@ select
             else c.dish_id = c.concept_id || '/ref'
         end,
         false)::boolean        as shown_common_version,
-    -- #264 (AC-11-56): how country_code was set (stg_catalog__dishes: catalog rule, dish origins, concept, region,
-    -- or the side file's source; `shared` = no single country). Display and audit only.
-    c.country_source::text     as country_source,
     -- #235 (AC-11-41): the region's tile hue; display only
-    h.tile_hue::smallint       as region_tile_hue
+    h.tile_hue::smallint       as region_tile_hue,
+    -- #264 (AC-11-56): how country_code was set (stg_catalog__dishes: catalog rule, dish origins, concept, region,
+    -- or the side file's source; `shared` = no single country). Display and audit only. After region_tile_hue:
+    -- column order follows migration order (20261226235000 before 20261226264000).
+    c.country_source::text     as country_source
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('region_hues') }} as h on h.region = c.region
 left join concept_common as cc on cc.concept_id = c.concept_id
