@@ -118,8 +118,11 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 
 ## Workflow
 - Steps 1–6 of the rebuild run in order; stop after each step for the owner's confirmation.
+- **Who is who.** The *main session* (orchestrator: the terminal Claude Code session that runs role agents, pushes,
+  merges and runs live steps) is what "the coordinator" means below. The *coordinator chat* (a separate Claude
+  Desktop session, design and decision reviewer) answers questions and relays owner decisions; it never merges.
 - From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`).
-  Never commit to `main` directly once the remote exists. The coordinator turns on auto-merge for PRs it opens
+  Never commit to `main` directly once the remote exists. The coordinator (main session) turns on auto-merge for PRs it opens
   (GitHub merges once the four required checks are green). **Owner authority v3 (owner decision 2026-12-26):**
   the coordinator merges dietary-safety and eligibility-core PRs itself once reviewer-safety passes and CI is green,
   and runs live database steps itself: first back up the affected tables outside the repo, run a read-only
@@ -133,6 +136,20 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   checks and opens one PR that closes every issue in it. A branch that fails is dropped from the wave and
   retried later. **Own PR instead:** live database changes, and changes to the eligibility (dietary safety)
   core. Procedure: `docs/process/merging.md`.
+- **How work flows** (detail in `docs/process/merging.md` and `docs/process/agents.md`):
+  - Questions: product, design and spec questions go to the coordinator chat by SendMessage, tagged ([spec gap],
+    [found in code], [housekeeping]) with a recommended default; keep working on the default meanwhile. Only these go
+    to the owner (through the coordinator chat): product feature changes, anything that leaves the app less complete,
+    taste judgements, loosening dietary safety, spending money, and UI look sign-off.
+  - Batching: one PR per screen; dietary-safety and migration PRs stay separate. Merge one PR at a time in queue
+    order, and bring only the next PR in line up to date with `main`.
+  - Reviews: correctness, safety and design reviewers run in parallel, and in parallel with the full test suite. At
+    most 2 review rounds per PR; a round-2 finding blocks only for dietary safety, data loss or a user-visible bug in
+    the PR's own feature, otherwise it goes to `docs/known-issues.md` with an issue link and the PR merges.
+  - Hang rule: an agent silent for 15 minutes gets a ping; no answer within 5 more, stop it and restart it with a
+    narrower brief. Nobody holds the local Supabase stack lock during work that does not need the stack.
+  - Docs sync: after every 10 merged PRs, one docs PR checks the feature ACs, DESIGN, CLAUDE.md, decisions and known
+    issues against what merged; the counter lives in the coordinator's HANDOFF file.
 - UI PRs follow the visual PR gate in `docs/DESIGN.md` §10 (screenshots light + dark, token check output).
 - Product work runs through role agents (spec writer, test writer, implementer, independent reviewers, release watcher,
   scribe) defined in `.claude/agents/`; pipeline, handoff files and gates: `docs/process/agents.md`.
