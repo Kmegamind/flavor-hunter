@@ -37,7 +37,7 @@ export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu:
     tag: pick.tag,
     swapped: isSwappedPick(pick),
   };
-  const { done } = useEatThis(dish, source, today);
+  const { done, press } = useEatThis(dish, source, today);
   return (
     <div data-dish-id={pick.dish.dishId} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -47,7 +47,7 @@ export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu:
         </Link>
         {menu}
       </div>
-      {done && place && <StampedLine place={place} />}
+      {done && place && <StampedLine place={place} press={press} />}
     </div>
   );
 }
@@ -55,12 +55,18 @@ export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu:
 /**
  * "{stamp mark} Stamped · {place mark} {place}" in footnote secondary (DESIGN 5.7 item 8): the stamp mark is a 16 px
  * circle with a 2 px accent ring, the place mark the table's flag or the map pin (both decorative), so a screen reader
- * reads "Stamped · {place}". It appears with the card cross-fade (motion 5; instant under Reduce Motion).
+ * reads "Stamped · {place}". It appears with the card cross-fade (motion 5; instant under Reduce Motion). `press`:
+ * the saved Eat this was a first stamp from a new place or a level-up, so the mark plays `stamp-press` once (motion
+ * 11, AC-06-18; globals.css; cut to 1 ms under Reduce Motion, so the mark appears still).
  */
-function StampedLine({ place }: { place: StampedPlace }) {
+function StampedLine({ place, press = false }: { place: StampedPlace; press?: boolean }) {
   return (
     <p className="flex items-center gap-1 text-footnote text-label-secondary transition-opacity duration-(--duration-base) ease-(--ease-standard) starting:opacity-0">
-      <span aria-hidden="true" className="size-4 shrink-0 rounded-capsule border-2 border-accent" />
+      <span
+        aria-hidden="true"
+        data-motion={press ? "stamp-press" : undefined}
+        className={`size-4 shrink-0 rounded-capsule border-2 border-accent ${press ? "motion-stamp-press" : ""}`}
+      />
       {"Stamped \u00b7 "}
       <PlaceMark flag={place.flag} />{" "}
       <span>{place.name}</span>

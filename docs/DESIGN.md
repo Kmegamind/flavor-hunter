@@ -303,13 +303,13 @@ inside a card, 4 between a title and its subtitle.
 | `--ease-emphasized` | `cubic-bezier(0.2, 0, 0, 1)` | Fast start, soft landing: Eat this check draw-on, new stamp ring, stamp press |
 | `--duration-confirm` | `300ms` | Eat this checkmark draw-on (motion 9 `confirm`) |
 | `--duration-stamp` | `450ms` | New stamp ring draw-on (motion 10 `stamp-in`) |
+| `--duration-press` | `400ms` | Stamp press on the Today card's Stamped line (motion 11 `stamp-press`, AC-06-18) |
 
 `--shadow-float` (light / dark values in the row) is the only shadow, used only by floating things: the top swipe card, the
 toast, menus and a lifted recap row (5.8a). Cards, buttons and list groups have no border and no shadow. Sheets have no shadow (the scrim separates them).
 
-Of the motion tokens the 2026-12-21 decisions add (section 7; `--duration-refresh` is dropped with the band move),
-only `--duration-press` is still to come: it gets a row in this table in the PR that adds it to `tokens.css` and
-`token-map.json` (issue 230).
+The motion tokens the 2026-12-21 decisions add (section 7; `--duration-refresh` is dropped with the band move) are all
+in this table, `tokens.css` and `token-map.json`; `--duration-press` came last (issue 230).
 
 ### 4.6 Image tile, dish visuals and heat
 

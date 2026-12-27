@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { CARD_TAGS } from "../../features/my-taste/model";
 import { clearMyTasteBadge, hasMyTasteBadge } from "../badge/my-taste-badge";
 import { logEvent } from "../events/log-event";
 import { supabaseEventStore } from "../events/supabase-store";
@@ -76,6 +77,15 @@ export function supabaseTasteProfileDeps(client: SupabaseClient): TasteProfileDe
     eligibility: supabaseEligibilityDeps(client),
     places: () => getPlaces(client),
   };
+}
+
+/**
+ * The identity card's tags (AC-05-01): the first CARD_TAGS visible Taste profile tags, the same as loadMyTaste puts
+ * on the card. Eat this reads them on a level-up for the level toast's Share text (AC-06-15, AC-05-04).
+ */
+export function supabaseIdentityTags(client: SupabaseClient): (userId: string) => Promise<readonly string[]> {
+  return async (userId) =>
+    (await loadTasteProfile(supabaseTasteProfileDeps(client), userId)).tags.slice(0, CARD_TAGS).map((t) => t.name);
 }
 
 /** Postgres unique violation: the tag already has a live hidden row (user_hidden_tags_one_live_idx). */

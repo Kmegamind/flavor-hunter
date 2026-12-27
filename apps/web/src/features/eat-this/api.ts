@@ -45,7 +45,8 @@ export interface EatThisResponse {
   readonly firstStamp: boolean;
   readonly firstForPlace: boolean;
   readonly place: { readonly iso2: string; readonly displayName: string; readonly flag: string | null } | null;
-  readonly levelUp: { readonly level: number; readonly name: string } | null;
+  /** `shareText`: the identity-card text the level toast's Share sends (AC-06-15, AC-05-04); absent from an older server. */
+  readonly levelUp: { readonly level: number; readonly name: string; readonly shareText?: string } | null;
 }
 
 export interface EatThisApi {

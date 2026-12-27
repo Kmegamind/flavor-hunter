@@ -5,6 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useToast } from "../../ui";
 import { haptic } from "../../lib/haptic";
 import { hideTabBadge, showTabBadge } from "../../lib/tab-badge";
+import { shareDish } from "../card-menu/share";
+import { IDENTITY_SHARE_TITLE } from "../my-taste/share";
 
 import { eatThisApi, newIdempotencyKey, type EatThisApi, type EatThisSource, type TodayCardContext } from "./api";
 import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } from "./stamp-toast";
@@ -34,8 +36,12 @@ import { COULDNT_SAVE, COULDNT_UNDO, levelUpToastMessage, stampToastMessage } fr
  */
 
 type Status = "saving" | "eaten" | "undoing";
-/** `fresh`: the meal was saved by a tap on this screen just now, so the done state's checkmark draws on (motion 9). */
-type Entry = { readonly status: Status; readonly mealLogId?: string; readonly fresh?: boolean };
+/**
+ * `fresh`: the meal was saved by a tap on this screen just now, so the done state's checkmark draws on (motion 9).
+ * `press`: that save was the first stamp from a new place or raised the level, so the Stamped line's mark plays
+ * `stamp-press` once (motion 11, AC-06-18).
+ */
+type Entry = { readonly status: Status; readonly mealLogId?: string; readonly fresh?: boolean; readonly press?: boolean };
 
 interface EatThisContextValue {
   readonly entries: ReadonlyMap<string, Entry>;
@@ -141,6 +147,15 @@ export function EatThisProvider({
     [api, put, toast],
   );
 
+  // The level toast's Share (AC-06-15): the share sheet, or a copy and "Copied" where there is none.
+  const shareLevel = useCallback(
+    async (text: string) => {
+      const outcome = await shareDish({ title: IDENTITY_SHARE_TITLE, text });
+      if (outcome === "copied") toast.show({ message: "Copied" });
+    },
+    [toast],
+  );
+
   const save = useCallback(
     (dish: EatThisDish, source: EatThisSource, today?: TodayCardContext) => {
       const idempotencyKey = pendingKeys.current.get(dish.dishId) ?? newIdempotencyKey();
@@ -156,7 +171,12 @@ export function EatThisProvider({
         .then(
           (r) => {
             pendingKeys.current.delete(dish.dishId);
-            put(dish.dishId, { status: "eaten", mealLogId: r.mealLogId, fresh: true });
+            put(dish.dishId, {
+              status: "eaten",
+              mealLogId: r.mealLogId,
+              fresh: true,
+              press: r.firstForPlace || r.levelUp !== null,
+            });
             haptic(EAT_THIS_HAPTIC_MS);
             if (r.newStamp) showTabBadge("my-taste");
             let levelToast: number | null = null;
@@ -164,7 +184,16 @@ export function EatThisProvider({
               message: stampToastMessage(r, dish.name),
               onUndo: () => void undo(dish.dishId, r.mealLogId, r.newStamp, levelToast),
             });
-            if (r.levelUp) levelToast = toast.show({ message: levelUpToastMessage(r.levelUp.name) });
+            if (r.levelUp) {
+              const shareText = r.levelUp.shareText;
+              levelToast = toast.show({
+                message: levelUpToastMessage(r.levelUp.name),
+                // Share sends only the identity-card text the server built (AC-06-15, AC-05-04, AC-09-10).
+                ...(typeof shareText === "string" && shareText !== ""
+                  ? { onUndo: () => void shareLevel(shareText), undoLabel: "Share" }
+                  : {}),
+              });
+            }
           },
           () => {
             put(dish.dishId, null);
@@ -172,7 +201,7 @@ export function EatThisProvider({
           },
         );
     },
-    [api, put, toast, undo],
+    [api, put, toast, undo, shareLevel],
   );
 
   const eat = useCallback(
@@ -215,6 +244,8 @@ export function useEatThis(dish: EatThisDish, source: EatThisSource, today?: Tod
     eating: entry !== undefined,
     done: entry !== undefined && entry.status !== "saving",
     justSaved: entry?.status === "eaten" && entry.fresh === true,
+    /** The saved tap was a first stamp from a new place or a level-up: the Stamped line's mark presses once. */
+    press: entry?.status === "eaten" && entry.fresh === true && entry.press === true,
     eat: () => ctx.eat(dish, source, today),
   };
 }
