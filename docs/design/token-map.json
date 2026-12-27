@@ -566,6 +566,20 @@
         "--color-bg"
       ],
       "min": 3
+    },
+    {
+      "text": "--color-surface",
+      "on": [
+        "--color-label"
+      ],
+      "min": 4.5
+    },
+    {
+      "text": "--color-label",
+      "on": [
+        "--color-surface-inset"
+      ],
+      "min": 3
     }
   ]
 }
