@@ -30,7 +30,7 @@ import {
   saveSkipTerms,
 } from "../../src/server/repos/onboarding";
 import { recordSignal, undoSignal } from "../../src/server/signals/signals";
-import { connectDb, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
+import { connectDb, ensureTestPlaces, hasStack, required, signedInClient, TEST_USERS } from "./helpers";
 
 const A = TEST_USERS.A.id;
 const B = TEST_USERS.B.id;
@@ -77,6 +77,7 @@ describe("onboarding repository", () => {
     let db: pg.Client;
     let asA: SupabaseClient;
     let asB: SupabaseClient;
+    let removePlaces: (() => Promise<void>) | undefined;
 
     async function clear() {
       for (const t of TABLES) await db.query(`delete from public.${t} where user_id = any ($1::uuid[])`, [[A, B]]);
@@ -85,10 +86,15 @@ describe("onboarding repository", () => {
     beforeAll(async () => {
       db = await connectDb();
       [asA, asB] = await Promise.all([signedInClient("A"), signedInClient("B")]);
+      // save_homes refuses a code the places table lacks (AC-05-39, issue #320).
+      removePlaces = await ensureTestPlaces(db, ["TW", "JP", "KR", "CN", "MX"]);
     });
     beforeEach(clear);
     afterAll(async () => {
-      if (db) await clear();
+      if (db) {
+        await clear();
+        await removePlaces?.();
+      }
       await db?.end();
     });
 
