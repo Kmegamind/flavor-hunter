@@ -54,6 +54,7 @@ schema and roles; on Supabase it does nothing.
 | `20261225100000_popularity.sql` | `raw.dish_popularity` and `pop_global`, `pop_source`, `pop_home_CN`, `pop_home_CN_source`, `china_tier` on `public.dishes` (no data = 0.05, `pop_source = none`) (#259) |
 | `20261225200000_version_id_common_version.sql` | insert triggers on `swipe_actions`, `feedback` and `user_signals` fill a missing `version_id` with the concept's common version; a sent `version_id` is kept (#265, AC-11-48) |
 | `20261225300000_meal_eligible.sql` | `meal_eligible`, `needs_advance_prep` (boolean) and `special_equipment` (jsonb array), all nullable, on `public.dishes`, filled from the relabel by the publish step; the practicality columns are filled from the relabel in dbt (#281, AC-11-42) |
+| `20261226250000_removal_reason.sql` | `user_dish_lists.removal_reason` (`remove`, `move`, `undo`; set exactly when `removed_at` is set), backfilled from `ledger_item_removed` events before the check is added; not applied on live yet (#311, AC-11-58) |
 
 **Live status (2026-12-25):** the repo has 34 migrations (counted as the `.sql` files in `supabase/migrations/`,
 `ls supabase/migrations/*.sql | wc -l`). The first 27 were applied to the live Supabase project by 2026-12-20, each

@@ -47,7 +47,11 @@ async function ledgerSignals(client: SupabaseClient, userId: string): Promise<Pr
   return [...signals, ...listed];
 }
 
-/** Sets or clears a timestamp column on rows of one of the user's tables; the ids it changed. */
+/**
+ * Sets or clears a timestamp column on rows of one of the user's tables; the ids it changed. On a list row the Remove
+ * also writes `removal_reason` 'remove' and the restore clears both columns in the same update (AC-11-58); a restore
+ * puts back only rows its own Remove took off (an explicit Remove wins over every other writer).
+ */
 async function stamp(
   client: SupabaseClient,
   table: "user_signals" | "user_dish_lists",
@@ -56,12 +60,11 @@ async function stamp(
   restoreSince: Date | null,
 ): Promise<string[]> {
   const column = table === "user_signals" ? "undone_at" : "removed_at";
-  const base = client
-    .from(table)
-    .update({ [column]: restoreSince ? null : new Date().toISOString() })
-    .eq("user_id", userId)
-    .in("id", [...ids]);
-  const { data, error } = await (restoreSince ? base.gte(column, restoreSince.toISOString()) : base.is(column, null)).select("id");
+  const values: Record<string, string | null> = { [column]: restoreSince ? null : new Date().toISOString() };
+  if (table === "user_dish_lists") values.removal_reason = restoreSince ? null : "remove";
+  const base = client.from(table).update(values).eq("user_id", userId).in("id", [...ids]);
+  const scoped = restoreSince && table === "user_dish_lists" ? base.eq("removal_reason", "remove") : base;
+  const { data, error } = await (restoreSince ? scoped.gte(column, restoreSince.toISOString()) : scoped.is(column, null)).select("id");
   if (error) throw new Error(`${restoreSince ? "restoring" : "undoing"} ${table} rows failed: ${error.message}`);
   return ((data ?? []) as { id: string }[]).map((r) => r.id);
 }
