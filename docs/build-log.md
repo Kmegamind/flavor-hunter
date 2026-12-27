@@ -2131,3 +2131,46 @@ Shipped editable taste lists and home countries, with a review that caught a que
 **Evidence:** `apps/web/src/server/my-taste/`, `apps/web/src/features/my-taste/home-screen.tsx`,
 `docs/features/05-my-taste.md` (AC-05-01 to AC-05-38), `docs/features/06-passport.md` AC-06-15 and AC-06-18,
 commits `9f2f403` to `5ac866b`, `docs/process/agent-runs.md`.
+
+## 63 · 2026-12-27 · Swipe batch recap: answers apply at Done, then Picks Refreshed (#249, #227, #234, #231 part 2)
+Area: product
+
+**Q: What was the situation?**
+A Swipe batch applied itself on the last card, so the user could not check or correct the answers. Today changes had
+no caption with Undo, and Picks Refreshed had no hero band.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The final answers (moves, reason chips, Want to eat, skip terms, version pick) feed eligibility and the taste model,
+so they must land in one transaction or not at all. The next batch must be built from that committed state, or it can
+show a dish the user has just excluded. Undo must not bring back a dish that now breaks a rule.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Done runs `finish_swipe_batch` in one transaction. After it commits, the recap is dismissed and Picks Refreshed opens
+over the next Swipe state, never over the recap. A confirmed "Not the version I know" and "Don't show again" turn each
+other off (last tap wins) and the server refuses both. The recap version pick waits for Done. Undo keeps the
+replacement when the old dish is no longer eligible.
+
+**Q: What changed? (before → after, with numbers)**
+
+| | Before | After |
+|---|---|---|
+| End of a batch | applied on the last card | recap with four piles; applied once at Done |
+| Picks Refreshed | band row | full-width hero band over the next Swipe state |
+| Today Not for me / Too spicy / Too sweet | no caption on the card | caption with Undo |
+| Unit tests (round 1 → final) | 5,808 passed, 4 failed, 4 skipped | 5,849 passed, 4 skipped |
+| DB tests (round 1 → final) | 558 passed, 14 failed | 579 passed |
+| End-to-end tests (round 1 → final) | 215 passed, 2 failed, 3 skipped | 227 passed, 3 skipped |
+| Token check (final) | | 0 problems in 405 files |
+
+The round 1 failures were tests that still expected the old behaviour (test change requests). Reviews: safety PASS in
+round 1. Correctness CHANGES (a version pick together with "Don't show again" still excluded the dish), then PASS.
+Design CHANGES in both rounds; the round 2 finding (tab bar missing after leaving the recap with back) was fixed in
+`c169f3e`, with no re-review on file. The migration `20261227400000_swipe_finish.sql` must be live before the code.
+
+**Q: How would I describe it in one line?**
+Shipped a review-before-save step for swipe answers that applies them in one transaction, with review catching a
+contradictory-answer bug that would have hidden a dish.
+
+**Evidence:** `apps/web/src/features/swipe/recap/`, `apps/web/src/server/swipe/`,
+`supabase/migrations/20261227400000_swipe_finish.sql`, `docs/features/03-swipe.md` (AC-03-17, AC-03-18, AC-03-37),
+`docs/features/02-today.md` (AC-02-36), commits `00fa51e` to `c169f3e`, `docs/process/agent-runs.md`.
