@@ -242,7 +242,7 @@ test.describe("main flow", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/today$/);
 
-    // 6. A whole Swipe batch: seven Would order, three Wouldn't order (issue #248 labels); the last card applies the batch.
+    // 6. A whole Swipe batch: seven Would order, three Wouldn't order (issue #248 labels); the last card opens the recap.
     await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: /^Swipe/ }).click();
     await expect(page).toHaveURL(/\/swipe$/);
     const batch = page.getByRole("progressbar", { name: "Batch progress" });
@@ -256,6 +256,9 @@ test.describe("main flow", () => {
       await page.getByRole("button", { name: want ? "Would order" : "Wouldn't order" }).click();
       if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
+
+    // 6b. The last card opens the batch recap (issue #249, AC-03-17, AC-03-33); Done applies the batch.
+    await page.getByRole("button", { name: "Done", exact: true }).click();
 
     // 7. Picks refreshed, then See new picks opens Today. Today was first opened from onboarding in this tab, so it
     // does not ask for new picks by itself (the known bug the "See new picks" test below pins); Refresh picks does.
@@ -343,6 +346,8 @@ test.describe("main flow", () => {
       await page.getByRole("button", { name: "Would order" }).click();
       if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
+    // The last card opens the batch recap; Done applies the batch (issue #249, AC-03-17).
+    await page.getByRole("button", { name: "Done", exact: true }).click();
     await expect(refreshedSheet(page)).toBeVisible({ timeout: 5_000 });
     const newPicks = page.waitForRequest((r) => r.url().endsWith("/api/today/picks") && r.method() === "POST", {
       timeout: 10_000,

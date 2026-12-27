@@ -19,7 +19,7 @@ import { supabaseEligibilityDeps } from "../../src/server/eligibility/supabase-d
 import { supabaseProfileStore } from "../../src/server/profile/profile-service";
 import { saveRules } from "../../src/server/repos/onboarding";
 import { supabaseSwipeStore } from "../../src/server/swipe/supabase-store";
-import { getSwipeState, recordSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
+import { finishBatch, getSwipeState, recordSwipe, type SwipeDeps } from "../../src/server/swipe/swipe";
 import { supabaseTodayPicksDeps } from "../../src/server/today/supabase-deps";
 import { supabaseTasteRows } from "../../src/server/taste/taste-input";
 import { withTaste } from "../taste/route-fixtures";
@@ -162,18 +162,16 @@ describe("re-check of stored picks and cards on the local stack", () => {
       ]);
       expect(stored.rows[0]!.dish_ids).toEqual(next.cards.map((c) => c.dishId));
 
-      // The shorter batch applies once the cards that are left are swiped (apply_swipe_batch counts the stored cards).
-      let state = next;
+      // The shorter batch ends on the recap once the cards that are left are swiped, and Done applies it
+      // (finish_swipe_batch counts the stored cards; issue #249, AC-03-17).
+      let state: Awaited<ReturnType<typeof recordSwipe>> = next;
       for (let p = 3; p <= next.total; p += 1) {
-        const s = await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: p, action: "no_impression", input: "button" });
-        if (s.kind !== "batch") {
-          expect(s.kind).toBe("applied");
-          expect(p).toBe(next.total);
-          return;
-        }
-        state = s;
+        state = await recordSwipe(swipeDeps(asA), { batchId: first.batchId, position: p, action: "no_impression", input: "button" });
+        expect(state.kind).toBe("batch");
       }
-      throw new Error(`batch not applied; ${state.kind}`);
+      expect(state.kind === "batch" && state.swiped === next.total).toBe(true);
+      const applied = await finishBatch(swipeDeps(asA), { batchId: first.batchId, answers: [] });
+      expect(applied.kind).toBe("applied");
     });
 
     it("[safety] Swipe: a batch whose every card breaks the new rule is discarded before a card is swiped", async () => {

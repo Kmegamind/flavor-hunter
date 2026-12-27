@@ -180,20 +180,22 @@ test.describe("Today card menu", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("the menu offers the seven actions; Escape closes it (AC-02-26)", async ({ page }) => {
+  // The groups and items this batch needs (AC-02-26 revised 2026-12-23, DESIGN 5.10); the rest of the list is #251's.
+  // Round 2 (coordinator 2026-12-27): no "Has something I don't eat" or "Not the version I know" in the Today menu yet.
+  test("the menu offers the AC-02-26 actions; Escape closes it (AC-02-26)", async ({ page }) => {
     await newUser(page);
     await showPicks(page);
     const button = page.getByRole("button", { name: "More for Dish two" });
     await button.click();
-    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
-      "Not for me",
-      "Too spicy",
-      "Too mild",
-      "Too heavy",
-      "Save for later",
-      "Share",
-      "Report this reason",
-    ]);
+    const groups = page.getByRole("menu").getByRole("group");
+    await expect(groups).toHaveCount(4);
+    await expect(groups.nth(0).getByRole("menuitem")).toHaveText(["Not for me"]);
+    const chips = await groups.nth(1).getByRole("menuitem").allTextContents();
+    expect(chips.slice(0, 2)).toEqual(["Too spicy", "Too sweet"]);
+    await expect(page.getByRole("menuitem", { name: "Has something I don't eat" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Not the version I know" })).toHaveCount(0);
+    await expect(groups.nth(2).getByRole("menuitem", { name: "Share" })).toHaveCount(1);
+    await expect(groups.nth(3).getByRole("menuitem")).toHaveText(["Report this reason"]);
     await expect(page.getByRole("menuitem", { name: "Not for me" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Too spicy" })).toBeFocused();
@@ -209,7 +211,8 @@ test.describe("Today card menu", () => {
     await showPicks(page);
     const dish = PICKS[1].dish;
     const steps = [
-      ["Too spicy", "Noted: too spicy. We'll keep the heat lower.", "too_spicy"],
+      // AC-02-36: exactly "Noted: {chip}." (checked below: no longer sentence after it).
+      ["Too spicy", "Noted: too spicy.", "too_spicy"],
       ["Too mild", "Noted: too mild. We'll bring more heat.", "too_mild"],
       ["Too heavy", "Noted: too heavy. We'll keep it lighter.", "too_heavy"],
       ["Save for later", "Saved to Want to try.", "save"],
@@ -217,6 +220,7 @@ test.describe("Today card menu", () => {
     for (const [action, message] of steps) {
       await choose(page, dish.name, action);
       await expect(toast(page)).toContainText(message);
+      if (action === "Too spicy") await expect(toast(page)).not.toContainText("keep the heat lower");
       await expect(cards(page).getByRole("heading")).toHaveText(["Home noodles", "Dish two", "Dish three"]);
       const undone = page.waitForResponse((r) => r.url().endsWith("/api/signals/undo") && r.ok());
       await toast(page).getByRole("button", { name: "Undo" }).click();
@@ -249,7 +253,8 @@ test.describe("Today card menu", () => {
       sent.push(route.request().postDataJSON() as Record<string, unknown>);
       await route.fulfill({ json: { signalId: "e2e-signal", replacement } });
     });
-    await page.route("**/api/signals/undo", (route) => route.fulfill({ json: { signalId: "e2e-signal" } }));
+    // Issue #227 (AC-02-36): Undo shows the old dish as the server re-checked it (`restored`), never the remembered copy.
+    await page.route("**/api/signals/undo", (route) => route.fulfill({ json: { signalId: "e2e-signal", restored: PICKS[0] } }));
     await showPicks(page);
 
     await choose(page, "Home noodles", "Not for me");

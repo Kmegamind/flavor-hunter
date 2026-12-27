@@ -10,6 +10,8 @@ import { eatThisApi, type EatThisApi } from "../../eat-this/api";
 import { EatThisProvider } from "../../eat-this/eat-this-state";
 import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
+import { pickerApi as fetchPickerApi, type PickerApi } from "../../picker/api";
+import { BatchRecap, type RecapAnswer } from "../recap/batch-recap";
 import { SwipeOutOfCards, SwipeRulesEmpty } from "../states/swipe-states";
 import { freshTodayStartHref } from "../../today/start";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
@@ -20,9 +22,12 @@ import type { SwipeActionKind, SwipeDeckCard, SwipeInputKind, SwipeView } from "
 
 /**
  * The Swipe screen (issue #73; docs/features/03-swipe.md; DESIGN 6.5): inline title, progress, the card stack with its
- * buttons, and the batch's end states. The server page builds the first view (src/app/(tabs)/swipe/page.tsx); each
- * swipe and undo goes to /api/swipe (issue #72) and the reply moves the deck. A new batch (Keep swiping) or a stale
- * batch (another tab moved on) reloads the page from the server.
+ * buttons, the batch recap once every card is answered (issue 249, AC-03-33), and the batch's end states. The server
+ * page builds the first view (src/app/(tabs)/swipe/page.tsx); each swipe and undo goes to /api/swipe (issue #72) and
+ * the reply moves the deck; "Done" on the recap goes to /api/swipe/done. Once Done has committed, the recap is
+ * dismissed, Picks Refreshed opens, and the page is reloaded once from the server, which builds the next Swipe state
+ * (next batch or out of cards) from the committed rows; the sheet stays open over it until answered (AC-03-17,
+ * AC-03-18). A stale batch (another tab moved on) also reloads the page.
  */
 
 /** What the Swipe API answers (src/server/swipe/swipe.ts SwipeState), as far as the screen reads it. */
@@ -43,6 +48,11 @@ export type SwipeApiResult =
 export interface SwipeApi {
   act(body: { batchId: string; position: number; action: SwipeActionKind; input: SwipeInputKind }): Promise<SwipeApiResult>;
   undo(batchId: string): Promise<SwipeApiResult>;
+  /**
+   * "Done" on the batch recap (issue 249, AC-03-17): applies the final answers; answers `applied` on success.
+   * Optional only for stand-ins that never reach the recap; the app's API always has it.
+   */
+  done?(body: { batchId: string; answers: readonly RecapAnswer[] }): Promise<SwipeApiResult>;
   /** The detail sheet of a card opened (`swipe_detail_opened`, issue #81); fire and forget, never blocks the sheet. */
   detailOpened?(body: { batchId: string; position: number }): Promise<void>;
   /** The answer to the Picks Refreshed sheet (`picks_refreshed_choice`, issue #82); fire and forget. */
@@ -82,6 +92,7 @@ async function post(url: string, body: unknown): Promise<SwipeApiResult> {
 export const fetchSwipeApi: SwipeApi = {
   act: (body) => post("/api/swipe/actions", body),
   undo: (batchId) => post("/api/swipe/undo", { batchId }),
+  done: (body) => post("/api/swipe/done", body),
   async detailOpened(body) {
     try {
       await fetch("/api/swipe/detail", {
@@ -129,22 +140,25 @@ export function SwipeScreen({
   initial,
   api = fetchSwipeApi,
   eatApi = eatThisApi,
+  pickerApi = fetchPickerApi,
 }: {
   initial: SwipeView;
   api?: SwipeApi;
   /** Stand-in for the Eat this routes (tests, /dev/swipe); "I'm eating this now" runs the shared Eat this flow. */
   eatApi?: EatThisApi;
+  /** The shared picker behind the recap's two picker chips (AC-03-34); its picks travel with Done. */
+  pickerApi?: PickerApi;
 }) {
   return (
     <ToastProvider>
       <EatThisProvider api={eatApi}>
-        <SwipeScreenBody initial={initial} api={api} />
+        <SwipeScreenBody initial={initial} api={api} pickerApi={pickerApi} />
       </EatThisProvider>
     </ToastProvider>
   );
 }
 
-function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }) {
+function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi }) {
   const router = useRouter();
   const toast = useToast();
   const [view, setView] = useState<SwipeView>(initial);
@@ -152,15 +166,24 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
   // A new view from the server (a reload, or card text that AI enrichment improved) replaces the current one in place:
   // cards keep their keys, so the top card updates without a loader or a remount (AC-03-22).
   const [shown, setShown] = useState(initial);
-  // The Picks Refreshed sheet closes as soon as it is answered (issue #82); a new view opens the next one.
-  const [refreshAnswered, setRefreshAnswered] = useState(false);
+  // The Picks Refreshed sheet (issue #82): open from Done until it is answered, over whatever Swipe state is behind it.
+  // A new view from the server does not close it: after Done that view is the next state the sheet presents over
+  // (AC-03-17); only a view that is itself `applied` opens one.
+  const [sheet, setSheet] = useState<PicksRefreshedView | null>(initial.kind === "applied" ? initial.refresh : null);
+  // Done asked the server for the next state (one reload); answering the sheet then needs no second one (AC-03-18).
+  const nextAsked = useRef(false);
   if (initial !== shown) {
     setShown(initial);
     setView(initial);
-    setRefreshAnswered(false);
+    if (initial.kind === "applied") setSheet(initial.refresh);
   }
 
   const reload = useCallback(() => router.refresh(), [router]);
+
+  // A new view from the server answers the reload Done asked for.
+  useEffect(() => {
+    nextAsked.current = false;
+  }, [initial]);
 
   /** Applies an API answer to the view; false when the action did not go through. */
   const take = useCallback(
@@ -171,7 +194,15 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
         return false;
       }
       const state = result.state;
-      if (state.kind === "applied") setRefreshAnswered(false);
+      if (state.kind === "applied") {
+        // The batch is applied (the transaction committed): the recap goes, the sheet opens, and the server builds the
+        // next state from the committed rows, once (AC-03-17).
+        setSheet(state.refresh);
+        if (!nextAsked.current) {
+          nextAsked.current = true;
+          reload();
+        }
+      }
       setView((current) => {
         if (state.kind === "applied") return { kind: "applied", refresh: state.refresh };
         if (state.kind === "out_of_cards") return state;
@@ -211,6 +242,7 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
 
   const batch = shownView.kind === "batch" ? shownView : null;
   const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
+  const recap = batch && remaining.length === 0 ? batch : null;
 
   const onCommit = useCallback(
     async (action: SwipeActionKind, input: SwipeInputKind) => {
@@ -241,16 +273,34 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
 
   /**
    * The Picks Refreshed answer (issue #82; AC-03-18; DESIGN 6.6 step 5): "See new picks" opens Today with picks
-   * loading from the new profile; "Keep swiping" or dismissing closes the sheet and starts the next batch.
+   * loading from the new profile; "Keep swiping" or dismissing closes the sheet onto the Swipe state already behind it
+   * (the next batch Done asked for). Only an `applied` view that no Done reload is building yet asks for it here.
    */
   const onRefreshedChoice = useCallback(
     (choice: PicksRefreshedChoice) => {
-      setRefreshAnswered(true);
+      setSheet(null);
       void api.refreshedChoice?.(choice);
       if (choice === "see_new_picks") router.push(freshTodayStartHref()); // a new token: a kept Today screen loads too (issue 206)
-      else reload();
+      else if (view.kind === "applied" && !nextAsked.current) {
+        nextAsked.current = true;
+        reload();
+      }
     },
-    [api, reload, router],
+    [api, reload, router, view.kind],
+  );
+
+  /** "Done" on the recap (AC-03-17): true when the batch was applied; the recap shows its own failure toast. */
+  const onDone = useCallback(
+    async (answers: RecapAnswer[]): Promise<boolean> => {
+      if (!batch || !api.done) return false;
+      const result = await api.done({ batchId: batch.batchId, answers });
+      if (!result.ok) {
+        if (result.stale) reload();
+        return false;
+      }
+      return take(result);
+    },
+    [api, batch, reload, take],
   );
 
   const onUndo = useCallback(async () => {
@@ -264,7 +314,8 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
         <span />
         <h1 className="text-center text-headline text-label">Swipe</h1>
         <div className="flex justify-end">
-          {batch && <UndoButton canUndo={batch.canUndo} onUndo={() => void onUndo()} />}
+          {/* Undo is hidden on the recap: moving a dish between piles is the correction (DESIGN 5.8a). */}
+          {batch && remaining.length > 0 && <UndoButton canUndo={batch.canUndo} onUndo={() => void onUndo()} />}
         </div>
       </div>
 
@@ -284,12 +335,13 @@ function SwipeScreenBody({ initial, api }: { initial: SwipeView; api: SwipeApi }
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />
         </>
       )}
-      {view.kind === "applied" && !refreshAnswered && (
-        <PicksRefreshedSheet refresh={view.refresh} onChoose={onRefreshedChoice} />
+      {sheet && <PicksRefreshedSheet refresh={sheet} onChoose={onRefreshedChoice} />}
+      {recap && (
+        // Every card answered: the recap, before anything is applied (AC-03-17, AC-03-33). Keyed by batch, so a new
+        // batch starts a fresh recap; once Done commits it is gone for good.
+        <BatchRecap key={recap.batchId} cards={recap.cards} pickerApi={pickerApi} onDone={onDone} />
       )}
-      {(view.kind === "out_of_cards" || (batch && remaining.length === 0)) && (
-        <SwipeOutOfCards onBack={() => router.push("/today")} />
-      )}
+      {view.kind === "out_of_cards" && <SwipeOutOfCards onBack={() => router.push("/today")} />}
       {view.kind === "rules_empty" && <SwipeRulesEmpty onReview={() => router.push(MY_RULES_HREF)} />}
       {view.kind === "unavailable" && <UnavailableStub onRetry={reload} />}
     </div>

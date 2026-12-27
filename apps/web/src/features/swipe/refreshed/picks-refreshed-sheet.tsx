@@ -1,34 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 
 import { showTabBadge } from "../../../lib/tab-badge";
-import { Button, Icon, ListSection, Sheet } from "../../../ui";
-import { BandRow } from "../../bands/band-row";
-import type { BandRowView } from "../../bands/model";
+import { Button, Icon, Sheet } from "../../../ui";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "./model";
 
 /**
- * The Picks Refreshed sheet (issue #82; feature 03 AC-03-18, AC-03-19; DESIGN 6.6, option A). It opens as soon as the
- * 10th action's answer arrives, with no interstitial: a large sheet with the sparkles icon, the title "Picks
- * refreshed", 1-2 template change lines (or the steady line), the most-changed band in a grouped list, and the two
- * buttons. The words come from the server (src/server/swipe/picks-refresh.ts): no numbers or model terms.
- *
- * The one animation: once the sheet has settled (`--duration-sheet`), the band slides from its old extent to its new
- * one (BandRow, `--duration-band`), the old extent staying as a dashed outline. Under Reduce Motion the band is drawn
- * at its new extent from the start, with the outline; nothing moves.
+ * The Picks Refreshed sheet (issues 82, 249 and 231 part 2; feature 03 AC-03-18, AC-03-19; DESIGN 6.6, 4.2.1
+ * rule 2). It opens as soon as "Done" on the batch recap is saved, with no interstitial: at the large detent when a
+ * tag or anchor changed, at the medium detent when the taste is steady. Top to bottom: the accent hero band (the only
+ * accent on the sheet, `--color-accent`) from the sheet's top edge, under the grabber (DESIGN 6.6 step 3), holding
+ * only the sparkles icon and the title in `--color-on-accent`, about
+ * 35 % of the viewport at the large detent and about a third of the medium sheet; then the 1-2 template change lines
+ * (or the steady line); then the two buttons on the surface (never on the band, 4.2.1 C4). The words come from the
+ * server (src/server/swipe/taste-refresh.ts): no numbers or model terms. The band row and its slide are retired
+ * (DESIGN 6.6 step 4); nothing moves but the sheet itself.
  *
  * "See new picks", "Keep swiping" and dismissing (scrim, Escape, drag down) each answer once through `onChoose`; the
  * screen decides where that goes. Opening the sheet also shows the My Taste tab's dot at once (the server has stored
  * the badge with the batch, AC-03-19).
  */
-
-/** How long the sheet takes to present: `--duration-sheet` (DESIGN 4.5). */
-export const SHEET_SETTLE_MS = 350;
-
-const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
-
-const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.(REDUCE_QUERY).matches === true;
 
 export function PicksRefreshedSheet({
   refresh,
@@ -51,28 +43,36 @@ export function PicksRefreshedSheet({
     title.current?.focus();
   }, []);
 
+  const large = !refresh.steady;
   return (
-    <Sheet open onClose={() => choose("dismissed")} title="Picks refreshed" titleHidden detent="large">
+    <Sheet
+      open
+      onClose={() => choose("dismissed")}
+      title="Picks refreshed"
+      titleHidden
+      hero
+      detent={large ? "large" : "medium"}
+    >
       <div className="flex min-h-full flex-col">
-        <div className="flex flex-col">
-          <Icon name="sparkles" className="size-7 text-accent" />
-          <p ref={title} tabIndex={-1} className="mt-2 text-title-1 text-label outline-none">
+        <div
+          data-testid="refreshed-band"
+          className={`-mx-4 -mt-4 flex shrink-0 flex-col justify-end gap-2 bg-accent p-4 ${
+            // About 35 % of the viewport at the large detent (4.2.1 rule 2); at the medium detent it holds only the
+            // icon and title (about a third of the sheet, 6.6), so the line and both buttons still fit below it.
+            large ? "h-[calc(100dvh*35/100)]" : "pt-8"
+          }`}
+        >
+          <Icon name="sparkles" className="size-7 text-on-accent" />
+          <p ref={title} tabIndex={-1} className="text-title-1 text-on-accent outline-none">
             Picks refreshed
           </p>
-          <div className="mt-2 flex flex-col gap-1">
-            {refresh.lines.map((line) => (
-              <p key={line} className="text-body text-label">
-                {line}
-              </p>
-            ))}
-          </div>
-          {refresh.band && (
-            <div className="mt-6">
-              <ListSection>
-                <SheetBand band={refresh.band} />
-              </ListSection>
-            </div>
-          )}
+        </div>
+        <div className="mt-4 flex flex-col gap-1">
+          {refresh.lines.map((line) => (
+            <p key={line} className="text-body text-label">
+              {line}
+            </p>
+          ))}
         </div>
         <div className="mt-auto flex flex-col gap-3 pt-6">
           <Button block onClick={() => choose("see_new_picks")}>
@@ -85,21 +85,4 @@ export function PicksRefreshedSheet({
       </div>
     </Sheet>
   );
-}
-
-const noSubscribe = () => () => {};
-
-/** The band row, held at its old extent until the sheet has settled, then moved to the new one (once). */
-function SheetBand({ band }: { band: BandRowView }) {
-  const reduce = useSyncExternalStore(noSubscribe, prefersReducedMotion, () => false);
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (reduce) return;
-    const timer = setTimeout(() => setSettled(true), SHEET_SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [reduce]);
-
-  const row = settled || reduce || !band.previous ? band : { ...band, ...band.previous };
-  return <BandRow row={row} />;
 }
