@@ -231,10 +231,19 @@ def outputs_fingerprint(staging: dict[str, dict[str, Any]], marts: dict[str, dic
 
 def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None = None,
                      dbt_build_exit_code: int | None = None,
-                     published: dict[str, int] | None = None) -> dict[str, Any]:
+                     published: dict[str, int] | None = None,
+                     database_url: str | None = None) -> dict[str, Any]:
     """Assemble the run report from what is on disk (the staging report dq_report.json, the source manifests, the
-    staging CSVs) plus the database results passed in (None when the run stopped before the database)."""
+    staging CSVs) plus the database results passed in (None when the run stopped before the database). After a
+    publish (`published` and `database_url` given) it adds the AC-11-56 switch counts of the published catalog
+    (#264): dishes switched to catalog, dishes still relabel_pending, per rule the switched dishes visible."""
     from flavor_pipeline.run import OUT
+
+    composition_switch = None
+    if published and database_url:
+        from flavor_pipeline.publish import switch_summary
+
+        composition_switch = switch_summary(database_url)
 
     dq_path = cfg.staging_dir / "dq_report.json"
     if not dq_path.exists():
@@ -254,6 +263,7 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
         "marts": marts,
         "dbt_build_exit_code": dbt_build_exit_code,
         "published": published,
+        "composition_switch": composition_switch,
         "outputs_sha256": outputs_fingerprint(staging, marts),
     }
 
@@ -302,6 +312,14 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
         out.append(f"- Published: {len(rep['published'])} app tables, {sum(rep['published'].values()):,} rows")
     else:
         out.append("- Published: no")
+    sw = rep.get("composition_switch")
+    if sw is not None:  # #264 (AC-11-56 Report): counts only, never dish rows
+        out += ["", "## Draft composition switch (AC-11-56)", "",
+                f"- Dishes switched from relabel_pending to catalog: {sw['switched']:,}",
+                f"- Dishes still relabel_pending (hidden from every user): {sw['pending']:,}", "",
+                "Switched dishes visible to a user with only this rule:", "",
+                "| Rule | Visible |", "|---|---:|"]
+        out += [f"| {r} | {n:,} |" for r, n in sw["visible"].items()]
     return "\n".join(out) + "\n"
 
 

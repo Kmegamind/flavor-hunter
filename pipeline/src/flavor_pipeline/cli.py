@@ -1,7 +1,7 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
-Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, load-popularity, dbt,
-publish, all,
+Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, load-popularity,
+load-country-codes, dbt, publish, all,
 export-catalog, export-study, export-regression-catalog.
 """
 
@@ -50,6 +50,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_pop.add_argument("--file", required=True, help="dish_popularity.csv of the delivery")
     p_pop.add_argument("--manifest", required=True,
                        help="MANIFEST_pop-v1.sha256 of the delivery (paths relative to its own folder)")
+    p_cc = sub.add_parser(
+        "load-country-codes",
+        help="check the relabel rows' country-code side file (outside the repo, sha256 manifest, one row per dish "
+             "id, known codes, blank only when shared) and upsert it into raw.relabel_country_codes (#264)")
+    p_cc.add_argument("--file", required=True, help="country_codes_v24_new.csv of the delivery")
+    p_cc.add_argument("--manifest", required=True,
+                      help="its sha256 manifest (`<sha256>  full_v24/<file>`, paths relative to the manifest "
+                           "folder's parent)")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
     p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
                                            "catalog tables (one transaction; nothing written if a test fails)")
@@ -86,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_relabel, p_pop, p_dbt, p_pub, p_all, p_exp, p_study, p_reg):
+    for p in (p_mig, p_load, p_relabel, p_pop, p_cc, p_dbt, p_pub, p_all, p_exp, p_study, p_reg):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -172,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config({k: getattr(args, k, None) for k in
                        ("catalog_csv", "catalog_countries_json", "external_dir", "staging_dir")})
     # imported lazily so phase-1 commands work without a database driver loaded
+    from flavor_pipeline.country_codes import CountryCodeError
     from flavor_pipeline.database import resolve_database_url
     from flavor_pipeline.load import LoadError
     from flavor_pipeline.migrate import MigrationError
@@ -223,6 +232,15 @@ def main(argv: list[str] | None = None) -> int:
             for table, n in counts.items():
                 print(f"  {table:<28} {n:>8,}")
             print("next: `flavor-pipeline dbt build` (popularity gates), then `flavor-pipeline publish`")
+            return 0
+        if args.cmd == "load-country-codes":
+            from flavor_pipeline import country_codes
+
+            counts = country_codes.load_country_codes(url, args.file, args.manifest)
+            print("load-country-codes: file matches the manifest; rows in the raw table after the upsert:")
+            for table, n in counts.items():
+                print(f"  {table:<28} {n:>8,}")
+            print("next: `flavor-pipeline dbt build` (country check), then `flavor-pipeline publish`")
             return 0
         if args.cmd == "export-catalog":
             from flavor_pipeline.export_catalog import export_catalog
@@ -287,12 +305,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(marts)} marts exported to {cfg.staging_dir / rpt.MART_EXPORT_DIR} (rows sorted, byte-stable)")
         print("== 6/6 publish")
         published = _publish(url, gates_exit_code=code)
-        print(f"run report written to "
-              f"{rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published)}")
+        # database_url: the report reads the AC-11-56 switch counts of the catalog just published (#264)
+        md = rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published,
+                                  database_url=url)
+        print(f"run report written to {md}")
         print("all steps passed")
         return 0
     except (FetchError, FileNotFoundError, LookupError, ValueError, MigrationError, LoadError, PublishError,
-            RelabelError, PopularityError) as e:
+            RelabelError, PopularityError, CountryCodeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # e.g. database unreachable: one readable line, not a traceback
