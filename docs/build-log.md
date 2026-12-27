@@ -2271,6 +2271,25 @@ shared eligibility function, or nothing, for a version pick and for both Undo pa
 shows, which only widens what is re-checked and excluded. Today has one caption system. A missing `version_note` warns
 in dbt instead of blocking the publish (AC-11-59).
 
+## 66 · 2026-12-27 · Composition spot check: split sheet, expansion rules and owner review (#264)
+Area: data engineering
+
+**Q: What was the situation?**
+The draft composition of the dishes new after the relabel load stays hidden until an owner spot check passes. On the
+live data every flagged dish was forced onto the sheet: 81 flagged dishes, 83 rows and no random sample. The owner
+reviewed all 83 rows: 77 `ok`, 6 `wrong` (five missing wheat, one of them also egg, and one missing sesame).
+
+**Q: What problems did it raise?**
+A sheet made only of flagged rows says nothing about the unflagged dishes. Drafts missed ingredients implied by a
+form, such as wheat in a wonton wrapper. An owner's `ok` had to apply to exactly the draft she read, and review found
+that the sheet-wide pass approved a dish's current draft even when no sheet had covered it.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, option B). Expansion rules in one seed
+file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
+pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
+alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).
+
 ## 67 · 2026-12-27 · Onboarding step 5: the first swipe stack, replacements and the starting dishes (#250, #330, #329)
 Area: product
 
@@ -2303,21 +2322,3 @@ Undo and a reveal that reflects the answers just given.
 `apps/web/src/server/swipe/swipe.ts`, `apps/web/src/features/onboarding/flow/onboarding-step5-round2.test.tsx`,
 `docs/features/01-onboarding.md` (AC-01-24, AC-01-26), `docs/features/03-swipe.md` (AC-03-38), commits `43422f2`,
 `3c145ad`, `c0c5775`, `c11495b`.
-## 66 · 2026-12-27 · Composition spot check: split sheet, expansion rules and owner review (#264)
-Area: data engineering
-
-**Q: What was the situation?**
-The draft composition of the dishes new after the relabel load stays hidden until an owner spot check passes. On the
-live data every flagged dish was forced onto the sheet: 81 flagged dishes, 83 rows and no random sample. The owner
-reviewed all 83 rows: 77 `ok`, 6 `wrong` (five missing wheat, one of them also egg, and one missing sesame).
-
-**Q: What problems did it raise?**
-A sheet made only of flagged rows says nothing about the unflagged dishes. Drafts missed ingredients implied by a
-form, such as wheat in a wonton wrapper. An owner's `ok` had to apply to exactly the draft she read, and review found
-that the sheet-wide pass approved a dish's current draft even when no sheet had covered it.
-
-**Q: What options did we weigh, and what did we decide? Why?**
-Sheet 1 samples only unflagged dishes and flagged dishes stay hidden (owner, option B). Expansion rules in one seed
-file only add ingredients. An owner `ok` approves one dish only while its draft hash is unchanged. The sheet-wide
-pass approves only drafts that match the snapshot saved with the sheet; a changed dish off the sheet is held back
-alone. Gluten stays `unknown` rather than changing the shared eligibility core (#327).
