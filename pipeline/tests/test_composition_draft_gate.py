@@ -665,7 +665,8 @@ def test_a_changed_draft_does_not_switch(base, passed, tmp_path_factory):
     src = _changed(base, passed, tmp_path_factory, "changed",
                    "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s", (grammar, sc.PLAIN))
     assert src[sc.PLAIN] == "relabel_pending"
-    assert src[sc.SHRIMP_PASTE] == "catalog"
+    # Round 2 (coordinator decision 2026-12-27): whether the other dishes of the sheet still switch when the changed
+    # dish was not itself a sheet row is left to the sheet-wide tests below; this test no longer asserts it.
 
 
 def test_an_approval_with_another_label_version_does_not_switch(base, passed, tmp_path_factory):
@@ -674,3 +675,228 @@ def test_an_approval_with_another_label_version_does_not_switch(base, passed, tm
                    "update raw.composition_draft_approvals set label_version = 'relabel-v2.3' where dish_id = %s",
                    (sc.PLAIN,))
     assert src[sc.PLAIN] == "relabel_pending"
+
+
+# ------------------------------------------------------------------------------- round 2 (coordinator 2026-12-27)
+# Decided fixes after the correctness and safety reviews of #264:
+# 1. a changed draft of any dish on a passed sheet blocks every approval of that sheet (same sheet_sha256);
+# 2. raw.composition_draft_approvals is append-only: a run without the approvals file keeps the loaded rows;
+# 3. the Asian share of the sample is rounded up (ceil(0.6 n));
+# 4. the run report (not only the log) states switched / still pending / per-rule visible counts, also "0 switched";
+# 5. a standalone `flavor-pipeline publish` runs the draft error tests first.
+
+CORRECTED = json.dumps({"base": [{"ingredient": "shrimp", "prominence": 0.6, "drives": ["umami"]}],
+                        "body": [{"ingredient": "rice noodles", "prominence": 0.8, "drives": ["richness"]}],
+                        "accent": []})
+PERMISSIVE = ("compatible", "omit_on_request", "variant_only")
+
+
+def _sources(url: str) -> dict[str, str]:
+    return dict(_rows(url, "select dish_id, source from public.dishes"))
+
+
+def _sheet_ids(sheet) -> set[str]:
+    return {r["dish_id"] for r in sc.split_sheet(sheet[1])[2]}
+
+
+def test_a_changed_draft_of_a_sheet_dish_switches_no_dish_of_that_sheet(base, sheet, passed, tmp_path_factory):
+    """AC-11-56 Fail [safety] (coordinator decision 2026-12-27, review finding 1): after a passing sheet's approvals
+    are loaded, a later change to the draft of any dish on that sheet means NO dish approved by that sheet switches,
+    not only the changed one."""
+    assert sc.SHRIMP_PASTE in _sheet_ids(sheet)
+    approved = {r["dish_id"] for r in passed[1]}
+    assert sc.SHRIMP_PASTE in approved and len(approved) > 1
+    src = _changed(base, passed, tmp_path_factory, "sheetwide",
+                   "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
+                   (CORRECTED, sc.SHRIMP_PASTE))
+    switched = sorted(d for d in base["pending"] if src.get(d) == "catalog")
+    assert switched == [], f"{len(switched)} dishes of the sheet switched although {sc.SHRIMP_PASTE} changed"
+
+
+def test_a_wrong_row_flipped_to_ok_after_its_draft_changed_switches_nothing(base, sheet, tmp_path_factory):
+    """AC-11-56 Fail [safety], the review scenario: the sheet has one `wrong` row (nothing switches); research
+    corrects that dish (its draft changes); the owner flips the row to `ok` without writing a fresh sheet. The
+    sheet no longer describes the current drafts, so no pending dish switches."""
+    cd = _cd()
+    d = _copy_dir(sheet[0], tmp_path_factory.mktemp("flip") / cd.DRAFT_DIR)
+    path = d / cd.SHEET_FILE
+    assert sc.LABEL_HIT in _sheet_ids(sheet)
+    sc.write_marked(path, verdicts={sc.LABEL_HIT: "wrong"})
+    assert _gate(d)[0] == []
+    name, url = _new_db(base["admin"], "flip", template=base["name"])
+    try:
+        with psycopg.connect(url, autocommit=True) as c:
+            assert c.execute("update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
+                             (CORRECTED, sc.LABEL_HIT)).rowcount == 1
+        sc.write_marked(path)  # the owner sets the wrong row to ok; no fresh sheet
+        rows, _ = _gate(d)
+        _load_approvals(url, rows, tmp_path_factory.mktemp("flip_stg") / "staging")
+        _rebuild_and_publish(url)
+        src = _sources(url)
+        switched = sorted(x for x in base["pending"] if src.get(x) == "catalog")
+        assert switched == [], f"{len(switched)} dishes switched on a sheet whose wrong dish changed afterwards"
+    finally:
+        _drop(base["admin"], name)
+
+
+def test_approvals_are_append_only_across_runs(base, passed, tmp_path_factory):
+    """AC-11-56 Switch (coordinator decision 2026-12-27, review finding 2): a run without the approvals folder (the
+    gate approves nothing, the staging file has no rows) keeps the rows already in raw.composition_draft_approvals,
+    so switched dishes stay `catalog`; a new approvals file adds rows and never deletes old ones."""
+    cd = _cd()
+    assert _gate(tmp_path_factory.mktemp("nofolder") / cd.DRAFT_DIR)[0] == []
+    with (STAGING_FIXTURES / "composition_draft_approvals.csv").open(encoding="utf-8") as f:
+        assert len(list(csv.DictReader(f))) == 0, "the fixture staging file must hold no approval rows"
+    approved = {r["dish_id"] for r in passed[1]}
+    name, url = _new_db(base["admin"], "append", template=base["name"])
+    try:
+        _load_approvals(url, passed[1], tmp_path_factory.mktemp("append1") / "staging")
+        _rebuild_and_publish(url)
+        assert {x for x, s in _sources(url).items() if s == "catalog"} >= approved
+        before = set(_rows(url, "select dish_id, label_version, draft_sha256, sheet_sha256 "
+                                "from raw.composition_draft_approvals"))
+        # the weekly run: no data/external/composition_draft/, so an empty approvals staging file
+        load(url, STAGING_FIXTURES)
+        after = set(_rows(url, "select dish_id, label_version, draft_sha256, sheet_sha256 "
+                               "from raw.composition_draft_approvals"))
+        assert after == before, f"{len(before - after)} approval rows were deleted by a run without the file"
+        _rebuild_and_publish(url)
+        src = _sources(url)
+        lost = sorted(x for x in approved if src.get(x) != "catalog")
+        assert lost == [], f"{len(lost)} switched dishes went back to relabel_pending"
+        # a later approvals file with another row adds it and keeps every old row
+        extra = {"dish_id": "T-X9/new", "label_version": "relabel-v2.4", "draft_sha256": "a" * 64,
+                 "sheet_sha256": "b" * 64, "approved_at": "2026-12-27T00:00:00+00:00"}
+        _load_approvals(url, [extra], tmp_path_factory.mktemp("append2") / "staging")
+        ids = {r[0] for r in _rows(url, "select dish_id from raw.composition_draft_approvals")}
+        assert ids == {r[0] for r in before} | {"T-X9/new"}
+    finally:
+        _drop(base["admin"], name)
+
+
+def test_asian_share_is_rounded_up():
+    """AC-11-56 "at least 6 of every 10 sampled rows" (coordinator decision 2026-12-27, review finding 3): the
+    Asian share is ceil(0.6 n), so a 2-row sample takes 2 Asian dishes when the pool has them; 10 rows keep 6."""
+    import math
+
+    cd = _cd()
+    cands = _candidates()
+    for n in range(1, 11):
+        need = math.ceil(0.6 * n)
+        for seed in range(10):
+            got = cd.sample_rows(cands, n, seed)
+            asian = [r for r in got if r["region"] in cd.ASIAN_REGIONS]
+            assert len(got) == n
+            assert len(asian) >= need, (n, seed, len(asian), need)
+            assert 2 * sum(1 for r in asian if r["region"] == "China") >= len(asian), (n, seed)
+
+
+def _all_with_real_publish(url: str, staging: Path, external: Path, monkeypatch) -> str:
+    """`flavor-pipeline all --skip-fetch` with stage, migrate, load, dbt and the mart exports replaced (the database
+    is already built), and the real publish and run report. Returns run_report.md."""
+    from flavor_pipeline import cli
+
+    staging.mkdir(parents=True, exist_ok=True)
+    external.mkdir(parents=True, exist_ok=True)
+    (staging / "dq_report.json").write_text(json.dumps({
+        "run_id": "t264", "started_at": "2026-12-27T00:00:00+00:00", "inputs": {}, "outputs": {},
+        "fetch_failures": []}), encoding="utf-8")
+    monkeypatch.setenv("FH_STAGING_DIR", str(staging))
+    monkeypatch.setenv("FH_EXTERNAL_DIR", str(external))
+    monkeypatch.setattr(cli, "_stage", lambda cfg, args, skip_fetch: True)
+    monkeypatch.setattr(cli, "_migrate", lambda u: None)
+    monkeypatch.setattr(cli, "_load", lambda u, cfg: None)
+    monkeypatch.setattr("flavor_pipeline.dbt.run_dbt", lambda args, u: 0)
+    monkeypatch.setattr("flavor_pipeline.report.write_dq_report", lambda u, out: out / "dq_summary.md")
+    monkeypatch.setattr("flavor_pipeline.report.export_marts", lambda u, out: {})
+    assert cli.main(["all", "--skip-fetch", "--database-url", url]) == 0
+    return (staging / "run_report.md").read_text(encoding="utf-8")
+
+
+def _has_count(md: str, word: str, n: int) -> bool:
+    import re
+
+    tok = re.compile(rf"(?<![\d,.]){n:,}(?![\d,.])")
+    return any(word in ln.lower() and tok.search(ln) for ln in md.splitlines())
+
+
+def _rule_count(md: str, rule: str, n: int) -> bool:
+    import re
+
+    return re.search(rf"(?<![\w]){rule}(?![\w])\W{{0,6}}{n:,}(?![\d,.])", md) is not None
+
+
+def _expected_report_counts(url: str, pending_before: list[str]) -> tuple[int, int, dict[str, int]]:
+    src = _sources(url)
+    switched = [d for d in pending_before if src.get(d) == "catalog"]
+    still = sum(1 for s in src.values() if s == "relabel_pending")
+    visible = {r: 0 for r in sc.RULES}
+    for _dish, rule, status in _rows(url, "select dish_id, rule, status::text from public.dish_dietary "
+                                      "where dish_id = any(%s)", (switched,)):
+        visible[rule] += status in PERMISSIVE
+    return len(switched), still, visible
+
+
+def test_run_report_states_switched_pending_and_per_rule_counts(base, passed, tmp_path_factory, monkeypatch):
+    """AC-11-56 Report (coordinator decision 2026-12-27, review finding 4): the run report itself (run_report.md),
+    not only the log, states the number switched, the number still relabel_pending and, per rule, the switched
+    dishes visible to a user with only that rule."""
+    name, url = _new_db(base["admin"], "report", template=base["name"])
+    try:
+        _load_approvals(url, passed[1], tmp_path_factory.mktemp("report_stg") / "staging")
+        assert run_dbt(["build", "--exclude", *RUN_ALONE], url) == 0
+        tmp = tmp_path_factory.mktemp("report_run")
+        md = _all_with_real_publish(url, tmp / "staging", tmp / "external", monkeypatch)
+        n_switched, n_pending, visible = _expected_report_counts(url, base["pending"])
+        assert n_switched > 0 and n_pending > 0
+        assert _has_count(md, "switched", n_switched), f"no 'switched' line with {n_switched} in the run report"
+        assert _has_count(md, "pending", n_pending), f"no 'pending' line with {n_pending} in the run report"
+        missing = [r for r, n in visible.items() if not _rule_count(md, r, n)]
+        assert missing == [], f"per-rule visible counts missing from the run report: {missing}"
+    finally:
+        _drop(base["admin"], name)
+
+
+def test_run_report_says_0_switched_when_none_switch(base, tmp_path_factory, monkeypatch):
+    """AC-11-56 Report (coordinator decision 2026-12-27): with no approvals the run report still has the switched
+    line, with 0, and the still-pending count."""
+    name, url = _new_db(base["admin"], "report0", template=base["name"])
+    try:
+        tmp = tmp_path_factory.mktemp("report0_run")
+        md = _all_with_real_publish(url, tmp / "staging", tmp / "external", monkeypatch)
+        n_switched, n_pending, _ = _expected_report_counts(url, base["pending"])
+        assert n_switched == 0
+        assert _has_count(md, "switched", 0), "no '0 switched' line in the run report"
+        assert _has_count(md, "pending", n_pending), f"no 'pending' line with {n_pending} in the run report"
+    finally:
+        _drop(base["admin"], name)
+
+
+DRAFT_BREAKS = {
+    "permissive_draft_status": ("update intermediate.int_dietary_derived_draft set status = 'compatible' "
+                                "where dish_id = %s and rule = 'vegan'", (sc.PLAIN,)),
+    "incomplete_draft": ("delete from intermediate.int_composition_draft where dish_id = %s", (sc.PLAIN,)),
+    "draft_relation_outside_intermediate": (
+        "create table marts.leaked_composition_draft as select * from intermediate.int_composition_draft", ()),
+}
+
+
+@pytest.mark.parametrize("case", sorted(DRAFT_BREAKS))
+def test_standalone_publish_runs_the_draft_error_tests(base, case, capsys):
+    """AC-11-55, AC-11-56 (coordinator decision 2026-12-27, safety review finding 3): `flavor-pipeline publish` on
+    its own runs the draft error tests (draft statuses only unknown / not_compatible, one complete draft row per
+    pending dish, draft relations only in intermediate) before it writes; a broken draft exits non-zero and
+    leaves the app tables unchanged."""
+    from flavor_pipeline import cli
+
+    name, url = _new_db(base["admin"], "pubgate", template=base["name"])
+    try:
+        before = _rows(url, "select dish_id, source, flavour_grammar::text from public.dishes order by dish_id")
+        stmt, params = DRAFT_BREAKS[case]
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute(stmt, params)
+        assert cli.main(["publish", "--database-url", url]) == 1, f"publish went ahead with a {case}"
+        after = _rows(url, "select dish_id, source, flavour_grammar::text from public.dishes order by dish_id")
+        assert after == before
+    finally:
+        _drop(base["admin"], name)
