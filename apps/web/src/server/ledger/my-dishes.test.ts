@@ -418,7 +418,11 @@ describe("Undo of the second of two answers, and Remove on the put-back row (rou
       lists: [
         listRow(D[12]!, "liked", T(2), { source: "feedback", removed_at: T(3) }),
         listRow(D[12]!, "liked", T(3), { source: "feedback", crave: true, removed_at: T(4) }),
-        listRow(D[12]!, "liked", putBackAt, { source: "feedback", removed_at: putBackRemovedAt }),
+        listRow(D[12]!, "liked", putBackAt, {
+          source: "feedback",
+          removed_at: putBackRemovedAt,
+          removal_reason: putBackRemovedAt === null ? null : "remove",
+        }),
       ],
     });
 
@@ -451,17 +455,19 @@ describe("Undo of the second of two answers, and Remove on the put-back row (rou
   });
 
   /**
-   * Known issue (review-correctness-3 minor 2; to be listed in docs/known-issues.md): the user Removes an answered dish,
-   * then undoes that same answer from its toast (a second tab, or a toast still open). The Remove row then reads as
-   * an Undo row, so older saves come back: the dish is on Want to eat again. Defensible as "Undo restores the state
-   * before the answer". This test documents today's behaviour; change it only with an owner decision.
+   * AC-11-58: an explicit Remove wins, including over a later Undo of the same answer (a second tab, or a toast
+   * still open). The Remove row carries removal_reason 'remove', so the Undo does not bring the older save back.
    */
-  it("R4-edge (known issue, documented behaviour): Remove, then Undo of that same answer brings an older save back", () => {
+  it("R4-edge (AC-11-58): Remove, then Undo of that same answer leaves the dish on no list", () => {
     const save = [swipeRow(D[12]!, "want", T(1), { version_id: D[12]! })];
-    const removedRow = listRow(D[12]!, "liked", T(2), { source: "feedback", removed_at: T(3) });
+    const removedRow = listRow(D[12]!, "liked", T(2), {
+      source: "feedback",
+      removed_at: T(3),
+      removal_reason: "remove",
+    });
     const afterRemove = rows({ swipeActions: save, feedback: [fb("would_order", T(2), null)], lists: [removedRow] });
     expect(all(myDishes(afterRemove, SNAPSHOT))).toEqual([]);
     const afterUndo = rows({ swipeActions: save, feedback: [fb("would_order", T(2), T(4))], lists: [removedRow] });
-    expect(ids(myDishes(afterUndo, SNAPSHOT).want_to_try)).toEqual([D[12]]);
+    expect(all(myDishes(afterUndo, SNAPSHOT))).toEqual([]);
   });
 });
