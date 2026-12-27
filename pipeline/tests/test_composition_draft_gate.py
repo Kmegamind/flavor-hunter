@@ -385,12 +385,22 @@ def test_sheet_header_says_when_fewer_than_6_asian_dishes(base, tmp_path):
 
 def test_sheet_includes_a_famous_pending_italian_dish(base, tmp_path):
     """AC-11-56 (coordinator 2026-12-26): when a pending Italian dish has the highest pop_global of the pending US,
-    French and Italian dishes, the sheet holds it (pop_global read from the published catalog)."""
+    French and Italian dishes, the sheet holds it (pop_global read from the published catalog).
+
+    The shared fixture forces 8 of the 10 rows (4 commons + 4 label-check hits), leaving n = 2 sampled rows, and
+    ceil(0.6 x 2) = 2 must be Asian, so no famous row fits. This copy clears the label text of three hits (T-N1, T-N2
+    variant_label; T-L2 version_note) so that 5 rows are forced and n = 5 (3 Asian, room for the famous rows)."""
     cd = _cd()
     top = sc.ITALIAN[2]
     name, url = _new_db(base["admin"], "famous", template=base["name"])
     try:
         with psycopg.connect(url, autocommit=True) as c:
+            n = c.execute("update raw.relabel_dishes set variant_label = '' where dish_id = any(%s)",
+                          ([sc.SHRIMP_PASTE, sc.FISH_SAUCE],)).rowcount
+            assert n == 2
+            n = c.execute("update raw.relabel_dishes set version_note = 'Invented fixture row.' where dish_id = %s",
+                          (sc.NOTE_HIT,)).rowcount
+            assert n == 1
             c.execute("insert into raw.dish_popularity (dish_id, pop_global, pop_source, version, computed_at) "
                       "values (%s, 0.95, 'wikimedia', 'pop-v1', '2026-12-25')", (top,))
         _rebuild_and_publish(url)
