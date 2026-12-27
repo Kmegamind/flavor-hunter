@@ -22,7 +22,7 @@ import {
 
 /**
  * The most cards a batch holds: an onboarding batch with every replacement (AC-01-24; the database checks the same,
- * supabase/migrations/20261227410000_swipe_onboarding_replacements.sql). A later batch has SWIPE_BATCH_SIZE.
+ * supabase/migrations/20261227440000_swipe_onboarding_replacements.sql). A later batch has SWIPE_BATCH_SIZE.
  */
 const MAX_BATCH_CARDS = K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX;
 
