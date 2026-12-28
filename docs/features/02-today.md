@@ -89,7 +89,7 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 
 **Recipe**
 
-- AC-02-29 (rewritten 2026-12-25, owner decision; follows decisions.md 2026-12-23 "Card back = Recipe + Tweak it"): Given the user taps Recipe on a Today card, then the card flips to its back (08, AC-08-25), which shows the recipe states and content in 08 (AC-08-15 to AC-08-20) and a "Tweak it" control; Eat this stays available on the back and behaves as on the front; a control on the back turns the card back to its front. A Recipe opened from a Liked row ("Cook", 05 AC-05-19) stays a pushed screen (DESIGN 6.4).
+- AC-02-29 (rewritten 2026-12-25, owner decision; follows decisions.md 2026-12-23 "Card back = Recipe + Tweak it"; rewritten 2026-12-27, owner decision): Given the user taps Recipe on a Today card, then the card flips to its back (08, AC-08-25), which shows the recipe states and content in 08 (AC-08-15 to AC-08-20) and a "Tweak it" control; Eat this stays available on the back and behaves as on the front, except when the back shows its not-shown state (the dish no longer passes the user's rules, AC-08-26, AC-07-16), where the back has no Eat this; a control on the back turns the card back to its front. Layout, size and alignment: DESIGN 5.7a. A Recipe opened from a Liked row ("Cook", 05 AC-05-19) stays a pushed screen (DESIGN 6.4).
 
 **States**
 
@@ -141,4 +141,4 @@ Eat out recommends **dishes**, not restaurants: distance, open status, price, "F
 4. Should a Taste of home dish be allowed to be the same concept as one of the user's three favourites? *Default: allowed, but ranked lower (as in the prototype), so the first session mostly shows dishes the user did not name.*
 5. ~~Rename "Save for later"~~: "Save to Want to eat", the list's name (2026-12-23).
 6. ~~Skip term in the toast~~: closed 2026-12-25 (owner approved the default): the toast does not name the term; it reads "Noted: has something I don't eat." and the term shows in Food rules (05, AC-05-29; AC-02-36).
-7. **Card back layout** (added 2026-12-25, AC-02-29): the flip motion, its Reduce Motion fallback, the size of the back and where Eat this and "Tweak it" sit were left unspecified (owner, 2026-12-25). Proposed 2026-12-27 in DESIGN 5.7a and motion 14 (#254), pending owner review; open until the owner signs off. *Default while open: build to DESIGN 5.7a.*
+7. ~~**Card back layout**~~ (added 2026-12-25, AC-02-29; resolved 2026-12-27): the flip motion, its Reduce Motion fallback, the size of the back and where Eat this and "Tweak it" sit were left unspecified (owner, 2026-12-25). Proposed 2026-12-27 in DESIGN 5.7a and motion 14 (#254). **Resolved 2026-12-27 (owner decision):** the owner signed off DESIGN 5.7a and motion 14 with changes (minimum height, aligned "Back to card", no Eat this in the not-shown state; AC-02-29 rewritten); see decisions.md 2026-12-27.
