@@ -1,5 +1,5 @@
 -- The 16 flavour-source families per relabelled dish (#258), one row per dish id: the newest rubric version
--- (AC-11-50), ranked as in stg_relabel__dishes.
+-- (AC-11-50), ranked as in stg_relabel__dishes; a dish merged away by a relabel correction is left out (AC-11-60).
 with ranked as (
     select
         s.*,
@@ -34,3 +34,8 @@ select
     _loaded_at as loaded_at
 from ranked
 where version_rank = 1
+  -- #355 (AC-11-60): a row a correction merges into another dish leaves staging with its dish row
+  -- (stg_relabel__dishes); raw keeps it
+  and not exists (
+      select 1 from {{ source('raw_seed', 'relabel_corrections') }} as k
+      where k.dish_id = ranked.dish_id and k.merged_into is not null)

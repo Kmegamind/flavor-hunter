@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "source": "flavor_hunter_relabel_corrections",
+  "description": "Corrections of delivered relabel rows (issue #355, docs/features/11-data-model.md AC-11-60; owner decision and coordinator default 2026-12-27). One entry per dish id: optional `canonical_name` and `variant_label` (replace the delivered value), optional `merged_into` (the row and its flavour-source rows leave staging, so the next publish leaves it out of public.dishes; raw keeps every delivered row), and the `reason` and `issue`; at least one of the three fields is set. Applied in stg_relabel__dishes only to dish ids the current relabel has; any other entry is skipped and listed by a warn-severity dbt test. A correction touches no grammar, composition or dietary field. Loaded by `flavor-pipeline load` into raw.relabel_corrections (upsert by dish_id). Edit this file only, and bump `version` on every change.",
+  "corrections": [
+    {
+      "dish_id": "EA-CN-003/soupy_sesame_peanut",
+      "variant_label": "soupy sesame-peanut (Taiwan, overseas)",
+      "reason": "The delivered label was split at the comma inside its parentheses before the delivery; this is the label as written before the split. The id survives: it is the slug of the label's first words and its version_note already describes the whole label.",
+      "issue": "#355"
+    },
+    {
+      "dish_id": "EA-CN-003/overseas",
+      "merged_into": "EA-CN-003/soupy_sesame_peanut",
+      "reason": "The fragment after the comma of the split label \"soupy sesame-peanut (Taiwan, overseas)\"; not a version of its own.",
+      "issue": "#355"
+    },
+    {
+      "dish_id": "EA-KR-042/yangnyeom",
+      "canonical_name": "Gejang",
+      "reason": "Concept EA-KR-042 is renamed Gejang (marinated raw crab) with its two versions, soy-marinated (the /ref row) and yangnyeom, so the versions share the concept's name (the version picker names a version \"Dish (Variant)\").",
+      "issue": "#355"
+    }
+  ]
+}
