@@ -120,7 +120,7 @@ def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
     from flavor_pipeline.database import resolve_database_url
 
     d = cfg.external_dir / cd.DRAFT_DIR
-    if not ((d / cd.SHEET_FILE).exists() or (d / cd.REVIEW_FILE).exists()):
+    if not cd.has_reviews_or_sheet(d):
         return None
     try:
         return resolve_database_url(getattr(args, "database_url", None))
