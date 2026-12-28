@@ -19,6 +19,7 @@
  * fallback, the size of the back and where Eat this and "Tweak it" sit.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TodayPickView } from "../../server/today/picks";
@@ -85,9 +86,27 @@ const okAnswer = (adjustments: readonly Change[], extra: Record<string, unknown>
 type Call = { method: string; path: string; search: URLSearchParams; body: unknown };
 let calls: Call[];
 let myVersion: { status: number; body: unknown };
+/** Answers that wait for the test, keyed "METHOD /path" (round 1 review tests). */
+let gates: Map<string, Promise<void>>;
+/** The state the day's GET /api/recipe/state answers. */
+let dayState: unknown;
+/** What PUT /api/recipe/my-version answers. */
+let saveAnswer: { status: number; body: unknown };
+
+/** Holds every answer to "METHOD /path" until the returned function is called. */
+function hold(key: string): () => void {
+  let release!: () => void;
+  gates.set(key, new Promise<void>((resolve) => (release = resolve)));
+  return () => {
+    gates.delete(key);
+    release();
+  };
+}
 
 function route(method: string, path: string, body: unknown): { status: number; body: unknown } {
   if (path === "/api/recipe/my-version" && method === "GET") return myVersion;
+  if (path === "/api/recipe/my-version" && method === "PUT") return saveAnswer;
+  if (path === "/api/recipe/state" && method === "GET") return { status: 200, body: { state: dayState } };
   if (path === "/api/recipe/my-version" && method === "PUT") return { status: 200, body: { ok: true } };
   if (path === "/api/recipe" && method === "POST") {
     return { status: 200, body: okAnswer(((body as { adjustments?: Change[] }).adjustments ?? []) as Change[]) };
@@ -100,6 +119,9 @@ function route(method: string, path: string, body: unknown): { status: number; b
 beforeEach(() => {
   calls = [];
   myVersion = { status: 200, body: { status: "none" } };
+  gates = new Map();
+  dayState = null;
+  saveAnswer = { status: 200, body: { ok: true } };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -107,6 +129,7 @@ beforeEach(() => {
       const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
       calls.push({ method, path: url.pathname, search: url.searchParams, body });
+      await gates.get(`${method} ${url.pathname}`);
       const answer = route(method, url.pathname, body);
       return new Response(JSON.stringify(answer.body), {
         status: answer.status,
@@ -248,5 +271,262 @@ describe("Save as My version (AC-08-26)", () => {
     expect(screen.queryByText("air_fryer")).toBeNull();
     expect(screen.queryByText("My version")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save as My version" })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Round 1 review (PR #359): .agent-handoff/254/review-safety.md, review-design.md, review-correctness.md.
+
+/** The onion row of the base recipe, only while a screen reader can reach it (hidden faces do not count). */
+const onionRow = () => screen.queryByRole("checkbox", { name: /^onion/ });
+const backToCard = () =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^(Done|Back to card)$/ }));
+  });
+const myVersionGets = () => calls.filter((c) => c.method === "GET" && c.path === "/api/recipe/my-version");
+const settle = async () => {
+  await act(async () => {});
+  await act(async () => {});
+};
+
+describe("[safety] every turn to the back asks the server again (AC-08-26, AC-08-16; DESIGN 5.7a Not shown)", () => {
+  it("flip, back to card, a rule added since, flip again: loading first, then the not-shown state, never the old recipe", async () => {
+    await renderCard();
+    await flip();
+    expect(await screen.findByRole("checkbox", { name: /^onion/ })).toBeTruthy();
+    await backToCard();
+
+    // The user adds a rule elsewhere; the server no longer hands the dish out. Its answer waits for the test.
+    myVersion = { status: 404, body: { status: "not_eligible" } };
+    const release = hold("GET /api/recipe/my-version");
+    await flip();
+    expect(onionRow()).toBeNull();
+    expect(screen.getByText("Writing your recipe…")).toBeTruthy();
+    expect(myVersionGets()).toHaveLength(2);
+
+    release();
+    await settle();
+    expect(await screen.findByText("Nothing fits all your rules right now")).toBeTruthy();
+    expect(onionRow()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tweak it" })).toBeNull();
+  });
+
+  it("a saved My version is asked for again on the next turn, and is not drawn once the server stops handing it out", async () => {
+    myVersion = { status: 200, body: okAnswer([{ kind: "chip", chip: "air_fryer" }], { myVersion: true }) };
+    await renderCard();
+    await flip();
+    expect(await screen.findByRole("checkbox", { name: /^air_fryer/ })).toBeTruthy();
+    await backToCard();
+
+    myVersion = { status: 404, body: { status: "not_eligible" } };
+    const release = hold("GET /api/recipe/my-version");
+    await flip();
+    expect(screen.queryByRole("checkbox", { name: /^air_fryer/ })).toBeNull();
+    expect(screen.queryByText("My version")).toBeNull();
+    release();
+    await settle();
+    expect(await screen.findByText("Nothing fits all your rules right now")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /^air_fryer/ })).toBeNull();
+  });
+
+  it("a same-tab return to Today (cacheComponents keeps state in an Activity) shows no old recipe before the new answer", async () => {
+    const ui = (mode: "visible" | "hidden") => (
+      <ToastProvider>
+        <EatThisProvider api={eatApi}>
+          <Activity mode={mode}>
+            <TodayCard pick={PICK} places={PLACES} />
+          </Activity>
+        </EatThisProvider>
+      </ToastProvider>
+    );
+    const view = render(ui("visible"));
+    await act(async () => {});
+    await flip();
+    expect(await screen.findByRole("checkbox", { name: /^onion/ })).toBeTruthy();
+
+    await act(async () => view.rerender(ui("hidden")));
+    myVersion = { status: 404, body: { status: "not_eligible" } };
+    const release = hold("GET /api/recipe/my-version");
+    await act(async () => view.rerender(ui("visible")));
+    // Before any new answer: the old recipe is not on screen.
+    expect(onionRow()).toBeNull();
+
+    release();
+    await settle();
+    expect(onionRow()).toBeNull();
+    // Either the back asked again and shows the not-shown state, or the card came back on its front.
+    const notShown = screen.queryByText("Nothing fits all your rules right now");
+    const front = screen.queryByRole("button", { name: "Recipe" });
+    expect(notShown ?? front).not.toBeNull();
+  });
+});
+
+/**
+ * The classes that give `el` the inset group strip: its own, or an ancestor's Tailwind arbitrary variant such as
+ * `[&_section>ul]:bg-surface-inset` whose selector matches `el`.
+ */
+function insetStyling(el: Element): string[] {
+  const hits: string[] = [];
+  const STRIP = /^(bg-surface-inset|rounded-control)$/;
+  for (const c of el.classList) if (STRIP.test(c)) hits.push(c);
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    for (const c of a.classList) {
+      const m = /^\[&(.+)\]:(bg-surface-inset|rounded-control)$/.exec(c);
+      if (!m) continue;
+      try {
+        if ([...a.querySelectorAll(`:scope${m[1].replace(/_/g, " ")}`)].includes(el)) hits.push(c);
+      } catch {
+        // a selector jsdom cannot parse is not ours to judge
+      }
+    }
+  }
+  return hits;
+}
+
+describe("applied change chips sit on the card, not on an inset strip (DESIGN 5.5, 5.7a; review-design blocker 1)", () => {
+  it("'Your changes' gets no inset background or control radius; the recipe groups do", async () => {
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    await tweak("Air fryer");
+    await screen.findByRole("checkbox", { name: /^air_fryer/ });
+
+    const chips = screen.getByRole("list", { name: "Your changes" });
+    expect(insetStyling(chips)).toEqual([]);
+    // The check itself works: an ingredient group is on the inset surface.
+    const group = screen.getByRole("checkbox", { name: /^air_fryer/ }).closest("ul")!;
+    expect(insetStyling(group)).not.toEqual([]);
+  });
+});
+
+/** Every live region on the page: role status / alert or aria-live polite / assertive. */
+const liveRegions = () =>
+  [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live="polite"], [aria-live="assertive"]')];
+
+/** True when `el` sits in a face a screen reader cannot reach. */
+const inHiddenFace = (el: Element) => !!el.closest('[hidden], [inert], [aria-hidden="true"]');
+
+describe("Save is announced and keeps focus on the back (WCAG 4.1.3; DESIGN 5.7a; review-design blocker 2)", () => {
+  it("'Saved as My version' arrives in a live region that was already there; focus stays on the back; Escape still turns it", async () => {
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    await tweak("Air fryer");
+    await screen.findByRole("checkbox", { name: /^air_fryer/ });
+
+    const regionsBefore = new Set(liveRegions());
+    const save = screen.getByRole("button", { name: "Save as My version" });
+    save.focus();
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await settle();
+    await waitFor(() => expect(myVersionPuts()).toHaveLength(1));
+
+    const announced = liveRegions().filter((r) => (r.textContent ?? "").includes("Saved as My version"));
+    expect(announced.length).toBeGreaterThan(0);
+    // A region added together with its text is not announced by most screen readers.
+    expect(announced.some((r) => regionsBefore.has(r))).toBe(true);
+
+    const focused = document.activeElement;
+    expect(focused).not.toBeNull();
+    expect(focused).not.toBe(document.body);
+    expect(document.body.contains(focused)).toBe(true);
+    expect(inHiddenFace(focused!)).toBe(false);
+
+    await act(async () => {
+      fireEvent.keyDown(focused!, { key: "Escape" });
+    });
+    expect(screen.getByRole("button", { name: "Recipe" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tweak it" })).toBeNull();
+  });
+});
+
+describe("a save answer never lands on a later recipe (AC-08-26; DESIGN 5.7a; review-correctness blocker)", () => {
+  it("Save, then Quicker resolving before the save: no 'Saved as My version' over the Quicker recipe, and Save stays", async () => {
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    await tweak("Air fryer");
+    await screen.findByRole("checkbox", { name: /^air_fryer/ });
+
+    const releaseSave = hold("PUT /api/recipe/my-version");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save as My version" }));
+    });
+    const quicker = within(screen.getByRole("group", { name: "Quick changes" })).getByRole("button", { name: "Quicker" });
+    await act(async () => {
+      fireEvent.click(quicker);
+    });
+    await settle();
+    const quickerSent = recipePosts().some((c) =>
+      ((c.body as { adjustments?: Change[] }).adjustments ?? []).some((a) => a.kind === "chip" && a.chip === "quicker"),
+    );
+
+    releaseSave();
+    await settle();
+
+    if (quickerSent) {
+      // The change came back first: the late save answer is about the older recipe and must be ignored.
+      expect(screen.getByRole("checkbox", { name: /^air_fryer and quicker/ })).toBeTruthy();
+      expect(screen.queryByText("Saved as My version")).toBeNull();
+      expect(screen.queryByText("My version")).toBeNull();
+      expect(screen.getByRole("button", { name: "Save as My version" })).toBeTruthy();
+    } else {
+      // Or the panel was busy while saving: Quicker could not be applied.
+      const off = quicker.getAttribute("aria-disabled") === "true" || (quicker as HTMLButtonElement).disabled;
+      expect(off).toBe(true);
+      expect(screen.queryByRole("checkbox", { name: /^air_fryer and quicker/ })).toBeNull();
+    }
+  });
+});
+
+describe("round 1 minors (review-correctness)", () => {
+  it("Try again after a failed My version re-tone asks My version again", async () => {
+    myVersion = { status: 200, body: { status: "failed", dish: DISH } };
+    await renderCard();
+    await flip();
+    expect(await screen.findByText("Couldn't write this recipe")).toBeTruthy();
+    myVersion = { status: 200, body: okAnswer([{ kind: "chip", chip: "air_fryer" }], { myVersion: true }) };
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    await settle();
+    expect(myVersionGets()).toHaveLength(2);
+    expect(await screen.findByRole("checkbox", { name: /^air_fryer/ })).toBeTruthy();
+  });
+
+  it("a tweak on the back does not wipe the day's ticks the Recipe screen saved (AC-08-19)", async () => {
+    dayState = { servings: 2, ticks: ["i:0", "s:0"], adjustments: [] };
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    await tweak("Air fryer");
+    await screen.findByRole("checkbox", { name: /^air_fryer/ });
+    const statePuts = calls.filter((c) => c.method === "PUT" && c.path === "/api/recipe/state");
+    for (const put of statePuts) expect((put.body as { ticks: string[] }).ticks).toEqual(["i:0", "s:0"]);
+  });
+
+  it("Try again after 'couldn't check' writes the recipe again instead of re-sending the same one", async () => {
+    saveAnswer = { status: 409, body: { error: "breaks_rules", rules: [] } };
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    await tweak("Air fryer");
+    await screen.findByRole("checkbox", { name: /^air_fryer/ });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save as My version" }));
+    });
+    await settle();
+    expect(await screen.findByText(/couldn't check this recipe/i)).toBeTruthy();
+
+    const postsBefore = recipePosts().length;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    await settle();
+    expect(myVersionPuts()).toHaveLength(1);
+    expect(recipePosts().length).toBeGreaterThan(postsBefore);
+    expect(recipePosts().at(-1)!.body).toMatchObject({ dishId: VERSION_ID, adjustments: [{ kind: "chip", chip: "air_fryer" }] });
   });
 });

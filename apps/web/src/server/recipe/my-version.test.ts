@@ -360,3 +360,39 @@ describe("PUT /api/recipe/my-version: Save as My version (AC-08-26)", () => {
     expect(writes).toEqual([]);
   });
 });
+
+// Round 1 review minor (review-correctness): the back opening on My version is a recipe open too (02 event table).
+// Every GET is one turn to the back. With `none` the browser asks POST /api/recipe with `opened`, which logs it there,
+// so the GET logs nothing then; a shown or re-toned My version logs exactly one `recipe_opened`.
+describe("recipe_opened when the back opens on My version (02 event table)", () => {
+  let opened: Record<string, unknown>[];
+  const logging = () =>
+    deps({
+      logEvent: async (_userId, name, props) => {
+        if (name === "recipe_opened") opened.push(props);
+      },
+    });
+  beforeEach(() => {
+    opened = [];
+  });
+
+  it("logs one recipe_opened for a shown My version", async () => {
+    saveRow(USER, DISH.dishId, { adjustments: [AIR_FRYER], recipe: recipe() });
+    await showMyVersion(USER, DISH.dishId, logging());
+    expect(opened).toEqual([{ dish_id: DISH.dishId }]);
+  });
+
+  it("logs one recipe_opened for a re-toned My version", async () => {
+    saveRow(USER, DISH.dishId, { adjustments: [AIR_FRYER], recipe: recipe({ ingredients: ["onion", "shrimp"] }) });
+    rules = withRules({ dietary: ["shellfish_free"] });
+    await showMyVersion(USER, DISH.dishId, logging());
+    expect(opened).toEqual([{ dish_id: DISH.dishId }]);
+  });
+
+  it("logs nothing when there is no My version (the recipe request logs the open) or the dish is not eligible", async () => {
+    await showMyVersion(USER, DISH.dishId, logging());
+    eligible = [];
+    await showMyVersion(USER, DISH.dishId, logging());
+    expect(opened).toEqual([]);
+  });
+});
