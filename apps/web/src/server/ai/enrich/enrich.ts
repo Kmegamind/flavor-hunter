@@ -3,7 +3,7 @@ import "server-only";
 import type { Dish } from "../../../engine/types";
 import { versionGivesDescription, versionLine } from "../../../features/dish-card/version";
 import { placeName, type PlaceIndex } from "../../places/places";
-import { key } from "../../search/text";
+import { chooseCatalogNative, type CatalogNativeSource } from "../../catalog/native-name";
 import { cacheKeyHash, cacheRef, type AiCacheStore, type CacheRef } from "../cache";
 import { AI_CACHE_TTL_MS, AI_MODEL_ID, type AiOutcome } from "../config";
 import type { DishFacts } from "../prompt";
@@ -40,14 +40,15 @@ export const MAX_ENRICH_DISHES = 10;
 const MAX_DISH_ID = 100;
 const MAX_PROMPT_INGREDIENTS = 6;
 
-/** Catalog native-name sources, best first: Wikidata (CC0) wins over every other (AC-08-21). */
-export const CATALOG_NATIVE_SOURCES = ["wikidata", "worldcuisines", "catalog", "llm_draft"] as const;
-export type CatalogNativeSource = (typeof CATALOG_NATIVE_SOURCES)[number];
+// Catalog native-name sources in the fallback order without `native_rank` (AC-08-27; the chooser is shared with search).
+export { CATALOG_NATIVE_SOURCES, type CatalogNativeSource } from "../../catalog/native-name";
 
 export interface CatalogNativeName {
   readonly name: string;
   readonly lang: string | null;
   readonly source: CatalogNativeSource;
+  /** `dish_search_names.native_rank` (1 = show this one, AC-11-63); null or absent on rows published before issue 365. */
+  readonly nativeRank?: number | null;
 }
 
 export type EnrichItem = { ref: string; native_name: string | null; lang: string | null; description: string };
@@ -128,14 +129,13 @@ interface Prepared {
 
 const englishName = (dish: Dish) => dish.canonicalName;
 
-/** The best catalog native name that is not the English name again. */
+/**
+ * The catalog native name the card shows (AC-08-27): the lowest `native_rank` that is not the English name again
+ * (shared chooser, the same row a romanised search match shows). None for a dish marked `nativeNameNone`.
+ */
 function bestCatalogNative(dish: Dish, names: readonly CatalogNativeName[] | undefined): Enrichment["nativeName"] {
-  const rank = (s: CatalogNativeSource) => CATALOG_NATIVE_SOURCES.indexOf(s);
-  const usable = (names ?? [])
-    .filter((n) => n.name.trim() && n.lang && key(n.name) !== key(englishName(dish)))
-    .slice()
-    .sort((a, b) => rank(a.source) - rank(b.source));
-  const best = usable[0];
+  if (dish.nativeNameNone === true) return null;
+  const best = chooseCatalogNative(englishName(dish), names, { requireLang: true });
   return best ? { text: best.name.trim(), lang: best.lang!, source: best.source } : null;
 }
 
@@ -199,7 +199,8 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
       region: dish.region,
       course: dish.mealRole,
       ingredients: ingredients(dish),
-      needsNativeName: catalogNative === null,
+      // AC-08-27: a dish the catalog marks as having no native name is never asked for one (AC-08-21)
+      needsNativeName: catalogNative === null && dish.nativeNameNone !== true,
     };
     // The version note is the card's description (AC-03-06): do not ask for one. Only set when false, so the cache
     // key of every other dish keeps its facts.
@@ -280,7 +281,9 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
 
   return prepared.map((p): Enrichment => {
     const g = generated.get(p.ref);
-    const nativeName = p.catalogNative ?? (g?.nativeName ? { ...g.nativeName, source: "generated" as const } : null);
+    // AC-08-27: a `nativeNameNone` dish shows no native name, not even one generated into an older cache row
+    const generatedNative = g?.nativeName && p.dish.nativeNameNone !== true ? { ...g.nativeName, source: "generated" as const } : null;
+    const nativeName = p.catalogNative ?? generatedNative;
     const description = g && !p.describedByVersion && g.description ? { text: g.description, source: "generated" as const } : null;
     return { dishId: p.dish.dishId, nativeName, description };
   });

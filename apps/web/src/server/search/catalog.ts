@@ -116,7 +116,13 @@ const loadDishIndex = cached(async () => {
       ["dish_id"],
     ),
     readAll<DishAliasRow>(client, "dish_aliases", "dish_id, alias", ["dish_id", "alias_norm"]),
-    readOptional<DishSearchNameRow>(client, "dish_search_names", "dish_id, name, lang, kind", ["dish_id", "name_norm"]),
+    // source + native_rank: which native name a romanised match shows (AC-08-27; migrate before the app deploy)
+    readOptional<DishSearchNameRow>(
+      client,
+      "dish_search_names",
+      "dish_id, name, lang, kind, source, native_rank",
+      ["dish_id", "name_norm"],
+    ),
   ]);
   const dishes = allDishes
     .filter((d) => d.source === SEARCHABLE_SOURCE)

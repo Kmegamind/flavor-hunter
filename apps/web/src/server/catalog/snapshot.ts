@@ -77,6 +77,8 @@ export interface DishRow {
   readonly eat_out_us: number | null;
   /** AC-11-41 (migration 20261226235000_region_tile_hue.sql); absent on a row read before that column. */
   readonly region_tile_hue?: number | null;
+  /** AC-11-63 (issue 365 migration); absent on a row read before that column, which maps to false. */
+  readonly native_name_none?: boolean | null;
   readonly dish_dietary: readonly { readonly rule: string; readonly status: string }[];
   readonly [dimension: string]: unknown;
 }
@@ -274,6 +276,8 @@ export function dishFromRow(row: DishRow): Dish {
     eatOutUs: smallInt<1 | 2 | 3 | 4 | 5>(id, "eat_out_us", row.eat_out_us, 1, 5),
     // AC-11-41: absent only on a row shape read before the column (migration 20261226235000)
     ...("region_tile_hue" in row ? { regionTileHue: tileHueFromRow(row.region_tile_hue) } : {}),
+    // AC-08-27: true only when the catalog says so; a missing column (catalog before issue 365) is false
+    nativeNameNone: row.native_name_none === true,
   };
 }
 
@@ -461,6 +465,8 @@ const DISH_COLUMNS = [
   "china_tier",
   // issue 235 (AC-11-41, migration 20261226235000_region_tile_hue.sql): the tile hue, display only
   "region_tile_hue",
+  // issue 365 (AC-08-27, AC-11-63): the catalog says the dish has no native name (migrate before the app deploy)
+  "native_name_none",
   "dish_dietary(rule,status)",
 ].join(",");
 
