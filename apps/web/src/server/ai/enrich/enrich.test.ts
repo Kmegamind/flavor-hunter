@@ -15,6 +15,7 @@ import type { AiOutcome } from "../config";
 import type { AiRequest, AiResult } from "../run";
 import { matchesSchema } from "../schema";
 import {
+  CATALOG_NATIVE_SOURCES,
   ENRICH_SCHEMA,
   MAX_ENRICH_DISHES,
   buildEnrichment,
@@ -29,6 +30,8 @@ const PLACES = placeIndex([{ iso2: "XT", display_name: "Testland", flag_emoji: n
 const PAD_THAI = "\u0e1c\u0e31\u0e14\u0e44\u0e17\u0e22";
 const BIBIMBAP = "\ube44\ube54\ubc25";
 const RAMEN_KATA = "\u30e9\u30fc\u30e1\u30f3";
+const KHAO_SOI = "\u0e02\u0e49\u0e32\u0e27\u0e0b\u0e2d\u0e22";
+const LAKSA_JAWI = "\u0644\u0627\u0643\u0633\u0627";
 
 function dish(n: number, overrides: Partial<Dish> = {}): Dish {
   return makeDish({
@@ -367,5 +370,120 @@ describe("no AI description for a version whose note is its description (AC-03-0
     const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
     expect(askedForDescription(ai.mock.calls[0]?.[0], "Dish 1")).toBe(true);
     expect(e!.description?.text).toBe(GOOD_DESCRIPTION);
+  });
+});
+
+// Issue #365 (docs/features/08-ai.md AC-08-27, AC-08-21; 11-data-model.md AC-11-63): which catalog native name a
+// dish shows. The pipeline publishes `native_rank` (1 = show this one) on every `dish_search_names` native row and
+// `dishes.native_name_none`; the app holds no language table and never relies on row order.
+// Interface these tests fix: `CatalogNativeName.nativeRank` (number | null, from `native_rank`; optional on rows read
+// before the migration), `Dish.nativeNameNone` (boolean, from `native_name_none`), and
+// `CATALOG_NATIVE_SOURCES` = the fallback order without ranks.
+describe("which catalog native name a dish shows (AC-08-27, #365)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  type Ranked = CatalogNativeName & { nativeRank?: number | null };
+  const KANJI_RAMEN = "\u62c9\u9eba";
+  const HIRA_RAMEN = "\u3089\u30fc\u3081\u3093";
+  const ZH_RAMEN = "\u62c9\u9762";
+  const noneDish = (n: number, overrides: Partial<Dish> = {}) =>
+    dish(n, { canonicalName: "Pad thai", ...overrides, ...({ nativeNameNone: true } as unknown as Partial<Dish>) });
+
+  /** Every order of `xs` (small lists only). */
+  const permutations = <T,>(xs: readonly T[]): T[][] =>
+    xs.length <= 1 ? [xs.slice()] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+
+  async function shown(canonicalName: string, names: Ranked[]) {
+    const { deps } = setup({ dishes: [dish(1, { canonicalName })], native: { "T-1/ref": names as CatalogNativeName[] } });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    return e.nativeName;
+  }
+
+  it("falls back to the source order catalog, wikidata, worldcuisines, llm_draft", () => {
+    expect([...CATALOG_NATIVE_SOURCES]).toEqual(["catalog", "wikidata", "worldcuisines", "llm_draft"]);
+  });
+
+  it("shows the row with the lowest native_rank, whatever the input order", async () => {
+    const names: Ranked[] = [
+      { name: KANJI_RAMEN, lang: "ja", source: "wikidata", nativeRank: 2 },
+      { name: RAMEN_KATA, lang: "ja", source: "catalog", nativeRank: 1 },
+      { name: ZH_RAMEN, lang: "zh", source: "wikidata", nativeRank: 3 },
+      { name: HIRA_RAMEN, lang: "ja", source: "llm_draft", nativeRank: 4 },
+    ];
+    for (const order of permutations(names)) {
+      expect(await shown("Ramen", order)).toEqual({ text: RAMEN_KATA, lang: "ja", source: "catalog" });
+    }
+  });
+
+  it("the rank wins over the source order: a rank-1 Wikidata label beats a rank-2 draft", async () => {
+    const names: Ranked[] = [
+      { name: HIRA_RAMEN, lang: "ja", source: "llm_draft", nativeRank: 2 },
+      { name: KANJI_RAMEN, lang: "ja", source: "wikidata", nativeRank: 1 },
+    ];
+    for (const order of permutations(names)) {
+      expect(await shown("Ramen", order)).toEqual({ text: KANJI_RAMEN, lang: "ja", source: "wikidata" });
+    }
+  });
+
+  it("skips a rank-1 name equal to the English name and shows rank 2", async () => {
+    const names: Ranked[] = [
+      { name: "Laksa", lang: "ms", source: "wikidata", nativeRank: 1 },
+      { name: KHAO_SOI, lang: "th", source: "wikidata", nativeRank: 3 },
+      { name: LAKSA_JAWI, lang: "ms-Arab", source: "wikidata", nativeRank: 2 },
+    ];
+    for (const order of permutations(names)) {
+      expect(await shown("Laksa", order)).toEqual({ text: LAKSA_JAWI, lang: "ms-Arab", source: "wikidata" });
+    }
+  });
+
+  it("without ranks orders by source, then language tag, then name (code point), the same on every load", async () => {
+    const names: Ranked[] = [
+      { name: ZH_RAMEN, lang: "zh", source: "wikidata" },
+      { name: HIRA_RAMEN, lang: "ja", source: "llm_draft" },
+      { name: KANJI_RAMEN, lang: "ja", source: "wikidata" },
+      { name: RAMEN_KATA, lang: "ja", source: "wikidata" },
+    ];
+    // no catalog row: wikidata first; then lang ja before zh; then name by code point (U+30E9 before U+62C9)
+    for (const order of permutations(names)) {
+      expect(await shown("Ramen", order)).toEqual({ text: RAMEN_KATA, lang: "ja", source: "wikidata" });
+    }
+    const withCatalog: Ranked[] = [...names, { name: KANJI_RAMEN, lang: "ja", source: "catalog" }];
+    for (const order of permutations(withCatalog).slice(0, 24)) {
+      expect(await shown("Ramen", order)).toEqual({ text: KANJI_RAMEN, lang: "ja", source: "catalog" });
+    }
+  });
+
+  it("a dish marked native_name_none shows no native name and is not asked for one", async () => {
+    const { deps, ai } = setup({
+      dishes: [noneDish(1)],
+      answer: answering(() => ({ native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION })),
+    });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(e.nativeName).toBeNull();
+    expect(ai.mock.calls[0]?.[0].context.dishes?.[0]).toMatchObject({ needsNativeName: false });
+    expect(e.description?.text).toBe(GOOD_DESCRIPTION);
+  });
+
+  it("a dish marked native_name_none ignores catalog rows and a generated name cached before the flag", async () => {
+    // an older cache row: written while the dish still asked for a native name
+    const before = setup({
+      dishes: [dish(1, { canonicalName: "Pad thai" })],
+      answer: answering(() => ({ native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION })),
+    });
+    await buildEnrichment(USER, ["T-1/ref"], before.deps);
+    expect(before.cache.writes).toHaveLength(1);
+
+    const after = setup({
+      dishes: [noneDish(1)],
+      native: { "T-1/ref": [{ name: PAD_THAI, lang: "th", source: "wikidata", nativeRank: 1 } as CatalogNativeName] },
+      answer: answering(() => ({ native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION })),
+    });
+    for (const [k, v] of before.cache.rows) after.cache.rows.set(k, v);
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], after.deps);
+    expect(e.nativeName).toBeNull();
+    // every cached row (whatever key the new facts produce) now carries a generated native name: still not shown
+    for (const [k] of after.cache.rows) after.cache.rows.set(k, { model: "m", output: { native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION } });
+    const [again] = await buildEnrichment(USER, ["T-1/ref"], after.deps);
+    expect(again.nativeName).toBeNull();
   });
 });

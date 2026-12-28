@@ -288,3 +288,50 @@ describe("searchDishes", () => {
     });
   });
 });
+
+// Issue #365 (docs/features/08-ai.md AC-08-27): a romanised match shows the same native name as the card: the native
+// row with the lowest `native_rank` whose name is not the English name; without ranks, the source order catalog,
+// wikidata, worldcuisines, llm_draft, then language tag, then name. Never the database row order.
+// Interface fixed here: `DishSearchNameRow.native_rank` (number | null) and `DishSearchNameRow.source`.
+describe("the native name a romanised match shows (AC-08-27, #365)", () => {
+  const TRAD = "\u6ef7\u8089\u98ef";
+  const SIMP = "\u5364\u8089\u996d";
+  type RankedRow = DishSearchNameRow & { native_rank?: number | null; source?: string };
+  const rows = (natives: RankedRow[]): DishSearchNameRow[] =>
+    [
+      { dish_id: "EA-TW-901", name: "Test pork rice", lang: "en", kind: "english", source: "catalog" },
+      ...natives,
+      { dish_id: "EA-TW-901", name: "lu rou fan", lang: "zh-Latn-pinyin", kind: "variant", source: "generated" },
+    ] as RankedRow[] as DishSearchNameRow[];
+  const pinyinNative = (natives: RankedRow[]) => {
+    const idx = buildDishIndex([dish("EA-TW-901", "Test pork rice", "TW")], [], rows(natives));
+    return searchDishes(idx, "lu rou fan", { homes: [] }).results.find((x) => x.dishId === "EA-TW-901")?.native;
+  };
+
+  it("shows the rank-1 native name, whichever row comes first", () => {
+    const trad: RankedRow = { dish_id: "EA-TW-901", name: TRAD, lang: "zh-Hant", kind: "native", source: "wikidata", native_rank: 2 };
+    const simp: RankedRow = { dish_id: "EA-TW-901", name: SIMP, lang: "zh-Hans", kind: "native", source: "catalog", native_rank: 1 };
+    expect(pinyinNative([trad, simp])).toEqual({ name: SIMP, lang: "zh-Hans" });
+    expect(pinyinNative([simp, trad])).toEqual({ name: SIMP, lang: "zh-Hans" });
+  });
+
+  it("skips a rank-1 name spelled like the English name", () => {
+    const english: RankedRow = { dish_id: "EA-TW-901", name: "Test Pork Rice", lang: "zh-Latn", kind: "native", source: "wikidata", native_rank: 1 };
+    const trad: RankedRow = { dish_id: "EA-TW-901", name: TRAD, lang: "zh-Hant", kind: "native", source: "wikidata", native_rank: 2 };
+    expect(pinyinNative([english, trad])).toEqual({ name: TRAD, lang: "zh-Hant" });
+    expect(pinyinNative([trad, english])).toEqual({ name: TRAD, lang: "zh-Hant" });
+  });
+
+  it("without ranks uses the source order, then language tag, then name, whichever row comes first", () => {
+    const trad: RankedRow = { dish_id: "EA-TW-901", name: TRAD, lang: "zh-Hant", kind: "native", source: "wikidata" };
+    const simp: RankedRow = { dish_id: "EA-TW-901", name: SIMP, lang: "zh-Hans", kind: "native", source: "wikidata" };
+    const draft: RankedRow = { dish_id: "EA-TW-901", name: "\u9c81\u8089\u996d", lang: "zh", kind: "native", source: "llm_draft" };
+    // both Wikidata: zh-Hans sorts before zh-Hant
+    for (const order of [[trad, simp, draft], [draft, trad, simp], [simp, draft, trad]]) {
+      expect(pinyinNative(order)).toEqual({ name: SIMP, lang: "zh-Hans" });
+    }
+    const corrected: RankedRow = { dish_id: "EA-TW-901", name: TRAD, lang: "zh-Hant", kind: "native", source: "catalog" };
+    expect(pinyinNative([simp, draft, corrected])).toEqual({ name: TRAD, lang: "zh-Hant" });
+    expect(pinyinNative([corrected, simp, draft])).toEqual({ name: TRAD, lang: "zh-Hant" });
+  });
+});
