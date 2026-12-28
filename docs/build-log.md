@@ -2322,3 +2322,36 @@ Undo and a reveal that reflects the answers just given.
 `apps/web/src/server/swipe/swipe.ts`, `apps/web/src/features/onboarding/flow/onboarding-step5-round2.test.tsx`,
 `docs/features/01-onboarding.md` (AC-01-24, AC-01-26), `docs/features/03-swipe.md` (AC-03-38), commits `43422f2`,
 `3c145ad`, `c0c5775`, `c11495b`.
+
+---
+
+## 68 · 2026-12-27 · Today card recipe back: Tweak it and My version (#254)
+Area: product
+
+**Q: What was the situation?**
+Recipe on a Today card opened a separate screen, and a changed recipe could not be saved. PR #359 turns the card over
+to its recipe, adds Tweak it, and saves a personal "My version".
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A saved recipe is stored data that can outlive the rules it was checked against, so every show has to check it again.
+The round-1 safety review found a blocker: the back stayed mounted after turning to the front, so turning it again
+showed the recipe held in the browser without asking the server, even after the user had added a dietary rule.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The server saves and shows My version through the same eligibility path and recipe check as the base recipe. For the
+blocker, the back is now mounted only while it shows, so each turn starts on loading and asks the server again. The
+cost is that unsaved tweaks are dropped on Back to card (coordinator default; the owner can change it).
+
+**Q: What changed? (before → after, with numbers)**
+Recipe as a link to another screen → a card flip with Tweak it and My version. Unit tests: 6,041 → 6,053 passed
+(8 skipped) across the two review rounds; server tests 1,915 passed; My version DB tests 11 passed; e2e 246 passed
+and 1 intermittent failure that this change does not touch (#360). Two review rounds; the safety blocker was fixed
+and passed in round 2. No migration.
+
+**Q: How would I describe it in one line?**
+Built saved personal recipe versions that are re-checked against the user's dietary rules on every view, after a
+review caught a cached view that skipped the check.
+
+**Evidence:** `apps/web/src/server/recipe/my-version.ts`, `apps/web/src/features/recipe/card-flip.tsx`,
+`apps/web/src/features/recipe/recipe-back.tsx`, `docs/features/08-ai-features.md` (AC-08-25, AC-08-26),
+commits `ffd2a91`, `2ac14fa`, `69d6a74`, `d8d176f`.
