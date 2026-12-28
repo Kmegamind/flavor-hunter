@@ -9,7 +9,7 @@
 ## Summary
 
 v1 replaces the prototype's local storage with real accounts so that the owner and friends can use the app on any
-device and their data can feed the model evaluation. Users sign in with email (magic link) or Google. Every user table
+device and their data can feed the model evaluation. Users sign in with Google, and with email (magic link) where email sign-in is on (AC-09-18: off on the production launch, Google only). Every user table
 has Row Level Security: a user can read and change only their own rows. Users can start over (reset their taste) or
 delete their account, which deletes all their data. A short privacy page says what is stored and why.
 
@@ -25,12 +25,13 @@ delete their account, which deletes all their data. A short privacy page says wh
 
 **Sign up and sign in**
 
-- AC-09-01: Given a signed-out visitor, then the welcome screen shows the app name, the one-line promise ("Find what to eat tonight, picked for you.") and two buttons: "Continue with Google" and "Continue with email".
-- AC-09-02: Given "Continue with email", when the user submits a valid address, then a sign-in link is sent and the screen says "Check your inbox for a sign-in link."; an invalid address shows an inline error; the link expires after 1 hour.
+- AC-09-01 (email button made conditional 2026-12-28, owner decision, polish A2): Given a signed-out visitor, then the welcome screen shows the app name, the one-line promise ("Find what to eat tonight, picked for you.") and "Continue with Google", plus "Continue with email" only when email sign-in is on (AC-09-18). Old text: "and two buttons: "Continue with Google" and "Continue with email"".
+- AC-09-02 (applies while email sign-in is on, AC-09-18): Given "Continue with email", when the user submits a valid address, then a sign-in link is sent and the screen says "Check your inbox for a sign-in link."; an invalid address shows an inline error; the link expires after 1 hour.
 - AC-09-03: Given Google sign-in succeeds, or the email link is opened, then the user lands in onboarding (01) if not completed, otherwise on Today.
 - AC-09-04: Given sign-in fails (cancelled, expired link, network), then the welcome screen shows a plain message ("That link has expired. Send a new one.") and the user can retry.
 - AC-09-05: Given a signed-in user on a second device, then all their data (onboarding answers, rules, profile, My dishes lists, Passport, batch in progress) is the same as on the first device.
 - AC-09-06: Given Settings → Account, then it shows the sign-in email and method and a "Sign out" button; after sign-out, no user data remains readable in the browser (local caches cleared).
+- AC-09-18 (added 2026-12-28, owner decision, polish A2: Google-only launch): Email sign-in is switched by the public build variable `NEXT_PUBLIC_EMAIL_SIGN_IN` (names in `.env.example`). Given it is `on`, then email sign-in is on; given it is `off`, then it is off; given it is unset or any other value, then it is off on the production deployment (`VERCEL_ENV` = `production`) and on everywhere else (local, CI, tests, preview deployments), so local and test runs keep email sign-in as before. Given email sign-in is off, then the welcome screen draws no "Continue with email" button (no hidden or disabled copy in the page) and a visit to the email sign-in page (`/welcome/email`) shows the not-found page (coordinator default pending); Google sign-in (AC-09-03), sign-in errors (AC-09-04) and an email link already sent are unaffected.
 
 **Data protection**
 
