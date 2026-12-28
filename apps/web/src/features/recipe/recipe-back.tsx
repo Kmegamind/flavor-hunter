@@ -116,6 +116,8 @@ export function RecipeBack({
   const [servings, setServings] = useState(DEFAULT_SERVINGS);
   const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
   const saving = useRef<Promise<void>>(Promise.resolve());
+  /** Counts the changed recipes shown, so a save answer that arrives after a later change is ignored. */
+  const recipeShown = useRef(0);
 
   const show = useCallback((answer: MyVersionAnswer | null) => {
     if (answer?.status === "none") return;
@@ -130,6 +132,22 @@ export function RecipeBack({
     }
   }, []);
 
+  /** My version first, else the dish's recipe (`opened` on the first request of this turn); both checked by the server. */
+  const loadRecipe = useCallback(
+    (opened: boolean, live: () => boolean) =>
+      myApi
+        .read(dish.dishId)
+        // Without an answer the back shows the dish's recipe, which the server checks as always.
+        .catch((): MyVersionAnswer => ({ status: "none" }))
+        .then(async (answer) => {
+          if (!live()) return;
+          if (answer.status !== "none") return show(answer);
+          const recipe = await api.load(dish.dishId, opened).catch(() => null);
+          if (live()) show(recipe);
+        }),
+    [api, myApi, dish.dishId, show],
+  );
+
   useEffect(() => {
     let live = true;
     api
@@ -140,20 +158,11 @@ export function RecipeBack({
         setServings(state.servings);
         setTicks(new Set(state.ticks));
       });
-    myApi
-      .read(dish.dishId)
-      // Without an answer the back shows the dish's recipe, which the server checks as always.
-      .catch((): MyVersionAnswer => ({ status: "none" }))
-      .then(async (answer) => {
-        if (!live) return;
-        if (answer.status !== "none") return show(answer);
-        const recipe = await api.load(dish.dishId, true).catch(() => null);
-        if (live) show(recipe);
-      });
+    void loadRecipe(true, () => live);
     return () => {
       live = false;
     };
-  }, [api, myApi, dish.dishId, today, show]);
+  }, [api, dish.dishId, today, loadRecipe]);
 
   function saveDay(next: { servings: number; ticks: readonly string[] }) {
     // One save at a time, in order; the day's applied changes on the Recipe screen are left as they are.
@@ -192,14 +201,17 @@ export function RecipeBack({
         const applied = answer.adjustments ?? next;
         const forFour = (list: readonly Adjustment[]) => list.some((a) => a.kind === "chip" && a.chip === "for_4");
         const nextServings = forFour(applied) !== forFour(adjustments) ? answer.recipe.servings : servings;
+        recipeShown.current += 1;
         setPhase({ kind: "ok", recipe: answer.recipe });
         setAdjustments(applied);
-        setServings(nextServings);
-        setTicks(new Set());
         setMine(false);
         setDirty(true);
         setSave({ kind: "idle" });
-        saveDay({ servings: nextServings, ticks: [] });
+        // The day's ticks are shared with the Recipe screen (AC-08-19): a tweak here never wipes them.
+        if (nextServings !== servings) {
+          setServings(nextServings);
+          saveDay({ servings: nextServings, ticks: [...ticks].sort() });
+        }
         return true;
       }
       case "refused":
@@ -226,11 +238,17 @@ export function RecipeBack({
   async function saveMine() {
     if (phase.kind !== "ok" || save.kind === "saving") return;
     setSave({ kind: "saving" });
+    const shownRecipe = recipeShown.current;
     const result = await myApi.save(dish.dishId, adjustments, phase.recipe);
+    // A change came back while saving: this answer is about the older recipe, so the screen ignores it.
+    if (recipeShown.current !== shownRecipe) return;
     if (result.status === "saved") {
       setSave({ kind: "saved" });
       setMine(true);
       setDirty(false);
+      // The Save button goes away: focus moves to the back's heading, not to the page (WCAG 2.4.3); the status line
+      // announces the save.
+      headingRef.current?.focus();
     } else if (result.status === "breaks_rules") {
       // Never "would break your rules ()": a 409 without a rule means the recipe could not be checked.
       setSave(result.rules.length > 0 ? { kind: "refused", message: refusedMessage(result.rules) } : { kind: "unchecked" });
@@ -239,65 +257,73 @@ export function RecipeBack({
     }
   }
 
+  /** Try again after a failed recipe: the whole lookup again, My version first (AC-08-20, AC-08-26). */
   function retry() {
     setPhase({ kind: "loading" });
-    void api
-      .load(dish.dishId, false, adjustments.length > 0 ? { adjustments } : undefined)
-      .catch(() => null)
-      .then(show);
+    void loadRecipe(false, () => true);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Escape") return;
+    // Escape while an input method composes text belongs to the composition.
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
     event.preventDefault();
     onDone();
   }
 
   const showingMine = phase.kind === "ok" && mine;
 
-  const saveArea =
-    save.kind === "saved" && !dirty ? (
-      <p className="flex items-center gap-1 px-1 text-footnote text-label-secondary">
-        <Icon name="checkmark" className="size-4 text-tint" />
-        {SAVED_MY_VERSION}
+  const savingNow = save.kind === "saving";
+  const saved = save.kind === "saved" && !dirty;
+  const offerSave = dirty && adjustments.length > 0 && !busy;
+  // The save's outcome, in one status line that is in the page whenever the panel is (announced when it changes).
+  const saveStatus = saved ? (
+    <span className="flex items-center gap-1 text-label-secondary">
+      <Icon name="checkmark" className="size-4 text-tint" />
+      {SAVED_MY_VERSION}
+    </span>
+  ) : offerSave && save.kind === "refused" ? (
+    save.message
+  ) : offerSave && save.kind === "error" ? (
+    SAVE_FAILED
+  ) : offerSave && save.kind === "unchecked" ? (
+    SAVE_UNCHECKED
+  ) : null;
+
+  const saveArea = (
+    <div className="flex flex-col items-start gap-2 px-1">
+      {offerSave && save.kind !== "unchecked" && (
+        <Button variant="bordered-small" disabled={savingNow} aria-busy={savingNow || undefined} onClick={() => void saveMine()}>
+          Save as My version
+        </Button>
+      )}
+      <p role="status" className="flex items-center gap-1 text-footnote text-destructive empty:hidden">
+        {saveStatus}
       </p>
-    ) : dirty && adjustments.length > 0 && !busy ? (
-      <div className="flex flex-col items-start gap-2 px-1">
-        {save.kind !== "unchecked" && (
-          <Button
-            variant="bordered-small"
-            disabled={save.kind === "saving"}
-            aria-busy={save.kind === "saving" || undefined}
-            onClick={() => void saveMine()}
-          >
-            Save as My version
-          </Button>
-        )}
-        <p role="status" className="flex items-center gap-1 text-footnote text-destructive empty:hidden">
-          {save.kind === "refused" && save.message}
-          {save.kind === "error" && SAVE_FAILED}
-          {save.kind === "unchecked" && SAVE_UNCHECKED}
-        </p>
-        {save.kind === "unchecked" && (
-          <Button variant="bordered-small" onClick={() => void saveMine()}>
-            Try again
-          </Button>
-        )}
-      </div>
-    ) : null;
+      {offerSave && save.kind === "unchecked" && (
+        // The shown recipe could not be checked: write it again with the same changes, never re-send the same one.
+        <Button variant="bordered-small" onClick={() => void applyChanges(adjustments)}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+
+  const tweakButton = (disabled: boolean) => (
+    <Button
+      variant="bordered-small"
+      className="self-start"
+      aria-expanded={tweakOpen}
+      aria-controls={tweakOpen && !disabled ? panelId : undefined}
+      disabled={disabled}
+      onClick={() => setTweakOpen((open) => !open)}
+    >
+      Tweak it
+    </Button>
+  );
 
   const tweak = (
     <div className="flex flex-col gap-3">
-      <Button
-        variant="bordered-small"
-        className="self-start"
-        aria-expanded={tweakOpen}
-        aria-controls={tweakOpen ? panelId : undefined}
-        disabled={busy}
-        onClick={() => setTweakOpen((open) => !open)}
-      >
-        Tweak it
-      </Button>
+      {tweakButton(busy)}
       {tweakOpen && (
         <div id={panelId} className="flex flex-col gap-3">
           <ChangePanel
@@ -329,12 +355,19 @@ export function RecipeBack({
         <span className="text-title-3 text-label">{dish.name}</span>
       </h3>
 
-      {/* Groups sit on the inset surface: the card is already the surface (DESIGN 5.7a). */}
+      {/* Grouped lists (ListSection's `ul.bg-surface`) sit on the inset surface: the card is already the surface
+          (DESIGN 5.7a). The applied change chips stay on the card (5.5). */}
       <div
         aria-busy={phase.kind === "loading" || busy || undefined}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-3 [&_[aria-busy=true]]:bg-surface-inset [&_section>ul]:rounded-control [&_section>ul]:bg-surface-inset [&_[data-part=change-field]]:bg-surface-inset"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-3 [&_[aria-busy=true]]:bg-surface-inset [&_ul.bg-surface]:rounded-control [&_ul.bg-surface]:bg-surface-inset [&_[data-part=change-field]]:bg-surface-inset"
       >
-        {phase.kind === "loading" && <Loading />}
+        {phase.kind === "loading" && (
+          <>
+            {/* Disabled, not absent, while the recipe loads (DESIGN 5.7a). */}
+            {tweakButton(true)}
+            <Loading />
+          </>
+        )}
         {phase.kind === "ok" && (
           <Recipe
             dish={dish}

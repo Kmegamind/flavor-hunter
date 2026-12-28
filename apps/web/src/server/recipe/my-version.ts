@@ -74,6 +74,12 @@ export async function showMyVersion(userId: string, dishId: string, deps: MyVers
   if (adjustments && recipe && brokenChanges(adjustments, rules).length === 0) {
     const checked = checkRecipeOutput(recipe, rules);
     if (checked.ok) {
+      // Opening the back on My version is a recipe open (02 event table); with `none` POST /api/recipe logs it.
+      try {
+        await deps.logEvent(userId, "recipe_opened", { dish_id: versionId });
+      } catch {
+        console.error("recipe_opened event failed");
+      }
       return {
         status: "ok",
         dish: { dishId: versionId, name: dish.canonicalName },
@@ -85,7 +91,7 @@ export async function showMyVersion(userId: string, dishId: string, deps: MyVers
   }
   // Never shown as saved: re-toned through the same flow and checks as the base recipe, with the saved changes (a
   // saved change that breaks a rule is dropped there), or a non-ok answer.
-  return buildRecipe(userId, versionId, deps, { adjustments: adjustments ?? [] });
+  return buildRecipe(userId, versionId, deps, { opened: true, adjustments: adjustments ?? [] });
 }
 
 const json = (body: unknown, status = 200) =>

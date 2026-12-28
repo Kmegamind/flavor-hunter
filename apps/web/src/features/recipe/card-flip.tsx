@@ -16,8 +16,9 @@ import {
 /**
  * The Today card's turn between its front and its recipe back (issue 254; DESIGN 5.7a, motion 14 `card-flip`;
  * AC-02-29, AC-08-25). The front's Recipe button turns the card in place; "Back to card" or Escape on the back turns it
- * to the front. The face that is not showing is `hidden` and `inert`, so the keyboard and a screen reader reach
- * exactly one Eat this. Focus moves to the back's heading, and back to the Recipe button.
+ * to the front. The front is `hidden` and `inert` while the back shows, and the back is unmounted while the front
+ * shows, so the keyboard and a screen reader reach exactly one Eat this, and every turn to the back asks the server
+ * again. Focus moves to the back's heading, and back to the Recipe button.
  *
  * Motion: the showing face scales horizontally 1 -> 0, the other face then 0 -> 1, each half
  * `calc(var(--duration-sheet) / 2)` with `--ease-standard`. Under Reduce Motion (or without matchMedia) the other face
@@ -77,7 +78,6 @@ function backStyle(frontHeight: number | null): CSSProperties | undefined {
 export function FlipCard({ front, back }: { front: ReactNode; back: (controls: BackControls) => ReactNode }) {
   const id = useId();
   const [face, setFace] = useState<CardFace>("front");
-  const [opened, setOpened] = useState(false);
   const [turning, setTurning] = useState(false);
   const [squeezed, setSqueezed] = useState(false);
   const [frontHeight, setFrontHeight] = useState<number | null>(null);
@@ -101,7 +101,6 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
       clearTimers();
       if (to === "back") {
         setFrontHeight(frontRef.current?.offsetHeight || null);
-        setOpened(true);
         window.dispatchEvent(new CustomEvent(BACK_EVENT, { detail: id }));
       }
       const half = options.animate ? halfTurnMs() : 0;
@@ -159,7 +158,19 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
     return () => window.removeEventListener(BACK_EVENT, onBack);
   }, [id, turn]);
 
-  useEffect(() => clearTimers, []);
+  // Leaving Today (unmount, or a hidden Activity on a same-tab return) turns the card to its front, so a return never
+  // shows an old recipe: the back is drawn again, and asks the server again, only on the next turn (DESIGN 5.7a).
+  useEffect(
+    () => () => {
+      clearTimers();
+      faceRef.current = "front";
+      focusNext.current = null;
+      setTurning(false);
+      setSqueezed(false);
+      setFace("front");
+    },
+    [],
+  );
 
   const flip: CardFlip = {
     turnToBack: () => turn("back", { focus: true, animate: true }),
@@ -184,11 +195,9 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
         <div ref={frontRef} hidden={!onFront} inert={!onFront} aria-hidden={!onFront || undefined}>
           <CardFlipContext.Provider value={flip}>{front}</CardFlipContext.Provider>
         </div>
-        {opened && (
-          <div hidden={onFront} inert={onFront} aria-hidden={onFront || undefined}>
-            {back(controls)}
-          </div>
-        )}
+        {/* Mounted only while it shows: every turn to the back asks the server again and starts on loading, so a
+            recipe or My version drawn before a rule changed is never shown again (AC-08-26, AC-08-16). */}
+        {!onFront && <div>{back(controls)}</div>}
       </div>
     </div>
   );
