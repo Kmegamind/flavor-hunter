@@ -250,8 +250,11 @@ test.describe("Recipe back: flip, Tweak it, Save as My version, reopen", () => {
 const NAVBAR = 44;
 const TABBAR = 49;
 
-/** The back's own region, named by its heading "Recipe, {dish}" (not the Today section that contains it). */
-const back = (page: Page) => page.getByRole("region", { name: new RegExp(`^Recipe, ${DISH.name}`) });
+/**
+ * The back's own region, named by its heading "Recipe, {dish}" (not the Today section that contains it). Chromium may
+ * compute the name with a space before the comma ("Recipe , Flip Stew"), so spaces around the comma are optional.
+ */
+const back = (page: Page) => page.getByRole("region", { name: new RegExp(`^Recipe\\s*,\\s*${DISH.name}`) });
 
 /** Flips the card under Reduce Motion and waits for the recipe. */
 async function openBack(page: Page) {
@@ -364,6 +367,47 @@ for (const viewport of [
       const doneAt = { bottom: backBox.y + backBox.height - (doneBox.y + doneBox.height), left: doneBox.x - backBox.x };
       expect(Math.abs(doneAt.left - recipeAt.left), `left ${doneAt.left} vs Recipe ${recipeAt.left}`).toBeLessThanOrEqual(1);
       expect(Math.abs(doneAt.bottom - recipeAt.bottom), `bottom ${doneAt.bottom} vs Recipe ${recipeAt.bottom}`).toBeLessThanOrEqual(1);
+    });
+
+    // DESIGN 5.7a "Frame and size": on turning, if the back's top is above the visible area or its bottom below it, the
+    // page scrolls the card's top to the top of the content area. The card stays where Today puts it (no scrolling
+    // before the tap), and the checks read raw boxes, so Playwright's auto-scroll cannot hide a missing page scroll.
+    test("after a tap on Recipe, 'Back to card' and the back's bottom are in view above the tab bar", async ({ page }) => {
+      await newUser(page);
+      await mockRecipeBack(page);
+      await openPicks(page);
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+
+      await card(page).getByRole("button", { name: "Recipe" }).tap();
+      await expect(page.getByRole("checkbox", { name: /^onion/ })).toBeAttached();
+
+      const done = back(page).getByRole("button", { name: "Back to card" });
+      const measure = async () => {
+        const doneBox = (await done.boundingBox())!;
+        const backBox = (await back(page).boundingBox())!;
+        const tabBox = (await page.getByRole("navigation", { name: "Tabs" }).boundingBox())!;
+        const innerHeight = await page.evaluate(() => window.innerHeight);
+        const limit = innerHeight - tabBox.height;
+        return {
+          limit,
+          doneTop: doneBox.y,
+          doneBottom: doneBox.y + doneBox.height,
+          backBottom: backBox.y + backBox.height,
+        };
+      };
+      // Reduce Motion: the turn is instant; give the page scroll a moment to land, then check the final boxes.
+      await expect
+        .poll(async () => {
+          const m = await measure();
+          return m.doneTop >= 0 && m.doneBottom <= m.limit + 1 && m.backBottom <= m.limit + 1;
+        }, { timeout: 3_000 })
+        .toBe(true)
+        .catch(() => undefined);
+      const m = await measure();
+      const where = `Back to card ${m.doneTop}-${m.doneBottom}, back bottom ${m.backBottom}, tab bar starts at ${m.limit}`;
+      expect(m.doneTop, where).toBeGreaterThanOrEqual(0);
+      expect(m.doneBottom, where).toBeLessThanOrEqual(m.limit + 1);
+      expect(m.backBottom, where).toBeLessThanOrEqual(m.limit + 1);
     });
 
     test("with Tweak it open, every quick-change chip can be reached and is fully visible", async ({ page }) => {
