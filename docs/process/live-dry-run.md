@@ -21,6 +21,8 @@ afterwards. Every dump, log and copy stays outside the repo or in a git-ignored 
 
 **No command in a dry run may load `.env.live`**, and none of the `scripts/live/` helpers except the step 1 backup
 may run. `DATABASE_URL` is set for one command at a time, in that command's own shell, to the scratch database.
+Pass it to every `flavor-pipeline` command with `--database-url` as well, so the CLI's fallback to the repo's `.env`
+never applies.
 
 **Target guard**, before each command that writes (the migrate in step 3, the restore in step 4 and the build in
 step 5): check that the `DATABASE_URL` host is `localhost` or `127.0.0.1`. Then check that
