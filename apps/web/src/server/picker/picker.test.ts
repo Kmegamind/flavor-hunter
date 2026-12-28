@@ -706,3 +706,118 @@ describe("[safety] Undo of a version pick on a Today card answers the old versio
     expect(undone).toEqual([CHOICE]);
   });
 });
+
+// ------------------------------------------------------------------------------------------------ #358
+//
+// AC-02-44 [safety] (coordinator default pending): two Undo requests for the same version pick both reach the server.
+// The choice is undone once, nothing else is undone, and the second is answered as already undone (HTTP 200), with the
+// old version's card re-checked at the time of that answer (never a remembered copy).
+//
+// Interface proposed here (a rename goes through a test change request):
+//   - PickerDeps gains `versionChoiceUndone(userId, choiceId): Promise<boolean>`: true when the user's choice with that
+//     id is already undone (`undone_at` set). `undoVersionChoice` keeps answering false for it.
+//   - VersionUndoResult gains `alreadyUndone?: true` on the answer to a repeated Undo; on a Today card it still carries
+//     `pick`, rebuilt from a fresh getEligibleDishes(userId, "today") read.
+describe("#358 [safety] a repeated Undo of a version pick lands once and is answered as already undone (AC-02-44)", () => {
+  const SESSION = "22222222-2222-4222-8222-222222222222";
+  const CHOICE = "33333333-3333-4333-8333-333333333333";
+  const OTHER = "44444444-4444-4444-8444-444444444444";
+  const satayA = {
+    ...dishWith("satay/common", { body: [{ ingredient: "chicken" }], accent: [{ ingredient: "peanut" }] }, { country: "ID" }),
+    is_common_version: true,
+  } as DishRow;
+  const satayB = {
+    ...dishWith("satay/plain", { body: [{ ingredient: "chicken" }] }, { country: "ID" }),
+    is_common_version: false,
+  } as DishRow;
+
+  function depsFor(rules: { current: UserRules }) {
+    const catalog = snapshotFromRows([satayA, satayB, ...mains("M", 4, 0)]);
+    /** choice id -> undone; OTHER is an older live choice that must never be undone. */
+    const choices = new Map<string, boolean>([
+      [CHOICE, false],
+      [OTHER, false],
+    ]);
+    const undoCalls: string[] = [];
+    const deps = {
+      eligibility: {
+        sessionUserId: async () => USER,
+        userRules: async () => rules.current,
+        catalog: async () => catalog,
+        events: memoryEvents(),
+        warn: () => {},
+      },
+      catalog: async () => catalog,
+      ingredients: async () => [],
+      addSkipTerms: async () => {},
+      insertVersionChoice: async () => ({ id: CHOICE }),
+      undoVersionChoice: async (_user: string, id: string) => {
+        undoCalls.push(id);
+        if (choices.get(id) !== false) return false;
+        choices.set(id, true);
+        return true;
+      },
+      versionChoiceUndone: async (_user: string, id: string) => choices.get(id) === true,
+      userContext: async () => ({
+        homes: [],
+        favourites: [],
+        profile: null,
+        history: { homes: [], eaten: [], loved: [], liked: [] },
+        afterFirstBatch: false,
+      }),
+    };
+    return { deps: deps as unknown as PickerDeps, choices, undoCalls };
+  }
+
+  async function undoOnCard(deps: PickerDeps, choiceId = CHOICE) {
+    const response = await undoVersionResponse(
+      new Request("http://test/api/picker/undo-version", {
+        method: "POST",
+        body: JSON.stringify({ choiceId, versionId: satayA.dish_id, slot: 2, segment: "cook", sessionId: SESSION }),
+      }),
+      deps,
+    );
+    const body = (await response.json()) as { result?: Record<string, unknown> };
+    return { status: response.status, body, result: (body.result ?? {}) as Record<string, unknown> };
+  }
+
+  it("the second Undo answers 200 with alreadyUndone and the old version's card; the older choice stays live", async () => {
+    const rules = { current: makeRules() };
+    const { deps, choices } = depsFor(rules);
+    const first = await undoOnCard(deps);
+    expect(first.status).toBe(200);
+    expect(first.result.alreadyUndone).toBeUndefined();
+    const second = await undoOnCard(deps);
+    expect(second.status, "a repeated Undo is not an error").toBe(200);
+    expect(second.result).toMatchObject({ choiceId: CHOICE, alreadyUndone: true });
+    expect(second.result.pick).toMatchObject({ slot: 2, segment: "cook", dish: { dishId: satayA.dish_id } });
+    expect(choices.get(OTHER), "nothing else is undone").toBe(false);
+  });
+
+  it("two Undo requests at the same time both answer 200; exactly one is the first undo", async () => {
+    const rules = { current: makeRules() };
+    const { deps, choices } = depsFor(rules);
+    const [a, b] = await Promise.all([undoOnCard(deps), undoOnCard(deps)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect([a.result.alreadyUndone, b.result.alreadyUndone].filter((x) => x === true)).toHaveLength(1);
+    expect(choices.get(OTHER)).toBe(false);
+  });
+
+  it("[safety] a rule added between the two requests: the repeated Undo answers pick null, never the old version", async () => {
+    const rules = { current: makeRules() };
+    const { deps } = depsFor(rules);
+    expect((await undoOnCard(deps)).result.pick).toMatchObject({ dish: { dishId: satayA.dish_id } });
+    rules.current = { ...makeRules(), skipTerms: ["peanut"] };
+    const second = await undoOnCard(deps);
+    expect(second.status).toBe(200);
+    expect(second.result.alreadyUndone).toBe(true);
+    expect(second.result).toHaveProperty("pick", null);
+    expect(JSON.stringify(second.body)).not.toContain(satayA.dish_id);
+  });
+
+  it("a choice id the user never had still answers 404", async () => {
+    const rules = { current: makeRules() };
+    const { deps } = depsFor(rules);
+    expect((await undoOnCard(deps, "55555555-5555-4555-8555-555555555555")).status).toBe(404);
+  });
+});

@@ -1,10 +1,12 @@
-// Swipe card gesture rules (issue #73; docs/features/03-swipe.md AC-03-07, AC-03-10; DESIGN 5.8). Pure, so the
-// thresholds are unit tested without a browser.
+// Swipe card gesture rules (issue #73; docs/features/03-swipe.md AC-03-07, AC-03-10, AC-03-40; DESIGN 5.8). Pure, so
+// the thresholds are unit tested without a browser.
 //
-// A drag commits past 35 % of the viewport width (left or right), 25 % of its height (up or down), or with a flick
-// faster than 800 px/s (CSS px stand in for iOS points); otherwise the card springs back and nothing is recorded.
+// Only horizontal drags answer (polish A2, 2026-12-28): a drag commits past 35 % of the viewport width (left or
+// right) or with a horizontal flick faster than 800 px/s (CSS px stand in for iOS points); otherwise the card springs
+// back and nothing is recorded. A mostly vertical drag or flick answers nothing: it scrolls the card body (AC-03-40).
 // The label fades in with distance (opacity = distance / threshold, max 1). Directions map onto the shared answer
-// scale (issue 248; AC-03-07, AC-03-31): left Wouldn't order, right Would order, up Crave, down No impression.
+// scale (issue 248; AC-03-07, AC-03-31): left Wouldn't order, right Would order; up Crave and down No impression stay
+// for the keyboard and the buttons only (AC-03-08, AC-03-09).
 
 import type { SwipeActionKind } from "./stack/types";
 
@@ -28,7 +30,6 @@ export const LABEL_OF: Readonly<Record<SwipeDirection, string>> = {
 };
 
 export const WIDTH_FRACTION = 0.35;
-export const HEIGHT_FRACTION = 0.25;
 /** px/s. */
 export const FLICK_SPEED = 800;
 /** Only pointer samples this recent (ms) count towards the release velocity. */
@@ -50,44 +51,31 @@ export interface Release {
   readonly vy: number;
 }
 
-/** The direction a drag points in: the dominant axis. */
-function directionOf(dx: number, dy: number): SwipeDirection | null {
-  if (dx === 0 && dy === 0) return null;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "right" : "left";
-  return dy < 0 ? "up" : "down";
+/** The direction a drag answers in: left or right when the horizontal axis dominates, else none. */
+function horizontalOf(dx: number, dy: number): "left" | "right" | null {
+  if (dx === 0 || Math.abs(dx) < Math.abs(dy)) return null;
+  return dx > 0 ? "right" : "left";
 }
 
-const isVertical = (direction: SwipeDirection) => direction === "up" || direction === "down";
-
-const thresholdOf = (direction: SwipeDirection, view: Viewport) =>
-  isVertical(direction) ? view.height * HEIGHT_FRACTION : view.width * WIDTH_FRACTION;
-
-/** How far (or how fast) a vector goes in its own direction. */
-function along(direction: SwipeDirection, x: number, y: number): number {
-  if (direction === "up") return -y;
-  if (direction === "down") return y;
-  return Math.abs(x);
-}
-
-/** Where a released card goes, or null to spring back. */
+/** Where a released card goes, or null to spring back. Only left and right ever answer (AC-03-07). */
 export function releaseDirection(release: Release, view: Viewport): SwipeDirection | null {
   const { dx, dy, vx, vy } = release;
-  const dragged = directionOf(dx, dy);
-  if (dragged !== null && along(dragged, dx, dy) > thresholdOf(dragged, view)) return dragged;
-  const flicked = directionOf(vx, vy);
-  if (flicked !== null && along(flicked, vx, vy) > FLICK_SPEED) return flicked;
+  const dragged = horizontalOf(dx, dy);
+  if (dragged !== null && Math.abs(dx) > view.width * WIDTH_FRACTION) return dragged;
+  const flicked = horizontalOf(vx, vy);
+  if (flicked !== null && Math.abs(vx) > FLICK_SPEED) return flicked;
   return null;
 }
 
-/** Which label shows while dragging, and how strongly. */
+/** Which label shows while dragging, and how strongly: only on a mostly horizontal drag. */
 export function dragFeedback(
   dx: number,
   dy: number,
   view: Viewport,
 ): { direction: SwipeDirection | null; opacity: number } {
-  const direction = directionOf(dx, dy);
+  const direction = horizontalOf(dx, dy);
   if (direction === null) return { direction: null, opacity: 0 };
-  return { direction, opacity: Math.min(1, along(direction, dx, dy) / thresholdOf(direction, view)) };
+  return { direction, opacity: Math.min(1, Math.abs(dx) / (view.width * WIDTH_FRACTION)) };
 }
 
 /** 12 degrees x (dx / card width), clamped to +-12; none under Reduce Motion. */

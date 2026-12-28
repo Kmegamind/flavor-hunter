@@ -2,8 +2,9 @@
 /**
  * Issue #248: the new Swipe card answers on the real Swipe screen with a fake Swipe API.
  *
- * Specs: docs/features/03-swipe.md AC-03-07, AC-03-08, AC-03-09, AC-03-12, AC-03-31, AC-03-32, AC-03-35 (all revised
- * 2026-12-23) and AC-03-21 (retired); docs/DESIGN.md 5.8 "Swipe card and actions".
+ * Specs: docs/features/03-swipe.md AC-03-07, AC-03-08, AC-03-09, AC-03-12, AC-03-31, AC-03-32 (revised 2026-12-23;
+ * AC-03-07 and AC-03-08 again 2026-12-28, polish A2: only left/right drags answer), AC-03-21 and AC-03-35 (retired);
+ * docs/DESIGN.md 5.8 "Swipe card and actions".
  *
  * Pinned interface (see .agent-handoff/248/tests.md):
  *   - SwipeActionKind = "crave" | "would_order" | "wouldnt_order" | "no_impression" | "eat"; the API body carries it.
@@ -11,8 +12,8 @@
  *   - The action row (group "Swipe actions") holds exactly three buttons, in order: "Wouldn't order", "No impression",
  *     "Would order". The ★ "Crave" button sits on the top card (`data-testid="swipe-crave-star"`), a sibling of the
  *     card's "Details for {dish}" button, not nested in it.
- *   - First-batch edge labels: `data-testid="swipe-edge-label"` with `data-edge` = top | right | bottom | left,
- *     `aria-hidden="true"`, inside the top card.
+ *   - Edge labels are retired (AC-03-35, polish A2): no `swipe-edge-label` test id and no `[data-edge]` element on the
+ *     top card or the peek, in the first batch or any later one.
  * Synthetic dishes only.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -169,7 +170,7 @@ describe("the Crave star on the card (AC-03-08; DESIGN 5.8 Crave star)", () => {
     expect(star.hasAttribute("disabled")).toBe(false);
   });
 
-  it("a tap records Crave with input button, exactly like an upward swipe, and moves to the next card (AC-03-31)", async () => {
+  it("a tap records Crave with input button and moves to the next card (AC-03-31)", async () => {
     const { api } = await renderScreen();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Crave" })));
     expect(api.act).toHaveBeenCalledOnce();
@@ -250,42 +251,37 @@ describe("labels only: no caption, tip, counter sentence or tooltip (AC-03-08, A
   });
 });
 
-describe("first-batch edge labels (AC-03-35; DESIGN 5.8 Edge labels)", () => {
-  const edges = () =>
-    within(topCard())
-      .queryAllByTestId("swipe-edge-label")
-      .map((el) => [el.getAttribute("data-edge"), el.textContent?.trim()]);
+// AC-03-35 retired (owner, 2026-12-28, polish A2): the faint edge labels overlapped the flavour words. No batch draws
+// them, neither on the top card nor on the peek.
+describe("no edge labels in any batch (AC-03-35 retired, polish A2)", () => {
+  const deck = () => screen.getByTestId("swipe-deck");
+  const edgeLabels = () => [
+    ...within(deck()).queryAllByTestId("swipe-edge-label"),
+    ...Array.from(deck().querySelectorAll("[data-edge]")),
+  ];
+  /** Visible words on the cards other than the Crave star and the drag label: what an edge label would add. */
+  const strayAnswerWords = () =>
+    within(deck())
+      .queryAllByText(/^(Crave|Would order|Wouldn't order|No impression)$/)
+      .filter((el) => !el.closest("[data-testid='swipe-crave-star']") && !el.closest("[data-testid='swipe-label']"))
+      // The peek's Crave capsule is the same star, drawn but inert.
+      .filter((el) => !(el.closest("[data-part='peek']") && el.textContent === "Crave"));
 
-  it("in the first batch, the four answer labels sit on the top card's four edges, hidden from screen readers", async () => {
-    await renderScreen(true);
-    expect(edges().sort()).toEqual(
-      [
-        ["top", "Crave"],
-        ["right", "Would order"],
-        ["bottom", "No impression"],
-        ["left", "Wouldn't order"],
-      ].sort(),
-    );
-    for (const el of within(topCard()).getAllByTestId("swipe-edge-label")) {
-      expect(el.closest("[aria-hidden='true']")).not.toBeNull();
-      // Not interactive: the buttons carry the same names.
-      expect(el.closest("button")).toBeNull();
-    }
+  it.each([true, false])("firstBatch %s: neither the top card nor the peek has an edge label", async (firstBatch) => {
+    await renderScreen(firstBatch);
+    expect(edgeLabels()).toHaveLength(0);
+    expect(strayAnswerWords()).toHaveLength(0);
   });
 
-  it("stay for the whole first batch, not only before the first answer", async () => {
+  it("stays without edge labels after answers in the first batch", async () => {
     await renderScreen(true);
     await act(async () => fireEvent.click(within(actionRow()).getByRole("button", { name: "Would order" })));
     expect(topName()).toBe("Test pie");
-    expect(edges()).toHaveLength(4);
+    expect(edgeLabels()).toHaveLength(0);
     await act(async () => fireEvent.keyDown(window, { key: "ArrowDown" }));
     expect(topName()).toBe("Test soup");
-    expect(edges()).toHaveLength(4);
-  });
-
-  it("are not drawn in a later batch", async () => {
-    await renderScreen(false);
-    expect(screen.queryAllByTestId("swipe-edge-label")).toHaveLength(0);
+    expect(edgeLabels()).toHaveLength(0);
+    expect(strayAnswerWords()).toHaveLength(0);
   });
 });
 
@@ -376,7 +372,8 @@ describe("Reduce Motion: the committing control holds its pressed state (DESIGN 
     }
   });
 
-  it("an up-drag past the threshold keeps the Crave star cue (filled star) and presses no row button", async () => {
+  // AC-03-07 (polish A2): an up-drag no longer means Crave, so it shows no star cue and presses nothing.
+  it("an up-drag past the old threshold shows no Crave star cue, presses no row button and records nothing", async () => {
     const realMatch = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query.includes("reduce"),
@@ -385,24 +382,26 @@ describe("Reduce Motion: the committing control holds its pressed state (DESIGN 
       removeEventListener: () => {},
     })) as unknown as typeof window.matchMedia;
     try {
-      await renderScreen();
+      const { api } = await renderScreen();
       const starSvg = () => screen.getByTestId("swipe-crave-star").querySelector("svg")!.innerHTML;
       const outline = starSvg();
       const card = topCard();
       const x0 = 100;
       const y0 = 600;
-      // The commit threshold upward is 25 % of the viewport height (AC-03-07).
+      // The old upward threshold was 25 % of the viewport height; go well past it.
       const past = Math.ceil(window.innerHeight * 0.25) + 40;
       await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
       await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - past)));
-      expect(starSvg()).not.toBe(outline);
+      expect(starSvg()).toBe(outline);
       expect(
         within(actionRow())
           .getAllByRole("button")
           .filter((b) => b.hasAttribute("data-pressed")),
       ).toHaveLength(0);
-      await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - 10 - Math.floor(past / 4))));
-      expect(starSvg()).toBe(outline);
+      await act(async () => fireEvent.pointerUp(card, pointer(x0, y0 - past)));
+      await act(async () => {});
+      expect(api.act).not.toHaveBeenCalled();
+      expect(topName()).toBe("Test stew");
     } finally {
       window.matchMedia = realMatch;
     }
@@ -411,7 +410,8 @@ describe("Reduce Motion: the committing control holds its pressed state (DESIGN 
 
 // Issue #234 (Swipe part): the commit cue, DESIGN 7 motion 2 and 5.8 "Commit cue" (owner decisions 2026-12-21 and
 // 2026-12-24). Past the commit threshold the matching bottom button grows to 1.1 (`scale-110`), and back below it
-// returns to 1; on an up-drag the Crave star capsule grows instead. Reduce Motion is covered above (no scale).
+// returns to 1. Polish A2 (AC-03-07, 2026-12-28): only left and right drags have a matching control; an up or down
+// drag grows nothing. Reduce Motion is covered above (no scale).
 describe("the commit cue: the matching control grows to 1.1 past the commit threshold (AC-03-07; DESIGN 7 motion 2)", () => {
   const realCapture = Element.prototype.setPointerCapture;
   beforeEach(() => {
@@ -433,13 +433,12 @@ describe("the commit cue: the matching control grows to 1.1 past the commit thre
   it.each([
     ["right", "Would order", 1, 0],
     ["left", "Wouldn't order", -1, 0],
-    ["down", "No impression", 0, 1],
   ] as const)("a %s drag: %s grows past the threshold, and only then; back below, it returns", async (_dir, name, sx, sy) => {
     const { api } = await renderScreen();
     const card = topCard();
     const x0 = 200;
     const y0 = 300;
-    const threshold = sx !== 0 ? window.innerWidth * 0.35 : window.innerHeight * 0.25;
+    const threshold = window.innerWidth * 0.35;
     const below = Math.floor(threshold * 0.5);
     const past = Math.ceil(threshold) + 40;
     await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
@@ -453,19 +452,42 @@ describe("the commit cue: the matching control grows to 1.1 past the commit thre
     expect(api.act).not.toHaveBeenCalled();
   });
 
-  it("an up-drag: the Crave star capsule grows past the threshold and no bottom button does; back below, it returns", async () => {
-    await renderScreen();
+  it.each([
+    ["up", -1],
+    ["down", 1],
+  ] as const)("a %s drag past the old threshold grows no control and shows no drag label (AC-03-07, polish A2)", async (_dir, sy) => {
+    const { api } = await renderScreen();
     const card = topCard();
     const x0 = 200;
-    const y0 = 600;
-    const threshold = window.innerHeight * 0.25;
+    const y0 = sy < 0 ? 700 : 100;
+    const past = Math.ceil(window.innerHeight * 0.25) + 40;
     await act(async () => fireEvent.pointerDown(card, pointer(x0, y0)));
-    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.floor(threshold * 0.5))));
+    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 + sy * Math.floor(past / 2))));
+    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 + sy * past)));
     expect(starGrown()).toBe(false);
-    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.ceil(threshold) - 40)));
-    expect(starGrown()).toBe(true);
     expect(grownButtons()).toEqual([]);
-    await act(async () => fireEvent.pointerMove(card, pointer(x0, y0 - Math.floor(threshold * 0.5))));
-    expect(starGrown()).toBe(false);
+    expect(screen.queryByTestId("swipe-label")).toBeNull();
+    await act(async () => fireEvent.pointerUp(card, pointer(x0, y0 + sy * past)));
+    await act(async () => {});
+    expect(api.act).not.toHaveBeenCalled();
+    expect(topName()).toBe("Test stew");
+  });
+
+  it.each([
+    ["up", -1],
+    ["down", 1],
+  ] as const)("a fast %s flick records no answer and keeps the card (AC-03-07, polish A2)", async (_dir, sy) => {
+    const { api } = await renderScreen();
+    const card = topCard();
+    const x0 = 200;
+    const y0 = 400;
+    // 60 px in 20 ms is 3000 px/s, far past the 800 px/s flick speed.
+    await act(async () => fireEvent.pointerDown(card, { ...pointer(x0, y0), timeStamp: 1000 }));
+    await act(async () => fireEvent.pointerMove(card, { ...pointer(x0, y0 + sy * 30), timeStamp: 1010 }));
+    await act(async () => fireEvent.pointerMove(card, { ...pointer(x0, y0 + sy * 60), timeStamp: 1020 }));
+    await act(async () => fireEvent.pointerUp(card, { ...pointer(x0, y0 + sy * 60), timeStamp: 1020 }));
+    await act(async () => {});
+    expect(api.act).not.toHaveBeenCalled();
+    expect(topName()).toBe("Test stew");
   });
 });

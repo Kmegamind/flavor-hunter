@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Swipe states (issue #74; docs/features/03-swipe.md AC-03-20; docs/features/07-dietary-safety.md AC-07-16).
- * Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23 and replaced by first-batch edge labels (AC-03-35);
- * its tests are replaced by a check that the tip is gone.
+ * Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23 (the first-batch edge labels that replaced it, AC-03-35,
+ * are retired too since polish A2); its tests are replaced by a check that the tip is gone.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";

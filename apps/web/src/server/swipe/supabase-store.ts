@@ -177,17 +177,33 @@ export function supabaseSwipeStore(client: SupabaseClient, userId: string): Swip
       return (data ?? []).length === 1;
     },
 
-    async setBatchCards(batchId, dishIds) {
+    async setBatchCards(batchId, dishIds, expected) {
+      // Compare-and-set (AC-01-27): written only while the stored list is still exactly `expected` (order and length),
+      // as a conditional PostgREST update; another writer's change in between leaves no row matched (null).
       const { data, error } = await client
         .from("swipe_batches")
         .update({ dish_ids: [...dishIds] })
         .eq("user_id", userId)
         .eq("id", batchId)
         .is("completed_at", null)
+        .filter("dish_ids", "eq", arrayLiteral(expected))
         .select(BATCH_COLUMNS)
         .maybeSingle();
-      if (error) throw new Error(`removing cards from the swipe batch failed: ${error.message}`);
+      if (error) throw new Error(`updating the swipe batch's cards failed: ${error.message}`);
       return data ? toBatch(data as BatchRow) : null;
+    },
+
+    async hasUndoneAction(batchId, position) {
+      const { data, error } = await client
+        .from("swipe_actions")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("batch_id", batchId)
+        .eq("position", position)
+        .not("undone_at", "is", null)
+        .limit(1);
+      if (error) throw new Error(`reading undone swipe actions failed: ${error.message}`);
+      return (data ?? []).length > 0;
     },
 
     async discardBatch(batchId) {
@@ -268,4 +284,12 @@ export function supabaseSwipeDeps(client: SupabaseClient): SwipeDeps {
 /** The dependencies for the current request (route handlers). */
 export async function requestSwipeDeps(): Promise<SwipeDeps> {
   return supabaseSwipeDeps(await createServerSupabaseClient());
+}
+
+/**
+ * A Postgres text[] literal for a PostgREST filter value: every element double-quoted, with `\` and `"` escaped, so
+ * `eq` compares the whole array (order and length).
+ */
+function arrayLiteral(values: readonly string[]): string {
+  return `{${values.map((v) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")}}`;
 }

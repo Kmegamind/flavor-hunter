@@ -154,9 +154,15 @@ function memoryStore(seed: readonly SwipeActionRow[], nowMs: () => number) {
       a.undoneAt = tick();
       return true;
     },
-    async setBatchCards(batchId, dishIds) {
+    // Issue #356 (AC-01-27): a card-list write is compare-and-set. With `expected` (the list the caller read), it writes
+    // only while the stored list is still exactly that one and otherwise changes nothing (null), as the Supabase store's
+    // conditional update on `dish_ids` does.
+    async setBatchCards(batchId, dishIds, expected?: readonly string[]) {
       const b = batches.find((x) => x.id === batchId && x.completedAt === null);
       if (!b) return null;
+      if (expected !== undefined && (expected.length !== b.dishIds.length || expected.some((id, i) => id !== b.dishIds[i]))) {
+        return null;
+      }
       b.dishIds = [...dishIds];
       return view(b);
     },
@@ -1281,5 +1287,249 @@ describe("onboarding replacements: Undo takes the replacement back; a failed dra
     if (undone.kind !== "batch") throw new Error(`expected a batch, got ${undone.kind}`);
     expect(undone.swiped).toBe(0);
     expect(undone.cards[0]!.action).toBeNull();
+  });
+});
+
+/**
+ * Issue #356 (AC-01-27 [safety], coordinator default pending; 01-onboarding.md): the open onboarding batch holds
+ * ONBOARDING_CARDS cards plus one replacement per No impression still answered in it, at most
+ * ONBOARDING_REPLACEMENTS_MAX, never fewer than the cards already answered and never more than 13. The server keeps this
+ * count from the batch's answers on every write and every read, never from the card list's length:
+ * - a card-list write is compare-and-set (`setBatchCards(batchId, next, expected)`: written only while the stored list
+ *   is still `expected`, the list the caller read; otherwise null, and the service reads again and retries), so two
+ *   near-simultaneous No impressions each get their own replacement and no card shows twice;
+ * - a failed draw (after a No impression is stored) or a failed trim (after its Undo is stored) is repaired by the next
+ *   read of the batch (readOpenBatch);
+ * - a rule added mid-step-5 that removes unanswered cards (AC-03-24) is topped up on the next read with new onboarding
+ *   cards that the shared eligibility function returns (AC-07-17); top-ups are not replacements and do not count toward
+ *   the 3; with no eligible card left the batch ends with fewer than 10 counted answers (AC-01-25);
+ * - the onboarding batch is known as the user's first batch (isFirstBatch), not by its length (a rule can take it
+ *   below 10).
+ * No card the shared eligibility function does not return is ever drawn, kept or shown. Synthetic data only.
+ */
+describe("onboarding batch size is kept from the answers (issue #356; AC-01-27)", () => {
+  const MAX = K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX;
+  const pool = mains("M", 16, 0);
+  const newUser = () => setup({ dishes: pool, now: T0 });
+  const ni = (deps: SwipeDeps, batchId: string, position: number) =>
+    recordSwipe(deps, { batchId, position, action: "no_impression", input: "button" });
+  const wo = (deps: SwipeDeps, batchId: string, position: number) =>
+    recordSwipe(deps, { batchId, position, action: "would_order", input: "button" });
+  const stored = async (mem: ReturnType<typeof setup>["mem"]) => (await mem.store.openBatch())!.dishIds;
+  const failing = async () => {
+    throw new Error("database down");
+  };
+
+  async function started(deps: SwipeDeps) {
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    expect(first.total).toBe(K.ONBOARDING_CARDS);
+    return first;
+  }
+
+  it("two No impressions stored at nearly the same time each draw their own replacement; no card twice (compare-and-set)", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    const original = mem.store.setBatchCards as (...a: unknown[]) => ReturnType<SwipeStore["setBatchCards"]>;
+    let raced = false;
+    // Between the first No impression's read and its card-list write, a second tab stores a No impression on card 2 and
+    // draws its replacement. The first write then finds a list that is no longer the one it read.
+    mem.store.setBatchCards = async (batchId: string, dishIds: readonly string[], ...rest: unknown[]) => {
+      if (!raced) {
+        raced = true;
+        await ni(deps, first.batchId, 2);
+      }
+      return original(batchId, dishIds, ...rest);
+    };
+    await ni(deps, first.batchId, 1);
+    expect(raced).toBe(true);
+    const list = await stored(mem);
+    expect(list).toHaveLength(K.ONBOARDING_CARDS + 2);
+    expect(new Set(list).size).toBe(list.length);
+    expect(list.slice(0, K.ONBOARDING_CARDS)).toEqual(cardsOf(first));
+  });
+
+  it("every card-list write names the list it read (expected), so a concurrent change is never overwritten", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    const calls: unknown[][] = [];
+    const original = mem.store.setBatchCards as (...a: unknown[]) => ReturnType<SwipeStore["setBatchCards"]>;
+    mem.store.setBatchCards = async (...args: unknown[]) => {
+      calls.push(args);
+      return original(...args);
+    };
+    await ni(deps, first.batchId, 1);
+    await undoLastSwipe(deps, { batchId: first.batchId, position: 1 });
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const c of calls) expect(Array.isArray(c[2]), "setBatchCards called without the list it read").toBe(true);
+  });
+
+  it("the count is kept on the next write: after a failed draw, the next No impression brings the batch to 12, not 11", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    const original = mem.store.setBatchCards;
+    mem.store.setBatchCards = failing;
+    const a = await ni(deps, first.batchId, 1);
+    expect(a.kind === "batch" && a.total).toBe(K.ONBOARDING_CARDS);
+    mem.store.setBatchCards = original;
+    const b = await ni(deps, first.batchId, 2);
+    if (b.kind !== "batch") throw new Error(`expected a batch, got ${b.kind}`);
+    expect(b.total).toBe(K.ONBOARDING_CARDS + 2);
+    expect(new Set(cardsOf(b)).size).toBe(b.total);
+  });
+
+  it("a failed draw after a No impression is stored is drawn by the next read of the batch", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    const original = mem.store.setBatchCards;
+    mem.store.setBatchCards = failing;
+    await ni(deps, first.batchId, 1);
+    mem.store.setBatchCards = original;
+    const read = await getSwipeState(deps);
+    if (read.kind !== "batch") throw new Error(`expected a batch, got ${read.kind}`);
+    expect(read.total).toBe(K.ONBOARDING_CARDS + 1);
+    expect(cardsOf(read).slice(0, K.ONBOARDING_CARDS)).toEqual(cardsOf(first));
+    expect(new Set(cardsOf(read)).size).toBe(read.total);
+    expect(pool.map((d) => d.dish_id)).toContain(cardsOf(read).at(-1));
+  });
+
+  it("four No impressions whose draws all failed: the next read brings the batch to 13, never 14", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    const original = mem.store.setBatchCards;
+    mem.store.setBatchCards = failing;
+    for (let p = 1; p <= K.ONBOARDING_REPLACEMENTS_MAX + 1; p += 1) await ni(deps, first.batchId, p);
+    mem.store.setBatchCards = original;
+    const read = await getSwipeState(deps);
+    if (read.kind !== "batch") throw new Error(`expected a batch, got ${read.kind}`);
+    expect(read.total).toBe(MAX);
+    expect(new Set(cardsOf(read)).size).toBe(MAX);
+  });
+
+  it("a failed trim after the Undo of a No impression is trimmed by the next read (never an 11th counted card)", async () => {
+    const { deps, mem } = newUser();
+    const first = await started(deps);
+    await ni(deps, first.batchId, 1);
+    const original = mem.store.setBatchCards;
+    mem.store.setBatchCards = failing;
+    const undone = await undoLastSwipe(deps, { batchId: first.batchId, position: 1 });
+    expect(undone.kind === "batch" && undone.total).toBe(K.ONBOARDING_CARDS + 1);
+    mem.store.setBatchCards = original;
+    const read = await getSwipeState(deps);
+    if (read.kind !== "batch") throw new Error(`expected a batch, got ${read.kind}`);
+    expect(read.total).toBe(K.ONBOARDING_CARDS);
+    expect(cardsOf(read)).toEqual(cardsOf(first));
+    // Answered to the end, the recap follows the 10th counted answer.
+    let end: SwipeState = read;
+    for (let p = 1; end.kind === "batch" && end.swiped < end.total; p += 1) end = await wo(deps, first.batchId, p);
+    expect(end.kind === "batch" && end.swiped).toBe(K.ONBOARDING_CARDS);
+  });
+
+  describe("[safety] a rule added mid-step-5 (AC-01-27, AC-03-24, AC-05-15, AC-07-17)", () => {
+    const safe = mains("M", 6, 0);
+    const breaks = mains("B", 4, 6, { dietary: { pork_free: "not_compatible" } });
+    const newSafe = mains("N", 6, 10);
+    const newBreaks = mains("Q", 2, 16, { dietary: { pork_free: "not_compatible" } });
+    const newUnknown = mains("U", 2, 18, { dietary: { pork_free: "unknown" } });
+    const ids = (rows: readonly DishRow[]) => rows.map((r) => r.dish_id);
+    const bad = new Set([...ids(breaks), ...ids(newBreaks), ...ids(newUnknown)]);
+
+    /** A new user whose 10-card batch holds 4 pork dishes; two cards answered; then pork_free is added. */
+    async function ruleAddedAfterTwo(publishMore: boolean) {
+      const cfg = { dishes: [...safe, ...breaks], rules: makeRules(), now: T0 };
+      const s = setup(cfg);
+      const first = await started(s.deps);
+      expect(new Set(cardsOf(first))).toEqual(new Set(ids([...safe, ...breaks])));
+      await wo(s.deps, first.batchId, 1);
+      await wo(s.deps, first.batchId, 2);
+      const answered = cardsOf(first).slice(0, 2);
+      const droppedCount = cardsOf(first).slice(2).filter((id) => bad.has(id)).length;
+      expect(droppedCount).toBeGreaterThan(0);
+      if (publishMore) {
+        const more = [...safe, ...breaks, ...newSafe, ...newBreaks, ...newUnknown];
+        s.setDishes(more);
+        cfg.dishes = more;
+      }
+      cfg.rules = makeRules(["pork_free"]);
+      return { ...s, cfg, first, answered, droppedCount };
+    }
+
+    it("the next read tops the batch up to 10 with eligible onboarding cards; the answered cards stay", async () => {
+      const { deps, first, answered } = await ruleAddedAfterTwo(true);
+      const read = await getSwipeState(deps);
+      if (read.kind !== "batch") throw new Error(`expected a batch, got ${read.kind}`);
+      expect(read.batchId).toBe(first.batchId);
+      expect(read.total).toBe(K.ONBOARDING_CARDS);
+      expect(cardsOf(read).slice(0, 2)).toEqual(answered);
+      expect(new Set(cardsOf(read)).size).toBe(read.total);
+      for (const id of cardsOf(read).slice(2)) expect(bad.has(id), `${id} breaks pork_free or is unknown`).toBe(false);
+    });
+
+    it("top-up cards do not count toward the 3 replacements: three No impressions then still bring the batch to 13", async () => {
+      const { deps, first, mem } = await ruleAddedAfterTwo(true);
+      await getSwipeState(deps);
+      let state: SwipeState = await getSwipeState(deps);
+      for (let p = 3; p <= 2 + K.ONBOARDING_REPLACEMENTS_MAX + 1; p += 1) state = await ni(deps, first.batchId, p);
+      if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+      expect(state.total).toBe(MAX);
+      const list = await stored(mem);
+      expect(new Set(list).size).toBe(list.length);
+      for (const id of list.slice(2)) expect(bad.has(id)).toBe(false);
+    });
+
+    it("no card the shared eligibility function does not return is drawn, kept or shown, to the end of the batch", async () => {
+      const { deps, first, mem } = await ruleAddedAfterTwo(true);
+      const shown: string[] = [];
+      let state: SwipeState = await getSwipeState(deps);
+      for (let p = 3; state.kind === "batch" && state.swiped < state.total; p += 1) {
+        shown.push(...state.cards.filter((c) => c.action === null).map((c) => c.dishId));
+        state = await (p % 3 === 0 ? ni(deps, first.batchId, p) : wo(deps, first.batchId, p));
+      }
+      if (state.kind !== "batch") throw new Error(`expected the recap, got ${state.kind}`);
+      for (const id of shown) expect(bad.has(id), `${id} was shown after pork_free`).toBe(false);
+      for (const id of (await stored(mem)).slice(2)) expect(bad.has(id)).toBe(false);
+      // Not vacuous: the batch was topped up (new safe dishes are in it).
+      expect(cardsOf(state).some((id) => ids(newSafe).includes(id))).toBe(true);
+    });
+
+    it("with no eligible card left, the batch ends with fewer than 10 counted answers and the recap shows", async () => {
+      const { deps, first, droppedCount } = await ruleAddedAfterTwo(false);
+      let state: SwipeState = await getSwipeState(deps);
+      if (state.kind !== "batch") throw new Error(`expected a batch, got ${state.kind}`);
+      expect(state.total).toBe(K.ONBOARDING_CARDS - droppedCount);
+      for (let p = 3; state.kind === "batch" && state.swiped < state.total; p += 1) state = await wo(deps, first.batchId, p);
+      if (state.kind !== "batch") throw new Error(`expected the recap, got ${state.kind}`);
+      expect(state.swiped).toBe(state.total);
+      expect(state.swiped).toBeLessThan(K.ONBOARDING_CARDS);
+      expect((await finishBatch(deps, { batchId: first.batchId, answers: [] })).kind).toBe("applied");
+    });
+
+    it("the onboarding batch is known as the first batch, not by length: below 10 after the rule, it is topped up once dishes are published, then a No impression draws a replacement", async () => {
+      const { deps, first, cfg, setDishes, droppedCount } = await ruleAddedAfterTwo(false);
+      const shrunk = await getSwipeState(deps);
+      expect(shrunk.kind === "batch" && shrunk.total).toBe(K.ONBOARDING_CARDS - droppedCount);
+      const more = [...safe, ...breaks, ...newSafe, ...newBreaks, ...newUnknown];
+      setDishes(more);
+      cfg.dishes = more;
+      const topped = await getSwipeState(deps);
+      expect(topped.kind === "batch" && topped.total).toBe(K.ONBOARDING_CARDS);
+      const after = await ni(deps, first.batchId, 3);
+      expect(after.kind === "batch" && after.total).toBe(K.ONBOARDING_CARDS + 1);
+    });
+  });
+
+  it("control: a later batch is never topped up or given replacements (it is not the first batch)", async () => {
+    const prior = priorAnswers(17);
+    const cfg = { dishes: [...mains("M", 6, 0), ...mains("B", 4, 6, { dietary: { pork_free: "not_compatible" } }), ...prior.dishes], rules: makeRules(), swipes: prior.swipes };
+    const { deps } = setup(cfg);
+    const first = await getSwipeState(deps);
+    if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
+    expect(first.total).toBe(K.SWIPE_BATCH_SIZE);
+    cfg.rules = makeRules(["pork_free"]);
+    const read = await getSwipeState(deps);
+    if (read.kind !== "batch") throw new Error(`expected a batch, got ${read.kind}`);
+    expect(read.total).toBeLessThanOrEqual(K.SWIPE_BATCH_SIZE);
+    const after = await ni(deps, first.batchId, 1);
+    expect(after.kind === "batch" && after.total).toBe(read.total);
   });
 });

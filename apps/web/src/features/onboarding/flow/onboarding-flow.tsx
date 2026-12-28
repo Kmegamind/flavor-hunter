@@ -192,11 +192,12 @@ export function OnboardingFlow({
   }
 
   /**
-   * Step 5's reload (a stale answer, or a replacement card's text, AC-01-24, AC-01-26): the stack again through
-   * `loadStack`. A load that fails shows the failure state with Try again; a stack that is no longer the first batch,
-   * or nothing eligible, opens the reveal. The Swipe screen takes a first batch in place.
+   * Step 5's reload (a stale answer, or a replacement or top-up card's text, AC-01-24, AC-01-26, AC-01-28): the stack
+   * again through `loadStack`. A load that fails shows the failure state with Try again, except a `quiet` one (a card's
+   * text loaded in the background while loaded cards are left), which only answers `unavailable`; a stack that is no
+   * longer the first batch, or nothing eligible, opens the reveal. The Swipe screen takes a first batch in place.
    */
-  async function reloadStack(): Promise<SwipeView> {
+  async function reloadStack(options?: { readonly quiet?: boolean }): Promise<SwipeView> {
     const then = stack?.then;
     if (!actions.loadStack || !then) return { kind: "unavailable" };
     let view: SwipeView;
@@ -205,6 +206,7 @@ export function OnboardingFlow({
     } catch {
       view = { kind: "unavailable" };
     }
+    if (view.kind === "unavailable" && options?.quiet) return view;
     if (view.kind !== "batch" || view.firstBatch === false) showAfterBuild(view, then);
     return view;
   }

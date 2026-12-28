@@ -252,9 +252,9 @@ describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner d
   });
 });
 
-// Issue #248: AC-03-21 is retired (2026-12-23); the first batch shows edge labels instead (AC-03-35, tested in
-// swipe-card-answers.test.tsx). No tip sentence, Got it button or tutorial shows in any batch.
-describe("Swipe screen: no tip in any batch (AC-03-21 retired, AC-03-35)", () => {
+// Issue #248: AC-03-21 is retired (2026-12-23); the edge labels that replaced it are retired too (AC-03-35, polish A2,
+// tested in swipe-card-answers.test.tsx). No tip sentence, Got it button or tutorial shows in any batch.
+describe("Swipe screen: no tip in any batch (AC-03-21 and AC-03-35 retired)", () => {
   it.each([true, false])("firstBatch %s: no tip note, no Got it, no tip sentence", (firstBatch) => {
     render(<SwipeScreen initial={batch({ firstBatch })} api={api()} />);
     expect(screen.queryByRole("note")).toBeNull();

@@ -2355,3 +2355,49 @@ review caught a cached view that skipped the check.
 **Evidence:** `apps/web/src/server/recipe/my-version.ts`, `apps/web/src/features/recipe/card-flip.tsx`,
 `apps/web/src/features/recipe/recipe-back.tsx`, `docs/features/08-ai-features.md` (AC-08-25, AC-08-26),
 commits `ffd2a91`, `2ac14fa`, `69d6a74`, `d8d176f`.
+
+---
+
+## 69 · 2026-12-28 · Launch polish: Undo that can fail, safe batch writes, Favourites and a scrolling Swipe card (#358, #356, #309)
+Area: product
+
+**Q: What was the situation?**
+Before launch, four small gaps were left: a failed Undo on a Today card had no retry (#358), onboarding step 5 inferred
+its batch size from the list length and could lose a write to a second tab (#356), My Taste had no way to edit the
+three favourites from onboarding (#309), and the Swipe card cut off long descriptions and showed the same text twice.
+PR #367 covers all of them, with the Swipe card changes (polish A2) built on a sub-branch and merged in.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+Every Undo and retry writes user state, so a retry must not undo twice, and any card it brings back must pass the
+dietary rules again. The batch card list is one row written by several requests, so a plain update could overwrite a
+newer list. The round-1 correctness review found that a Not for me Undo whose second write failed was reported as done
+by the retry, leaving the dish hidden with no Undo, and that a favourite remove matched only the position, so a race
+with another device could delete the wrong dish.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A repeated Undo answers `alreadyUndone` and writes nothing; every restore re-reads eligibility. The batch list is
+written with a compare-and-set in app code (retry up to 4 times, then stale) instead of a migration. In round 2 the
+retry finishes a half-landed Not for me Undo only when no newer card Not for me exists, and the favourite remove also
+matches the dish. On Swipe the owner chose a card body that scrolls vertically, with only horizontal drags answering
+(the up and down gestures were dropped; every answer keeps a button) and one shared description chooser. Late in the
+PR the owner kept email sign-in on at launch (AC-09-18: off only when the flag is exactly `off`), since she fixed
+delivery with her own Gmail SMTP.
+
+**Q: What changed? (before → after, with numbers)**
+Unit tests: 6,151 passed at round 1 → 6,225 passed (265 files, 8 skipped) at round 2; DB tests 724 passed with 1
+test change request → 732 passed; e2e 72 of 72 affected specs. Two review rounds: correctness and design asked for
+changes in round 1 (2 blocking findings each) and passed in round 2; safety passed both rounds. CI first failed on
+Linux in a touch-scroll e2e test; the test, not the app, was fixed (`8d87827`, raw touch events, 3 of 3 runs on mac
+and on Linux in Docker). 26 screenshots at 390 x 844 went into `docs/design/app/` for the owner's look sign-off. No
+migration, no RLS change, no live data step.
+
+**Q: How would I describe it in one line?**
+Made retries of user-state writes idempotent and race-safe (compare-and-set batch lists, dish-matched deletes) while
+re-checking dietary rules on every restore, and shipped a scrolling Swipe card and a Favourites editor.
+
+**Evidence:** `apps/web/src/server/signals/card-signals.ts`, `apps/web/src/server/swipe/swipe.ts`,
+`apps/web/src/server/my-taste/favourites.ts`, `apps/web/src/features/my-taste/favourites-screen.tsx`,
+`tests/db/not-for-me-undo-retry.test.ts`, `docs/features/02-today.md` (AC-02-44), `docs/features/01-onboarding.md`
+(AC-01-27, AC-01-28), `docs/features/05-my-taste.md` (AC-05-41 to AC-05-43), `docs/features/03-swipe.md` (AC-03-06,
+AC-03-40), `docs/features/09-account-privacy.md` (AC-09-18), commits `291a415`, `74bc305`, `5e15fb9`, `8d87827`,
+`f2c08dd`; follow-ups #368.

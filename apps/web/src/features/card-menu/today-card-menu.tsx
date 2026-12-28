@@ -88,6 +88,11 @@ const ALREADY: Readonly<Record<"want_to_eat" | "liked", string>> = {
   liked: "Already in Liked.",
 };
 const FAILED = "Couldn't save. Try again.";
+/** A failed Undo (AC-02-44, DESIGN 6.3; the same copy as Swipe's AC-03-38 and Feedback's). */
+const COULDNT_UNDO = "Couldn't undo. Try again.";
+
+/** An Undo action; `toastId` is the toast that offers it now, dismissed when the caption's Undo runs it. */
+type UndoRun = (() => Promise<void>) & { toastId?: number };
 
 /** 8 rows of 44 px and 3 gaps of 8 px: open above the button when this does not fit below it. */
 const MENU_HEIGHT_PX = 8 * 44 + 3 * 8 + 16;
@@ -199,26 +204,54 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
   const keyOf = (shown: TodayPickView) => (board ? captionKey(board.sessionId, shown.slot, shown.dish.dishId) : null);
 
   /**
-   * One Undo for the toast and the caption: it runs once, clears the caption, then calls `undo`. When the card stays
-   * and the caption's Undo had focus, focus goes back to the card's ⋯ button (a replaced card takes it on mount).
+   * One Undo for the toast and the caption (PRD rule 4): it runs until it succeeds once, then clears the caption. When
+   * the request fails (AC-02-44, DESIGN 6.3 "Undo failed"), the card and its caption stay as they are, the caption's
+   * Undo keeps working, and the toast "Couldn't undo. Try again." offers "Try again", which re-sends the same Undo. A
+   * retry the server answers as already undone is a success. A tap while a request is in flight is ignored. When the
+   * card stays and the caption's Undo had focus, focus goes back to the card's ⋯ button (a replaced card takes it on
+   * mount).
    */
-  function undoOnce(captioned: TodayPickView | null, undo: () => Promise<void>): () => Promise<void> {
+  function undoOnce(captioned: TodayPickView | null, undo: () => Promise<void>): UndoRun {
     let done = false;
-    return async () => {
-      if (done) return;
-      done = true;
+    let running = false;
+    const run: UndoRun = async (): Promise<void> => {
+      if (done || running) return;
+      running = true;
+      // The toast that offered this Undo (or its failure toast) gives way, so a failure shows at once (DESIGN 5.11).
+      if (run.toastId !== undefined) toast.dismiss(run.toastId);
       const key = captioned ? keyOf(captioned) : null;
       const card = buttonRef.current?.closest("article") ?? null;
       const hadFocus = card?.contains(document.activeElement) ?? false;
-      if (key) setCaption(key, null);
       try {
         await undo();
+        done = true;
       } catch {
-        toast.show({ message: FAILED });
+        run.toastId = toast.show({ message: COULDNT_UNDO, undoLabel: "Try again", onUndo: run });
+        // DESIGN 6.3: the toast button that was pressed is gone, so focus moves to the card's ⋯ button (the shown
+        // card's, which for a replaced card is the replacement's). The caption's Undo is still there: it keeps focus.
+        const active = document.activeElement;
+        const kept = active !== null && active !== document.body && active.isConnected && active.closest("article");
+        if (!kept) focusMore(captioned ?? pick);
+        return;
+      } finally {
+        running = false;
       }
+      if (key) setCaption(key, null);
       const lost = document.activeElement === null || document.activeElement === document.body;
       if ((hadFocus || lost) && buttonRef.current?.isConnected) buttonRef.current.focus();
     };
+    return run;
+  }
+
+  /** Focuses the ⋯ button of the card showing `shown`: this menu's own when it is still mounted, else the one by name. */
+  function focusMore(shown: TodayPickView) {
+    if (buttonRef.current?.isConnected && shown === pick) {
+      buttonRef.current.focus();
+      return;
+    }
+    const label = `More for ${shown.dish.name}`;
+    const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(label)}"]`);
+    (button ?? (buttonRef.current?.isConnected ? buttonRef.current : null))?.focus();
   }
 
   async function send(signal: CardSignal): Promise<CardSignalResult> {
@@ -266,7 +299,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       });
       const key = next ? keyOf(next) : null;
       if (replaced && next && key) setCaption(key, { text: `Replaced ${name}`, onUndo: undo });
-      toast.show({ message: NOT_FOR_ME, onUndo: undo });
+      undo.toastId = toast.show({ message: NOT_FOR_ME, onUndo: undo });
     });
 
   /** Too spicy and Too sweet: the card stays (AC-02-36, AC-04-10). */
@@ -278,7 +311,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       });
       const key = keyOf(pick);
       if (key) setCaption(key, { text: NOTED[signal], onUndo: undo });
-      toast.show({ message: `${NOTED[signal]}.`, onUndo: undo });
+      undo.toastId = toast.show({ message: `${NOTED[signal]}.`, onUndo: undo });
     });
 
   /** Save to Want to eat (AC-02-42). */
@@ -292,7 +325,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       const undo = undoOnce(null, async () => {
         await api.undo(answer.signalId!);
       });
-      toast.show({ message: SAVED, onUndo: undo });
+      undo.toastId = toast.show({ message: SAVED, onUndo: undo });
     });
 
   /**
@@ -325,7 +358,7 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       });
       const key = captioned ? keyOf(captioned) : null;
       if (key) setCaption(key, { text: NOTED.has_avoided, onUndo: undo });
-      toast.show({ message: `${NOTED.has_avoided}.`, onUndo: undo });
+      undo.toastId = toast.show({ message: `${NOTED.has_avoided}.`, onUndo: undo });
     });
 
   /**

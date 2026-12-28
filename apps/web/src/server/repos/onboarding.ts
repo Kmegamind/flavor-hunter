@@ -136,6 +136,78 @@ export async function saveFavourites(
   );
 }
 
+/** One `user_favourites` row: its stored position (1-3, gaps allowed after a removal) and the favourite. */
+export interface FavouriteRow {
+  readonly position: number;
+  readonly favourite: Favourite;
+}
+
+/** The user's favourites with their positions, in position order (gaps allowed; AC-05-43). */
+export async function getFavouriteRows(client: SupabaseClient, userId: string): Promise<FavouriteRow[]> {
+  const { data, error } = await client
+    .from("user_favourites")
+    .select("position, dish_id, custom_dish_id")
+    .eq("user_id", userId)
+    .order("position");
+  fail("reading favourites", error);
+  return (data ?? []).map((r) => ({
+    position: r.position as number,
+    favourite: r.dish_id ? { dishId: r.dish_id as string } : { customDishId: r.custom_dish_id as string },
+  }));
+}
+
+/**
+ * One favourite at one position (AC-05-42): a single insert into `user_favourites`, so a failure stores nothing. A
+ * malformed id or a catalog dish no user may see (relabel_pending, AC-11-49) is refused (OnboardingInputError); a
+ * taken position, another user's custom dish or a row of another user throws (unique key, foreign key, row level
+ * security).
+ */
+export async function insertFavouriteRow(
+  client: SupabaseClient,
+  userId: string,
+  position: number,
+  favourite: Favourite,
+): Promise<void> {
+  if (!Number.isInteger(position) || position < 1 || position > 3) {
+    throw new OnboardingInputError(`not a favourite position: ${position}`);
+  }
+  let row: { user_id: string; position: number; dish_id: string | null; custom_dish_id: string | null };
+  if ("dishId" in favourite) {
+    if (!DISH_ID.test(favourite.dishId)) throw new OnboardingInputError(`not a dish id: ${JSON.stringify(favourite.dishId)}`);
+    const { data, error } = await client
+      .from("dishes")
+      .select("dish_id")
+      .eq("source", SHOWN_DISH_SOURCE)
+      .eq("dish_id", favourite.dishId)
+      .maybeSingle();
+    fail("reading the favourite dish", error);
+    if (!data) throw new OnboardingInputError(`unknown dish id: ${JSON.stringify(favourite.dishId)}`);
+    row = { user_id: userId, position, dish_id: favourite.dishId, custom_dish_id: null };
+  } else {
+    if (!UUID.test(favourite.customDishId)) throw new OnboardingInputError(`not a custom dish id: ${favourite.customDishId}`);
+    row = { user_id: userId, position, dish_id: null, custom_dish_id: favourite.customDishId };
+  }
+  fail("saving the favourite", (await client.from("user_favourites").insert(row)).error);
+}
+
+/**
+ * Deletes the user's favourite at one position (AC-05-42), only while that position still holds `favourite` (its
+ * `dish_id` or `custom_dish_id`), so a stale screen never deletes a dish another device put there. A single delete;
+ * the custom dish row stays. True when a row was deleted; false when it was already gone.
+ */
+export async function deleteFavouriteRow(
+  client: SupabaseClient,
+  userId: string,
+  position: number,
+  favourite: Favourite,
+): Promise<boolean> {
+  let query = client.from("user_favourites").delete().eq("user_id", userId).eq("position", position);
+  query = "dishId" in favourite ? query.eq("dish_id", favourite.dishId) : query.eq("custom_dish_id", favourite.customDishId);
+  const { data, error } = await query.select("position");
+  fail("removing the favourite", error);
+  return (data ?? []).length > 0;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Dietary rules (01 step 3, 07)
 

@@ -174,7 +174,7 @@ test("the Crave star sits on the card's top-right corner with a 44 px target, ov
   );
   expect(hit).toMatch(/Crave/);
 
-  // A tap is an upward swipe: Crave, recorded as a button answer; no detail sheet opens.
+  // A tap records Crave as a button answer (AC-03-08); no detail sheet opens.
   await star.click();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -192,7 +192,7 @@ test("drags commit past the thresholds and spring back below them (AC-03-07)", a
   await open(page);
   const { width, height } = page.viewportSize()!;
 
-  // Issue #248 (AC-03-07 revised 2026-12-23): right Would order, left Wouldn't order, up Crave, down No impression.
+  // AC-03-07 (revised 2026-12-28, polish A2): only right (Would order) and left (Wouldn't order) drags answer.
   // Below 35 % of the width: the label shows, then the card springs back and nothing is recorded.
   await drag(page, width * 0.2, 0, { release: false });
   await expect(page.getByTestId("swipe-label")).toHaveText("Would order");
@@ -201,34 +201,23 @@ test("drags commit past the thresholds and spring back below them (AC-03-07)", a
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
   await expect(log(page)).toHaveCount(0);
 
-  // Below 25 % of the height downward: "No impression" shows, then the card springs back.
-  await drag(page, 0, height * 0.15, { release: false });
-  await expect(page.getByTestId("swipe-label")).toHaveText("No impression");
-  await page.mouse.up();
-  await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
-  await expect(log(page)).toHaveCount(0);
+  // Up and down drags, well past the old 25 %-of-height thresholds: no label, no answer, the card stays.
+  for (const dy of [height * 0.15, height * 0.3, -height * 0.3]) {
+    await drag(page, 0, dy, { release: false });
+    await expect(page.getByTestId("swipe-label")).toHaveCount(0);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
+    await expect(log(page)).toHaveCount(0);
+  }
 
   await drag(page, -width * 0.45, 0, { release: false });
   await expect(page.getByTestId("swipe-label")).toHaveText("Wouldn't order");
   await page.mouse.up();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
-
-  await drag(page, 0, -height * 0.3, { release: false });
-  await expect(page.getByTestId("swipe-label")).toHaveText("Crave");
-  await page.mouse.up();
-  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
   await drag(page, width * 0.45, 0);
-  await expect(top(page)).toHaveAttribute("data-dish-name", "Test pie");
-  // Past 25 % of the height downward: No impression commits.
-  await drag(page, 0, height * 0.3, { release: false });
-  await expect(page.getByTestId("swipe-label")).toHaveText("No impression");
-  await page.mouse.up();
-  await expect(log(page)).toHaveText([
-    "1 wouldnt_order gesture",
-    "2 crave gesture",
-    "3 would_order gesture",
-    "4 no_impression gesture",
-  ]);
+  await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
+  await expect(log(page)).toHaveText(["1 wouldnt_order gesture", "2 would_order gesture"]);
 });
 
 test("a drag from the Crave star never moves the card or opens details (DESIGN 5.8 Crave star)", async ({ page }) => {
@@ -347,14 +336,16 @@ test.describe("light and dark", () => {
       await page.mouse.up();
     });
 
-    // Issue #248 visual gate (DESIGN 10): the first batch with its edge labels, and a downward drag (No impression).
-    test(`${colorScheme}: first batch with edge labels and a No impression drag: no axe violations, screenshots`, async ({
+    // Polish A2 visual gate (DESIGN 10): the first batch has no edge labels (AC-03-35 retired), and a downward drag
+    // shows no label (AC-03-07).
+    test(`${colorScheme}: first batch without edge labels and a downward drag: no axe violations, screenshots`, async ({
       page,
     }, testInfo) => {
       await page.emulateMedia({ colorScheme });
       await page.goto("/dev/swipe?state=first-batch");
       await expect(page.getByTestId("swipe-log")).toHaveAttribute("data-scenario", "first-batch");
-      await expect(top(page).getByTestId("swipe-edge-label")).toHaveCount(4);
+      await expect(top(page).getByTestId("swipe-edge-label")).toHaveCount(0);
+      await expect(page.getByTestId("swipe-deck").locator("[data-edge]")).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
       expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
       for (const [name, act] of [
@@ -362,6 +353,7 @@ test.describe("light and dark", () => {
         [`swipe-dragging-down-${colorScheme}`, () => drag(page, 0, 120, { release: false })],
       ] as const) {
         await act();
+        await expect(page.getByTestId("swipe-label")).toHaveCount(0);
         const shot = await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
         await testInfo.attach(name, { body: shot, contentType: "image/png" });
       }

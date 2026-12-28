@@ -57,7 +57,7 @@ export interface SwipeBatchView {
   /** Cards with a live action; the next card is `swiped + 1`. */
   readonly swiped: number;
   readonly canUndo: boolean;
-  /** The user's first batch ever, for the whole batch: the faint edge labels show on the cards (AC-03-35). */
+  /** The user's first batch ever, for the whole batch (the onboarding flow reads it; edge labels retired, AC-03-35). */
   readonly firstBatch: boolean;
 }
 
