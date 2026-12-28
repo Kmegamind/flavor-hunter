@@ -40,19 +40,29 @@ async function scroller(page: Page) {
   });
 }
 
-/** A real touch scroll gesture (Chromium's synthetic gesture honours touch-action). Negative dy scrolls down. */
+/**
+ * A real touch drag inside the card's scroll area: raw CDP touch events (touchStart, touchMove steps, touchEnd), which
+ * Chromium turns into a compositor scroll that honours touch-action. Negative dy moves the finger up (scrolls down).
+ * Not `Input.synthesizeScrollGesture`: on headless Linux Chromium (CI) that gesture does not scroll even a plain
+ * overflow div (checked 2026-12-28 in the Playwright 1.66 Linux image), and it arrives as a tap.
+ */
 async function touchScroll(page: Page, dy: number) {
-  const box = (await top(page).boundingBox())!;
-  const client = await page.context().newCDPSession(page);
-  await client.send("Input.synthesizeScrollGesture", {
-    x: Math.round(box.x + box.width / 2),
-    y: Math.round(box.y + box.height * 0.6),
-    xDistance: 0,
-    yDistance: dy,
-    gestureSourceType: "touch",
-    speed: 600,
-    preventFling: true,
+  // The scroll container (the one overflow-y auto/scroll element in the top card's subtree), else the card itself.
+  const area = await top(page).evaluate((card) => {
+    const all = [card, ...Array.from(card.querySelectorAll<HTMLElement>("*"))];
+    const el = all.find((n) => ["auto", "scroll"].includes(getComputedStyle(n).overflowY)) ?? card;
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
   });
+  const x = Math.round(area.x + area.width / 2);
+  // Start in the lower part of the scroll area, so the finger stays inside it while it moves up.
+  const y = Math.round(area.y + area.height * 0.8);
+  const client = await page.context().newCDPSession(page);
+  await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 10; i++) {
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: Math.round(y + (dy * i) / 10) }] });
+  }
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await client.detach();
 }
 
@@ -77,7 +87,12 @@ test.describe("a card taller than its space scrolls inside the card (AC-03-40)",
     const rowBefore = (await actions(page).boundingBox())!;
     const cardBefore = (await top(page).boundingBox())!;
     const pageY = await page.evaluate(() => window.scrollY);
-    await touchScroll(page, -200);
+    // The card must overflow here, or there is nothing to scroll and the test proves nothing.
+    const before = await scroller(page);
+    expect(before.count).toBe(1);
+    expect(before.scrollHeight).toBeGreaterThan(before.clientHeight + 40);
+    expect(before.scrollTop).toBe(0);
+    await touchScroll(page, -160);
     await expect.poll(async () => (await scroller(page)).scrollTop).toBeGreaterThan(0);
     const rowAfter = (await actions(page).boundingBox())!;
     expect(rowAfter.y).toBeCloseTo(rowBefore.y, 0);
