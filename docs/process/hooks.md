@@ -15,7 +15,7 @@ nothing to say, never prints a secret value, and fails open (a bug in a hook nev
 |---|---|---|
 | `guard-secrets.mjs` | PreToolUse: Bash, Read, Grep, Edit, Write, NotebookEdit | **Denies** any touch of a `.env*` file other than `.env.example` (`cat`, `less`, `head`, `tail`, `grep`, `sed`, `source`, `cp`, Read, Edit, Write, Grep path or glob) and environment dumps (`printenv`, bare `env`, `export -p`, `echo $NAME` for names with KEY, SECRET, TOKEN, PASSWORD or DATABASE_URL). **Denies** `git push` to `main` (`origin main`, `HEAD:main`, `+main`, `:main`, `--all`, `--mirror`, or a bare `git push` / `git push origin HEAD` while on `main`). Exception (owner, 2026-12-27): a plain fast-forward `git push origin main` from the main checkout, no force or other options, whose new commits change only plain Markdown docs (not the rule docs `CLAUDE.md`, `AGENTS.md`, `docs/features/`, `docs/DESIGN.md`, and nothing under `.claude/` or `.github/`) or images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) under `docs/` outside `docs/features/`; code and rule docs still go through a pull request. The reason tells the model what to do instead. Allowed: `.env.example`, `npm run -s db:env > <scratch file>` and sourcing that scratch file, `node --env-file=...`, pushes of `feat/`, `fix/`, `docs/`, `chore/`, `wave/` branches. |
 | `subagent-cleanup.mjs` | SubagentStop | If the stack lock directory named by env `FH_STACK_LOCK` exists, or `supabase status` (from `apps/web`, 7 s limit) reports a running local stack while no lock exists, it adds a warning to the subagent's context: run `npm run db:stop` and remove the lock. It never blocks: per the hooks docs the warning gives the subagent one more turn; on that second stop (`stop_hook_active`) the hook is silent. `FH_STACK_LOCK` has no default; without it only the stack is checked. The coordinator sets it to the lock path it hands to agents. |
-| `role-paths.mjs` | PreToolUse: Edit, Write, NotebookEdit, **only for role agents** (in each `.claude/agents/*.md` frontmatter, with the role name as argument) | **Denies** an edit outside the role's files (`docs/process/agents.md`): the test writer edits only test files, the implementer never edits tests or guardrails, reviewers and the release watcher only their handoff file, and so on. Reviewers may also write throwaway scratch files (probes, fuzz tests) in the system temp folder, outside every git checkout (owner, 2026-12-24); a git checkout inside the temp folder is still judged by the role's rules. Paths are judged relative to the git checkout that holds the file, so worktrees work. `node .claude/hooks/role-paths.mjs --check <role> <git-range>` lists changed files outside a role (it also sees shell writes, which the hook cannot) and exits 1 if there are any. |
+| `role-paths.mjs` | PreToolUse: Edit, Write, NotebookEdit, **only for role agents** (in each `.claude/agents/*.md` frontmatter, with the role name as argument) | **Denies** an edit outside the role's files (`docs/process/agents.md`): the test writer edits only test files, the implementer never edits tests or guardrails, reviewers and the release watcher only their handoff file, and so on. Reviewers may also write throwaway scratch files (probes, fuzz tests) in the system temp folder, outside every git checkout (owner, 2026-12-24); a git checkout inside the temp folder is still judged by the role's rules. No role may edit the guardrails (`.claude/`, `.githooks/`, `CLAUDE.md`, `.env*`, `scripts/live/`). Paths are judged relative to the git checkout that holds the file, so worktrees work. `node .claude/hooks/role-paths.mjs --check <role> <git-range>` lists changed files outside a role (it also sees shell writes, which the hook cannot) and exits 1 if there are any. |
 | `session-start.mjs` | SessionStart (startup, resume, clear, compact) | Prints the path of the newest `handoff-*/HANDOFF.md` next to the main checkout with "read it first"; nothing if there is none. Path only, never file contents. |
 
 Personal overrides go in `.claude/settings.local.json` (git-ignored). Check the active hooks with `/hooks` in
@@ -23,17 +23,19 @@ Claude Code.
 
 ## Live database steps without a prompt (owner decision 2026-12-27)
 
-`.claude/settings.json` allows exactly four reviewed helper scripts (kept next to the repo in
-`../handoff-2026-12-19/`, outside git because they read the live env file; moving them into the repo is #353). Each
-runs only in this form, from the repo root, with no `cd` prefix and no chained commands, so the permission rule
-matches:
+`.claude/settings.json` allows exactly four reviewed helper scripts in `scripts/live/` (moved into the repo by #353,
+so a change gets PR review; `live_guard.py` holds the shared guards and is imported, not run). They contain no
+secret: each reads `DATABASE_URL` from the git-ignored `.env.live` in the checkout passed as the first argument and
+never prints it. No role agent may edit `scripts/live/` (`role-paths.mjs`). Each runs only in this form, from the root
+of the main checkout on an up-to-date `main` (so the merged, reviewed version runs), with no `cd` prefix and no
+chained commands, so the permission rule matches:
 
 | Step | Command |
 |---|---|
-| Backup (first) | `python3 ../handoff-2026-12-19/live_backup.py . ../live-backups pr<N> <schema.table> [...]` |
-| Read-only pre-check and post-check | `uv run --project pipeline python ../handoff-2026-12-19/live_ro_q.py . "<select ...>" [...]` |
-| Migrate | `python3 ../handoff-2026-12-19/live_migrate_wt.py . <PR worktree> --backup pr<N>` |
-| Pipeline live run (`flavor-pipeline all --offline --skip-fetch`) | `python3 ../handoff-2026-12-19/live_run.py . <PR worktree> <log file> --backup pr<N>` |
+| Backup (first) | `python3 scripts/live/live_backup.py . ../live-backups pr<N> <schema.table> [...]` |
+| Read-only pre-check and post-check | `uv run --project pipeline python scripts/live/live_ro_q.py . "<select ...>" [...]` |
+| Migrate | `python3 scripts/live/live_migrate_wt.py . <PR worktree> --backup pr<N>` |
+| Pipeline live run (`flavor-pipeline all --offline --skip-fetch`) | `python3 scripts/live/live_run.py . <PR worktree> <log file> --backup pr<N>` |
 
 - `live_migrate_wt.py` and `live_run.py` (through `live_guard.py`) refuse before touching the database unless
   `../live-backups/pr<N>-*.dump` exists, is not empty and is less than 2 hours old; the PR worktree has no uncommitted
@@ -46,9 +48,11 @@ matches:
 - The rules in CLAUDE.md still apply every time: backup, read-only pre-check, migration-order check, post-check, and
   stop and report to the coordinator chat on any mismatch. If the auto-mode check still blocks a matching call, fall
   back to asking the owner (CLAUDE.md, live database steps).
-- Reviewed versions (sha256, 2026-12-27; a changed script needs review before it is used): `live_backup.py`
-  2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py` c1aa9587…5364, `live_run.py` ff37eee8…0ce7,
-  `live_guard.py` cac699e9…aee7.
+- Reviewed versions: the copies on `main`; a change goes through a PR like any code. The guards are tested in
+  `pipeline/tests/test_live_guard.py` (no database connection). The move kept every file byte for byte (sha256,
+  reviewed 2026-12-27): `live_backup.py` 2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py`
+  c1aa9587…5364, `live_run.py` ff37eee8…0ce7, `live_guard.py` cac699e9…aee7. The old copies in `../handoff-2026-12-19/`
+  are no longer allowed and are deleted after the cutover.
 
 ## Git pre-commit hook (`.githooks/pre-commit`)
 
