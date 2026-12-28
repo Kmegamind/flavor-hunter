@@ -1,4 +1,6 @@
-{{ config(schema='intermediate', materialized='table') }}
+-- #355: `set local jit = off` (this transaction only): Postgres JIT-compiled the large draft_expand expression for
+-- several seconds on PG15 although the query itself runs in milliseconds; results do not change.
+{{ config(schema='intermediate', materialized='table', pre_hook='set local jit = off') }}
 -- #264 (AC-11-55 [safety], AC-11-43): the draft composition of every relabel_pending dish, one row per dish.
 -- The draft is the delivered relabel grammar (flavour_grammar_relabel) after the expansion rules of
 -- raw.draft_expansion_rules and the hidden-form step (macro draft_expand, #355: item rules on the grammar items,

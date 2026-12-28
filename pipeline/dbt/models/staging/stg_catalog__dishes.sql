@@ -1,3 +1,7 @@
+-- #355: a table, not a view. Its draft_expand expression is large enough that Postgres JIT-compiles it
+-- (~0.17 s on PG15) on every query that reads this model, and dozens of models and tests read it; as a table the
+-- expansion runs once per build. Same rows and columns as the view; rebuilt by every dbt build.
+{{ config(materialized='table') }}
 -- Our catalog, one row per dish: names, place, meal role and the 17 flavour/texture dimensions.
 -- Dietary statuses live in stg_catalog__dietary (one row per dish and rule).
 --
