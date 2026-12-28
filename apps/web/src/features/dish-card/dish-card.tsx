@@ -187,7 +187,8 @@ export function DishCard({
     <div className="flex min-w-0 flex-col items-start gap-1">
       {/* One line whatever the origin kind: the kind adds a word, a shared dish lists its places, inline. */}
       <CardOriginLine
-        className={`max-w-full text-footnote text-label-secondary ${centredTile ? "" : "truncate"}`}
+        className="max-w-full text-footnote text-label-secondary"
+        wrapSingle={centredTile}
         origin={{
           place: card.place,
           originKind: card.originKind ?? null,

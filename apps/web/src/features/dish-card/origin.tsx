@@ -28,6 +28,16 @@ export const MAX_SHARED_PLACES = 3;
 /** The places shown before "+N" when the card's line cannot list them all (AC-02-45). */
 export const SHARED_PLACES_BEFORE_MORE = 2;
 
+/**
+ * How many places the card's shared line folds into "+N" (0 when it lists them all): more than MAX_SHARED_PLACES
+ * places, or exactly that many when they do not fit (`threeFit` false), show the first SHARED_PLACES_BEFORE_MORE.
+ */
+export function sharedMoreCount(origin: Pick<OriginFields, "originKind" | "inspiredBy">, threeFit: boolean): number {
+  const n = origin.inspiredBy.length;
+  if (origin.originKind !== "shared" || n < MAX_SHARED_PLACES || (n === MAX_SHARED_PLACES && threeFit)) return 0;
+  return n - SHARED_PLACES_BEFORE_MORE;
+}
+
 /** What the origin line and block read. */
 export interface OriginFields extends Pick<CardOrigin, "originKind" | "inspiredBy" | "originStory"> {
   readonly place: PlaceRef;
@@ -46,7 +56,10 @@ function PlaceList({ places, and = true }: { places: readonly PlaceRef[]; and?: 
   return places.map((place, i) => (
     <Fragment key={`${place.name}-${i}`}>
       {i > 0 && (and && i === places.length - 1 ? " and " : ", ")}
-      <Place place={place} />
+      {/* mark and name stay on one line where the list wraps (detail block, DESIGN 5.15) */}
+      <span className="whitespace-nowrap">
+        <Place place={place} />
+      </span>
     </Fragment>
   ));
 }
@@ -72,26 +85,32 @@ export function OriginLine({
   const lead = spoken && <span className="sr-only">Origin: </span>;
   if (origin.originKind === "shared" && origin.inspiredBy.length > 0) {
     const all = origin.inspiredBy;
-    const full = allPlaces || all.length < MAX_SHARED_PLACES || (all.length === MAX_SHARED_PLACES && threeFit);
-    if (full) {
+    const more = allPlaces ? 0 : sharedMoreCount(origin, threeFit);
+    if (more === 0) {
       return (
         <>
           {lead}Eaten across <PlaceList places={all} />
         </>
       );
     }
-    const more = all.length - SHARED_PLACES_BEFORE_MORE;
+    // Names in a truncating span, the count in its own span that never shrinks: only names are cut.
     return (
       <>
-        {lead}Eaten across{" "}
-        <span aria-hidden={spoken || undefined}>
-          <PlaceList places={all.slice(0, SHARED_PLACES_BEFORE_MORE)} and={false} /> +{more}
-        </span>
-        {spoken && (
-          <span className="sr-only">
-            <PlaceList places={all} />
+        {lead}
+        <span className="min-w-0 truncate">
+          Eaten across{" "}
+          <span aria-hidden={spoken || undefined}>
+            <PlaceList places={all.slice(0, SHARED_PLACES_BEFORE_MORE)} and={false} />
           </span>
-        )}
+          {spoken && (
+            <span className="sr-only">
+              <PlaceList places={all} />
+            </span>
+          )}
+        </span>
+        <span aria-hidden={spoken || undefined} className="shrink-0 whitespace-pre">
+          {` +${more}`}
+        </span>
       </>
     );
   }
