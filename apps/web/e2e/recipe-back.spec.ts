@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import pg from "pg";
 
 const MAILPIT = "http://127.0.0.1:54324";
@@ -234,3 +234,129 @@ test.describe("Recipe back: flip, Tweak it, Save as My version, reopen", () => {
     expect(mock.recipePosts.length).toBe(postsBefore);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Owner decision 2026-12-27 (#254, items 2 and 3; DESIGN 5.7a "Frame and size", "Action row"):
+// - the back is at least about 70% of the viewport tall (never more than the visible area between the navigation bar
+//   and the tab bar for that minimum), may be taller than the front, and the cards below move down;
+// - at 375x667 with Tweak it open, every quick-change chip can be scrolled to and is fully visible (the back scrolls
+//   inside);
+// - "Back to card" sits where the front's Recipe button sits (same top and left within the card, within 1 px), and
+//   Eat this does not overlap it.
+// Light mode only; Reduce Motion so the turn is instant and the boxes are measured after it.
+
+/** DESIGN tokens `--spacing-navbar` and `--spacing-tabbar` (tokens.css); no safe-area insets in Chromium. */
+const NAVBAR = 44;
+const TABBAR = 49;
+
+const back = (page: Page) => page.getByRole("region").filter({ has: page.getByRole("button", { name: "Back to card" }) });
+
+/** Flips the card under Reduce Motion and waits for the recipe. */
+async function openBack(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await card(page).getByRole("button", { name: "Recipe" }).click();
+  await expect(page.getByRole("checkbox", { name: /^onion/ })).toBeVisible();
+}
+
+/** True when every corner (1 px in) and the centre of the element is the element itself, not something over it. */
+async function fullyShown(el: Locator): Promise<boolean> {
+  return el.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth) return false;
+    const points: [number, number][] = [
+      [r.left + 1, r.top + 1],
+      [r.right - 1, r.top + 1],
+      [r.left + 1, r.bottom - 1],
+      [r.right - 1, r.bottom - 1],
+      [r.left + r.width / 2, r.top + r.height / 2],
+    ];
+    return points.every(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (hit === node || node.contains(hit));
+    });
+  });
+}
+
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`Recipe back size and controls at ${viewport.width}x${viewport.height} (owner decision 2026-12-27)`, () => {
+    test.skip(!hasStack && !required, "local Supabase stack not configured");
+    test.use({ viewport, deviceScaleFactor: 1 });
+
+    test.afterAll(async () => {
+      if (createdEmails.length === 0) return;
+      await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
+    });
+
+    test("the back is at least about 70% of the viewport tall and the cards below move down", async ({ page }) => {
+      await newUser(page);
+      await mockRecipeBack(page);
+      await openPicks(page);
+      await openBack(page);
+
+      const box = (await back(page).boundingBox())!;
+      const visible = viewport.height - NAVBAR - TABBAR;
+      const minimum = Math.min(0.7 * viewport.height, visible);
+      expect(box.height, `back ${box.height}px, minimum ${minimum}px`).toBeGreaterThanOrEqual(minimum - 1);
+      expect(box.height).toBeLessThanOrEqual(viewport.height);
+
+      // The next card starts below the back, not under it.
+      const next = page.getByRole("article").filter({ hasText: "Back Dish 2" });
+      const nextBox = (await next.boundingBox())!;
+      expect(nextBox.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+    });
+
+    test("'Back to card' sits where the front's Recipe button sits, and Eat this does not overlap it", async ({ page }) => {
+      await newUser(page);
+      await mockRecipeBack(page);
+      await openPicks(page);
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+
+      const front = card(page);
+      await front.scrollIntoViewIfNeeded();
+      const frontBox = (await front.boundingBox())!;
+      const recipeBox = (await front.getByRole("button", { name: "Recipe" }).boundingBox())!;
+      const recipeAt = { top: recipeBox.y - frontBox.y, left: recipeBox.x - frontBox.x };
+
+      await openBack(page);
+      const backBox = (await back(page).boundingBox())!;
+      const doneBox = (await back(page).getByRole("button", { name: "Back to card" }).boundingBox())!;
+      const doneAt = { top: doneBox.y - backBox.y, left: doneBox.x - backBox.x };
+      expect(Math.abs(doneAt.left - recipeAt.left), `left ${doneAt.left} vs Recipe ${recipeAt.left}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(doneAt.top - recipeAt.top), `top ${doneAt.top} vs Recipe ${recipeAt.top}`).toBeLessThanOrEqual(1);
+
+      const eatBox = (await back(page).getByRole("button", { name: /^(Eat this|Eating this)$/ }).boundingBox())!;
+      const overlap =
+        eatBox.x < doneBox.x + doneBox.width &&
+        doneBox.x < eatBox.x + eatBox.width &&
+        eatBox.y < doneBox.y + doneBox.height &&
+        doneBox.y < eatBox.y + eatBox.height;
+      expect(overlap, `Eat this ${JSON.stringify(eatBox)} overlaps Back to card ${JSON.stringify(doneBox)}`).toBe(false);
+    });
+
+    test("with Tweak it open, every quick-change chip can be reached and is fully visible", async ({ page }) => {
+      await newUser(page);
+      await mockRecipeBack(page);
+      await openPicks(page);
+      await openBack(page);
+
+      await back(page).getByRole("button", { name: "Tweak it" }).click();
+      const chips = back(page).getByRole("group", { name: "Quick changes" }).getByRole("button");
+      const count = await chips.count();
+      expect(count).toBeGreaterThan(0);
+      for (let i = 0; i < count; i++) {
+        const chip = chips.nth(i);
+        await chip.scrollIntoViewIfNeeded();
+        const name = (await chip.textContent())?.trim();
+        expect(await fullyShown(chip), `chip "${name}" is cut off or covered`).toBe(true);
+        // It sits inside the back's frame, above the tab bar.
+        const chipBox = (await chip.boundingBox())!;
+        const backBox = (await back(page).boundingBox())!;
+        expect(chipBox.y).toBeGreaterThanOrEqual(Math.max(backBox.y, NAVBAR) - 1);
+        expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(Math.min(backBox.y + backBox.height, viewport.height - TABBAR) + 1);
+      }
+    });
+  });
+}

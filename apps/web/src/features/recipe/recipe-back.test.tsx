@@ -15,8 +15,9 @@
  * The back asks for My version first; with none it asks POST /api/recipe for the dish's version. A shown My version
  * is labelled "My version". Every call is answered by the test; nothing leaves it.
  *
- * Not tested (DESIGN 02 open question 7, left to an owner-reviewed draft): the flip motion, its Reduce Motion
- * fallback, the size of the back and where Eat this and "Tweak it" sit.
+ * Owner decision 2026-12-27: the not-shown back has no Eat this (tested at the end of this file); the back's minimum
+ * height, "Back to card" in the front's Recipe spot and the Tweak it chips at 375x667 are in e2e/recipe-back.spec.ts.
+ * Not tested here: the flip motion and its Reduce Motion fallback.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Activity } from "react";
@@ -528,5 +529,67 @@ describe("round 1 minors (review-correctness)", () => {
     expect(myVersionPuts()).toHaveLength(1);
     expect(recipePosts().length).toBeGreaterThan(postsBefore);
     expect(recipePosts().at(-1)!.body).toMatchObject({ dishId: VERSION_ID, adjustments: [{ kind: "chip", chip: "air_fryer" }] });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Owner decision 2026-12-27 (#254, item 1): the not-shown back offers no Eat this.
+
+/** The names of every button and link the back offers (the hidden front does not count). */
+function backControls(): string[] {
+  const back = screen.getByRole("region");
+  return [...within(back).queryAllByRole("button"), ...within(back).queryAllByRole("link")].map(
+    (el) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "",
+  );
+}
+
+describe("[safety] the not-shown back has no Eat this (owner decision 2026-12-27; AC-08-26, AC-07-16; DESIGN 5.7a)", () => {
+  it("a dish the server no longer hands out: no Eat this anywhere a user can reach, only Review my rules and Back to card", async () => {
+    myVersion = { status: 404, body: { status: "not_eligible" } };
+    await renderCard();
+    await flip();
+    expect(await screen.findByText("Nothing fits all your rules right now")).toBeTruthy();
+
+    expect(screen.queryAllByRole("button", { name: /^(Eat this|Eating this|Eaten)/ })).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "Review my rules" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to card" })).toBeTruthy();
+    expect(backControls().sort()).toEqual(["Back to card", "Review my rules"]);
+  });
+
+  it("a change on the back that the server answers not eligible also drops Eat this", async () => {
+    await renderCard();
+    await flip();
+    await screen.findByRole("checkbox", { name: /^onion/ });
+    expect(screen.getAllByRole("button", { name: /^(Eat this|Eating this)$/ })).toHaveLength(1);
+
+    // The re-written recipe comes back not eligible (a rule added since): the back turns to the not-shown state.
+    const fetchStub = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const inner = fetchStub.getMockImplementation() as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    fetchStub.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+      if (url.pathname === "/api/recipe" && (init?.method ?? "GET").toUpperCase() === "POST") {
+        return new Response(JSON.stringify({ status: "not_eligible" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return inner(input, init);
+    });
+    await tweak("Air fryer");
+    await settle();
+
+    expect(await screen.findByText("Nothing fits all your rules right now")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /^(Eat this|Eating this|Eaten)/ })).toHaveLength(0);
+    expect(backControls().sort()).toEqual(["Back to card", "Review my rules"]);
+  });
+
+  it("Back to card from the not-shown state brings the front's Eat this back", async () => {
+    myVersion = { status: 404, body: { status: "not_eligible" } };
+    await renderCard();
+    await flip();
+    await screen.findByText("Nothing fits all your rules right now");
+    await backToCard();
+    expect(screen.getAllByRole("button", { name: /^(Eat this|Eating this)$/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Recipe" })).toBeTruthy();
   });
 });
