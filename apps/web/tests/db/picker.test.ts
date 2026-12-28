@@ -479,8 +479,10 @@ describe("the shared picker on the local stack (#282)", () => {
 
       const live = (await supabaseTasteRows(clientA)(A)).versionChoices.filter((c) => c.undone_at === null);
       expect(live.map((c) => c.version_id)).toEqual([C_SAVOURY]);
-      // A second Undo of the same pick finds nothing.
-      expect((await undoVersionPick(pickerA(), A, second.result.choiceId)).ok).toBe(false);
+      // A second Undo of the same pick is answered as already undone, not as an error (AC-02-44).
+      const again = await undoVersionPick(pickerA(), A, second.result.choiceId);
+      expect(again.ok).toBe(true);
+      if (again.ok) expect(again.result.alreadyUndone).toBe(true);
     });
 
     // ---------------------------------------------- How was it? re-ask with the chosen version (Q1, 2026-12-26)

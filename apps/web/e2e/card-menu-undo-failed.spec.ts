@@ -308,7 +308,7 @@ test.describe("#358 [safety] a repeated Undo lands once (real catalog)", () => {
     await expect(card).toContainText("Noted: too sweet");
     await toast(page).getByRole("button", { name: "Try again" }).click();
     await expect(card).not.toContainText("Noted: too sweet");
-    await expect(toast(page)).not.toContainText(COULDNT_UNDO);
+    await expect(page.getByText(COULDNT_UNDO)).toHaveCount(0);
 
     expect(statuses, "the retry is answered 200 (already undone), not 404").toEqual([200, 200]);
     expect(await signalsOf(email)).toEqual([
