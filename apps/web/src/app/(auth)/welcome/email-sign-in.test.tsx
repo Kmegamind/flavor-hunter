@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Google-only launch switch (polish A2; docs/features/09-account-privacy.md AC-09-18, AC-09-01, AC-09-02).
+ * Email sign-in switch (polish A2; docs/features/09-account-privacy.md AC-09-18, AC-09-01, AC-09-02).
  *
- * Pinned interface (see the A2 tests.md):
- *   - `emailSignInEnabled(env?)` in ./email-sign-in.ts, pure: `env` has `NEXT_PUBLIC_EMAIL_SIGN_IN` and `VERCEL_ENV`
- *     (both optional strings) and defaults to the process environment. `on` -> true, `off` -> false, unset or any
- *     other value -> false when `VERCEL_ENV` is `production`, true otherwise.
+ * Pinned interface (see the A2 tests.md; rule changed by owner decision 2026-12-28):
+ *   - `emailSignInEnabled(env?)` in ./email-sign-in.ts, pure: `env` has `NEXT_PUBLIC_EMAIL_SIGN_IN` (and may still
+ *     carry `VERCEL_ENV`), both optional strings, and defaults to the process environment. Exactly `off` -> false;
+ *     `on`, unset, empty or any other value -> true, in every environment, production included. `VERCEL_ENV` does
+ *     not matter.
  *   - The welcome page and the email page read it at render time (server components), so a stubbed env switches them.
  *   - Off: the welcome page draws no "Continue with email" link (no hidden or disabled copy); the email page calls
  *     `redirect("/welcome")` from next/navigation (coordinator default 2026-12-28, not a not-found).
@@ -55,14 +56,17 @@ describe("emailSignInEnabled: the switch table (AC-09-18)", () => {
     ["off", "production", false],
     ["off", "preview", false],
     ["off", undefined, false],
-    [undefined, "production", false],
+    [undefined, "production", true],
     [undefined, "preview", true],
     [undefined, "development", true],
     [undefined, undefined, true],
-    ["", "production", false],
+    ["", "production", true],
     ["", undefined, true],
-    ["yes", "production", false],
-    ["ON", "production", false],
+    ["yes", "production", true],
+    ["ON", "production", true],
+    ["OFF", "production", true],
+    [" off", "production", true],
+    ["true", "production", true],
     ["true", undefined, true],
   ] as const)("NEXT_PUBLIC_EMAIL_SIGN_IN=%s, VERCEL_ENV=%s -> %s", async (flag, vercelEnv, expected) => {
     const env: Env = {};
@@ -98,8 +102,16 @@ describe("the welcome screen follows the switch (AC-09-01, AC-09-18)", () => {
     expect(document.querySelector("a[href='/welcome/email']")).toBeNull();
   });
 
-  it("unset on the production deployment: no email link", async () => {
+  it("unset on the production deployment: the email link still shows (owner decision 2026-12-28)", async () => {
     vi.stubEnv("NEXT_PUBLIC_EMAIL_SIGN_IN", "");
+    vi.stubEnv("VERCEL_ENV", "production");
+    await renderWelcome();
+    const email = screen.getByRole("link", { name: "Continue with email" });
+    expect(email.getAttribute("href")).toBe("/welcome/email");
+  });
+
+  it("off on the production deployment: no email link", async () => {
+    vi.stubEnv("NEXT_PUBLIC_EMAIL_SIGN_IN", "off");
     vi.stubEnv("VERCEL_ENV", "production");
     await renderWelcome();
     expect(screen.queryByRole("link", { name: "Continue with email" })).toBeNull();
@@ -116,7 +128,7 @@ describe("the welcome screen follows the switch (AC-09-01, AC-09-18)", () => {
     expect(google.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("unset outside production (local, CI): the email link shows as before", async () => {
+  it("unset outside production (local, CI): the email link shows", async () => {
     vi.stubEnv("NEXT_PUBLIC_EMAIL_SIGN_IN", "");
     vi.stubEnv("VERCEL_ENV", "");
     await renderWelcome();
@@ -144,6 +156,17 @@ describe("the email sign-in page follows the switch (AC-09-02, AC-09-18)", () =>
 
   it("on: the page draws the email form and does not redirect", async () => {
     vi.stubEnv("NEXT_PUBLIC_EMAIL_SIGN_IN", "on");
+    const { default: EmailSignInPage } = await import("./email/page");
+    await act(async () => {
+      render(await Promise.resolve((EmailSignInPage as (props?: unknown) => ReactNode)({})));
+    });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Email" })).toBeTruthy();
+  });
+
+  it("unset on the production deployment: the page draws the email form and does not redirect", async () => {
+    vi.stubEnv("NEXT_PUBLIC_EMAIL_SIGN_IN", "");
+    vi.stubEnv("VERCEL_ENV", "production");
     const { default: EmailSignInPage } = await import("./email/page");
     await act(async () => {
       render(await Promise.resolve((EmailSignInPage as (props?: unknown) => ReactNode)({})));
