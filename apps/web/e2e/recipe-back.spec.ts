@@ -241,7 +241,8 @@ test.describe("Recipe back: flip, Tweak it, Save as My version, reopen", () => {
 //   and the tab bar for that minimum), may be taller than the front, and the cards below move down;
 // - at 375x667 with Tweak it open, every quick-change chip can be scrolled to and is fully visible (the back scrolls
 //   inside);
-// - "Back to card" sits where the front's Recipe button sits (same top and left within the card, within 1 px), and
+// - "Back to card" sits where the front's Recipe button sits (same left offset from the card's left edge and same
+//   distance from the card's bottom edge, within 1 px; both in the bottom action row), and
 //   Eat this does not overlap it.
 // Light mode only; Reduce Motion so the turn is instant and the boxes are measured after it.
 
@@ -318,14 +319,15 @@ for (const viewport of [
       await front.scrollIntoViewIfNeeded();
       const frontBox = (await front.boundingBox())!;
       const recipeBox = (await front.getByRole("button", { name: "Recipe" }).boundingBox())!;
-      const recipeAt = { top: recipeBox.y - frontBox.y, left: recipeBox.x - frontBox.x };
+      // Offsets from the card's bottom-left: both buttons sit in the bottom action row.
+      const recipeAt = { bottom: frontBox.y + frontBox.height - (recipeBox.y + recipeBox.height), left: recipeBox.x - frontBox.x };
 
       await openBack(page);
       const backBox = (await back(page).boundingBox())!;
       const doneBox = (await back(page).getByRole("button", { name: "Back to card" }).boundingBox())!;
-      const doneAt = { top: doneBox.y - backBox.y, left: doneBox.x - backBox.x };
+      const doneAt = { bottom: backBox.y + backBox.height - (doneBox.y + doneBox.height), left: doneBox.x - backBox.x };
       expect(Math.abs(doneAt.left - recipeAt.left), `left ${doneAt.left} vs Recipe ${recipeAt.left}`).toBeLessThanOrEqual(1);
-      expect(Math.abs(doneAt.top - recipeAt.top), `top ${doneAt.top} vs Recipe ${recipeAt.top}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(doneAt.bottom - recipeAt.bottom), `bottom ${doneAt.bottom} vs Recipe ${recipeAt.bottom}`).toBeLessThanOrEqual(1);
 
       const eatBox = (await back(page).getByRole("button", { name: /^(Eat this|Eating this)$/ }).boundingBox())!;
       const overlap =
@@ -334,6 +336,33 @@ for (const viewport of [
         eatBox.y < doneBox.y + doneBox.height &&
         doneBox.y < eatBox.y + eatBox.height;
       expect(overlap, `Eat this ${JSON.stringify(eatBox)} overlaps Back to card ${JSON.stringify(doneBox)}`).toBe(false);
+    });
+
+    test("not shown: no Eat this on the back, and 'Back to card' stays in the Recipe button's place", async ({ page }) => {
+      await newUser(page);
+      await mockRecipeBack(page);
+      // Registered last, so it wins: the server no longer hands the dish out (AC-08-26).
+      await page.route("**/api/recipe/my-version**", (route) =>
+        route.fulfill({ status: 404, json: { status: "not_eligible" } }),
+      );
+      await openPicks(page);
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+
+      const front = card(page);
+      await front.scrollIntoViewIfNeeded();
+      const frontBox = (await front.boundingBox())!;
+      const recipeBox = (await front.getByRole("button", { name: "Recipe" }).boundingBox())!;
+      const recipeAt = { bottom: frontBox.y + frontBox.height - (recipeBox.y + recipeBox.height), left: recipeBox.x - frontBox.x };
+
+      await front.getByRole("button", { name: "Recipe" }).click();
+      await expect(page.getByText("Nothing fits all your rules right now")).toBeVisible();
+      await expect(back(page).getByRole("button", { name: /^(Eat this|Eating this|Eaten)/ })).toHaveCount(0);
+
+      const backBox = (await back(page).boundingBox())!;
+      const doneBox = (await back(page).getByRole("button", { name: "Back to card" }).boundingBox())!;
+      const doneAt = { bottom: backBox.y + backBox.height - (doneBox.y + doneBox.height), left: doneBox.x - backBox.x };
+      expect(Math.abs(doneAt.left - recipeAt.left), `left ${doneAt.left} vs Recipe ${recipeAt.left}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(doneAt.bottom - recipeAt.bottom), `bottom ${doneAt.bottom} vs Recipe ${recipeAt.bottom}`).toBeLessThanOrEqual(1);
     });
 
     test("with Tweak it open, every quick-change chip can be reached and is fully visible", async ({ page }) => {
