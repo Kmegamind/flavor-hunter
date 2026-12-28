@@ -29,6 +29,10 @@ after every merge and into waiting for a merge click.
 3. **No "up to date with main" requirement.** A PR merges when its checks were green, even if `main` moved since.
    Every push to `main` runs all checks again, so a rare clash of two green PRs (as with #138 + #139) shows up on
    `main` within one run; the coordinator fixes it at once with a small PR.
+   Queued PRs are not updated to `main` one after another (owner, 2026-12-27): an update re-runs CI for nothing when
+   nothing conflicts. Before a hand merge the coordinator checks `gh pr view N --json mergeable` (must be
+   `MERGEABLE`); only a reported conflict triggers an update. The scribe's append-only logs go straight to `main`
+   after the merge (rule 5), so PR branches do not collide on them.
 4. **Docs-only PRs are fast.** When every changed file is Markdown (except `docs/DESIGN.md`, which the token
    check reads), the `web` and `pipeline` jobs are skipped and report success; `secrets` and `docs` still run.
 5. **Markdown straight to `main`** (owner, 2026-12-27, #325): Markdown-only commits may be pushed to `main` without a
