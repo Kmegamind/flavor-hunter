@@ -27,8 +27,8 @@ Not for Vercel (CI, pipeline or local only): `FH_REQUIRE_SUPABASE_TESTS`, `DATAB
 `FH_REQUIRE_DB_TESTS`, `FH_CATALOG_CSV`, `FH_CATALOG_COUNTRIES_JSON`, `FH_EXTERNAL_DIR`, `FH_STAGING_DIR`,
 `FH_PIPELINE_CONFIG` (`.env.example`).
 
-- [ ] [owner] The four variables above exist for **Production** (not only Preview), with the live Supabase project's URL and keys and the DeepSeek key.
-- [ ] [owner] `SUPABASE_SECRET_KEY` and `DEEPSEEK_API_KEY` are marked Sensitive, and no variable holding a secret starts with `NEXT_PUBLIC_`.
+- [x] [owner] (verified by dev 2026-12-28, `vercel env ls --environment production`, names and types only) The four variables above exist for **Production** (not only Preview), with the live Supabase project's URL and keys and the DeepSeek key.
+- [x] [owner] (verified by dev 2026-12-28: both listed as type Secret, value hidden; the two public variables are Config) `SUPABASE_SECRET_KEY` and `DEEPSEEK_API_KEY` are marked Sensitive, and no variable holding a secret starts with `NEXT_PUBLIC_`.
 - [x] [owner] (verified by dev 2026-12-28: production deploys come from pushes to `main`) Settings → Git: the production branch is `main` (`apps/web/vercel.json` builds only `main` and `wave/**`).
 - [x] [owner] (verified by dev 2026-12-28: the signed-out smoke run (section 8) loads production pages without a Vercel login) Settings → Deployment Protection: production is public (Vercel Authentication, if on, covers previews only), so friends do not hit a Vercel login.
 - [x] [owner] (verified by dev 2026-12-28 (`vercel ls`): latest production deployment from current `main`, Ready) The latest production deployment is from the current `main` and its status is Ready.
