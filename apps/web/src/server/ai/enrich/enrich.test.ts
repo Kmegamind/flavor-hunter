@@ -298,3 +298,74 @@ describe("POST /api/enrich", () => {
     expect(await res.text()).not.toContain("secret");
   });
 });
+
+// Polish A2 (docs/features/03-swipe.md AC-03-06, revised in 432b0ac): a version whose `version_note` reads as a
+// sentence (8 or more words, or ending with a period) already has its description, so no AI description is requested
+// for it; a short note ("with pork") changes nothing. "Not requested" means the dish is left out of the prompt, or its
+// facts carry `needsDescription: false`; either way no generated description comes back for it.
+describe("no AI description for a version whose note is its description (AC-03-06, polish A2)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const SENTENCE_NOTE =
+    "Yellow noodles and rice vermicelli in a coconut curry broth with prawns, cockles and tofu puffs.";
+  const sentenceDish = (n: number) =>
+    dish(n, { conceptVersionCount: 3, variantLabel: "curry version", versionNote: SENTENCE_NOTE });
+  const shortDish = (n: number) => dish(n, { conceptVersionCount: 2, variantLabel: "pork version", versionNote: "with pork" });
+  const askedForDescription = (request: AiRequest<EnrichOutput> | undefined, name: string) => {
+    const facts = (request?.context.dishes ?? []).find((f) => (f as Record<string, unknown>).name === name) as
+      | Record<string, unknown>
+      | undefined;
+    return facts !== undefined && facts.needsDescription !== false;
+  };
+  const describeAll = answering(() => ({ native_name: null, lang: null, description: GOOD_DESCRIPTION }));
+
+  it("a sentence-note dish with a catalog native name needs nothing: no AI call, no description", async () => {
+    const { deps, ai } = setup({
+      dishes: [sentenceDish(1)],
+      native: { "T-1/ref": [{ name: RAMEN_KATA, lang: "ja", source: "wikidata" }] },
+      answer: describeAll,
+    });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(ai).not.toHaveBeenCalled();
+    expect(e!.description).toBeNull();
+    expect(e!.nativeName).toEqual({ text: RAMEN_KATA, lang: "ja", source: "wikidata" });
+  });
+
+  it("a sentence-note dish without a native name is not asked for a description, and none comes back", async () => {
+    const { deps, ai } = setup({ dishes: [sentenceDish(1)], answer: describeAll });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(askedForDescription(ai.mock.calls[0]?.[0], "Dish 1")).toBe(false);
+    expect(e!.description).toBeNull();
+  });
+
+  it("a note ending with a period counts as a sentence too", async () => {
+    const { deps, ai } = setup({
+      dishes: [dish(1, { conceptVersionCount: 2, variantLabel: "pork version", versionNote: "With pork." })],
+      answer: describeAll,
+    });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(askedForDescription(ai.mock.calls[0]?.[0], "Dish 1")).toBe(false);
+    expect(e!.description).toBeNull();
+  });
+
+  it("a short note, or a single-version dish, is asked for a description as before (mixed batch, one call)", async () => {
+    const { deps, ai } = setup({ dishes: [sentenceDish(1), shortDish(2), dish(3)], answer: describeAll });
+    const out = await buildEnrichment(USER, ["T-1/ref", "T-2/ref", "T-3/ref"], deps);
+    expect(ai).toHaveBeenCalledTimes(1);
+    const request = ai.mock.calls[0]![0];
+    expect(askedForDescription(request, "Dish 1")).toBe(false);
+    expect(askedForDescription(request, "Dish 2")).toBe(true);
+    expect(askedForDescription(request, "Dish 3")).toBe(true);
+    expect(out.map((e) => e.description?.text ?? null)).toEqual([null, GOOD_DESCRIPTION, GOOD_DESCRIPTION]);
+  });
+
+  it("a single-version concept never uses its note as the description, so it is still asked (AC-03-06 version line)", async () => {
+    const { deps, ai } = setup({
+      dishes: [dish(1, { conceptVersionCount: 1, variantLabel: null, versionNote: SENTENCE_NOTE })],
+      answer: describeAll,
+    });
+    const [e] = await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(askedForDescription(ai.mock.calls[0]?.[0], "Dish 1")).toBe(true);
+    expect(e!.description?.text).toBe(GOOD_DESCRIPTION);
+  });
+});

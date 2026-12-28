@@ -8,15 +8,18 @@ import { accountMessage } from "@/features/delete-account/welcome-message";
 import { APP_NAME, pageTitle } from "@/lib/site";
 
 import { signInWithGoogle } from "./actions";
+import { emailSignInEnabled } from "./email-sign-in";
 import { parseSignInErrorKind, signInErrorMessage } from "./sign-in-errors";
 
 export const metadata: Metadata = { title: pageTitle("Welcome") };
 
 /**
  * Welcome (DESIGN 6.1, AC-09-01, AC-09-04). Styled with design tokens only; the UI kit (#35) restyles the buttons
- * later. A plain footnote link opens the Privacy page (AC-09-16, issue 104).
+ * later. A plain footnote link opens the Privacy page (AC-09-16, issue 104). "Continue with email" shows only while
+ * email sign-in is on (AC-09-18); with it off, Google stays in the same place and style.
  */
 export default function WelcomePage({ searchParams }: PageProps<"/welcome">) {
+  const email = emailSignInEnabled();
   return (
     <main className="mx-auto flex w-full max-w-readable flex-1 flex-col px-margin pb-4">
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
@@ -38,12 +41,14 @@ export default function WelcomePage({ searchParams }: PageProps<"/welcome">) {
             Continue with Google
           </button>
         </form>
-        <Link
-          href="/welcome/email"
-          className="flex h-button w-full items-center justify-center rounded-capsule bg-tint px-5 text-headline text-on-tint"
-        >
-          Continue with email
-        </Link>
+        {email && (
+          <Link
+            href="/welcome/email"
+            className="flex h-button w-full items-center justify-center rounded-capsule bg-tint px-5 text-headline text-on-tint"
+          >
+            Continue with email
+          </Link>
+        )}
         <Link
           href={PRIVACY_PATH}
           className="flex min-h-touch items-center justify-center self-center px-2 text-footnote text-label-secondary"

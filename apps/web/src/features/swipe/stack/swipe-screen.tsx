@@ -198,8 +198,11 @@ interface StackMode {
    * leaves it where it is (AC-01-24; DESIGN 6.2 "Step 5 progress"). Without it the bar counts every card of the batch.
    */
   countedTotal?: number;
-  /** Onboarding: the dressed view again, once the server appended a replacement card (the Swipe tab reloads the page). */
-  reloadView?: () => Promise<SwipeView>;
+  /**
+   * Onboarding: the dressed view again, after a stale answer or once the server added a card (the Swipe tab reloads the
+   * page). `quiet`: a failed load answers `unavailable` without the flow's error view (a background card load, AC-01-28).
+   */
+  reloadView?: (options?: { readonly quiet?: boolean }) => Promise<SwipeView>;
 }
 
 function SwipeScreenBody({
@@ -258,6 +261,50 @@ function SwipeScreenBody({
   // The cards that end Done in the Crave pile, in batch order: onboarding's reveal lists them (AC-01-21).
   const doneCraves = useRef<readonly SwipeDeckCard[]>([]);
 
+  /**
+   * Loads the text of a card the server added (onboarding step 5, AC-01-28) through `reloadView`. A background load
+   * (`final` false) is quiet: when it fails the cards already here stay usable and nothing is shown. Once the user has
+   * reached the missing card, a failed background load is tried again as the final load, and only when that one fails
+   * does the flow show its error view, whose Try again resumes at the same card (AC-01-26). One load at a time.
+   * Answers given while it loaded stay: the newer count of answered cards wins.
+   */
+  const cardLoading = useRef(false);
+  const cardReached = useRef(false);
+  const loadMissingCard = useCallback(
+    function load(forBatch: string, final: boolean) {
+      if (!reloadView || cardLoading.current) return;
+      cardLoading.current = true;
+      const retryWhenReached = () => {
+        if (!final && cardReached.current) load(forBatch, true);
+      };
+      reloadView({ quiet: !final }).then(
+        (next) => {
+          cardLoading.current = false;
+          if (next.kind !== "batch") {
+            if (next.kind === "unavailable") retryWhenReached();
+            return;
+          }
+          if (next.batchId !== forBatch) return;
+          setView((current) => {
+            if (current.kind !== "batch" || current.batchId !== next.batchId || current.swiped <= next.swiped) return next;
+            const mine = new Map(current.cards.map((c) => [c.position, c.action]));
+            return {
+              ...next,
+              swiped: current.swiped,
+              canUndo: current.canUndo,
+              cards: next.cards.map((c) => ({ ...c, action: mine.get(c.position) ?? c.action })),
+            };
+          });
+        },
+        () => {
+          cardLoading.current = false;
+          retryWhenReached();
+        },
+      );
+    },
+    [reloadView],
+  );
+
   /** Applies an API answer to the view; false when the action did not go through. */
   const take = useCallback(
     (result: SwipeApiResult): boolean => {
@@ -304,32 +351,15 @@ function SwipeScreenBody({
       });
       if (state.kind === "batch" && view.kind === "batch" && state.batchId !== view.batchId) reload();
       else if (state.kind === "batch" && view.kind === "batch" && state.cards.length > view.cards.length) {
-        // A replacement card was drawn: fetch the dressed view (onboarding), or reload the page (Swipe tab).
-        if (reloadView) {
-          reloadView().then(
-            (next) => {
-              if (next.kind !== "batch" || next.batchId !== state.batchId) return;
-              // Answers given while it loaded stay: the newer count of answered cards wins.
-              setView((current) => {
-                if (current.kind !== "batch" || current.batchId !== next.batchId || current.swiped <= next.swiped) return next;
-                const mine = new Map(current.cards.map((c) => [c.position, c.action]));
-                return {
-                  ...next,
-                  swiped: current.swiped,
-                  canUndo: current.canUndo,
-                  cards: next.cards.map((c) => ({ ...c, action: mine.get(c.position) ?? c.action })),
-                };
-              });
-            },
-            () => {
-              // The card shows after the next reload; the cards already here stay usable.
-            },
-          );
-        } else reload();
+        // A replacement or top-up card was added and its text is not here yet (AC-01-24, AC-01-27): fetch the dressed
+        // view in the background (onboarding; again after every answer while it is missing, AC-01-28), or reload the
+        // page (Swipe tab).
+        if (reloadView) loadMissingCard(state.batchId, false);
+        else reload();
       }
       return true;
     },
-    [onApplied, reload, reloadView, toast, view],
+    [loadMissingCard, onApplied, reload, reloadView, toast, view],
   );
 
   // AI enrichment (issue #98, AC-08-23): one request per batch, when the batch is shown; cards show catalog text until
@@ -356,6 +386,12 @@ function SwipeScreenBody({
   // A replacement card whose text is still loading (onboarding, AC-01-24) is not the end of the batch yet.
   const waitingForCard = batch !== null && remaining.length === 0 && batch.cards.length < batch.total;
   const recap = batch && remaining.length === 0 && !waitingForCard ? batch : null;
+  // Reaching a card whose text is still missing tries its load again, as the final try (AC-01-28): a load already on
+  // its way does that itself when it fails.
+  useEffect(() => {
+    cardReached.current = waitingForCard;
+    if (waitingForCard && batchId !== null) loadMissingCard(batchId, true);
+  }, [waitingForCard, batchId, loadMissingCard]);
   // Step 5 counts only answers that count toward ONBOARDING_CARDS: a No impression does not (AC-01-24, DESIGN 6.2).
   const counted = batch && countedTotal !== undefined
     ? batch.cards.filter((c) => c.action !== null && c.action !== "no_impression" && c.action !== "curious").length
@@ -482,7 +518,6 @@ function SwipeScreenBody({
               onOpenDetail={openDetail}
               onUndo={() => void onUndo()}
               keyboard={detail === null}
-              edgeLabels={batch.firstBatch}
             />
           </div>
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />

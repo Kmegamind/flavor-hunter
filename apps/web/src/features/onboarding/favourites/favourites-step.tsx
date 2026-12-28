@@ -30,7 +30,7 @@ import { SwipeToRemove } from "./swipe-to-remove";
 
 /** Wait this long after the last keystroke before searching. */
 export const SEARCH_DEBOUNCE_MS = 200;
-const MIN_QUERY_LETTERS = 2;
+export const MIN_QUERY_LETTERS = 2;
 
 const sameFavourites = (a: readonly FavouriteAnswer[], b: readonly FavouriteAnswer[]) =>
   a.length === b.length && a.every((f, i) => favouriteKey(f) === favouriteKey(b[i]));
@@ -366,7 +366,7 @@ function RowBody({
 }
 
 /** "{flag} {place}" with the flag hidden from screen readers (the name follows), then a variant if any. */
-function PlaceLine({ place, variant }: { place: FavouritePlace | null; variant: string | null }) {
+export function PlaceLine({ place, variant }: { place: FavouritePlace | null; variant: string | null }) {
   if (!place && !variant) return null;
   return (
     <span className="text-footnote text-label-secondary">
@@ -383,7 +383,7 @@ function PlaceLine({ place, variant }: { place: FavouritePlace | null; variant: 
 }
 
 /** Image tile (DESIGN 4.6): tinted from data until real photos exist. */
-function Tile({ card }: { card: FavouriteCard }) {
+export function Tile({ card }: { card: FavouriteCard }) {
   return (
     <span
       aria-hidden="true"
@@ -400,6 +400,6 @@ function Tile({ card }: { card: FavouriteCard }) {
   );
 }
 
-function EmptyTile() {
+export function EmptyTile() {
   return <span aria-hidden="true" className="flex size-tile-sm rounded-control bg-fill" />;
 }

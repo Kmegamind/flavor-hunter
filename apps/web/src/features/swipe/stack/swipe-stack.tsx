@@ -31,13 +31,13 @@ import type { SwipeDeckCard, SwipeInputKind } from "./types";
 /**
  * The Swipe card stack (issues 73 and 248; docs/features/03-swipe.md AC-03-06 to AC-03-10, AC-03-35; DESIGN 5.8, 7).
  *
- * The top card follows the pointer, rotating up to 12 degrees, with the answer's label fading in by direction (right
- * "Would order", left "Wouldn't order", up "Crave", down "No impression"). Released past the thresholds in
- * ../gesture.ts it flies off and the next card, peeking behind at 95 %, moves up; otherwise it springs back and
- * nothing is recorded. The three round buttons (Wouldn't order, No impression, Would order), the ★ Crave star on the
+ * The top card follows a horizontal drag, rotating up to 12 degrees, with the answer's label fading in by direction
+ * (right "Would order", left "Wouldn't order"). Released past the thresholds in ../gesture.ts it flies off and the
+ * next card, peeking behind at 95 %, moves up; otherwise it springs back and nothing is recorded. A vertical drag never
+ * answers: the card body scrolls inside the card (`touch-action: pan-y`, AC-03-07, AC-03-40; polish A2). The three round buttons (Wouldn't order, No impression, Would order), the ★ Crave star on the
  * card's top-right corner and the arrow keys run exactly the same path with their own `input`. Enter opens the detail
  * sheet, Backspace and Cmd/Ctrl+Z undo. Under Reduce Motion cards never rotate or fly: the top card fades out and the
- * next fades in. In the user's first batch ever the four labels sit faintly on the card's edges (AC-03-35).
+ * next fades in. No static answer label sits on the card (AC-03-35 retired 2026-12-28).
  *
  * Motion runs on the Web Animations API with the motion tokens: globals.css cuts CSS transitions to 1 ms under Reduce
  * Motion, and the fades that replace the fly-off must still be seen. `onCommit` resolves false when the swipe was not
@@ -46,16 +46,17 @@ import type { SwipeDeckCard, SwipeInputKind } from "./types";
 
 export type StackInput = Exclude<SwipeInputKind, "sheet">;
 
-/** Where each drag label sits and its colour (DESIGN 5.8 Drag labels); No impression is neutral grey. */
-const DRAG_LABEL_LOOK: Readonly<Record<SwipeDirection, string>> = {
+/** Where each drag label sits and its colour (DESIGN 5.8 Drag labels); only horizontal drags show one (AC-03-07). */
+const DRAG_LABEL_LOOK: Readonly<Partial<Record<SwipeDirection, string>>> = {
   right: "top-4 left-4 text-matcha-text",
   left: "top-4 right-4 text-chili-text",
-  up: "bottom-4 left-1/2 -translate-x-1/2 text-pea-text",
-  down: "top-4 left-1/2 -translate-x-1/2 text-label-secondary",
 };
 
-/** Below 700 px viewport height (43.75rem) the card's description shows 2 lines, not 3 (DESIGN 5.8). */
-const SHORT_VIEWPORT = "[@media(max-height:43.75rem)]:[&_[data-part=description]]:line-clamp-2";
+/**
+ * The top band of the Swipe card that holds the Crave star (its button sits at `top-0.5` with a 44 px target): the
+ * scroll container starts below it (AC-03-40, polish A2 round 2).
+ */
+const CRAVE_BAND_TOP = "top-[calc(var(--spacing)*0.5+var(--spacing-touch))]";
 
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -133,7 +134,6 @@ export function SwipeStack({
   onOpenDetail,
   onUndo,
   keyboard = true,
-  edgeLabels = false,
 }: {
   /** The cards still to swipe, top first. */
   cards: readonly SwipeDeckCard[];
@@ -142,8 +142,6 @@ export function SwipeStack({
   onUndo: () => void;
   /** False while a sheet or dialog is open, so the keys belong to it. */
   keyboard?: boolean;
-  /** The user's first batch ever: the four answer labels sit faintly on the cards' edges (AC-03-35). */
-  edgeLabels?: boolean;
 }) {
   const reduced = usePrefersReducedMotion();
   const top = cards[0] ?? null;
@@ -154,8 +152,12 @@ export function SwipeStack({
   const [liveMotion, setMotion] = useState<{ key: number; kind: "fly" | "fade" } | null>(null);
   // The card whose Crave star is pressed (its outline star turns filled, DESIGN 5.8).
   const [starKey, setStarKey] = useState<number | null>(null);
+  // The card body has scrolled: a short fade at the top of the scroll area softens a half-cut line (polish round 2).
+  // Keyed by the card's position, so the next card starts without it.
+  const [scrolledKey, setScrolledKey] = useState<number | null>(null);
   const busy = useRef(false);
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
+  // `axis` locks once the pointer leaves the tap slop: "y" is a vertical move, which never moves the card (AC-03-40).
+  const start = useRef<{ x: number; y: number; id: number; axis: "x" | "y" | null } | null>(null);
   const samples = useRef<PointerSample[]>([]);
 
   // A new top card: drop what the old one left behind; under Reduce Motion it fades in (DESIGN 7 row 3).
@@ -285,7 +287,7 @@ export function SwipeStack({
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (busy.current || (event.pointerType === "mouse" && event.button !== 0)) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    start.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    start.current = { x: event.clientX, y: event.clientY, id: event.pointerId, axis: null };
     samples.current = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }];
   };
 
@@ -295,6 +297,8 @@ export function SwipeStack({
     samples.current = [...samples.current.slice(-8), { t: event.timeStamp, x: event.clientX, y: event.clientY }];
     const dx = event.clientX - s.x;
     const dy = event.clientY - s.y;
+    if (s.axis === null && !isTap(dx, dy)) s.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    if (s.axis === "y") return;
     if (drag || !isTap(dx, dy)) {
       const width = topRef.current?.offsetWidth ?? 0;
       setDrag({
@@ -311,6 +315,8 @@ export function SwipeStack({
     const s = start.current;
     if (!s || s.id !== event.pointerId) return;
     start.current = null;
+    // A vertical move scrolls the body (touch) or does nothing (mouse): no answer, no tap (AC-03-07, AC-03-40).
+    if (s.axis === "y") return;
     const dx = event.clientX - s.x;
     const dy = event.clientY - s.y;
     if (!drag && isTap(dx, dy)) {
@@ -337,12 +343,10 @@ export function SwipeStack({
 
   const feedback = drag?.feedback ?? { direction: null, opacity: 0 };
   const style = drag ? { transform: drag.transform } : undefined;
-  // Only one word is strong on the card: the star and edge labels fade as the drag label fades in (DESIGN 5.8); on
-  // an up-drag the star is the matching control and keeps full opacity, growing to 1.1 past the threshold.
+  // Only one word is strong on the card: the star fades as the drag label fades in (DESIGN 5.8).
   const fade = 1 - feedback.opacity;
   const committing = feedback.opacity >= 1 ? feedback.direction : null;
-  const starCue = committing === "up";
-  const starPressed = starKey === top.position || (reduced && starCue) || held === "up";
+  const starPressed = starKey === top.position || held === "up";
 
   return (
     <>
@@ -354,14 +358,21 @@ export function SwipeStack({
             aria-hidden="true"
             inert
             data-part="peek"
-            className={`pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden ${SHORT_VIEWPORT}`}
+            className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden"
           >
-            <DishCard card={next.card} slots={swipeCardSlots(next)} centredTile />
-            {/* Drawn but not focusable until this card is on top (DESIGN 5.8 Next card peek). */}
-            <span className="absolute top-2 right-2">
-              <CraveCapsule />
-            </span>
-            {edgeLabels && <EdgeLabels />}
+            {/*
+             * At rest the peek shows only its surface: its content stays in the DOM (drawn but not focusable, DESIGN 5.8
+             * Next card peek) but is hidden, so no text shows in the strip under the top card. It appears while the top
+             * card leaves, as the peek moves up to take its place. Laid out like the top card (below the star band).
+             */}
+            <div className={motion ? "" : "invisible"}>
+              <div className={`absolute inset-x-0 bottom-0 ${CRAVE_BAND_TOP} overflow-hidden [&_article]:pt-0`}>
+                <DishCard card={next.card} slots={swipeCardSlots(next)} centredTile clampDescription={false} />
+              </div>
+              <span className="absolute top-2 right-2">
+                <CraveCapsule />
+              </span>
+            </div>
           </div>
         )}
         <div
@@ -376,20 +387,45 @@ export function SwipeStack({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           style={style}
-          className={`absolute inset-0 cursor-grab touch-none overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden ${SHORT_VIEWPORT}`}
+          className="absolute inset-0 cursor-grab touch-pan-y overflow-hidden rounded-card bg-surface shadow-float select-none [&_[data-part]:empty]:hidden"
         >
-          <DishCard card={top.card} slots={swipeCardSlots(top)} centredTile />
-          {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
-          <button
-            type="button"
-            aria-label={`Details for ${top.card.name}`}
-            onClick={onCardButton}
-            className="absolute inset-0 cursor-grab rounded-card"
-          />
-          {edgeLabels && <EdgeLabels testIds opacity={fade} />}
           {/*
-           * The Crave star (AC-03-08; DESIGN 5.8): a sibling after the card button, so it is its own tab stop. A tap is
-           * an upward swipe; a pointer down on it never reaches the card's drag or tap handling.
+           * The card's one scroll container (AC-03-40): a card taller than its space scrolls vertically inside the card
+           * (touch, wheel); one that fits does not. The action row and the Crave star stay put. It starts below the
+           * Crave star's band (CRAVE_BAND), so scrolled text never passes under the star; the card's own top padding
+           * is dropped there, the band takes its place.
+           */}
+          <div
+            data-slot="card-scroll"
+            className={`absolute inset-x-0 bottom-0 ${CRAVE_BAND_TOP} touch-pan-y overflow-y-auto overscroll-contain`}
+            onScroll={(event) => {
+              const next = event.currentTarget.scrollTop > 0 ? top.position : null;
+              if (next !== scrolledKey) setScrolledKey(next);
+            }}
+          >
+            <div className="relative [&_article]:pt-0">
+              <DishCard card={top.card} slots={swipeCardSlots(top)} centredTile clampDescription={false} />
+              {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
+              <button
+                type="button"
+                aria-label={`Details for ${top.card.name}`}
+                onClick={onCardButton}
+                // Inset focus ring (beats the global :focus-visible offset): the scroll container clips anything outside the card.
+                className="absolute inset-0 cursor-grab rounded-card focus-visible:-outline-offset-3!"
+              />
+            </div>
+          </div>
+          {scrolledKey === top.position && (
+            <div
+              aria-hidden="true"
+              data-slot="card-scroll-fade"
+              className={`pointer-events-none absolute inset-x-0 ${CRAVE_BAND_TOP} h-3.5 bg-linear-to-b from-surface to-transparent`}
+            />
+          )}
+          {/*
+           * The Crave star (AC-03-08; DESIGN 5.8): a sibling after the card button, so it is its own tab stop. A tap
+           * records Crave (there is no Crave swipe since 2026-12-28); a pointer down on it never reaches the card's drag
+           * or tap handling.
            */}
           <button
             type="button"
@@ -406,10 +442,10 @@ export function SwipeStack({
               setStarKey(top.position);
               void leave("up", "button");
             }}
-            style={{ opacity: feedback.direction === "up" ? 1 : fade }}
+            style={{ opacity: fade }}
             className="absolute top-0.5 right-2 flex min-h-touch min-w-touch cursor-pointer items-center justify-center"
           >
-            <CraveCapsule pressed={starPressed} cue={starCue && !reduced} />
+            <CraveCapsule pressed={starPressed} />
           </button>
           {feedback.direction && (
             <span
@@ -425,10 +461,10 @@ export function SwipeStack({
       </div>
       <SwipeButtons
         onChoose={(direction) => void leave(direction, "button")}
-        cue={committing === "up" || reduced ? null : committing}
+        cue={reduced ? null : committing}
         // Under Reduce Motion the matching button also shows its pressed fill while a drag is past the commit
         // threshold (motion 2 triggers "during a drag"); below it, the fill goes again.
-        pressed={held ?? (reduced && committing !== "up" ? committing : null)}
+        pressed={held ?? (reduced ? committing : null)}
       />
     </>
   );
@@ -436,47 +472,14 @@ export function SwipeStack({
 
 /**
  * The Crave capsule (DESIGN 5.8 Crave star): Butterfly pea soft fill, star + "Crave" in the pea text colour. Pressed,
- * the outline star turns filled and the colours stay; `cue` grows it to 1.1 (an up-drag past the commit threshold).
+ * the outline star turns filled and the colours stay.
  */
-export function CraveCapsule({ pressed = false, cue = false }: { pressed?: boolean; cue?: boolean }) {
+export function CraveCapsule({ pressed = false }: { pressed?: boolean }) {
   return (
-    <span
-      className={`flex h-control items-center gap-1 rounded-capsule bg-pea-soft px-3 text-subheadline font-semibold text-pea-text transition-transform duration-(--duration-fast) ease-(--ease-standard) ${cue ? "scale-110" : ""}`}
-    >
+    <span className="flex h-control items-center gap-1 rounded-capsule bg-pea-soft px-3 text-subheadline font-semibold text-pea-text">
       <Icon name="star" filled={pressed} />
       Crave
     </span>
-  );
-}
-
-/** The four labels on the card's edges, in their answers' colours (AC-03-35; DESIGN 5.8 Edge labels). */
-const EDGES: readonly { edge: "top" | "right" | "bottom" | "left"; text: string; place: string; look: string }[] = [
-  // Between the card's leading edge and the Crave star, centred in that free width.
-  { edge: "top", text: LABEL_OF.up, place: "top-0 left-0 right-28 h-4", look: "text-pea-text" },
-  { edge: "right", text: LABEL_OF.right, place: "inset-y-0 right-0 w-4", look: "text-matcha-text [writing-mode:vertical-rl] rotate-180" },
-  { edge: "bottom", text: LABEL_OF.down, place: "inset-x-0 bottom-0 h-4", look: "text-label-secondary" },
-  { edge: "left", text: LABEL_OF.left, place: "inset-y-0 left-0 w-4", look: "text-chili-text [writing-mode:vertical-rl] rotate-180" },
-];
-
-/**
- * Faint (caption-2, regular weight, full colour) and in the card's 16 px padding band; hidden from screen readers,
- * since the buttons carry the same names. They fade as a drag label fades in.
- */
-function EdgeLabels({ testIds = false, opacity = 1 }: { testIds?: boolean; opacity?: number }) {
-  return (
-    <div aria-hidden="true" style={{ opacity }} className="pointer-events-none absolute inset-0">
-      {EDGES.map((e) => (
-        <span key={e.edge} className={`absolute flex items-center justify-center ${e.place}`}>
-          <span
-            data-testid={testIds ? "swipe-edge-label" : undefined}
-            data-edge={e.edge}
-            className={`text-caption-2 font-normal whitespace-nowrap ${e.look}`}
-          >
-            {e.text}
-          </span>
-        </span>
-      ))}
-    </div>
   );
 }
 

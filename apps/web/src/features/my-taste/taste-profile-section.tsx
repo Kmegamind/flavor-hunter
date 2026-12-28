@@ -47,6 +47,7 @@ export function TasteProfileSection({
   view,
   rulesRow,
   homeRow,
+  favouritesRow,
   api = tagActionsApi,
   hidden: hiddenProp,
   onHiddenChange,
@@ -56,6 +57,8 @@ export function TasteProfileSection({
   rulesRow?: ReactNode;
   /** The Home row (./home-row.tsx, issue 288, AC-05-31), under the Food rules part with its "Home" header. */
   homeRow?: ReactNode;
+  /** The Favourites row (./favourites-row.tsx, issue 309, AC-05-41), under the Home part with its "Favourites" header. */
+  favouritesRow?: ReactNode;
   /** Stand-in for the tag routes in tests. */
   api?: TagActionsApi;
   /**
@@ -167,6 +170,12 @@ export function TasteProfileSection({
         <div className="mt-2 flex flex-col">
           <h3 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Home</h3>
           {homeRow}
+        </div>
+      )}
+      {favouritesRow !== undefined && (
+        <div className="mt-2 flex flex-col">
+          <h3 className="px-4 pb-1.5 text-footnote font-normal text-label-secondary">Favourites</h3>
+          {favouritesRow}
         </div>
       )}
     </section>
