@@ -2,11 +2,13 @@
 
 require_recent_backup and require_reviewed_head run against throwaway folders, a throwaway git repo with a bare
 origin, and a fake `gh` on PATH. The script tests run each script in a subprocess and check that it refuses before it
-reads the live env file or opens a connection.
+reads the live env file or opens a connection, and that each runnable script refuses unless it runs from the main
+checkout with scripts/live/ equal to origin/main (throwaway main checkout with a bare origin).
 """
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -34,7 +36,7 @@ def refused(fn, *args) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    r = tmp_path / "flavor-hunter"
+    r = tmp_path / "flavor hunter"  # a space, like the real checkout path
     r.mkdir()
     (tmp_path / "live-backups").mkdir()
     return r
@@ -194,32 +196,111 @@ def test_status_context_checks_count_as_green(wt: Path):
 # --- the scripts refuse before reading the live env file or connecting ---------------------------------------------
 
 
-def run_script(name: str, *args: str, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(LIVE / name), *args], cwd=cwd, capture_output=True, text=True)
+def init_repo(path: Path, branch: str) -> None:
+    subprocess.run(["git", "init", "-q", "-b", branch, str(path)], check=True)
+    for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")):
+        git(path, "config", k, v)
 
 
-@pytest.mark.parametrize("name,extra", [("live_migrate_wt.py", []), ("live_run.py", ["log.txt"])])
-def test_migrate_and_run_refuse_without_a_backup_before_reading_the_env_file(repo: Path, name: str, extra: list):
-    # No env file exists in `repo`: reaching the point where it is read would raise FileNotFoundError instead.
-    p = run_script(name, str(repo), str(repo), *extra, cwd=repo)
+@pytest.fixture
+def main_repo(repo: Path) -> Path:
+    """A main checkout whose scripts/live/ is a copy of the real one, committed and pushed as origin/main."""
+    origin = repo.parent / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    init_repo(repo, "main")
+    (repo / "scripts" / "live").mkdir(parents=True)
+    (repo / ".gitignore").write_text("__pycache__/\n.env.live\n")
+    for f in LIVE.glob("*.py"):
+        shutil.copy(f, repo / "scripts" / "live" / f.name)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "init")
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    return repo
+
+
+SCRIPT_ARGS = {
+    "live_backup.py": lambda r: [str(r), str(r.parent / "live-backups"), "pr9", "public.dishes"],
+    "live_ro_q.py": lambda r: [str(r), "select 1"],
+    "live_migrate_wt.py": lambda r: [str(r), str(r.parent / "missing-wt"), "--backup", "pr9"],
+    "live_run.py": lambda r: [str(r), str(r.parent / "missing-wt"), "log.txt", "--backup", "pr9"],
+}
+
+
+def run_script(checkout: Path, name: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(checkout / "scripts" / "live" / name), *args], cwd=checkout, capture_output=True, text=True
+    )
+
+
+def refused_before_env(p: subprocess.CompletedProcess, expect: str) -> None:
+    # No .env.live exists: reaching the line that reads it would raise FileNotFoundError instead of REFUSED.
     assert p.returncode != 0
-    assert "REFUSED: pass --backup <label>" in p.stderr
-    assert "FileNotFoundError" not in p.stderr
+    assert f"REFUSED: {expect}" in p.stderr, p.stderr
+    assert "FileNotFoundError" not in p.stderr and "BACKUP" not in p.stdout
 
 
-@pytest.mark.parametrize("name,extra", [("live_migrate_wt.py", []), ("live_run.py", ["log.txt"])])
-def test_migrate_and_run_refuse_an_unreviewed_worktree_after_the_backup_check(repo: Path, name: str, extra: list):
-    dump(repo, "pr9-a.dump", age_s=60)
-    p = run_script(name, str(repo), str(repo.parent / "missing-wt"), *extra, "--backup", "pr9", cwd=repo)
-    assert p.returncode != 0
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_to_run_from_a_worktree(main_repo: Path, name: str):
+    other = main_repo.parent / "wt2"
+    git(main_repo, "worktree", "add", "-q", "-b", "feat/2-x", str(other))
+    refused_before_env(run_script(other, name, *SCRIPT_ARGS[name](main_repo)), "run the live scripts from the main")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_when_scripts_live_differs_from_origin_main(main_repo: Path, name: str):
+    guard = main_repo / "scripts" / "live" / "live_guard.py"
+    guard.write_text(guard.read_text() + "\n# unreviewed change\n")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ differs")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_local_commit_or_a_stale_copy(main_repo: Path, name: str):
+    # A local commit that origin/main lacks, then the reverse: main moved on and the local copy is behind.
+    guard = main_repo / "scripts" / "live" / "live_guard.py"
+    guard.write_text(guard.read_text() + "\n# local commit\n")
+    git(main_repo, "commit", "-q", "-am", "local")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ differs")
+    git(main_repo, "push", "-q", "origin", "main")
+    git(main_repo, "reset", "-q", "--hard", "HEAD~1")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ differs")
+
+
+@pytest.mark.parametrize("planted", ["psycopg.py", "subprocess.py", "datetime.py", "urllib/__init__.py", "notes.txt"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_untracked_file_in_scripts_live(main_repo: Path, name: str, planted: str):
+    # A planted module named like an import must not run before the check refuses.
+    f = main_repo / "scripts" / "live" / planted
+    f.parent.mkdir(exist_ok=True)
+    f.write_text("raise SystemExit('planted code ran')\n")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ has uncommitted")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_when_origin_main_cannot_be_fetched(main_repo: Path, name: str):
+    git(main_repo, "remote", "set-url", "origin", str(main_repo.parent / "gone.git"))
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "could not fetch origin main")
+
+
+@pytest.mark.parametrize("name", ["live_migrate_wt.py", "live_run.py"])
+def test_migrate_and_run_refuse_without_a_backup_before_reading_the_env_file(main_repo: Path, name: str):
+    args = [a for a in SCRIPT_ARGS[name](main_repo) if a not in ("--backup", "pr9")]
+    refused_before_env(run_script(main_repo, name, *args), "pass --backup <label>")
+
+
+@pytest.mark.parametrize("name", ["live_migrate_wt.py", "live_run.py"])
+def test_migrate_and_run_refuse_an_unreviewed_worktree_after_the_backup_check(main_repo: Path, name: str):
+    dump(main_repo, "pr9-a.dump", age_s=60)
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
     assert "backup ok: pr9-a.dump" in p.stdout
-    assert "REFUSED: worktree" in p.stderr and "does not exist" in p.stderr
+    refused_before_env(p, "worktree")
+    assert "does not exist" in p.stderr
 
 
-def test_read_only_query_script_refuses_more_than_one_statement_before_connecting(repo: Path):
+def test_read_only_query_script_refuses_more_than_one_statement_before_connecting(main_repo: Path):
     # Port 9 on localhost: if the script tried to connect it would print ERROR, not REFUSED.
-    (repo / ".env.live").write_text("DATABASE_URL=postgresql://127.0.0.1:9/none\n")
-    p = run_script("live_ro_q.py", str(repo), "select 1", "select 1; delete from x", cwd=repo)
+    (main_repo / ".env.live").write_text("DATABASE_URL=postgresql://127.0.0.1:9/none\n")
+    p = run_script(main_repo, "live_ro_q.py", str(main_repo), "select 1", "select 1; delete from x")
     assert p.returncode != 0
     assert "REFUSED: one statement per query argument" in p.stderr
     assert "ERROR" not in p.stdout
