@@ -62,6 +62,7 @@ export function TodayCard({
             dish={dish}
             headingRef={controls.headingRef}
             style={controls.style}
+            eatThisStyle={controls.eatThisStyle}
             onDone={controls.turnToFront}
             eatThis={<EatThisButton className="flex-1" dish={dish} source="today" today={todayContextOf(pick)} />}
           />

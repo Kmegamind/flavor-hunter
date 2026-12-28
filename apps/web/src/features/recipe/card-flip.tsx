@@ -50,10 +50,16 @@ export type BackControls = {
   /** The back's heading, focused when the card turns to its back. */
   headingRef: RefObject<HTMLHeadingElement | null>;
   /**
-   * The back's height (DESIGN 5.7a): the front's measured height, capped to the visible area between the navigation
-   * bar and the tab bar; undefined before the front was measured.
+   * The back's frame (DESIGN 5.7a): its height, the larger of the front's measured height and 70% of the viewport,
+   * capped to the visible area between the navigation bar and the tab bar; and its bottom padding, the front Recipe
+   * button's distance from the card's bottom, so "Back to card" sits that far from the back's bottom.
    */
   style: CSSProperties | undefined;
+  /**
+   * The width of the front's Eat this, for the back's Eat this slot (DESIGN 5.7a): with the same width, "Back to card"
+   * starts where the front's Recipe button starts. Undefined before the front was measured.
+   */
+  eatThisStyle: CSSProperties | undefined;
 };
 
 function reducedMotion(): boolean {
@@ -68,19 +74,44 @@ function halfTurnMs(): number {
   return (raw.endsWith("ms") ? value : value * 1000) / 2;
 }
 
-function backStyle(frontHeight: number | null): CSSProperties | undefined {
-  if (!frontHeight) return undefined;
+/** The front's measures taken when the card turns to its back (zero or missing ones are left out). */
+type FrontMeasures = { height: number | null; eatThisWidth: number | null; recipeBottom: number | null };
+
+const UNMEASURED: FrontMeasures = { height: null, eatThisWidth: null, recipeBottom: null };
+
+function measureFront(front: HTMLElement | null, recipe: HTMLElement | null): FrontMeasures {
+  if (!front) return UNMEASURED;
+  const card = front.getBoundingClientRect();
+  const button = recipe?.getBoundingClientRect();
+  // The Eat this button is the Recipe button's previous sibling in the front's action row (DESIGN 5.7 item 8).
+  const eat = recipe?.previousElementSibling?.getBoundingClientRect();
+  const positive = (n: number | undefined) => (n && n > 0 ? n : null);
   return {
-    height: `min(${frontHeight}px, calc(100dvh - var(--spacing-navbar) - var(--spacing-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom)))`,
+    height: positive(front.offsetHeight),
+    eatThisWidth: positive(eat?.width),
+    recipeBottom: button && button.height > 0 ? positive(card.bottom - button.bottom) : null,
   };
 }
 
-export function FlipCard({ front, back }: { front: ReactNode; back: (controls: BackControls) => ReactNode }) {
+/** The visible area between the navigation bar and the tab bar (DESIGN 5.7a cap). */
+const VISIBLE_AREA =
+  "calc(100dvh - var(--spacing-navbar) - var(--spacing-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))";
+
+function backStyle(front: FrontMeasures): CSSProperties {
+  // At least 70% of the viewport (owner sign-off 2026-12-27), at least the front, never more than the visible area.
+  const minimum = front.height ? `max(${front.height}px, 70dvh)` : "70dvh";
+  return {
+    height: `min(${minimum}, ${VISIBLE_AREA})`,
+    ...(front.recipeBottom ? { paddingBottom: `${front.recipeBottom}px` } : {}),
+  };
+}
+
+export function FlipCard({ front: frontFace, back }: { front: ReactNode; back: (controls: BackControls) => ReactNode }) {
   const id = useId();
   const [face, setFace] = useState<CardFace>("front");
   const [turning, setTurning] = useState(false);
   const [squeezed, setSqueezed] = useState(false);
-  const [frontHeight, setFrontHeight] = useState<number | null>(null);
+  const [front, setFront] = useState<FrontMeasures>(UNMEASURED);
   const faceRef = useRef<CardFace>("front");
   const rootRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLDivElement>(null);
@@ -100,7 +131,7 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
       faceRef.current = to;
       clearTimers();
       if (to === "back") {
-        setFrontHeight(frontRef.current?.offsetHeight || null);
+        setFront(measureFront(frontRef.current, recipeButtonRef.current));
         window.dispatchEvent(new CustomEvent(BACK_EVENT, { detail: id }));
       }
       const half = options.animate ? halfTurnMs() : 0;
@@ -179,7 +210,8 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
   const controls: BackControls = {
     turnToFront: () => turn("front", { focus: true, animate: true }),
     headingRef,
-    style: backStyle(frontHeight),
+    style: backStyle(front),
+    eatThisStyle: front.eatThisWidth ? { width: `${front.eatThisWidth}px` } : undefined,
   };
   const onFront = face === "front";
   return (
@@ -193,7 +225,7 @@ export function FlipCard({ front, back }: { front: ReactNode; back: (controls: B
         }
       >
         <div ref={frontRef} hidden={!onFront} inert={!onFront} aria-hidden={!onFront || undefined}>
-          <CardFlipContext.Provider value={flip}>{front}</CardFlipContext.Provider>
+          <CardFlipContext.Provider value={flip}>{frontFace}</CardFlipContext.Provider>
         </div>
         {/* Mounted only while it shows: every turn to the back asks the server again and starts on loading, so a
             recipe or My version drawn before a rule changed is never shown again (AC-08-26, AC-08-16). */}

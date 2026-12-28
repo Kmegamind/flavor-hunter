@@ -41,7 +41,11 @@ import { DEFAULT_SERVINGS, Loading, MAX_SERVINGS, MIN_SERVINGS, Recipe, Reminder
  * "Tweak it" opens the AC-08-17 revise flow (./adjust/change-panel.tsx) in place; "Save as My version" stores the
  * shown recipe and its changes for the card's version (PUT /api/recipe/my-version). Servings and ticks persist for the
  * dish for the day as on the Recipe screen (AC-08-18, AC-08-19); the back's changes are not written to the day's
- * state: unsaved changes stay on the back until picks refresh or Today is left.
+ * state: unsaved changes last only while the back is open, and "Back to card" or leaving Today drops them; a saved
+ * My version stays (DESIGN 5.7a).
+ *
+ * Action row (DESIGN 5.7a): Eat this as wide as the front's, so "Back to card" starts where the front's Recipe button
+ * starts; in the not-shown state there is no Eat this (AC-02-29, AC-08-26), only a spacer of the same width.
  */
 
 export const SAVED_MY_VERSION = "Saved as My version";
@@ -83,6 +87,7 @@ export function RecipeBack({
   eatThis,
   headingRef,
   style,
+  eatThisStyle,
   onDone,
   api = recipeApi,
   myApi = myVersionApi,
@@ -94,8 +99,10 @@ export function RecipeBack({
   eatThis: ReactNode;
   /** The back's heading, focused when the card turns to its back. */
   headingRef: RefObject<HTMLHeadingElement | null>;
-  /** The back's height (DESIGN 5.7a), from the card's flip. */
+  /** The back's height and bottom padding (DESIGN 5.7a), from the card's flip. */
   style: CSSProperties | undefined;
+  /** The front's Eat this width (DESIGN 5.7a), from the card's flip; the Eat this slot grows to fill when undefined. */
+  eatThisStyle?: CSSProperties;
   /** Turns the card to its front ("Back to card", Escape). */
   onDone: () => void;
   api?: RecipeApi;
@@ -406,8 +413,13 @@ export function RecipeBack({
       </div>
 
       <div className="flex items-center gap-2 border-t-(length:--spacing-hairline) border-separator pt-3">
-        {eatThis}
-        <Button variant="bordered" onClick={onDone}>
+        {/* The same width as the front's Eat this, so "Back to card" sits where the front's Recipe button sits. Not
+            shown: no Eat this (AC-02-29, AC-08-26), an empty slot keeps "Back to card" in place. */}
+        <div style={eatThisStyle} className={`flex min-w-0 ${eatThisStyle ? "shrink-0" : "flex-1"}`}>
+          {phase.kind !== "not_eligible" && eatThis}
+        </div>
+        {/* Fills the rest of the row (the front's Recipe and ⋯ spot); it never shrinks, so it never truncates. */}
+        <Button variant="bordered" className={`whitespace-nowrap ${eatThisStyle ? "flex-1" : ""}`} onClick={onDone}>
           Back to card
         </Button>
       </div>
