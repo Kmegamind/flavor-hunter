@@ -41,6 +41,10 @@ scratch database's name. If either check fails, stop and do not run the command.
    each dry run. Use a throwaway local container of the same major version with pgvector (for example
    `pgvector/pgvector:pg17`) and set `jit = off`. Postgres.app 19 on the dev machine does not match.
    CI runs Postgres 15 with JIT on, which is why #362 timed out in CI and not locally.
+   Match live's collation as well: read `datlocprovider` and `datcollate` from `pg_database` for live's database
+   (ICU, `en-US`, on 2026-12-28) and create the scratch database with the same provider and locale. Re-read both
+   before each dry run, like the version and `jit`. A libc-collation scratch database dropped 2 WorldCuisines aliases
+   that live keeps, in #369's first dry run, because the dedup order of non-Latin text differs.
 3. **Schema as live has it.** Point `DATABASE_URL` at the scratch database only, in the shell of this one command,
    never in `.env.live`. Run `flavor-pipeline migrate` from a checkout of `main` at the last version applied live.
    Then check that `select max(version) from supabase_migrations.schema_migrations` on scratch equals the same query
