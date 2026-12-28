@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { TodayPickView } from "../../server/today/picks";
 import { buttonClasses, PlaceMark } from "../../ui";
-import { recipeHref } from "../recipe/api";
+import { useCardFlip } from "../recipe/card-flip";
 import { isSwappedPick } from "../swaps/today-swaps";
 
 import type { EatThisSource, TodayCardContext } from "./api";
@@ -18,10 +17,22 @@ export interface StampedPlace {
   readonly flag: string | null;
 }
 
+/** Where a Today pick sits, for the `eat_this` event; `swapped`: the card shows a swapped-in dish (issue #84). */
+export function todayContextOf(pick: TodayPickView): TodayCardContext {
+  return {
+    segment: pick.segment,
+    slot: pick.slot,
+    isHomePick: pick.isHomePick,
+    tag: pick.tag,
+    swapped: isSwappedPick(pick),
+  };
+}
+
 /**
  * The Today card's actions row (issue #70; AC-02-14, AC-02-23 to AC-02-25): Eat this (prominent, flexible width),
  * Recipe (bordered) and the ⋯ menu (DESIGN 5.7 item 8). Eat this is the real button; the Today screen provides the
- * Eat this state and the toasts. Recipe pushes the Recipe screen for the dish (issue 101, AC-02-29).
+ * Eat this state and the toasts. Recipe is a button that turns the card to its recipe back (issue 254, AC-02-29,
+ * AC-08-25, DESIGN 5.7a; ../recipe/card-flip.tsx).
  *
  * Under the row, once the meal is saved and for the rest of the local day (also after a reload), the Stamped line
  * (issue 226, AC-02-35, DESIGN 5.7 item 8). Undo of the meal removes it (AC-02-24).
@@ -29,22 +40,21 @@ export interface StampedPlace {
 export function TodayEatThis({ pick, menu, place }: { pick: TodayPickView; menu: ReactNode; place?: StampedPlace }) {
   const dish = { dishId: pick.dish.dishId, name: pick.dish.name };
   const source: EatThisSource = "today";
-  // `swapped`: the card shows a swapped-in dish (issue #84).
-  const today: TodayCardContext = {
-    segment: pick.segment,
-    slot: pick.slot,
-    isHomePick: pick.isHomePick,
-    tag: pick.tag,
-    swapped: isSwappedPick(pick),
-  };
+  const today = todayContextOf(pick);
   const { done, press } = useEatThis(dish, source, today);
+  const flip = useCardFlip();
   return (
     <div data-dish-id={pick.dish.dishId} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <EatThisButton className="flex-1" dish={dish} source={source} today={today} />
-        <Link href={recipeHref(pick.dish.dishId)} className={buttonClasses("bordered")}>
+        <button
+          ref={flip?.recipeButtonRef}
+          type="button"
+          onClick={() => flip?.turnToBack()}
+          className={buttonClasses("bordered")}
+        >
           Recipe
-        </Link>
+        </button>
         {menu}
       </div>
       {done && place && <StampedLine place={place} press={press} />}

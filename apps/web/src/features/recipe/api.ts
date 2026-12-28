@@ -1,4 +1,4 @@
-import type { RecipeAnswer } from "../../server/ai/recipe/recipe";
+import type { RecipeAnswer, RecipeView } from "../../server/ai/recipe/recipe";
 
 import type { Adjustment } from "./adjust/adjustments";
 
@@ -43,6 +43,49 @@ export function localDay(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
+
+/** GET /api/recipe/my-version: the saved My version re-checked by the server, `none`, or any recipe answer. */
+export type MyVersionAnswer = { status: "none" } | (RecipeAnswer & { myVersion?: true });
+
+/** What a Save as My version came back with (AC-08-26): saved, refused by the rule check (409), or failed. */
+export type MyVersionSave = { status: "saved" } | { status: "breaks_rules"; rules: string[] } | { status: "failed" };
+
+/**
+ * The card recipe back's My version calls (issue 254; src/server/recipe/my-version.ts). The server decides
+ * everything about rules: this only carries its answers.
+ */
+export interface MyVersionApi {
+  /** The user's My version of the dish's version. Throws on a network or server failure. */
+  read(dishId: string): Promise<MyVersionAnswer>;
+  /** Saves the shown recipe and its changes for the dish's version. */
+  save(dishId: string, adjustments: readonly Adjustment[], recipe: RecipeView): Promise<MyVersionSave>;
+}
+
+export const myVersionApi: MyVersionApi = {
+  async read(dishId) {
+    const response = await fetch(`/api/recipe/my-version?dishId=${encodeURIComponent(dishId)}`);
+    if (response.status === 404) return { status: "not_eligible" };
+    if (!response.ok) throw new Error(`/api/recipe/my-version answered ${response.status}`);
+    return (await response.json()) as MyVersionAnswer;
+  },
+  async save(dishId, adjustments, recipe) {
+    try {
+      const response = await fetch("/api/recipe/my-version", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dishId, adjustments, recipe }),
+      });
+      if (response.status === 409) {
+        const body = (await response.json().catch(() => null)) as { rules?: unknown } | null;
+        const rules = Array.isArray(body?.rules) ? body.rules.filter((r): r is string => typeof r === "string") : [];
+        return { status: "breaks_rules", rules };
+      }
+      return response.ok ? { status: "saved" } : { status: "failed" };
+    } catch {
+      return { status: "failed" };
+    }
+  },
+};
 
 export const recipeApi: RecipeApi = {
   async load(dishId, opened, changes) {
