@@ -7,8 +7,9 @@ import type { CardOrigin, PlaceRef } from "./origin-model";
 
 /**
  * How a dish's origin reads (owner decision 2026-12-20, option B). On the card: the place line stays one line, and a
- * fusion, diaspora or modern dish gets one extra word on it; a shared dish reads "Eaten across" its first 3 places,
- * joined "A, B and C" (AC-02-45). In the dish detail: an "Origin" block with the place line (a shared dish lists every
+ * fusion, diaspora or modern dish gets one extra word on it; a shared dish reads "Eaten across" its places: 2 as
+ * "A and B", 3 as "A, B and C" when they fit (else "A, B +1"), more than 3 as the first 2 and "+N" (AC-02-45); the
+ * screen reader always hears every place. In the dish detail: an "Origin" block with the place line (a shared dish lists every
  * place there, AC-03-25), what inspired the dish and its story. The words and places
  * come from the catalog and the places table; this file only renders them and never decides a place.
  */
@@ -22,8 +23,10 @@ export const ORIGIN_KIND_WORDS: Readonly<Partial<Record<OriginKind, string>>> = 
   modern: "Modern",
 };
 
-/** The most places a shared dish lists on the card's place line (the detail block lists all, AC-03-25). */
+/** The most places a shared dish lists in full on the card's place line (the detail block lists all, AC-03-25). */
 export const MAX_SHARED_PLACES = 3;
+/** The places shown before "+N" when the card's line cannot list them all (AC-02-45). */
+export const SHARED_PLACES_BEFORE_MORE = 2;
 
 /** What the origin line and block read. */
 export interface OriginFields extends Pick<CardOrigin, "originKind" | "inspiredBy" | "originStory"> {
@@ -38,11 +41,11 @@ function Place({ place }: { place: PlaceRef }) {
   );
 }
 
-/** "A", "A and B", "A, B and C", each with its mark. */
-function PlaceList({ places }: { places: readonly PlaceRef[] }) {
+/** "A", "A and B", "A, B and C" (or "A, B" with `and` false), each with its mark. */
+function PlaceList({ places, and = true }: { places: readonly PlaceRef[]; and?: boolean }) {
   return places.map((place, i) => (
     <Fragment key={`${place.name}-${i}`}>
-      {i > 0 && (i === places.length - 1 ? " and " : ", ")}
+      {i > 0 && (and && i === places.length - 1 ? " and " : ", ")}
       <Place place={place} />
     </Fragment>
   ));
@@ -51,23 +54,44 @@ function PlaceList({ places }: { places: readonly PlaceRef[] }) {
 /**
  * The place line's inline content (no block elements, so the card never grows). With `spoken`, a screen-reader-only
  * lead-in ("Origin: ") and a plain sentence for the kind word ("Fusion dish.") are added, and the visible word hidden.
- * A shared dish lists its first MAX_SHARED_PLACES places, or every place with `allPlaces` (the detail block).
+ * A shared dish lists every place with `allPlaces` (the detail block); on the card it shows up to MAX_SHARED_PLACES
+ * (3 only when `threeFit`, which the card measures), else the first SHARED_PLACES_BEFORE_MORE and "+N", and the
+ * spoken text still lists every place.
  */
 export function OriginLine({
   origin,
   spoken,
   allPlaces = false,
+  threeFit = true,
 }: {
   origin: OriginFields;
   spoken: boolean;
   allPlaces?: boolean;
+  threeFit?: boolean;
 }) {
   const lead = spoken && <span className="sr-only">Origin: </span>;
   if (origin.originKind === "shared" && origin.inspiredBy.length > 0) {
-    const places = allPlaces ? origin.inspiredBy : origin.inspiredBy.slice(0, MAX_SHARED_PLACES);
+    const all = origin.inspiredBy;
+    const full = allPlaces || all.length < MAX_SHARED_PLACES || (all.length === MAX_SHARED_PLACES && threeFit);
+    if (full) {
+      return (
+        <>
+          {lead}Eaten across <PlaceList places={all} />
+        </>
+      );
+    }
+    const more = all.length - SHARED_PLACES_BEFORE_MORE;
     return (
       <>
-        {lead}Eaten across <PlaceList places={places} />
+        {lead}Eaten across{" "}
+        <span aria-hidden={spoken || undefined}>
+          <PlaceList places={all.slice(0, SHARED_PLACES_BEFORE_MORE)} and={false} /> +{more}
+        </span>
+        {spoken && (
+          <span className="sr-only">
+            <PlaceList places={all} />
+          </span>
+        )}
       </>
     );
   }
