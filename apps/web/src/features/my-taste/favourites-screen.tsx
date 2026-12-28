@@ -197,19 +197,25 @@ function FavouritesBody({
         generation.current += 1;
         show(stored.current);
         setFailed(true);
+        // The restored row is gone again: focus ends the 6.9a chain at the search field (DESIGN 6.9b).
+        if (input.action === "undo") setFocusTarget({ kind: "search" });
       }
     });
     return queue.current;
   }
 
-  /** Adds a dish at the lowest free position (AC-05-42); a dish already a favourite is never added twice. */
-  function add(card: FavouriteCard) {
+  /**
+   * Adds a dish at the lowest free position (AC-05-42); a dish already a favourite is never added twice. `focusRow`
+   * moves focus to the new row (DESIGN 6.9b), for an add whose control unmounts (a suggestion, "Find").
+   */
+  function add(card: FavouriteCard, focusRow = false) {
     const current = rowsRef.current;
     const key = favouriteKey(card.favourite);
     if (current.length >= MAX || current.some((r) => keyOf(r) === key)) return;
     cards.current.set(key, card);
     const taken = new Set(current.map((r) => r.position));
     const position = [1, 2, 3].find((p) => !taken.has(p)) ?? current.length + 1;
+    if (focusRow) setFocusTarget({ kind: "row", key });
     return change([...current, { ...card, position }], { action: "add", favourite: card.favourite }, () =>
       toast.show({ message: FAVOURITES_SAVED }),
     );
@@ -245,7 +251,12 @@ function FavouritesBody({
   function addSuggestion(s: Suggestion) {
     setQuery("");
     setFound(null);
-    void add(suggestionCard(s));
+    void add(suggestionCard(s), true);
+  }
+
+  /** A lookup answer arrives later: the new row takes focus only when the pressed row is gone (focus on the body). */
+  function focusLost() {
+    return document.activeElement === null || document.activeElement === document.body;
   }
 
   /** "Find this dish": the AI lookup (08), with its pending, "Which one?" and failure rows (AC-01-12 to AC-01-14). */
@@ -255,12 +266,12 @@ function FavouritesBody({
     switch (answer.kind) {
       case "found":
         setLookup(null);
-        void add(answer.card);
+        void add(answer.card, focusLost());
         return;
       case "catalog":
         if (answer.suggestions.length === 1) {
           setLookup(null);
-          void add(suggestionCard(answer.suggestions[0]!));
+          void add(suggestionCard(answer.suggestions[0]!), focusLost());
           return;
         }
         setLookup({
@@ -287,7 +298,7 @@ function FavouritesBody({
     if (lookup?.status !== "choice") return;
     if (candidate.kind === "catalog") {
       setLookup(null);
-      void add(candidate.card);
+      void add(candidate.card, true);
     } else void runLookup(lookup.text, candidate.pick);
   }
 

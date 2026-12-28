@@ -27,7 +27,8 @@ export interface MyFavouritesStore {
   /** The user's favourites in position order (gaps allowed). */
   getFavouriteRows(userId: string): Promise<FavouriteSlot[]>;
   insertFavouriteRow(userId: string, position: number, favourite: Favourite): Promise<void>;
-  deleteFavouriteRow(userId: string, position: number): Promise<void>;
+  /** Deletes the position only while it holds `favourite`; false when it was already gone. */
+  deleteFavouriteRow(userId: string, position: number, favourite: Favourite): Promise<boolean>;
 }
 
 export type FavouriteEditAction = "add" | "remove" | "undo";
@@ -98,7 +99,12 @@ export async function saveMyFavourite(
     if (input.action === "remove") {
       // Already gone (a double tap, or removed on another device): nothing to write.
       if (!held) return { ok: true, favourites: ordered(rows) };
-      await store.deleteFavouriteRow(userId, held.position);
+      // Matched on the dish too: another device may have removed it and put another dish at that position since
+      // the read. Nothing deleted means it is already gone, which is the outcome asked for: answered as the list read
+      // without it (no second read; the screen picks up the other device's change on its next load). No event.
+      if (!(await store.deleteFavouriteRow(userId, held.position, input.favourite))) {
+        return { ok: true, favourites: ordered(rows.filter((r) => r !== held)) };
+      }
       after = rows.filter((r) => r !== held);
     } else {
       // Never the same dish twice (AC-05-41). A repeated Undo of a favourite already back is answered as is.

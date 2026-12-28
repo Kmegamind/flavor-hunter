@@ -152,6 +152,9 @@ export function SwipeStack({
   const [liveMotion, setMotion] = useState<{ key: number; kind: "fly" | "fade" } | null>(null);
   // The card whose Crave star is pressed (its outline star turns filled, DESIGN 5.8).
   const [starKey, setStarKey] = useState<number | null>(null);
+  // The card body has scrolled: a short fade at the top of the scroll area softens a half-cut line (polish round 2).
+  // Keyed by the card's position, so the next card starts without it.
+  const [scrolledKey, setScrolledKey] = useState<number | null>(null);
   const busy = useRef(false);
   // `axis` locks once the pointer leaves the tap slop: "y" is a vertical move, which never moves the card (AC-03-40).
   const start = useRef<{ x: number; y: number; id: number; axis: "x" | "y" | null } | null>(null);
@@ -395,6 +398,10 @@ export function SwipeStack({
           <div
             data-slot="card-scroll"
             className={`absolute inset-x-0 bottom-0 ${CRAVE_BAND_TOP} touch-pan-y overflow-y-auto overscroll-contain`}
+            onScroll={(event) => {
+              const next = event.currentTarget.scrollTop > 0 ? top.position : null;
+              if (next !== scrolledKey) setScrolledKey(next);
+            }}
           >
             <div className="relative [&_article]:pt-0">
               <DishCard card={top.card} slots={swipeCardSlots(top)} centredTile clampDescription={false} />
@@ -408,6 +415,13 @@ export function SwipeStack({
               />
             </div>
           </div>
+          {scrolledKey === top.position && (
+            <div
+              aria-hidden="true"
+              data-slot="card-scroll-fade"
+              className={`pointer-events-none absolute inset-x-0 ${CRAVE_BAND_TOP} h-3.5 bg-linear-to-b from-surface to-transparent`}
+            />
+          )}
           {/*
            * The Crave star (AC-03-08; DESIGN 5.8): a sibling after the card button, so it is its own tab stop. A tap
            * records Crave (there is no Crave swipe since 2026-12-28); a pointer down on it never reaches the card's drag

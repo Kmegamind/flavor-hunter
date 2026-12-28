@@ -59,6 +59,19 @@ export function supabaseCardSignalStore(client: SupabaseClient): CardSignalStore
       const row = data as { id: string; dish_id: string; version_id: string | null; chip: string | null };
       return { id: row.id, dishId: row.dish_id, versionId: row.version_id, chip: row.chip };
     },
+    async liveChip(userId, versionId, chip) {
+      const { data, error } = await client
+        .from("user_signals")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("version_id", versionId)
+        .eq("chip", chip)
+        .eq("source", "card")
+        .is("undone_at", null)
+        .limit(1);
+      if (error) throw new Error(`reading the live card answers failed: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
     async undone(userId, signalId) {
       const { data, error } = await client
         .from("user_signals")

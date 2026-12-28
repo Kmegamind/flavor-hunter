@@ -67,7 +67,7 @@ export function supabaseMyFavouritesStore(client: SupabaseClient): MyFavouritesS
   return {
     getFavouriteRows: (userId) => getFavouriteRows(client, userId),
     insertFavouriteRow: (userId, position, favourite) => insertFavouriteRow(client, userId, position, favourite),
-    deleteFavouriteRow: (userId, position) => deleteFavouriteRow(client, userId, position),
+    deleteFavouriteRow: (userId, position, favourite) => deleteFavouriteRow(client, userId, position, favourite),
   };
 }
 

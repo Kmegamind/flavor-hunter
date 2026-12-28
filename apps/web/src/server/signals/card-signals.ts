@@ -111,6 +111,11 @@ export interface CardSignalStore {
    * a double tap, a retry whose first answer was lost) be answered as already undone instead of 404.
    */
   undone(userId: string, signalId: string): Promise<StoredCardSignal | null>;
+  /**
+   * True when the user has a live (not undone) card signal with this chip on this version (AC-02-44): a repeated Not
+   * for me Undo finishes a half-landed list step only while no newer live Not for me stands for the dish.
+   */
+  liveChip(userId: string, versionId: string, chip: CardChip): Promise<boolean>;
 }
 
 export type CardList = "liked" | "want_to_eat" | "not_for_me";
@@ -559,8 +564,8 @@ export async function undoCardSignal(
 }
 
 /**
- * A repeated Undo (AC-02-44): the signal or save of the user's is already undone, so nothing is written and no second
- * event is logged; the answer says so instead of 404. For a Not for me the old dish is re-checked through
+ * A repeated Undo (AC-02-44): the signal or save of the user's is already undone, so no second event is logged and the
+ * answer says so instead of 404; only a Not for me whose list step did not land is finished here. For a Not for me the old dish is re-checked through
  * getEligibleDishes now (restoredPick), never taken from the first answer [safety]. Null when the id is none of the
  * user's (still 404).
  */
@@ -573,6 +578,14 @@ async function alreadyUndone(
   const signal = await deps.signals.undone(userId, id);
   if (signal) {
     if (signalOfChip(signal.chip) !== "not_for_me") return { signalId: signal.id, alreadyUndone: true };
+    // The first request may have set undone_at and then failed in its list step (a 503 the client retries): finish
+    // that step once, while the card's Not for me row is still live and no newer Not for me stands for the dish
+    // (PRD rule 4). No second event: the answer was undone by the first request.
+    const versionId = signal.versionId ?? signal.dishId;
+    const live = await deps.lists.live(userId, versionId);
+    if (live?.list === "not_for_me" && !(await deps.signals.liveChip(userId, versionId, "dont_show"))) {
+      await deps.lists.undoNotForMe(userId, live.id);
+    }
     const restored = await restoredPick(userId, signal.dishId, where.slot, where.sessionId, deps);
     return { signalId: signal.id, restored, alreadyUndone: true };
   }

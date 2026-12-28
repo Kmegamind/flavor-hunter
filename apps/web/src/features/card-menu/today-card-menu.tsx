@@ -227,6 +227,11 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
         done = true;
       } catch {
         run.toastId = toast.show({ message: COULDNT_UNDO, undoLabel: "Try again", onUndo: run });
+        // DESIGN 6.3: the toast button that was pressed is gone, so focus moves to the card's ⋯ button (the shown
+        // card's, which for a replaced card is the replacement's). The caption's Undo is still there: it keeps focus.
+        const active = document.activeElement;
+        const kept = active !== null && active !== document.body && active.isConnected && active.closest("article");
+        if (!kept) focusMore(captioned ?? pick);
         return;
       } finally {
         running = false;
@@ -236,6 +241,17 @@ export function TodayCardMenu({ pick, place, board, api = cardSignalApi, pickerA
       if ((hadFocus || lost) && buttonRef.current?.isConnected) buttonRef.current.focus();
     };
     return run;
+  }
+
+  /** Focuses the ⋯ button of the card showing `shown`: this menu's own when it is still mounted, else the one by name. */
+  function focusMore(shown: TodayPickView) {
+    if (buttonRef.current?.isConnected && shown === pick) {
+      buttonRef.current.focus();
+      return;
+    }
+    const label = `More for ${shown.dish.name}`;
+    const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(label)}"]`);
+    (button ?? (buttonRef.current?.isConnected ? buttonRef.current : null))?.focus();
   }
 
   async function send(signal: CardSignal): Promise<CardSignalResult> {

@@ -190,12 +190,22 @@ export async function insertFavouriteRow(
   fail("saving the favourite", (await client.from("user_favourites").insert(row)).error);
 }
 
-/** Deletes the user's favourite at one position (AC-05-42): a single delete; the custom dish row stays. */
-export async function deleteFavouriteRow(client: SupabaseClient, userId: string, position: number): Promise<void> {
-  fail(
-    "removing the favourite",
-    (await client.from("user_favourites").delete().eq("user_id", userId).eq("position", position)).error,
-  );
+/**
+ * Deletes the user's favourite at one position (AC-05-42), only while that position still holds `favourite` (its
+ * `dish_id` or `custom_dish_id`), so a stale screen never deletes a dish another device put there. A single delete;
+ * the custom dish row stays. True when a row was deleted; false when it was already gone.
+ */
+export async function deleteFavouriteRow(
+  client: SupabaseClient,
+  userId: string,
+  position: number,
+  favourite: Favourite,
+): Promise<boolean> {
+  let query = client.from("user_favourites").delete().eq("user_id", userId).eq("position", position);
+  query = "dishId" in favourite ? query.eq("dish_id", favourite.dishId) : query.eq("custom_dish_id", favourite.customDishId);
+  const { data, error } = await query.select("position");
+  fail("removing the favourite", error);
+  return (data ?? []).length > 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
