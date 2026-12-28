@@ -167,6 +167,22 @@ describe("onboarding step 5: the 10-card stack (issue #330; AC-01-24)", () => {
     expect(revealShown()).toBe(false);
     expect(a.onFinished).not.toHaveBeenCalled();
   });
+
+  // AC-03-35 retired (polish A2, 2026-12-28): the onboarding batch is the user's first batch ever, and still no
+  // static answer label sits on the top card or the peek (AC-01-24 cites it).
+  it("the onboarding stack (the first batch ever) draws no edge labels on the top card or the peek", async () => {
+    const a = actions(stack(0), swipeApi());
+    render(<OnboardingFlow initialStep={4} initialAnswers={atStep4} actions={a} />);
+    await buildMyTaste();
+    const deck = screen.getByTestId("swipe-deck");
+    expect(deck.querySelectorAll("[data-testid='swipe-edge-label'], [data-edge]")).toHaveLength(0);
+    const stray = Array.from(deck.querySelectorAll("*")).filter(
+      (el) =>
+        el.children.length === 0 &&
+        /^(Would order|Wouldn't order|No impression)$/.test(el.textContent?.trim() ?? ""),
+    );
+    expect(stray).toHaveLength(0);
+  });
 });
 
 describe("onboarding step 5: Done on the recap opens the reveal, never Picks Refreshed (issue #330; AC-01-25, AC-03-17)", () => {

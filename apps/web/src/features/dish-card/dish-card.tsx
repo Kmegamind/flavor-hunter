@@ -9,7 +9,7 @@ import type { MetaLine } from "./meta";
 import { OriginLine } from "./origin";
 import type { CardOrigin } from "./origin-model";
 import { ActionsStub, MenuStub, SwapsStub, WhyThisStub } from "./slots";
-import type { DishVersionLine } from "./version";
+import { chooseCardText, type DishVersionLine } from "./version";
 
 /**
  * The shared dish card body (issue #64; docs/features/02-today.md AC-02-14, DESIGN 5.7) used by Today, Swipe and
@@ -18,7 +18,8 @@ import type { DishVersionLine } from "./version";
  * decides a place name, a tag or a reason itself.
  *
  * Order (AC-02-14): image tile, flag + place, at most one context tag, dish name, native-script name with `lang`,
- * description (or the origin blurb, which replaces it), meta line, Why this, up to 3 flavour rows, diet tags, safety
+ * description (chosen by chooseCardText in ./version.ts: a sentence-length version note, else the origin blurb, else
+ * the description), meta line, Why this, up to 3 flavour rows, diet tags, safety
  * notes, Eat this / Recipe / ⋯, swaps. The place line carries the origin kind (option B, ./origin.tsx) on one line.
  * No distance, price or open status (AC-02-16). Each `data-part` marks one part for tests.
  */
@@ -159,6 +160,7 @@ export function DishCard({
   slots = {},
   wideTile = false,
   centredTile = false,
+  clampDescription = true,
 }: {
   card: DishCardModel;
   slots?: Partial<DishCardSlots>;
@@ -169,7 +171,14 @@ export function DishCard({
    * wrapping rather than truncating (DESIGN principle 7), so the top corners stay free for the Crave star.
    */
   centredTile?: boolean;
+  /**
+   * Today keeps a 3-line description; the Swipe card draws it in full (AC-03-06, polish A2). A description taken
+   * from the version note is never clamped.
+   */
+  clampDescription?: boolean;
 }) {
+  const text = chooseCardText(card);
+  const version = text.version;
   const nameId = useId();
   const menu = slots.menu ?? <MenuStub dishName={card.name} />;
   const tileSize = centredTile ? "lg" : wideTile ? "wide" : "md";
@@ -231,20 +240,23 @@ export function DishCard({
             {card.nativeName.text}
           </p>
         )}
-        {card.version?.label != null && (
+        {version?.label != null && (
           <p data-part="variant-label" className="text-subheadline font-semibold text-label">
-            {card.version.label}
+            {version.label}
           </p>
         )}
-        {card.version?.note != null && (
+        {version?.note != null && (
           <p data-part="version-note" className="text-footnote text-label-secondary">
-            {card.version.note}
+            {version.note}
           </p>
         )}
       </div>
 
-      <p data-part="description" className="line-clamp-3 text-body text-label">
-        {card.originBlurb ?? card.description}
+      <p
+        data-part="description"
+        className={`${clampDescription && !text.fromVersionNote ? "line-clamp-3 " : ""}text-body text-label`}
+      >
+        {text.description}
       </p>
 
       {card.meta && (

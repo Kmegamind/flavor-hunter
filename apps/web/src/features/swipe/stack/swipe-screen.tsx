@@ -518,7 +518,6 @@ function SwipeScreenBody({
               onOpenDetail={openDetail}
               onUndo={() => void onUndo()}
               keyboard={detail === null}
-              edgeLabels={batch.firstBatch}
             />
           </div>
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />

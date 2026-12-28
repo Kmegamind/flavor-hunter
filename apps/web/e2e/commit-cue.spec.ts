@@ -1,7 +1,8 @@
 /**
  * The commit cue (issue #234, Swipe part; docs/features/03-swipe.md AC-03-07; DESIGN 5.8 "Commit cue", 7 motion 2):
- * past the commit threshold the matching bottom button grows to 1.1 and back below it returns to 1; on an up-drag the
- * Crave star capsule grows instead. Under Reduce Motion nothing scales (the pressed state shows instead).
+ * past the commit threshold the matching bottom button grows to 1.1 and back below it returns to 1. Since polish A2
+ * (AC-03-07, 2026-12-28) only left and right drags answer: an up or down drag grows nothing, not even the Crave star.
+ * Under Reduce Motion nothing scales (the pressed state shows instead).
  *
  * Runs on /dev/swipe (made-up cards, an in-memory Swipe API). Not covered here on purpose: the My Taste tab dot
  * `badge-in` pop (DESIGN 7 motion 12) and `--font-rounded` (4.2.1 rule 7) are not decided (decisions 2026-12-26).
@@ -58,15 +59,25 @@ test("a right drag past the threshold grows Would order to 1.1; back below, it r
   await page.mouse.up();
 });
 
-test("an up-drag past the threshold grows the Crave star capsule, not a bottom button (motion 2)", async ({ page }) => {
-  await open(page);
-  const { height } = page.viewportSize()!;
-  const { x, y } = await hold(page, 0, -(height * 0.25 + 30));
-  await expect.poll(() => scaleOf(page, { star: true })).toBe(1.1);
-  for (const name of ["Wouldn't order", "No impression", "Would order"]) expect(await scaleOf(page, { button: name })).toBe(1);
-  await page.mouse.move(x, y);
-  await page.mouse.up();
-});
+for (const [dir, sign] of [
+  ["up", -1],
+  ["down", 1],
+] as const) {
+  test(`an ${dir} drag past the old threshold grows nothing and records nothing (AC-03-07, polish A2)`, async ({ page }) => {
+    await open(page);
+    const { height } = page.viewportSize()!;
+    await hold(page, 0, sign * (height * 0.25 + 30));
+    // Give a cue time to appear if one were drawn.
+    await page.waitForTimeout(300);
+    expect(await scaleOf(page, { star: true })).toBe(1);
+    for (const name of ["Wouldn't order", "No impression", "Would order"]) expect(await scaleOf(page, { button: name })).toBe(1);
+    await expect(top(page).getByTestId("swipe-label")).toHaveCount(0);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
+    await expect(page.getByTestId("swipe-log").getByRole("listitem")).toHaveCount(0);
+  });
+}
 
 test("under Reduce Motion nothing scales: the matching button shows its pressed state instead (motion 2)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
