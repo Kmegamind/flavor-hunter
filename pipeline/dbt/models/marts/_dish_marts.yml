@@ -55,6 +55,10 @@ models:
           - not_null
           - in_range:
               arguments: {min_value: 0, max_value: 359}
+      - name: native_name_none
+        description: >
+          #365 (AC-11-63): the native-name corrections file has a null entry for the dish (it has no native name).
+          Tested by tests/native_names/assert_dim_dish_native_name_none.sql (never null; no native row when true).
       - name: country_code
         description: ISO 3166 alpha-2, or null for the few dishes with no single country.
         data_tests:
@@ -450,6 +454,10 @@ models:
           - not_null
           - accepted_values:
               arguments: {values: [catalog, wikidata, worldcuisines, generated, llm_draft]}
+      - name: native_rank
+        description: >
+          #365 (AC-11-63, AC-08-27): display order of the dish's native rows (1 = shown), null on other kinds.
+          Tested by tests/native_names/assert_search_names_native_rank.sql (set exactly on native rows, 1..n).
 
   - name: dish_external_refs
     data_tests: [catalog_values_unchanged]

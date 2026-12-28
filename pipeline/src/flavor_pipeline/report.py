@@ -161,11 +161,31 @@ def _popularity(rows: list[dict[str, Any]]) -> list[str]:
     return [*out, ""]
 
 
+def _native_names(rows: list[dict[str, Any]]) -> list[str]:
+    """#365 (AC-11-62, AC-11-63): native names passed / published as aliases per source, the failing (country,
+    language) pairs, dishes that lost every native name, dishes with a rank-1 name, native_name_none dishes and the
+    corrections applied / skipped (dq_summary section native_names; counts only)."""
+    nn = {r["check_name"]: r for r in rows if r["section"] == "native_names"}
+    if not nn:
+        return []
+    out = ["## Native names", "",
+           "Native-name language rule (AC-11-62) and hand corrections (AC-11-63): names that pass are published as "
+           "native names, the rest as search aliases.", "",
+           "| Check | Count |", "|---|---:|"]
+    fixed = ("label:passed", "label:alias", "altlabel:passed", "altlabel:alias", "draft:passed", "draft:alias",
+             "dishes_lost_native", "dishes_with_native", "native_name_none", "corrections:applied",
+             "corrections:skipped")
+    pairs = sorted((k for k in nn if k.startswith("failed_pair:")), key=lambda k: (-nn[k]["n"], k))
+    for k in [*_order({k for k in nn if not k.startswith("failed_pair:")}, fixed), *pairs]:
+        out.append(f"| {_cell(k)} | {nn[k]['n']:,} |")
+    return [*out, ""]
+
+
 def render_dq_markdown(rows: list[dict[str, Any]], run_label: str) -> str:
     out = [f"# Data-quality summary · {run_label}", "",
            "From `marts.dq_summary`, built by `dbt build`. The staging report (rows in and out per step) is "
            "dq_report.md.", ""]
-    out += _coverage(rows) + _warnings(rows) + _row_counts(rows) + _popularity(rows)
+    out += _coverage(rows) + _warnings(rows) + _row_counts(rows) + _popularity(rows) + _native_names(rows)
     return "\n".join(out).rstrip("\n") + "\n"
 
 

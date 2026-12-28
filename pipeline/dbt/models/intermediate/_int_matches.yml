@@ -23,6 +23,11 @@ sources:
         description: >
           Every non-English name as written plus its generated variants, with norm() keys and BCP 47 tags
           (flavor_pipeline/search_names.py); joined to dishes on (name, raw_lang).
+      - name: native_name_corrections
+        description: >
+          Hand corrections of native names (#365, AC-11-63): native_name + BCP 47 lang, or both null (the dish has no
+          native name); refilled by `flavor-pipeline load` from data/seed/native_name_corrections.json
+          (supabase/migrations/20261228300000_native_names.sql).
 
 models:
   - name: int_dish_external_matches
@@ -70,7 +75,7 @@ models:
   - name: int_dish_native_name_candidates
     description: >
       Native-name + language-tag candidates for feature 08, from Wikidata labels (CC0) of the dish's best counted
-      Wikidata match.
+      Wikidata match that pass the native-name language rule (AC-11-62, int_dish_native_names.is_native).
     columns:
       - name: candidate_key
         description: dish_id:lang:native_name, unique.

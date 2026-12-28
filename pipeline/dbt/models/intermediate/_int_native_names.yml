@@ -1,0 +1,74 @@
+version: 2
+
+# #365 (AC-11-62, AC-11-63): the native-name language rule. Seeds (data/seed/places/): country_languages (CLDR
+# official, de facto official and official regional languages per country, main language first; hand changes say why
+# in `note`) and region_countries (the countries of the five catalog regions that name several countries). Singular
+# tests: tests/native_names/ and tests/marts/assert_search_names_native_language.sql.
+
+seeds:
+  - name: country_languages
+    description: >
+      Languages of each country (ISO 3166-1 alpha-2) from Unicode CLDR supplementalData.xml territoryInfo (official,
+      de_facto_official, official_regional), as lower-case primary subtags separated by `;`, the main language (the
+      highest CLDR population share) first. CLDR data: Unicode License v3 (data/seed/LICENSE).
+    config:
+      column_types: {country_code: text, languages: text, source: text, note: text}
+    columns:
+      - name: country_code
+        data_tests: [not_null, unique]
+      - name: languages
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+
+  - name: region_countries
+    description: >
+      Countries of the five catalog regions whose names name several countries (AC-11-62); every other region adds no
+      country to a dish's allowed native-name languages.
+    config:
+      column_types: {region: text, country_code: text, source: text}
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "region || '|' || country_code"
+    columns:
+      - name: region
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('region_hues'), field: region}
+      - name: country_code
+        data_tests: [not_null]
+
+models:
+  - name: int_dish_native_names
+    description: >
+      Every native-name candidate of a catalog dish (corrections, Wikidata labels and alt labels of the best counted
+      match, approved LLM drafts) with the AC-11-62 language rule applied: passes_language, is_main_language (the
+      first language of the dish's country) and is_native (a correction, or a passing label or draft of a dish
+      without native_name_none). dish_search_names publishes the native ones as kind native and the rest as aliases.
+    columns:
+      - name: native_key
+        description: dish_id:name_source:raw_lang:name.
+        data_tests: [unique, not_null]
+      - name: dish_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_catalog__dishes'), field: dish_id}
+      - name: name_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [correction, label, altlabel, draft]}
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [catalog, wikidata, llm_draft]}
+      - name: passes_language
+        data_tests: [not_null]
+      - name: is_main_language
+        data_tests: [not_null]
+      - name: is_native
+        data_tests: [not_null]

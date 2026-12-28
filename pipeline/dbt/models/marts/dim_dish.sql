@@ -206,7 +206,10 @@ select
     -- #264 (AC-11-56): how country_code was set (stg_catalog__dishes: catalog rule, dish origins, concept, region,
     -- or the side file's source; `shared` = no single country). Display and audit only. After region_tile_hue:
     -- column order follows migration order (20261226235000 before 20261226264000).
-    c.country_source::text     as country_source
+    c.country_source::text     as country_source,
+    -- #365 (AC-11-63): the native-name corrections file says this dish has no native name (a null entry); no surface
+    -- shows one (AC-08-27). Last column: migration 20261228300000 adds it after country_source.
+    (nn.dish_id is not null)::boolean as native_name_none
 from {{ ref('stg_catalog__dishes') }} as c
 left join {{ ref('region_hues') }} as h on h.region = c.region
 left join concept_common as cc on cc.concept_id = c.concept_id
@@ -214,3 +217,5 @@ left join {{ ref('int_dish_derived_attributes') }} as a on a.dish_id = c.dish_id
 left join native as n on n.dish_id = c.dish_id
 left join {{ ref('int_dish_origins') }} as o on o.dish_id = c.dish_id
 left join popularity as p on p.dish_id = c.dish_id
+left join {{ source('raw_match', 'native_name_corrections') }} as nn
+    on nn.dish_id = c.dish_id and nn.native_name is null

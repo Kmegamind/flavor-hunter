@@ -230,6 +230,70 @@ popularity_coverage as (
     select 'pop_home_cn', count(*) filter (where pop_home_cn is not null) from dishes
 ),
 
+-- ------------------------------------------------------------------ native names (#365, AC-11-62, AC-11-63)
+native_names as (
+    select * from {{ ref('int_dish_native_names') }}
+),
+
+native_name_counts as (
+    select n.name_source || ':' || case when n.is_native then 'passed' else 'alias' end as check_name,
+           count(x.dish_id) as n,
+           case when n.is_native then 'published as native names (allowed language, AC-11-62)'
+                else 'published as search aliases (language not allowed, or the dish has no native name)' end
+               as description
+    from (values ('label', true), ('label', false), ('altlabel', true), ('altlabel', false), ('draft', true),
+                 ('draft', false)) as n (name_source, is_native)
+    left join native_names as x on x.name_source = n.name_source and x.is_native = n.is_native
+    group by n.name_source, n.is_native
+
+    union all
+    select check_name, n, 'failing (country, language) pair: labels, alt labels and drafts in a language the '
+                          || 'dish does not allow (top 25)'
+    from (
+        select check_name, count(*) as n
+        from (
+            select 'failed_pair:' || coalesce(country_code, '') || ':' || lang_primary as check_name
+            from native_names
+            where name_source <> 'correction' and not passes_language
+        ) as f
+        group by check_name
+        order by count(*) desc, check_name collate "C"
+        limit 25
+    ) as p
+
+    union all
+    select 'dishes_lost_native', count(*), 'dishes with a Wikidata or draft native name, none of them in an allowed '
+                                           || 'language and no correction'
+    from (
+        select dish_id
+        from native_names
+        group by dish_id
+        having bool_and(name_source <> 'correction') and not bool_or(passes_language)
+    ) as l
+
+    union all
+    select 'dishes_with_native', count(distinct dish_id), 'dishes with a rank-1 native name'
+    from {{ ref('dish_search_names') }}
+    where native_rank = 1
+
+    union all
+    select 'native_name_none', count(*) filter (where native_name_none), 'dishes the corrections file marks as '
+                                                                         || 'having no native name'
+    from dishes
+
+    union all
+    select 'corrections:' || k.status, count(c.dish_id),
+           case when k.status = 'skipped' then 'corrections for a dish id that is not a catalog dish (skipped)'
+                else 'corrections of catalog dishes (names and null entries)' end
+    from (values ('applied'), ('skipped')) as k (status)
+    left join (
+        select c.dish_id, case when d.dish_id is null then 'skipped' else 'applied' end as status
+        from {{ source('raw_match', 'native_name_corrections') }} as c
+        left join dishes as d on d.dish_id = c.dish_id
+    ) as c on c.status = k.status
+    group by k.status
+),
+
 warn_summary as (
     select
         w.check_name,
@@ -311,3 +375,20 @@ select
          else 'dishes with this pop_source (none = no data, pop_global 0.05)' end
 from popularity_coverage as c
 cross join n_dishes
+
+union all
+select
+    'native_names:' || c.check_name,
+    'native_names',
+    c.check_name,
+    null,
+    null,
+    null,
+    c.n,
+    null,
+    null,
+    false,
+    null,
+    '{}'::text[],
+    c.description
+from native_name_counts as c
