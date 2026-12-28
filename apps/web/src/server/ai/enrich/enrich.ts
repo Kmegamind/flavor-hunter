@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Dish } from "../../../engine/types";
+import { versionGivesDescription, versionLine } from "../../../features/dish-card/version";
 import { placeName, type PlaceIndex } from "../../places/places";
 import { key } from "../../search/text";
 import { cacheKeyHash, cacheRef, type AiCacheStore, type CacheRef } from "../cache";
@@ -23,7 +24,9 @@ import { checkNativeName, validateDescription, type DescriptionVerdict } from ".
  * Native names: a catalog native name (`dish_search_names`, kind `native`; Wikidata first, then the other catalog
  * sources) always wins; the model is asked for one only when the catalog has none (AC-08-21). Descriptions: the
  * catalog has no description text (cards show "A main dish from ..."), so every dish asks for one. Every answer is
- * checked (./validate.ts, AC-08-22); a failing part is dropped and the card keeps its catalog text.
+ * checked (./validate.ts, AC-08-22); a failing part is dropped and the card keeps its catalog text. A version whose
+ * note reads as a sentence already has its description (AC-03-06, chooseCardText): no description is asked for it
+ * (`needsDescription: false`), and it is left out of the model call entirely when the catalog also has its native name.
  *
  * One call per batch (AC-08-23): the dishes not in the shared cache go to the model together. Results are cached per
  * dish in the shared `ai_cache` (kind `enrich`, no user id, 90 days; AC-08-06), so the next user's batch with the
@@ -78,7 +81,7 @@ export const ENRICH_SCHEMA = {
 /** Fixed task instructions (prompt version 1). The user message carries only the dish facts listed in it. */
 export const ENRICH_INSTRUCTIONS = `You write short catalog text for dishes in a food app, like a careful food writer.
 The user message has "dishes". Answer every dish with its "ref".
-"description": one neutral line, 1 or 2 sentences and at most 30 words, that says what the dish is: its main ingredients and how it is made or served. Use only the facts given ("name", "place", "region", "course", "ingredients"); do not invent history or health claims. Do not speak to the reader and do not write "we" or "our".
+"description": one neutral line, 1 or 2 sentences and at most 30 words, that says what the dish is: its main ingredients and how it is made or served. When "needsDescription" is false, give an empty string. Use only the facts given ("name", "place", "region", "course", "ingredients"); do not invent history or health claims. Do not speak to the reader and do not write "we" or "our".
 "native_name" and "lang": only when "needsNativeName" is true, the dish's usual name in the main language of its place, written in that language's own script, with the BCP 47 tag of that name (for example th, ko, ja, zh-Hant). If the usual name is the English name itself, or you are not sure, or "needsNativeName" is false, give null for both.
 Never mention scores, percentages, algorithms, AI, models, vectors or match rates.
 Describe every food culture with respect: never call food exotic, strange, weird, bizarre, surprising or an acquired taste.`;
@@ -117,6 +120,8 @@ interface Prepared {
   readonly facts: DishFacts;
   readonly catalogNative: Enrichment["nativeName"];
   readonly cacheRef: CacheRef;
+  /** The version note is the card's description (AC-03-06): no AI description is shown for it. */
+  readonly describedByVersion: boolean;
 }
 
 const englishName = (dish: Dish) => dish.canonicalName;
@@ -138,14 +143,18 @@ function ingredients(dish: Dish): string[] {
   return [...new Set(names)].slice(0, MAX_PROMPT_INGREDIENTS);
 }
 
-/** Checks one generated item for a dish: the parts that pass, and the worst verdict (for the logged outcome). */
+/**
+ * Checks one generated item for a dish: the parts that pass, and the worst verdict (for the logged outcome). With
+ * `needsDescription` false (AC-03-06) the description is not used: it is kept empty and not judged.
+ */
 function checkItem(
   item: Pick<EnrichItem, "native_name" | "lang" | "description">,
   dish: Dish,
   needsNativeName: boolean,
+  needsDescription = true,
 ): { generated: Generated | null; verdict: DescriptionVerdict } {
-  const description = item.description.trim().replace(/\s+/g, " ");
-  const verdict = validateDescription(item.description);
+  const description = needsDescription ? item.description.trim().replace(/\s+/g, " ") : "";
+  const verdict = needsDescription ? validateDescription(item.description) : "ok";
   let nativeName: Generated["nativeName"] = null;
   let nativeVerdict: DescriptionVerdict = "ok";
   if (needsNativeName && (item.native_name !== null || item.lang !== null)) {
@@ -166,7 +175,7 @@ function fromCache(output: unknown, p: Prepared): Generated | null {
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   const description = str(o.description);
   if (description === null) return null;
-  return checkItem({ native_name: str(o.native_name), lang: str(o.lang), description }, p.dish, p.facts.needsNativeName === true).generated;
+  return checkItem({ native_name: str(o.native_name), lang: str(o.lang), description }, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false).generated;
 }
 
 /** The enrichment of each eligible requested dish, in request order. */
@@ -190,15 +199,22 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
       ingredients: ingredients(dish),
       needsNativeName: catalogNative === null,
     };
+    // The version note is the card's description (AC-03-06): do not ask for one. Only set when false, so the cache
+    // key of every other dish keeps its facts.
+    const describedByVersion = versionGivesDescription(versionLine(dish));
+    if (describedByVersion) facts.needsDescription = false;
     // Per dish, shared across users (AC-08-06). The ref is left out so the key does not depend on batch order.
     const keyFacts = { ...facts, ref: undefined };
     const keyHash = cacheKeyHash({ kind: "enrich", instructions: ENRICH_INSTRUCTIONS, key: { dishId: dish.dishId, facts: keyFacts } });
-    return { dish, ref: String(i + 1), facts, catalogNative, cacheRef: cacheRef("enrich", userId, keyHash) };
+    return { dish, ref: String(i + 1), facts, catalogNative, cacheRef: cacheRef("enrich", userId, keyHash), describedByVersion };
   });
+  // Dishes with nothing to ask the model for: the version note is the description and the catalog has the native name.
+  const nothingToAsk = (p: Prepared) => p.describedByVersion && p.catalogNative !== null;
 
   const generated = new Map<string, Generated>();
   let cachedModel: string | null = null;
   for (const p of prepared) {
+    if (nothingToAsk(p)) continue;
     try {
       const hit = await deps.cache.read(p.cacheRef, deps.now());
       const checked = hit ? fromCache(hit.output, p) : null;
@@ -211,7 +227,7 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
     }
   }
 
-  const missing = prepared.filter((p) => !generated.has(p.ref));
+  const missing = prepared.filter((p) => !generated.has(p.ref) && !nothingToAsk(p));
   const byRef = new Map(prepared.map((p) => [p.ref, p]));
   if (missing.length > 0) {
     const judge = (data: EnrichOutput): AiOutcome => {
@@ -221,7 +237,7 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
         const p = byRef.get(item.ref);
         if (!p || answered.has(item.ref)) continue;
         answered.add(item.ref);
-        const { verdict } = checkItem(item, p.dish, p.facts.needsNativeName === true);
+        const { verdict } = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
         if (WORST[verdict] > WORST[worst]) worst = verdict;
       }
       return worst;
@@ -240,7 +256,7 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
       for (const item of result.data.dishes) {
         const p = byRef.get(item.ref);
         if (!p || generated.has(item.ref) || !missing.includes(p)) continue;
-        const { generated: checked } = checkItem(item, p.dish, p.facts.needsNativeName === true);
+        const { generated: checked } = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
         if (!checked) continue;
         generated.set(p.ref, checked);
         try {
@@ -263,7 +279,8 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
   return prepared.map((p): Enrichment => {
     const g = generated.get(p.ref);
     const nativeName = p.catalogNative ?? (g?.nativeName ? { ...g.nativeName, source: "generated" as const } : null);
-    return { dishId: p.dish.dishId, nativeName, description: g ? { text: g.description, source: "generated" } : null };
+    const description = g && !p.describedByVersion && g.description ? { text: g.description, source: "generated" as const } : null;
+    return { dishId: p.dish.dishId, nativeName, description };
   });
 }
 
