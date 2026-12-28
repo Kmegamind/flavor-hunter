@@ -1,0 +1,146 @@
+# Launch-to-friends checklist (issue #113)
+
+Everything to check before the owner invites friends to the production app. Each item says who does it:
+**[owner]** needs the owner's accounts (Vercel, Supabase, Google Cloud, DeepSeek) or the owner's phone;
+**[dev]** is done by the main session or a role agent, read-only, and reported back. Tick an item only after looking
+at the real setting or screen, not from memory. Nothing here changes code; if a check fails, open an issue.
+
+Production URL: <https://flavor-hunter.vercel.app> (README). If a custom domain is added later, repeat the
+Supabase and Google sections for it.
+
+## 1. Vercel production environment variables
+
+Set in Vercel → Project → Settings → Environment Variables, scope **Production**. Names only here; never paste a
+value into the repo, an issue or a chat. `NEXT_PUBLIC_*` values are built into the browser code, so after changing
+one, redeploy production.
+
+| Variable | Read in | Needed | What breaks without it |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `apps/web/src/lib/supabase-browser.ts`, `apps/web/src/server/env.ts`, `apps/web/src/app/api/health/route.ts` | Required | Every screen: sign-in, data, health check |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `apps/web/src/lib/supabase-browser.ts` (browser and server clients) | Required | Sign-in and every signed-in request |
+| `SUPABASE_SECRET_KEY` | `apps/web/src/server/env.ts` (`getServerEnv`), used by `src/server/supabase/admin.ts`, the catalog snapshot (`src/server/catalog/snapshot.ts`), AI call log and limits (`src/server/ai/supabase-deps.ts`), Delete account, the rating study | Required, server only | Today and Swipe (no catalog), AI features, Delete account |
+| `DEEPSEEK_API_KEY` | `apps/web/src/server/ai/config.ts` (`DEEPSEEK_API_KEY_VAR`), read at call time in `src/server/ai/run.ts` and `src/server/ai/recipe/supabase-deps.ts` | Optional, server only | AI reasons, recipes, dish lookup and enrichment fall back to their no-AI states |
+| `VERCEL_ENV` | `apps/web/src/app/dev/*/page.tsx` | Set by Vercel | Dev pages would show on production |
+
+Not for Vercel (CI, pipeline or local only): `FH_REQUIRE_SUPABASE_TESTS`, `DATABASE_URL`, `FH_TEST_DATABASE_URL`,
+`FH_REQUIRE_DB_TESTS`, `FH_CATALOG_CSV`, `FH_CATALOG_COUNTRIES_JSON`, `FH_EXTERNAL_DIR`, `FH_STAGING_DIR`,
+`FH_PIPELINE_CONFIG` (`.env.example`).
+
+- [ ] [owner] The four variables above exist for **Production** (not only Preview), with the live Supabase project's URL and keys and the DeepSeek key.
+- [ ] [owner] `SUPABASE_SECRET_KEY` and `DEEPSEEK_API_KEY` are marked Sensitive, and no variable holding a secret starts with `NEXT_PUBLIC_`.
+- [ ] [owner] Settings → Git: the production branch is `main` (`apps/web/vercel.json` builds only `main` and `wave/**`).
+- [ ] [owner] Settings → Deployment Protection: production is public (Vercel Authentication, if on, covers previews only), so friends do not hit a Vercel login.
+- [ ] [owner] The latest production deployment is from the current `main` and its status is Ready.
+- [ ] [dev] `node scripts/smoke/prod_smoke.mjs https://flavor-hunter.vercel.app --expect-supabase <live project URL>` passes (signed-out GET checks only, see section 8).
+
+## 2. Supabase Auth (live project dashboard)
+
+`supabase/config.jsonc` configures the **local** stack only; the live project is set in the dashboard. The app sends
+Google and the email link back to `<origin>/auth/callback?method=google|email` (`apps/web/src/server/auth/callback.ts`),
+built from the request's own origin, so the allow list must cover the production origin.
+
+- [ ] [owner] Authentication → URL Configuration → Site URL is `https://flavor-hunter.vercel.app`.
+- [ ] [owner] Redirect URLs include `https://flavor-hunter.vercel.app/**`. `localhost:3000` and the Vercel preview pattern may stay (known-issues row of 2026-12-19 lists the three patterns the owner checked then).
+- [ ] [owner] Authentication → Providers → Google is enabled, with the Client ID and secret of the Google OAuth client from section 3.
+- [ ] [owner] Authentication → Providers → Email: decide what friends see (blocker B1 below). Today the live project uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour.
+- [ ] [owner] Authentication → Rate Limits: note the current values in the PR (sign-ups and sign-ins, token refresh, email sent). The local values in `supabase/config.jsonc` (`auth.rate_limit`) do not apply to the live project.
+- [ ] [owner] Project plan: if the project is on the Free plan, note that inactive Free projects can be paused; agree who watches for that during the friends test.
+
+## 3. Google OAuth consent screen and client (Google Cloud Console)
+
+Supabase does the Google exchange, so Google sends the user to Supabase first, then Supabase sends them to the app.
+
+- [ ] [owner] OAuth consent screen (Google Auth Platform → Branding): app name "Flavor Hunter", a support email the owner reads, the privacy page `https://flavor-hunter.vercel.app/privacy` as the privacy policy link, `flavor-hunter.vercel.app` (and the live project's `<ref>.supabase.co`) under authorized domains.
+- [ ] [owner] Data access (scopes): only `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`. No sensitive scope, so no Google verification is needed.
+- [ ] [owner] Audience: choose one (open question Q2): **Testing** (only listed test users can sign in, at most 100; add every friend's Google address) or **In production** (anyone with a Google account; basic scopes need no review). Uploading a logo starts a brand review, so skip the logo for now.
+- [ ] [owner] Clients → the Web client used by Supabase: Authorized redirect URI is exactly `https://<live project ref>.supabase.co/auth/v1/callback` (copy it from Supabase → Providers → Google). Authorized JavaScript origin `https://flavor-hunter.vercel.app` may be added; it is not required for this flow.
+- [ ] [owner] Known cosmetic point: the Google account chooser says "continue to `<ref>.supabase.co`", not the app name, until a Supabase custom domain is set (paid). Accept for the friends test, or note it.
+
+## 4. Rate limits and AI spend caps
+
+| Limit | Where | Current value |
+|---|---|---|
+| AI calls per user per minute (all kinds) | `apps/web/src/server/ai/config.ts` `AI_RATE_LIMITS.perMinute` | 10 |
+| AI reasons per user per rolling 24 h | `AI_RATE_LIMITS.perDay.reasons` | 60 |
+| AI recipes and recipe tweaks per user per 24 h | `AI_RATE_LIMITS.perDay.recipes` | 20 |
+| AI dish lookups per user per 24 h | `AI_RATE_LIMITS.perDay.lookups` | 10 |
+| Enrichment | per-minute limit only (`AI_LIMIT_GROUP.enrich = null`) | none per day |
+| Output tokens per call | `AI_MAX_TOKENS` | reasons 1,000 · enrich 1,500 · lookup 1,000 · recipe 3,000 |
+| Time limit per call | `AI_TIMEOUT_MS` | reasons 8 s · enrich 10 s · lookup 15 s · recipe 30 s |
+| Cache (cache hits do not count or cost) | `AI_CACHE_TTL_MS` | reasons 1 day · recipes 30 days · lookup 30 days · enrich 90 days |
+| Global spend cap in the app | none | no app-wide daily cap exists |
+| DeepSeek account balance | DeepSeek platform (owner) | prepaid balance is the only hard cap |
+| Supabase Auth limits | Supabase dashboard (section 2) | to be noted |
+
+The limits are counted per user from `ai_calls` (`apps/web/src/server/ai/limits.ts`); they are always on, with no
+flag to switch them off. If the count cannot be read, the call is refused (fails closed).
+
+- [ ] [dev] Confirm the values above still match `apps/web/src/server/ai/config.ts` on the deployed commit.
+- [ ] [owner] DeepSeek platform: check the balance and that auto top-up is off, so the balance is the spend cap. Choose the amount to keep there (spending money is the owner's call).
+- [ ] [owner] Accept or refuse the known gap (blocker B2): a signed-in user can delete their own `ai_calls` rows through the Data API and so reset their own AI limits.
+- [ ] [dev] One week after the invitations: read the `ai_call` logs and propose new limits (feature 08 open question 1).
+
+## 5. Catalog state on live
+
+Read-only checks with the reviewed helper `live_ro_q.py` (`docs/process/hooks.md`, run from the repo root in its
+fixed form, one statement per query). Not run as part of this PR. Compare with the numbers in the latest pipeline
+run report and stop on any mismatch.
+
+| Check | Query | Expect |
+|---|---|---|
+| Migrations up to date | `select max(version) from supabase_migrations.schema_migrations` | equals the newest file in `supabase/migrations/` on `main` (20261227440000 when this was written; newer if PR #362 or later merged with a migration) |
+| Dishes shown vs hidden | `select source, count(*) from public.dishes group by source` | `catalog` rows > 0; `relabel_pending` rows are hidden from users by design |
+| Active engine config | `select version, created_at from public.engine_config where is_active` | exactly one row; the version the last publish wrote |
+| Dietary labels present | `select count(distinct dish_id) from public.dish_dietary` | equals the number of `catalog` dishes |
+| Search names | `select count(*) from public.dish_search_names` | > 0 |
+| Places for onboarding step 1 | `select count(*) from public.places` | > 0 |
+| Cook / eat-out fields loaded (known issues A2, A3) | `select count(*) filter (where make_time_min is not null), count(*) filter (where eat_out_us is not null), count(*) from public.dishes where source = 'catalog'` | non-null counts close to the total |
+
+- [ ] [dev] Run the seven queries and paste the results into the PR.
+- [ ] [dev] If a migration is pending live, stop: it goes live through the normal live-step rules (CLAUDE.md), not from this checklist.
+- [ ] [owner] Decide whether the open catalog work (PR #362 composition draft fixes, issue #355) must be live before the invitations or can follow.
+
+## 6. Smoke test on a real phone (owner)
+
+On the owner's own phone, mobile data or home Wi-Fi, in the normal browser (Safari on iPhone), at
+`https://flavor-hunter.vercel.app`. Use a Google account that has never signed in to the app, so onboarding runs from
+the start. Write down the step number of anything that looks wrong, with a screenshot.
+
+- [ ] [owner] 1. Open the URL. The welcome screen shows "Flavor Hunter", the one-line promise, "Continue with Google" and "Continue with email".
+- [ ] [owner] 2. Tap "Continue with Google", pick the test account, allow. You land on onboarding step 1 "Where's home?" (not an error, not the welcome screen again).
+- [ ] [owner] 3. Onboarding: pick a home place, Continue; search and add three favourite dishes, Continue; tick one food rule (e.g. No pork), Continue; keep the heat level, tap "Build my taste".
+- [ ] [owner] 4. Step 5: answer the 10 cards, tap Done. "Your starting dishes" shows the three favourites.
+- [ ] [owner] 5. Today: tap "Show my picks". Dish cards appear, each with a plain-language reason; none of them breaks the rule picked in step 3.
+- [ ] [owner] 6. Swipe tab: swipe a few cards both ways. The stack moves on and an undo is offered.
+- [ ] [owner] 7. Back on Today, tap "Eat this" on one card. The card shows it is chosen; undo it once, then choose it again.
+- [ ] [owner] 8. On a card tap "Recipe". The card turns to its recipe; scroll it, then tap "Back to card". The front comes back and the tab bar is still visible.
+- [ ] [owner] 9. My Taste tab: the screen opens, the dish from step 7 and the favourites appear in their lists, the food rule from step 3 is listed.
+- [ ] [owner] 10. Close the browser tab, open the URL again: you are still signed in and land on Today.
+- [ ] [owner] 11. My Taste → Settings (top bar) → Account: the Google email is shown. Tap "Sign out". You are back on the welcome screen; opening `/today` sends you to the welcome screen.
+- [ ] [owner] 12. Sign in again with the same account: you land on Today (onboarding is not repeated).
+- [ ] [owner] 13. Optional clean-up: Settings → Delete account removes the test account, so the next test starts fresh.
+- [ ] [owner] 14. Repeat steps 1 to 5 on a second phone or a friend's phone with another Google account (if the consent screen is in Testing, add that account first).
+
+## 7. Known blockers and risks
+
+| # | Item | Source | Blocks the invitation? |
+|---|---|---|---|
+| B1 | Email sign-in reaches only the project team: Supabase's built-in email service. A friend who taps "Continue with email" gets no link. Owner decision 2026-12-19: friends use Google until a custom SMTP provider (e.g. Resend) is set up, before friends are invited. Custom SMTP needs a sending domain the owner controls (DNS records); `vercel.app` cannot be used. | `docs/known-issues.md` (2026-12-19) | Yes, until the owner either sets up SMTP or confirms "Google only" and tells friends to use Google (open question Q1) |
+| B2 | A user can reset their own AI rate-limit counts by deleting their `ai_calls` rows through the Data API. Spend is then capped only by the DeepSeek balance. | `docs/known-issues.md` (2026-12-18) | Owner decision; acceptable for invited friends if the DeepSeek balance is small |
+| B3 | An email link works only in the browser that asked for it (PKCE cookie); opened from a mail app's in-app browser it fails. | `docs/known-issues.md` (2026-12-18) | Only if email sign-in is offered (B1) |
+| B4 | Soy and egg composition is still mostly `unknown`, so users with those rules see few dishes (unknown is hidden by design). | `docs/known-issues.md` (2026-12-18) | No; tell friends with those rules to expect a short list |
+| B5 | Google shows `<ref>.supabase.co` on its account chooser. | section 3 | No |
+| B6 | No app-wide AI spend cap; only per-user limits and the DeepSeek balance. | section 4 | No, if the balance is set |
+
+## 8. Automated signed-out checks
+
+`scripts/smoke/prod_smoke.mjs` (tested in `apps/web/src/ci/prod-smoke.test.ts`) sends five GET requests with no
+cookies: `/api/health` answers ok with an https Supabase URL (optionally the expected one) and no secret pattern;
+`/welcome` shows both sign-in buttons; `/today` redirects to `/welcome`; `/privacy` is public; `/dev/ui` is a 404 on
+production. It never signs in, writes or calls the AI. Run it after every production deploy during the friends test.
+
+## 9. After the checklist
+
+- [ ] [owner] Send the invitations (with the note "sign in with Google" while B1 stands).
+- [ ] [owner] Set the first-week check-in date and write it in the PR.
+- [ ] [dev] Copy the decisions in the PR description to `docs/decisions.md` at sprint close.
