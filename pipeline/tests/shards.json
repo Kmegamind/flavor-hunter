@@ -46,6 +46,7 @@
     "test_regression_export.py": 46.5,
     "test_relabel_catalog_safety.py": 150.1,
     "test_relabel_corrections.py": 188.4,
+    "test_relabel_corrections_popularity.py": 150.0,
     "test_relabel_corrections_precheck.py": 14.0,
     "test_relabel_dbt.py": 289.0,
     "test_relabel_load.py": 11.6,
