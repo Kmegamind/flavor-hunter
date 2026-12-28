@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'country_languages'}}}) }}
+-- meta.dagster.ref: Dagster shows this multi-model test as an asset check on that model (test_dagster_defs.py).
 -- AC-11-62 (#365): the native-name language rule needs a country_languages row for every catalog dish's country_code
 -- and every region_countries code; without one the build stops. One row per missing code.
 select distinct d.country_code, 'catalog dish country without a country_languages row' as problem

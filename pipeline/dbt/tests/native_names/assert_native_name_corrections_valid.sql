@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'int_dish_native_names'}}}) }}
+-- meta.dagster.ref: Dagster shows this multi-model test as an asset check on that model (test_dagster_defs.py).
 -- AC-11-63 (#365): error-severity checks on the native-name corrections of catalog dishes; one row per problem.
 --   language     the correction's language fails the AC-11-62 rule for its dish (int_dish_native_names) and the
 --                entry is not pinned (spec 5b6deb6)

@@ -1,3 +1,5 @@
+{{ config(meta={'dagster': {'ref': {'name': 'dish_search_names'}}}) }}
+-- meta.dagster.ref: Dagster shows this multi-model test as an asset check on that model (test_dagster_defs.py).
 -- AC-11-62 (#365): no published native name is in a language outside its dish's allowed languages: the languages of
 -- the dish's country_code (seed country_languages), of every region_countries country of its region, and zh for a
 -- Chinese-diaspora dish (origin_kind diaspora or fusion, inspired by CN, TW, HK or MO). The language check of the
