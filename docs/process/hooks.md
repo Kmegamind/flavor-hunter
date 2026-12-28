@@ -38,10 +38,21 @@ chained commands, so the permission rule matches:
 | Pipeline live run (`flavor-pipeline all --offline --skip-fetch`) | `python3 scripts/live/live_run.py . <PR worktree> <log file> --backup pr<N>` |
 
 - All four scripts first refuse, before any other import, before reading `.env.live` and before connecting, unless
-  they run from the main checkout (`git rev-parse --git-dir` equals `--git-common-dir`, so not a worktree) and, after
-  `git fetch origin main`, `scripts/live/` equals `origin/main` with no uncommitted or untracked file in it. So only
-  the reviewed version on `main` runs. This check is repeated in each script rather than kept in `live_guard.py`, so
-  an edited guard cannot drop it.
+  all of these hold:
+  - they run from the main checkout: `git rev-parse --git-dir` equals `--git-common-dir`, so not a worktree;
+  - the `<repo>` argument, whose `.env.live` is read, is that same checkout;
+  - its `origin` is the Flavor Hunter GitHub repository (https or ssh form);
+  - after a forced fetch of `main` into `refs/remotes/origin/main`, `scripts/live/` has no diff against that ref. The
+    full ref name is used, so a tag named `origin/main` cannot stand in for it;
+  - `scripts/live/` has no uncommitted, untracked or ignored file, and every git call succeeds (fail closed).
+
+  So only the reviewed version on `main` runs. The check is repeated in each script rather than kept in
+  `live_guard.py`, so an edited guard cannot drop it. The scripts write no bytecode. Their own folder stays off
+  `sys.path`, and `live_guard.py` is executed from its source, so neither a planted module nor a forged `.pyc` can run.
+  Out of scope: `uv run --project pipeline` (used for `live_ro_q.py`) syncs the project and lets Python run the
+  venv's `.pth` files and any `sitecustomize` before the script's first line. Code planted in the main checkout's
+  `pipeline/.venv` or `pipeline/src` therefore runs before the check. Keep the main checkout's venv as `uv sync`
+  makes it.
 - **`.env.live` exists only in the main checkout** (git-ignored). Never copy it into a worktree or anywhere else;
   the live scripts read it from the main checkout only.
 - `live_migrate_wt.py` and `live_run.py` (through `live_guard.py`) then refuse before touching the database unless
@@ -57,7 +68,7 @@ chained commands, so the permission rule matches:
   back to asking the owner (CLAUDE.md, live database steps).
 - Reviewed versions: the copies on `main`; a change goes through a PR like any code. The guards are tested in
   `pipeline/tests/test_live_guard.py` (no database connection). sha256 as merged by #353: `live_backup.py`
-  1249bcca…b11b, `live_ro_q.py` 5c2d65ee…db29, `live_migrate_wt.py` 8b6f3109…cd72, `live_run.py` 37d48278…4f60,
+  7962f0f1…1d4b, `live_ro_q.py` d3ca5600…a677, `live_migrate_wt.py` bf6aa341…7177, `live_run.py` 92f80e23…139e,
   `live_guard.py` cac699e9…aee7 (unchanged). Before #353 added the main-checkout check they were the versions reviewed
   on 2026-12-27: `live_backup.py` 2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py` c1aa9587…5364,
   `live_run.py` ff37eee8…0ce7. The old copies in `../handoff-2026-12-19/` are no longer allowed and are deleted after

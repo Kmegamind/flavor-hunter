@@ -4,16 +4,17 @@ import sys
 
 
 def require_reviewed_copy() -> None:
-    """Refuses unless this script runs from the main checkout and scripts/live/ there equals origin/main (#353).
+    """Refuses unless this is the reviewed copy on main, run from the main checkout whose .env.live it reads (#353).
 
-    Kept in each runnable script (not only in live_guard.py), so an edited guard cannot drop it. Runs before any
-    other import, before .env.live is read and before any connection is opened; .env.live exists only in the main
-    checkout. Only os and sys (loaded at interpreter start) are imported before it, and the script's own folder is
-    left off sys.path until the check passes, so an untracked file in scripts/live/ cannot shadow a module first.
+    Repeated in each runnable script (not only in live_guard.py), so an edited guard cannot drop it. Runs before any
+    other import, before .env.live is read and before any connection is opened. .env.live exists only in the main
+    checkout. Only os and sys (loaded at interpreter start) are imported first. The script's own folder is taken off
+    sys.path for the rest of the run, no bytecode is written, and live_guard.py is executed from its checked source,
+    so no file in scripts/live/ (untracked, ignored or a .pyc) can stand in for a module.
     """
-    here = os.path.dirname(os.path.abspath(__file__))
-    saved = sys.path[:]
-    sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(here)]
+    sys.dont_write_bytecode = True
+    here = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+    sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != here]
     import subprocess as _sp
 
     def git(cwd: str, *a: str) -> _sp.CompletedProcess:
@@ -26,13 +27,33 @@ def require_reviewed_copy() -> None:
     top, git_dir, common_dir = (os.path.realpath(x) for x in lines)
     if git_dir != common_dir:
         sys.exit("REFUSED: run the live scripts from the main checkout, not from a worktree")
-    if git(top, "fetch", "-q", "origin", "main").returncode != 0:
+    if len(sys.argv) < 2 or os.path.realpath(sys.argv[1]) != top:
+        sys.exit("REFUSED: <repo> must be the main checkout that holds this script (pass '.' from its root)")
+    origins = {
+        "https://github.com/Kmegamind/flavor-hunter",
+        "git@github.com:Kmegamind/flavor-hunter",
+        "ssh://git@github.com/Kmegamind/flavor-hunter",
+    }
+    url = git(top, "remote", "get-url", "origin")
+    if url.returncode != 0 or url.stdout.strip().removesuffix("/").removesuffix(".git") not in origins:
+        sys.exit("REFUSED: origin is not the Flavor Hunter GitHub repository")
+    if git(top, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main").returncode != 0:
         sys.exit("REFUSED: could not fetch origin main to compare scripts/live/ with the reviewed version")
-    if git(top, "diff", "--quiet", "origin/main", "--", "scripts/live").returncode != 0:
+    if git(top, "diff", "--quiet", "refs/remotes/origin/main", "--", "scripts/live").returncode != 0:
         sys.exit("REFUSED: scripts/live/ differs from origin/main; run only the reviewed version on an up-to-date main")
-    if git(top, "status", "--porcelain", "--untracked-files=all", "--", "scripts/live").stdout.strip():
-        sys.exit("REFUSED: scripts/live/ has uncommitted or untracked files; run only the reviewed version")
-    sys.path[:] = saved
+    status = git(top, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", "scripts/live")
+    if status.returncode != 0 or status.stdout.strip():
+        sys.exit("REFUSED: scripts/live/ has uncommitted, untracked or ignored files; run only the reviewed version")
+
+
+def load_live_guard() -> dict:
+    """live_guard.py executed from its source (checked above), never from a cached .pyc or via sys.path."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "live_guard.py")
+    with open(path) as f:
+        code = compile(f.read(), path, "exec")
+    ns = {"__name__": "live_guard", "__file__": path}
+    exec(code, ns)
+    return ns
 
 
 require_reviewed_copy()
@@ -40,7 +61,8 @@ require_reviewed_copy()
 import subprocess
 from urllib.parse import urlsplit
 
-from live_guard import require_recent_backup, require_reviewed_head
+_guard = load_live_guard()
+require_recent_backup, require_reviewed_head = _guard["require_recent_backup"], _guard["require_reviewed_head"]
 
 repo = os.path.abspath(sys.argv[1])
 repo_args = require_recent_backup(repo, sys.argv[2:])

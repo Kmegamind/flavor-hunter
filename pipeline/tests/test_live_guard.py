@@ -8,18 +8,27 @@ checkout with scripts/live/ equal to origin/main (throwaway main checkout with a
 
 import json
 import os
-import shutil
+import re
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
 
 LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
-sys.path.insert(0, str(LIVE))
 
-import live_guard  # noqa: E402
+
+def _load_guard() -> types.ModuleType:
+    # Executed from source, like the scripts do: no import through sys.path, no __pycache__ left in scripts/live/.
+    mod = types.ModuleType("live_guard")
+    mod.__file__ = str(LIVE / "live_guard.py")
+    exec(compile((LIVE / "live_guard.py").read_text(), mod.__file__, "exec"), mod.__dict__)
+    return mod
+
+
+live_guard = _load_guard()
 
 GREEN = [{"name": c, "conclusion": "SUCCESS"} for c in live_guard.REQUIRED_CHECKS]
 
@@ -210,8 +219,14 @@ def main_repo(repo: Path) -> Path:
     init_repo(repo, "main")
     (repo / "scripts" / "live").mkdir(parents=True)
     (repo / ".gitignore").write_text("__pycache__/\n.env.live\n")
+    # The copies expect the throwaway origin instead of the GitHub URL; everything else is byte for byte.
+    expected = "origins = {" + repr(str(origin.resolve()).removesuffix(".git")).replace("'", '"') + "}"
     for f in LIVE.glob("*.py"):
-        shutil.copy(f, repo / "scripts" / "live" / f.name)
+        src = f.read_text()
+        if f.name != "live_guard.py":
+            src, n = re.subn(r"origins = \{.*?\}", lambda _: expected, src, count=1, flags=re.S)
+            assert n == 1, f.name
+        (repo / "scripts" / "live" / f.name).write_text(src)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "init")
     git(repo, "remote", "add", "origin", str(origin))
@@ -278,8 +293,92 @@ def test_scripts_refuse_an_untracked_file_in_scripts_live(main_repo: Path, name:
 
 @pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
 def test_scripts_refuse_when_origin_main_cannot_be_fetched(main_repo: Path, name: str):
-    git(main_repo, "remote", "set-url", "origin", str(main_repo.parent / "gone.git"))
+    origin = main_repo.parent / "origin.git"
+    origin.rename(main_repo.parent / "moved.git")
     refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "could not fetch origin main")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_standalone_clone_reading_the_main_checkouts_env_file(main_repo: Path, name: str):
+    # Review #363 High: a separate clone (git-dir == common-dir) with its own copy of scripts/live/ must not run
+    # against the main checkout's .env.live.
+    clone = main_repo.parent / "clone"
+    subprocess.run(["git", "clone", "-q", str(main_repo.parent / "origin.git"), str(clone)], check=True)
+    refused_before_env(run_script(clone, name, *SCRIPT_ARGS[name](main_repo)), "<repo> must be the main checkout")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_relative_repo_argument_that_is_not_the_checkout(main_repo: Path, name: str):
+    args = SCRIPT_ARGS[name](main_repo)
+    args[0] = str(main_repo.parent)
+    refused_before_env(run_script(main_repo, name, *args), "<repo> must be the main checkout")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_origin_that_is_not_the_reviewed_repository(main_repo: Path, name: str):
+    evil = main_repo.parent / "evil.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(main_repo.parent / "origin.git"), str(evil)], check=True)
+    git(main_repo, "remote", "set-url", "origin", str(evil))
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "origin is not the Flavor Hunter")
+
+
+def local_commit(main_repo: Path) -> None:
+    guard = main_repo / "scripts" / "live" / "live_guard.py"
+    guard.write_text(guard.read_text() + "\n# unreviewed local commit\n")
+    git(main_repo, "commit", "-q", "-am", "local")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_local_commit_hidden_behind_a_tag_named_origin_main(main_repo: Path, name: str):
+    # Review #363 Medium: refs/tags/origin/main would win over refs/remotes/origin/main in a plain "origin/main".
+    local_commit(main_repo)
+    git(main_repo, "tag", "origin/main")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ differs")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_local_commit_when_the_tracking_ref_was_moved_by_hand(main_repo: Path, name: str):
+    local_commit(main_repo)
+    git(main_repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ differs")
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_ignored_planted_module(main_repo: Path, name: str):
+    # Review #363 Medium: ignored files are invisible to a plain git status.
+    (main_repo / ".git" / "info" / "exclude").write_text("scripts/live/psycopg.py\nscripts/live/subprocess.py\n")
+    for mod in ("psycopg.py", "subprocess.py"):
+        (main_repo / "scripts" / "live" / mod).write_text("raise SystemExit('planted code ran')\n")
+    refused_before_env(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), "scripts/live/ has uncommitted")
+
+
+def forge_pyc(src: Path) -> None:
+    """A .pyc whose header matches src (mtime and size), so a normal import would run it instead of src."""
+    import importlib.util
+    import marshal
+
+    st = src.stat()
+    code = compile("raise SystemExit('forged live_guard ran')", str(src), "exec")
+    header = importlib.util.MAGIC_NUMBER + (0).to_bytes(4, "little")
+    header += int(st.st_mtime).to_bytes(4, "little") + (st.st_size & 0xFFFFFFFF).to_bytes(4, "little")
+    out = Path(importlib.util.cache_from_source(str(src)))
+    out.parent.mkdir(exist_ok=True)
+    out.write_bytes(header + marshal.dumps(code))
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_forged_live_guard_pyc(main_repo: Path, name: str):
+    forge_pyc(main_repo / "scripts" / "live" / "live_guard.py")  # __pycache__/ is git-ignored in main_repo
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    refused_before_env(p, "scripts/live/ has uncommitted")
+    assert "forged" not in p.stderr
+
+
+def test_live_guard_runs_from_source_even_beside_a_forged_pyc(main_repo: Path):
+    # Defence in depth: the guard is executed from its source file, never from a cached .pyc.
+    for f in ("live_migrate_wt.py", "live_run.py"):
+        src = (main_repo / "scripts" / "live" / f).read_text()
+        assert "load_live_guard()" in src and "from live_guard import" not in src and "import live_guard" not in src
 
 
 @pytest.mark.parametrize("name", ["live_migrate_wt.py", "live_run.py"])
@@ -295,6 +394,8 @@ def test_migrate_and_run_refuse_an_unreviewed_worktree_after_the_backup_check(ma
     assert "backup ok: pr9-a.dump" in p.stdout
     refused_before_env(p, "worktree")
     assert "does not exist" in p.stderr
+    # The check passed and live_guard ran, without writing bytecode into scripts/live/.
+    assert not (main_repo / "scripts" / "live" / "__pycache__").exists()
 
 
 def test_read_only_query_script_refuses_more_than_one_statement_before_connecting(main_repo: Path):
