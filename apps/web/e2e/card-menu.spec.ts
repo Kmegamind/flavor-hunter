@@ -25,6 +25,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 import pg from "pg";
 
 import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
+import { reachReveal } from "./helpers/onboarding-stack";
 import { annotationTestName } from "./study-annotation-seed";
 
 const MAILPIT = "http://127.0.0.1:54324";
@@ -563,7 +564,7 @@ function seededMains(n: number): string[] {
     .map(annotationTestName);
 }
 
-/** Onboarding through the UI: home Japan, three favourites, no rules, heat Medium; ends on Today with picks. */
+/** Onboarding through the UI: home Japan, three favourites, no rules, heat Medium, step 5 answered; ends on Today with picks. */
 async function onboard(page: Page): Promise<void> {
   await page.route("**/api/reasons", (route) => route.fulfill({ json: { reasons: [] } }));
   await page.route("**/api/lookup", (route) => route.fulfill({ json: { status: "not_found" } }));
@@ -583,6 +584,8 @@ async function onboard(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
   await page.getByRole("radio", { name: "Medium", exact: true }).click();
   await page.getByRole("button", { name: "Build my taste" }).click();
+  // Step 5 (AC-01-24, #330): the 10-card stack and its recap come before the reveal.
+  await reachReveal(page);
   await page.getByRole("button", { name: "Show my picks" }).click();
   await expect(page).toHaveURL(/\/today$/);
 }

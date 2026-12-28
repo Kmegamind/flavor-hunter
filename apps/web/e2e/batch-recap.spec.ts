@@ -338,7 +338,7 @@ test.describe("batch recap on the local stack", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("ten answers, then moves and chips on the recap; Done stores the final answers in one update (AC-03-17, AC-03-33, AC-03-34)", async ({
+  test("ten counted answers (No impression draws a replacement on the first batch), then moves and chips on the recap; Done stores the final answers in one update (AC-03-17, AC-03-33, AC-03-34)", async ({
     page,
   }) => {
     const userId = await newUser(page);
@@ -346,12 +346,17 @@ test.describe("batch recap on the local stack", () => {
     const progress = page.getByRole("progressbar", { name: "Batch progress" });
     await expect(progress).toHaveAttribute("aria-valuenow", "0");
     const names: string[] = [];
-    // Cards 1-5 Would order, 6-8 Wouldn't order, 9-10 No impression.
-    for (let i = 1; i <= 10; i += 1) {
-      names.push((await page.getByTestId("swipe-top-card").getAttribute("data-dish-name"))!);
-      const action = i <= 5 ? "Would order" : i <= 8 ? "Wouldn't order" : "No impression";
+    // Cards 1-5 Would order, 6-8 Wouldn't order, 9-10 No impression. The first batch is the onboarding batch: each No
+    // impression does not count and draws one replacement card at the end (AC-01-24, #250), so cards 11-12 (the two
+    // replacements) are answered Would order to reach ten counted answers and open the recap.
+    for (let i = 1; i <= 13 && !(await done(page).isVisible()); i += 1) {
+      const top = page.getByTestId("swipe-top-card");
+      const name = (await top.getAttribute("data-dish-name"))!;
+      names.push(name);
+      const action = i <= 5 ? "Would order" : i <= 8 ? "Wouldn't order" : i <= 10 ? "No impression" : "Would order";
       await page.getByRole("group", { name: "Swipe actions" }).getByRole("button", { name: action }).click();
-      if (i < 10) await expect(progress).toHaveAttribute("aria-valuenow", String(i));
+      if (i < 9) await expect(progress).toHaveAttribute("aria-valuenow", String(i));
+      await expect.poll(async () => (await done(page).isVisible()) || (await top.getAttribute("data-dish-name")) !== name).toBe(true);
     }
     // The recap, and nothing applied yet (AC-03-17).
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
@@ -414,6 +419,8 @@ test.describe("batch recap on the local stack", () => {
       "wouldnt_order",
       "no_impression",
       "no_impression",
+      "would_order",
+      "would_order",
     ]);
     expect(stored.every((r) => r.completed)).toBe(true);
     expect(stored[6]!.reasons).toEqual(["dont_show"]);

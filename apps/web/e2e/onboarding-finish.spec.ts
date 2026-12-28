@@ -200,11 +200,11 @@ test.describe("onboarding finish", () => {
     await expect(page.getByRole("dialog", { name: "Picks refreshed" })).toHaveCount(0);
 
     // The reveal (AC-01-21, DESIGN 6.2): the three favourites as rows, "Show my picks"; no Back and no progress bar.
-    // Taste-profile tags show only when they meet the evidence rule (AC-12-19): none for this new user on the local
-    // catalog, so no "Taste profile" header; never an identity tag.
+    // Taste-profile tags show only when they meet the evidence rule (AC-12-19); the step-5 answers Done just applied
+    // count as evidence (#250), so the "Taste profile" header may show here; never an identity tag (unit tests pin
+    // the tags themselves: onboarding-step5-round2.test.tsx, finish.test.ts).
     for (const name of ["Test dish 1", "Test dish 2", "Test dish 3"]) await expect(page.getByText(name)).toBeVisible();
     await expect(page.getByText("Testland, North")).toBeVisible();
-    await expect(page.getByText("Taste profile")).toHaveCount(0);
     await expect(page.getByText("Open to anything")).toHaveCount(0);
     await expect(page.getByRole("progressbar")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
