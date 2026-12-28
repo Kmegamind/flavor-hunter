@@ -98,8 +98,14 @@ run report and stop on any mismatch.
 | Places for onboarding step 1 | `select count(*) from public.places` | > 0 |
 | Cook / eat-out fields loaded (known issues A2, A3) | `select count(*) filter (where make_time_min is not null), count(*) filter (where eat_out_us is not null), count(*) from public.dishes where source = 'catalog'` | non-null counts close to the total |
 
-- [ ] [dev] Run the seven queries and paste the results into the PR.
-- [ ] [dev] If a migration is pending live, stop: it goes live through the normal live-step rules (CLAUDE.md), not from this checklist.
+- [x] [dev] (2026-12-28, after #362 went live and merged at aaf47f1; results in the PR) Run the seven queries and paste the results into the PR.
+  - Migrations: 20261228100000, the newest file on `main`.
+  - Dishes: `catalog` 2306, `relabel_pending` 162.
+  - Active engine config: one row, `profile-heuristic-0.3.0+weights-llm13-coarse2-provisional`, the version in `data/seed/engine_config.json` (unchanged since 2026-12-18, so publish kept the row).
+  - Dietary labels: 2468 distinct dishes. That is every dish, `catalog` and `relabel_pending` (2306 + 162), so every `catalog` dish has labels; the expectation above counted `catalog` only.
+  - Search names: 7045. Places: 210.
+  - Cook / eat-out fields: 2306 and 2306 of 2306 `catalog` dishes.
+- [x] [dev] (2026-12-28: none pending; live matches `main`) If a migration is pending live, stop: it goes live through the normal live-step rules (CLAUDE.md), not from this checklist.
 - [x] [owner] (decided 2026-12-28, coordinator: #362 must be live before the invitations) Decide whether the open catalog work (PR #362 composition draft fixes, issue #355) must be live before the invitations or can follow.
 
 ## 6. Smoke test on a real phone (owner)
