@@ -25,8 +25,10 @@ import { checkNativeName, validateDescription, type DescriptionVerdict } from ".
  * sources) always wins; the model is asked for one only when the catalog has none (AC-08-21). Descriptions: the
  * catalog has no description text (cards show "A main dish from ..."), so every dish asks for one. Every answer is
  * checked (./validate.ts, AC-08-22); a failing part is dropped and the card keeps its catalog text. A version whose
- * note reads as a sentence already has its description (AC-03-06, chooseCardText): no description is asked for it
- * (`needsDescription: false`), and it is left out of the model call entirely when the catalog also has its native name.
+ * note reads as a sentence already has its description (AC-03-06, chooseCardText): it is left out of the model call
+ * when the catalog has its native name; otherwise it is sent for its native name only, its facts marked
+ * `needsDescription: false`, and any description that comes back is dropped unjudged. The instructions stay unchanged
+ * (they are part of every dish's cache key); the extra fact changes only these dishes' keys.
  *
  * One call per batch (AC-08-23): the dishes not in the shared cache go to the model together. Results are cached per
  * dish in the shared `ai_cache` (kind `enrich`, no user id, 90 days; AC-08-06), so the next user's batch with the
@@ -81,7 +83,7 @@ export const ENRICH_SCHEMA = {
 /** Fixed task instructions (prompt version 1). The user message carries only the dish facts listed in it. */
 export const ENRICH_INSTRUCTIONS = `You write short catalog text for dishes in a food app, like a careful food writer.
 The user message has "dishes". Answer every dish with its "ref".
-"description": one neutral line, 1 or 2 sentences and at most 30 words, that says what the dish is: its main ingredients and how it is made or served. When "needsDescription" is false, give an empty string. Use only the facts given ("name", "place", "region", "course", "ingredients"); do not invent history or health claims. Do not speak to the reader and do not write "we" or "our".
+"description": one neutral line, 1 or 2 sentences and at most 30 words, that says what the dish is: its main ingredients and how it is made or served. Use only the facts given ("name", "place", "region", "course", "ingredients"); do not invent history or health claims. Do not speak to the reader and do not write "we" or "our".
 "native_name" and "lang": only when "needsNativeName" is true, the dish's usual name in the main language of its place, written in that language's own script, with the BCP 47 tag of that name (for example th, ko, ja, zh-Hant). If the usual name is the English name itself, or you are not sure, or "needsNativeName" is false, give null for both.
 Never mention scores, percentages, algorithms, AI, models, vectors or match rates.
 Describe every food culture with respect: never call food exotic, strange, weird, bizarre, surprising or an acquired taste.`;

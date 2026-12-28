@@ -52,6 +52,12 @@ const DRAG_LABEL_LOOK: Readonly<Partial<Record<SwipeDirection, string>>> = {
   left: "top-4 right-4 text-chili-text",
 };
 
+/**
+ * The top band of the Swipe card that holds the Crave star (its button sits at `top-0.5` with a 44 px target): the
+ * scroll container starts below it (AC-03-40, polish A2 round 2).
+ */
+const CRAVE_BAND_TOP = "top-[calc(var(--spacing)*0.5+var(--spacing-touch))]";
+
 const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
 
 function subscribeReduce(onChange: () => void) {
@@ -351,11 +357,19 @@ export function SwipeStack({
             data-part="peek"
             className="pointer-events-none absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-card bg-surface [&_[data-part]:empty]:hidden"
           >
-            <DishCard card={next.card} slots={swipeCardSlots(next)} centredTile clampDescription={false} />
-            {/* Drawn but not focusable until this card is on top (DESIGN 5.8 Next card peek). */}
-            <span className="absolute top-2 right-2">
-              <CraveCapsule />
-            </span>
+            {/*
+             * At rest the peek shows only its surface: its content stays in the DOM (drawn but not focusable, DESIGN 5.8
+             * Next card peek) but is hidden, so no text shows in the strip under the top card. It appears while the top
+             * card leaves, as the peek moves up to take its place. Laid out like the top card (below the star band).
+             */}
+            <div className={motion ? "" : "invisible"}>
+              <div className={`absolute inset-x-0 bottom-0 ${CRAVE_BAND_TOP} overflow-hidden [&_article]:pt-0`}>
+                <DishCard card={next.card} slots={swipeCardSlots(next)} centredTile clampDescription={false} />
+              </div>
+              <span className="absolute top-2 right-2">
+                <CraveCapsule />
+              </span>
+            </div>
           </div>
         )}
         <div
@@ -374,17 +388,23 @@ export function SwipeStack({
         >
           {/*
            * The card's one scroll container (AC-03-40): a card taller than its space scrolls vertically inside the card
-           * (touch, wheel); one that fits does not. The action row and the Crave star stay put.
+           * (touch, wheel); one that fits does not. The action row and the Crave star stay put. It starts below the
+           * Crave star's band (CRAVE_BAND), so scrolled text never passes under the star; the card's own top padding
+           * is dropped there, the band takes its place.
            */}
-          <div data-slot="card-scroll" className="h-full touch-pan-y overflow-y-auto overscroll-contain">
-            <div className="relative">
+          <div
+            data-slot="card-scroll"
+            className={`absolute inset-x-0 bottom-0 ${CRAVE_BAND_TOP} touch-pan-y overflow-y-auto overscroll-contain`}
+          >
+            <div className="relative [&_article]:pt-0">
               <DishCard card={top.card} slots={swipeCardSlots(top)} centredTile clampDescription={false} />
               {/* The whole card is a button "Details for {dish}" (DESIGN 5.8): an empty overlay, so its name stays short. */}
               <button
                 type="button"
                 aria-label={`Details for ${top.card.name}`}
                 onClick={onCardButton}
-                className="absolute inset-0 cursor-grab rounded-card"
+                // Inset focus ring (beats the global :focus-visible offset): the scroll container clips anything outside the card.
+                className="absolute inset-0 cursor-grab rounded-card focus-visible:-outline-offset-3!"
               />
             </div>
           </div>
