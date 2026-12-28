@@ -1,3 +1,7 @@
+-- #355: a table, not a view. Its draft_expand expression is large enough that Postgres JIT-compiles it
+-- (~0.17 s on PG15) on every query that reads this model, and dozens of models and tests read it; as a table the
+-- expansion runs once per build. Same rows and columns as the view; rebuilt by every dbt build.
+{{ config(materialized='table') }}
 -- Our catalog, one row per dish: names, place, meal role and the 17 flavour/texture dimensions.
 -- Dietary statuses live in stg_catalog__dietary (one row per dish and rule).
 --
@@ -71,7 +75,10 @@ relabel as (
 
 -- #264 (AC-11-55): the draft grammar of each new relabel dish (the same macro as int_composition_draft)
 new_drafts as (
-    select r.dish_id, {{ draft_expand('r.flavour_grammar') }} as grammar
+    -- the same description texts as int_composition_draft reads from this model (blank labels and notes as null)
+    select r.dish_id,
+           {{ draft_expand('r.flavour_grammar', 'r.canonical_name', blank_to_null('r.variant_label'), 'r.dish_id',
+                           blank_to_null('r.version_note')) }} as grammar
     from relabel as r
     where not exists (select 1 from catalog as c where c.dish_id = r.dish_id)
 ),

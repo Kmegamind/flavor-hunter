@@ -26,4 +26,10 @@ models:
   - name: stg_popularity__dishes
     description: >
       raw.dish_popularity as loaded, typed (one row per dish id; the gate assert_popularity_one_row_per_known_dish
-      checks it). Ranking input only: no dietary model reads it.
+      checks it), without the rows whose dish id a relabel correction retires (#355, AC-11-60; listed in
+      stg_popularity__retired). Ranking input only: no dietary model reads it.
+  - name: stg_popularity__retired
+    description: >
+      #355 (AC-11-60): the raw.dish_popularity rows dropped from stg_popularity__dishes because a relabel correction
+      retires their dish id (raw.relabel_corrections.merged_into set), with the id they merge into. Printed as a
+      count by `flavor-pipeline all` after dbt build; read by the live post-check.

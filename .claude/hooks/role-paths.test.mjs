@@ -26,10 +26,21 @@ const CASES = {
       'analysis/annotation_v2/tests/test_x.py',
       '.agent-handoff/226/tests.md',
     ],
-    deny: ['apps/web/src/features/swipe/swipe-stack.tsx', 'supabase/migrations/1_x.sql', '.claude/hooks/x.test.mjs'],
+    deny: [
+      'apps/web/src/features/swipe/swipe-stack.tsx',
+      'supabase/migrations/1_x.sql',
+      '.claude/hooks/x.test.mjs',
+      'scripts/live/live_guard.py',
+      'scripts/live/tests/test_live_guard.py',
+    ],
   },
   implementer: {
-    allow: ['apps/web/src/features/swipe/swipe-stack.tsx', 'supabase/migrations/1_x.sql', 'docs/DESIGN.md'],
+    allow: [
+      'apps/web/src/features/swipe/swipe-stack.tsx',
+      'supabase/migrations/1_x.sql',
+      'docs/DESIGN.md',
+      'scripts/check_migration_versions.mjs',
+    ],
     deny: [
       'apps/web/src/features/swipe/swipe.test.tsx',
       'apps/web/e2e/swipe.spec.ts',
@@ -37,6 +48,8 @@ const CASES = {
       '.claude/settings.json',
       '.githooks/pre-commit',
       'CLAUDE.md',
+      'scripts/live/live_run.py',
+      'scripts/live/live_guard.py',
     ],
   },
   reviewer: {
@@ -100,6 +113,20 @@ test('a reviewer may write a scratch file in the temp folder, outside every git 
     { rootOf: (f) => (f.startsWith('/tmp/wt/') ? '/tmp/wt' : null), tempRoots: ['/tmp'] },
   );
   assert.equal(decision(inWorktree), 'deny');
+});
+
+test('no role may edit the live database helpers in scripts/live/ (#353)', () => {
+  const files = ['scripts/live/live_guard.py', 'scripts/live/live_ro_q.py', 'scripts/live/tests/test_live_guard.py'];
+  for (const role of Object.keys(ROLES)) {
+    for (const rel of files) {
+      for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
+        assert.equal(decision(edit(role, rel, tool)), 'deny', `${role} ${tool} ${rel}`);
+      }
+    }
+    assert.deepEqual(violations(role, files), files, role);
+  }
+  // A sibling folder is not caught by the scripts/live/ rule.
+  assert.equal(decision(edit('implementer', 'scripts/livex/x.py')), 'allow');
 });
 
 test('violations lists the changed paths a role may not edit', () => {

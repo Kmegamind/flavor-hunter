@@ -29,7 +29,8 @@ Definitions live in `.claude/agents/`. Each one names its tools and model, and c
 | CI | `release-watcher` | branch or PR | `release.md` | nothing (git operations only) |
 | Record | `scribe` | all handoff files | build log, decisions, known issues, `agent-runs.md` row | those four files |
 
-"Guardrails" are `.claude/`, `.githooks/`, `CLAUDE.md` and `.env*` files.
+"Guardrails" are `.claude/`, `.githooks/`, `CLAUDE.md`, `.env*` files and the live database helpers in `scripts/live/`
+(no role edits them; a change needs a PR and review, #353).
 
 ## The pipeline
 
