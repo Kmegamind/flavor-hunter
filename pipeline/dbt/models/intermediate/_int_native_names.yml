@@ -70,5 +70,8 @@ models:
         data_tests: [not_null]
       - name: is_main_language
         data_tests: [not_null]
+      - name: is_pinned
+        description: A pinned correction (spec 5b6deb6), exempt from the language rule for its own name.
+        data_tests: [not_null]
       - name: is_native
         data_tests: [not_null]

@@ -8,8 +8,9 @@
 -- raw.native_name_corrections (AC-11-63): hand corrections of native names, refilled by `flavor-pipeline load` from
 -- data/seed/native_name_corrections.json (the file is the only source). One row per dish id: a native_name in the
 -- dish's own language with its BCP 47 lang, or both null ("this dish has no native name"), with the reason, the
--- issue and the file version. dbt applies them in dish_search_names and dim_dish.native_name_none; an entry for a
--- dish id that is not a catalog dish is skipped and listed by a warn-severity dbt test. Like every raw table: no
+-- issue, the file version and `pinned` (a hand-reviewed name exempt from the AC-11-62 language rule). dbt applies
+-- them in dish_search_names and dim_dish.native_name_none; an entry for a dish id that is not a catalog dish is
+-- skipped and listed by a warn-severity dbt test. Like every raw table: no
 -- foreign keys, not exposed through the Supabase API, no grants to app roles.
 --
 -- App catalog tables (<- marts; same columns, order and types, contract: pipeline/dbt/models/marts/README.md;
@@ -35,8 +36,11 @@ create table if not exists raw.native_name_corrections (
     reason       text not null check (reason <> ''),
     issue        text not null check (issue <> ''),
     file_version text not null check (file_version <> ''),
+    -- a hand-reviewed name kept although its language fails the AC-11-62 rule (only on a name)
+    pinned       boolean not null default false,
     _loaded_at   timestamptz not null default now(),
-    constraint native_name_corrections_lang_iff_name check ((native_name is null) = (lang is null))
+    constraint native_name_corrections_lang_iff_name check ((native_name is null) = (lang is null)),
+    constraint native_name_corrections_pinned_needs_name check (not pinned or native_name is not null)
 );
 comment on table raw.native_name_corrections is
     'Hand corrections of native dish names (#365, AC-11-63): native_name + lang, or both null (no native name); '

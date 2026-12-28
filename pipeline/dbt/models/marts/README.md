@@ -157,7 +157,8 @@ label > approved LLM draft) > `alias` (Wikidata label and English aliases > Worl
   name stays searchable as kind `alias` (source unchanged, after every other name on a shared key) and generates no
   variants. Hand corrections (`data/seed/native_name_corrections.json`, AC-11-63) are kind `native`, source
   `catalog`, ahead of every other name; a `null` entry turns every native name of the dish into an alias and sets
-  `dishes.native_name_none`.
+  `dishes.native_name_none`. A correction marked `pinned` is native even when its language fails the rule (that name
+  only; an error test checks every such row comes from a pinned entry).
   Dishes with none get a one-time LLM draft (`python -m flavor_pipeline.native_draft draft`), loaded only after a
   person marks every row of a 100-row spot-check sample (stratified by region, seeded) and none is wrong.
 - **Variants** (`flavor_pipeline/variants.py`, source `generated`): simplified <-> traditional Chinese (OpenCC),

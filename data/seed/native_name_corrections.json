@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source": "flavor_hunter_native_name_corrections",
-  "description": "Hand corrections of native dish names (issue #365, AC-11-63). One entry per dish_id: native_name in the dish's own language with its BCP 47 lang, or null when the dish has no native name. Loaded by `flavor-pipeline load` into raw.native_name_corrections; a correction ranks above every Wikidata label. Names are written in their own script (CLAUDE.md exception); every other field is English. Bump version on every change.",
+  "description": "Hand corrections of native dish names (issue #365, AC-11-63). One entry per dish_id: native_name in the dish's own language with its BCP 47 lang, or null when the dish has no native name. Loaded by `flavor-pipeline load` into raw.native_name_corrections; a correction ranks above every Wikidata label. `pinned: true` marks a hand-reviewed name kept although its language fails the native-language rule for the dish's place (exempt for that name only). Names are written in their own script (CLAUDE.md exception); every other field is English. Bump version on every change.",
   "corrections": [
     {
       "dish_id": "EA-JP-001/tonkotsu",
@@ -180,6 +180,15 @@
       "issue": "#365"
     },
     {
+      "dish_id": "ME-LEV-045/ref",
+      "english_name": "Baba ghanoush",
+      "native_name": "بابا غنوج",
+      "lang": "ar",
+      "pinned": true,
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Arabic name kept; pinned because the dish has no country yet, so no language is allowed for it",
+      "issue": "#365"
+    },
+    {
       "dish_id": "ME-TR-008/ref",
       "english_name": "İmam bayıldı",
       "native_name": null,
@@ -265,6 +274,14 @@
       "native_name": null,
       "lang": null,
       "reason": "native name equals the English name; scan sure drop (handoff list row 33; demotes to search aliases 4 name(s) tagged be, ru, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-046/ref",
+      "english_name": "Kapama",
+      "native_name": "капама",
+      "lang": "bg",
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Bulgarian name added (only a Turkish label existed)",
       "issue": "#365"
     },
     {
@@ -360,7 +377,8 @@
       "english_name": "Egg foo young",
       "native_name": "芙蓉蛋",
       "lang": "zh-Hans",
-      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 45; replaces 1 name(s) tagged zh)",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 45; replaces 1 name(s) tagged zh); pinned: hand-reviewed Chinese name of a Chinese-diaspora dish",
       "issue": "#365"
     },
     {
@@ -368,7 +386,8 @@
       "english_name": "Mongolian beef",
       "native_name": "蒙古牛肉",
       "lang": "zh-Hans",
-      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 46; replaces 1 name(s) tagged zh)",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 46; replaces 1 name(s) tagged zh); pinned: hand-reviewed Chinese name of a Chinese-diaspora dish",
       "issue": "#365"
     },
     {
@@ -376,7 +395,8 @@
       "english_name": "Lemon chicken",
       "native_name": "西柠鸡",
       "lang": "zh-Hans",
-      "reason": "Chinese-diaspora dish: current Chinese name pinned (one of four labels) (handoff list row 47; replaces 4 name(s) tagged zh, zh-Hans)",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (one of four labels) (handoff list row 47; replaces 4 name(s) tagged zh, zh-Hans); pinned: hand-reviewed Chinese name; the reviewed origin stays shared (AU, CA, GB), so zh fails the language rule (coordinator 2026-12-28)",
       "issue": "#365"
     },
     {
@@ -473,6 +493,14 @@
       "native_name": "γαλακτομπούρεκο",
       "lang": "el",
       "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 59; replaces 1 name(s) tagged ar)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEU-GR-040/ref",
+      "english_name": "Kokoretsi",
+      "native_name": "κοκορέτσι",
+      "lang": "el",
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Greek name added (only a Latin label existed)",
       "issue": "#365"
     }
   ]

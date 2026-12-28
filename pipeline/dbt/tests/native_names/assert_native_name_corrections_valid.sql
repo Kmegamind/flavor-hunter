@@ -1,5 +1,6 @@
 -- AC-11-63 (#365): error-severity checks on the native-name corrections of catalog dishes; one row per problem.
---   language     the correction's language fails the AC-11-62 rule for its dish (int_dish_native_names)
+--   language     the correction's language fails the AC-11-62 rule for its dish (int_dish_native_names) and the
+--                entry is not pinned (spec 5b6deb6)
 --   english key  the correction has the search key of the dish's English name (write the entry as null instead);
 --                compared on the as-written form's key and, when the stage did not build a form for the name, on the
 --                same rule as flavor_pipeline.normalize.key in SQL (lower case, letters and digits only)
@@ -14,7 +15,7 @@ with corrections as (
 
 select n.dish_id, n.name as native_name, n.lang, 'correction language not allowed for the dish' as problem
 from {{ ref('int_dish_native_names') }} as n
-where n.name_source = 'correction' and not n.passes_language
+where n.name_source = 'correction' and not n.passes_language and not n.is_pinned
 
 union all
 select c.dish_id, c.native_name, c.lang, 'correction has the English name''s search key'

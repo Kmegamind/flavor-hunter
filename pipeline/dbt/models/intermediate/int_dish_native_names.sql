@@ -9,6 +9,8 @@
 -- region_countries country of its region, and zh for a Chinese-diaspora dish (origin_kind diaspora or fusion,
 -- inspired by CN, TW, HK or MO). A label or draft passes when the primary subtag of its tag is allowed. A dish whose
 -- correction is null (native_name_none) has no native name: its labels and drafts are published as aliases.
+-- is_pinned (spec 5b6deb6): a pinned correction is native even when its language fails the rule; the exemption is
+-- that one name only (passes_language stays the rule's verdict, so the tests can tell exempt rows apart).
 -- `lang` is the BCP 47 tag of the name's as-written form (raw.search_name_forms; null when the script does not
 -- match), the tag dish_search_names publishes.
 with dishes as (
@@ -66,22 +68,22 @@ best as (
 
 named as (
     select c.dish_id, c.native_name as name, c.lang as raw_lang, 'correction' as name_source, 'catalog' as source,
-           0 as source_order, null::text as qid
+           0 as source_order, null::text as qid, c.pinned
     from corrections as c
     where c.native_name is not null
 
     union all
-    select b.dish_id, n.native_name, n.lang, 'label', 'wikidata', 2, b.qid
+    select b.dish_id, n.native_name, n.lang, 'label', 'wikidata', 2, b.qid, false
     from best as b
     join {{ source('raw_match', 'wd_native_labels') }} as n on n.qid = b.qid
 
     union all
-    select b.dish_id, n.native_name, n.lang, 'altlabel', 'wikidata', 3, b.qid
+    select b.dish_id, n.native_name, n.lang, 'altlabel', 'wikidata', 3, b.qid, false
     from best as b
     join {{ source('raw_match', 'wd_native_altlabels') }} as n on n.qid = b.qid
 
     union all
-    select d.dish_id, d.native_name, d.lang, 'draft', 'llm_draft', 4, null
+    select d.dish_id, d.native_name, d.lang, 'draft', 'llm_draft', 4, null, false
     from {{ source('raw_match', 'native_name_drafts') }} as d
 ),
 
@@ -107,6 +109,7 @@ select
     t.source,
     t.source_order,
     t.qid,
+    t.pinned                                                              as is_pinned,
     d.country_code,
     a.lang is not null                                                    as passes_language,
     coalesce(t.lang_primary = m.main_lang, false)                       as is_main_language,

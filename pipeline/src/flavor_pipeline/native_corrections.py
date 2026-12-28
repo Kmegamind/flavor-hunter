@@ -8,7 +8,10 @@ rule, which need the catalog.
 
 This module checks the file's format before anything is written: a repeated `dish_id`, a blank name, a name whose
 script does not match its `lang` (flavor_pipeline.scripts, AC-08-22), `lang` set without a name or missing with one,
-or a blank `reason` or `issue` refuses the whole file.
+a blank `reason` or `issue`, or `pinned: true` on a null entry refuses the whole file.
+
+`pinned: true` (spec 5b6deb6) marks a hand-reviewed name kept although its language fails the AC-11-62 rule for the
+dish; only a pinned entry is exempt from that rule, and only for its own name.
 
 The file is plain UTF-8: the names are written in their own script (CLAUDE.md English-only rule, exception for this
 file); every other field is English.
@@ -24,7 +27,7 @@ from flavor_pipeline.database import REPO_ROOT
 CORRECTIONS_PATH = REPO_ROOT / "data" / "seed" / "native_name_corrections.json"
 SOURCE = "flavor_hunter_native_name_corrections"
 TABLE = "native_name_corrections"
-COLUMNS = ("dish_id", "native_name", "lang", "reason", "issue", "file_version")
+COLUMNS = ("dish_id", "native_name", "lang", "reason", "issue", "file_version", "pinned")
 
 
 class NativeCorrectionsError(ValueError):
@@ -39,9 +42,10 @@ class NativeCorrection:
     reason: str
     issue: str
     file_version: str
+    pinned: bool = False
 
-    def row(self) -> tuple[str, str | None, str | None, str, str, str]:
-        return (self.dish_id, self.native_name, self.lang, self.reason, self.issue, self.file_version)
+    def row(self) -> tuple[str, str | None, str | None, str, str, str, bool]:
+        return (self.dish_id, self.native_name, self.lang, self.reason, self.issue, self.file_version, self.pinned)
 
 
 def _text(entry: dict, field: str, where: str) -> str:
@@ -94,8 +98,13 @@ def parse(doc: object, name: str = "native_name_corrections.json") -> tuple[Nati
                                              f"(expected {tag!r})")
             if not scripts.script_matches(native, lang):
                 raise NativeCorrectionsError(f"{where}: the script of `native_name` does not match `lang` {lang!r}")
+        pinned = e.get("pinned", False)
+        if not isinstance(pinned, bool):
+            raise NativeCorrectionsError(f"{where}: `pinned` must be true or false")
+        if pinned and native is None:
+            raise NativeCorrectionsError(f"{where}: `pinned` is true on a null entry (only a name can be pinned)")
         out.append(NativeCorrection(dish_id, native, lang, _text(e, "reason", where), _text(e, "issue", where),
-                                    version.strip()))
+                                    version.strip(), pinned))
     return tuple(out)
 
 

@@ -2,7 +2,9 @@
 -- the dish's country_code (seed country_languages), of every region_countries country of its region, and zh for a
 -- Chinese-diaspora dish (origin_kind diaspora or fusion, inspired by CN, TW, HK or MO). The language check of the
 -- native-name scan, computed here from the seeds and the published rows, independently of int_dish_native_names.
--- Covers every native source, corrections included. One row per failing native name.
+-- Covers every native source, corrections included. Exemption (spec 5b6deb6): a native row whose name, language and
+-- dish are those of a correction marked `pinned` in raw.native_name_corrections (the file as loaded) passes; any other
+-- row passing only by exemption fails here, so every exempt row comes from a pinned entry. One row per failing name.
 with seed_langs as (
     select s.country_code, l.lang
     from {{ ref('country_languages') }} as s
@@ -33,3 +35,7 @@ where n.kind = 'native'
   and not exists (
       select 1 from allowed as a
       where a.dish_id = n.dish_id and a.lang = lower(split_part(n.lang, '-', 1)))
+  and not exists (
+      select 1 from {{ source('raw_match', 'native_name_corrections') }} as p
+      where p.pinned and p.dish_id = n.dish_id and p.native_name = n.name and p.lang = n.lang
+        and n.source = 'catalog')
