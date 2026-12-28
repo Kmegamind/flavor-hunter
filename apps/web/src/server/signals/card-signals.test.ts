@@ -137,6 +137,14 @@ function memorySignals() {
       row.undoneAt = new Date().toISOString();
       return { ...row, createdAt: row.undoneAt } as unknown as ProfileSignal;
     },
+    /**
+     * #358 (AC-02-44, proposed by the test writer): the user's signal with this id when it is already undone, else null.
+     * Lets a repeated Undo be answered as already undone instead of 404.
+     */
+    async undone(_userId: string, id: string) {
+      const row = rows.find((r) => r.id === id && r.undoneAt !== null);
+      return row ? { id: row.id, dishId: row.dishId, versionId: row.versionId, chip: row.chip } : null;
+    },
   };
 }
 
@@ -167,6 +175,10 @@ function memoryLists(initial: Omit<ListRow, "id" | "removedAt" | "removalReason"
       };
       rows.push(stored);
       return { id: stored.id };
+    },
+    /** #358 (AC-02-44, proposed): true when the user's row with this id was ended as `undo` (a Save already undone). */
+    async undone(_userId: string, rowId: string) {
+      return rows.some((r) => r.id === rowId && r.removedAt !== null && r.removalReason === "undo");
     },
     async end(_userId: string, rowId: string, reason: Reason) {
       const row = rows.find((r) => r.id === rowId && r.removedAt === null);
@@ -359,12 +371,13 @@ describe("Too spicy and Too sweet: Wouldn't order with that chip, the card stays
     expect(logged[0]!.props).toMatchObject({ dish_id: "E1/ref", signal: "too_sweet", segment: "eat" });
   });
 
-  it("Undo sets undone_at on that signal; a second Undo is 404 (PRD rule 4)", async () => {
+  // Revised for #358 (AC-02-44): a second Undo of the same signal is answered as already undone (200), not 404.
+  it("Undo sets undone_at on that signal; a second Undo is answered as already undone, not 404 (PRD rule 4, AC-02-44)", async () => {
     const { deps, signals } = setup(boardDishes(), BOARD);
     const r = await send(deps, { signal: "too_spicy", dishId: "C3/ref", ...at(3) });
     expect(await undo(deps, r.body.signalId)).toBe(200);
     expect(signals.rows[0]!.undoneAt).not.toBeNull();
-    expect(await undo(deps, r.body.signalId)).toBe(404);
+    expect(await undo(deps, r.body.signalId)).toBe(200);
   });
 
   it("answers 401 when signed out and 400 for a bad body, storing nothing", async () => {
@@ -1129,4 +1142,128 @@ describe("#352 [data loss] Not for me's list writes and their rollback are one s
       expect(lists.rows.filter((x) => x.removedAt === null)).toEqual([expect.objectContaining({ id: old.id, list })]);
     },
   );
+});
+
+// ------------------------------------------------------------------------------------------------ #358
+//
+// AC-02-44 [safety] (coordinator default pending): two Undo requests for the same signal or save (a retry, a double
+// tap, a retry whose first request landed but whose answer was lost) both reach the server: it is undone once, nothing
+// else is undone, and the second is answered as already undone (HTTP 200), not as an error. For Not for me the old
+// dish comes back only as getEligibleDishes returns it at the time of that answer, never from a remembered copy.
+//
+// Interface proposed here (a rename goes through a test change request):
+//   - CardSignalUndoResult gains `alreadyUndone?: true`, set on the answer to a repeated Undo (absent on the first).
+//   - CardSignalStore gains `undone(userId, id): Promise<StoredCardSignal | null>` (the user's signal with that id that
+//     is already undone); CardListStore gains `undone(userId, rowId): Promise<boolean>` (a row of the user's ended as
+//     `undo`). An id of another user's, or one never stored, still answers 404.
+
+async function undoBody(deps: CardSignalDeps, body: Record<string, unknown>) {
+  const response = await undoCardSignalResponse(post("http://test/api/signals/undo", body), deps);
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+describe("#358 [safety] a repeated Undo lands once and is answered as already undone (AC-02-44, PRD rule 4)", () => {
+  it.each(["too_spicy", "too_sweet"])("%s: the second Undo answers 200 with alreadyUndone, the signal is undone once", async (chip) => {
+    const { deps, signals, events } = setup(boardDishes(), BOARD);
+    const r = await send(deps, { signal: chip, dishId: "C3/ref", ...at(3) });
+    const first = await undoBody(deps, { signalId: r.body.signalId });
+    expect(first.status).toBe(200);
+    expect(first.body.alreadyUndone).toBeUndefined();
+    const undoneAt = signals.rows[0]!.undoneAt;
+    const second = await undoBody(deps, { signalId: r.body.signalId });
+    expect(second.status, "a repeated Undo is not an error").toBe(200);
+    expect(second.body).toMatchObject({ signalId: r.body.signalId, alreadyUndone: true });
+    expect(signals.rows[0]!.undoneAt, "undone once: undone_at is not rewritten").toBe(undoneAt);
+    expect(events.rows.filter((e) => e.event_name === "card_signal_undone"), "one undo event").toHaveLength(1);
+  });
+
+  it("two Undo requests at the same time: both answer 200, exactly one of them is the first undo", async () => {
+    const { deps, signals, events } = setup(boardDishes(), BOARD);
+    const r = await send(deps, { signal: "too_spicy", dishId: "C3/ref", ...at(3) });
+    const [a, b] = await Promise.all([
+      undoBody(deps, { signalId: r.body.signalId }),
+      undoBody(deps, { signalId: r.body.signalId }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect([a.body.alreadyUndone, b.body.alreadyUndone].filter((x) => x === true)).toHaveLength(1);
+    expect(signals.rows.filter((s) => s.undoneAt !== null)).toHaveLength(1);
+    expect(events.rows.filter((e) => e.event_name === "card_signal_undone")).toHaveLength(1);
+  });
+
+  it("nothing else is undone: a repeated Undo of the newer signal never undoes an older one", async () => {
+    const { deps, signals } = setup(boardDishes(), BOARD);
+    const older = await send(deps, { signal: "too_sweet", dishId: "C1/ref", ...at(1) });
+    const newer = await send(deps, { signal: "too_spicy", dishId: "C3/ref", ...at(3) });
+    await undoBody(deps, { signalId: newer.body.signalId });
+    const second = await undoBody(deps, { signalId: newer.body.signalId });
+    expect(second.status).toBe(200);
+    expect(signals.rows.find((s) => s.id === older.body.signalId)!.undoneAt, "the older signal stays").toBeNull();
+  });
+
+  it("Save: the second Undo answers 200 with alreadyUndone; the Want to eat row is ended once and no other row changes", async () => {
+    const { deps, lists, events } = setup(boardDishes(), BOARD, {
+      lists: [{ list: "liked", dishId: "E1/ref", versionId: "E1/ref", source: "swipe" }],
+    });
+    const r = await send(deps, { signal: "save", dishId: "C2/ref", ...at(2) });
+    expect((await undoBody(deps, { signalId: r.body.signalId })).status).toBe(200);
+    const ended = lists.rows.find((x) => x.id === r.body.signalId)!;
+    const removedAt = ended.removedAt;
+    const second = await undoBody(deps, { signalId: r.body.signalId });
+    expect(second.status).toBe(200);
+    expect(second.body).toMatchObject({ signalId: r.body.signalId, alreadyUndone: true });
+    expect(ended.removedAt).toBe(removedAt);
+    expect(ended.removalReason).toBe("undo");
+    expect(lists.rows.find((x) => x.dishId === "E1/ref")).toMatchObject({ removedAt: null });
+    expect(events.rows.filter((e) => e.event_name === "card_signal_undone")).toHaveLength(1);
+  });
+
+  it("an id never stored for this user still answers 404", async () => {
+    const { deps } = setup(boardDishes(), BOARD);
+    expect((await undoBody(deps, { signalId: fakeUuid("5160a100", 99) })).status).toBe(404);
+  });
+
+  it("Not for me: the second Undo answers 200 with alreadyUndone and the old dish re-checked now; list rows are reversed once", async () => {
+    const { deps, lists, signals } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "swipe" }],
+    });
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    const first = await undoBody(deps, { signalId: r.body.signalId, slot: 2, sessionId: SESSION });
+    expect(first.status).toBe(200);
+    expect(first.body.restored).toMatchObject({ slot: 2, dish: { dishId: "C2/ref" } });
+    const snapshot = JSON.stringify(lists.rows);
+    const second = await undoBody(deps, { signalId: r.body.signalId, slot: 2, sessionId: SESSION });
+    expect(second.status).toBe(200);
+    expect(second.body.alreadyUndone).toBe(true);
+    expect(second.body.restored, "the old dish, as the eligibility function returns it now").toMatchObject({
+      slot: 2,
+      dish: { dishId: "C2/ref" },
+    });
+    expect(JSON.stringify(lists.rows), "no list row changes on the repeated Undo").toBe(snapshot);
+    expect(lists.rows.filter((x) => x.dishId === "C2/ref" && x.removedAt === null)).toEqual([
+      expect.objectContaining({ list: "liked" }),
+    ]);
+    expect(signals.rows.filter((s) => s.undoneAt !== null)).toHaveLength(1);
+  });
+
+  it.each([
+    ["breaks a rule added between the two Undo requests", "not_compatible"],
+    ["has unknown composition for a rule added between the two Undo requests", "unknown"],
+  ] as const)("[safety] Not for me: the repeated Undo never answers the old dish when it now %s (no remembered copy)", async (_name, status) => {
+    const dishes = [
+      ...boardDishes().map((d) => (d.dishId === "C2/ref" ? dish("C2", { dietary: { dairy_free: status } }) : d)),
+      dish("SPARE"),
+    ];
+    const options: { base?: UserRules } = { base: makeRules() };
+    const { deps } = setup(dishes, BOARD, options);
+    const r = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    const first = await undoBody(deps, { signalId: r.body.signalId, slot: 2, sessionId: SESSION });
+    expect(first.body.restored).toMatchObject({ dish: { dishId: "C2/ref" } });
+    // The first answer was lost; the user adds No dairy, then the retry reaches the server.
+    options.base = makeRules(["dairy_free"]);
+    const second = await undoBody(deps, { signalId: r.body.signalId, slot: 2, sessionId: SESSION });
+    expect(second.status).toBe(200);
+    expect(second.body.alreadyUndone).toBe(true);
+    expect(second.body).toHaveProperty("restored", null);
+    expect(JSON.stringify(second.body)).not.toContain("C2/ref");
+  });
 });

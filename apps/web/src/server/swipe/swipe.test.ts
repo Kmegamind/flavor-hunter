@@ -142,6 +142,13 @@ function memoryStore() {
       return `snap-${applied.length}`;
     },
   };
+  // Issue #356 (AC-03-39): the store read of undone actions at a card position (live ones are `liveActions`). Added
+  // with Object.assign so this fake type-checks before the SwipeStore interface gains the method.
+  Object.assign(store, {
+    async hasUndoneAction(batchId: string, position: number) {
+      return actions.some((a) => a.batchId === batchId && a.position === position && a.undoneAt !== null);
+    },
+  });
   /** Every swipe_actions row, undone ones too, with its batch's completed_at (what the taste model replays). */
   const rows = (): SwipeActionRow[] =>
     actions.map((a) => {
@@ -548,6 +555,53 @@ describe("undo is idempotent per card (issue #329; AC-03-13, AC-03-38)", () => {
     await expect(undo(deps, { batchId: state.batchId, position: 1 })).rejects.toMatchObject({ code: "stale" });
     expect(mem.actions.every((a) => a.undoneAt === null)).toBe(true);
     expect(named("swipe_undone")).toHaveLength(0);
+  });
+});
+
+// Issue #356 (AC-03-39, coordinator default pending): an Undo for a card position that has never had a swipe in the
+// batch (no live and no undone action there, e.g. a card not reached yet) is refused as stale (HTTP 409 through the
+// handler's existing stale mapping), changes nothing and writes no event; the client reloads the batch. Only a position
+// whose swipe is already undone keeps the AC-03-38 answer (the unchanged current state). Needs the store read
+// `hasUndoneAction(batchId, position)`.
+describe("undo of a card that never had a swipe is stale (issue #356; AC-03-39)", () => {
+  type UndoInput = Parameters<typeof undoLastSwipe>[1] & { readonly position: number };
+  const undo = (deps: Parameters<typeof undoLastSwipe>[0], input: UndoInput) =>
+    undoLastSwipe(deps, input as Parameters<typeof undoLastSwipe>[1]);
+
+  it("a card not reached yet: stale, nothing undone, no swipe_undone event, the batch unchanged", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "would_order", input: "button" });
+
+    await expect(undo(deps, { batchId: state.batchId, position: 3 })).rejects.toMatchObject({ code: "stale" });
+    expect(mem.actions.every((a) => a.undoneAt === null)).toBe(true);
+    expect(named("swipe_undone")).toHaveLength(0);
+    const after = await getSwipeState(deps);
+    expect(after.kind === "batch" && after.swiped).toBe(1);
+    expect(after.kind === "batch" && after.cards[0]?.action).toBe("would_order");
+  });
+
+  it("an Undo before any swipe in the batch names a card with no action: stale, not the unchanged state", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await expect(undo(deps, { batchId: state.batchId, position: 1 })).rejects.toMatchObject({ code: "stale" });
+    expect(mem.actions).toHaveLength(0);
+    expect(named("swipe_undone")).toHaveLength(0);
+  });
+
+  it("control: the same card after its swipe was undone keeps the AC-03-38 answer (unchanged state, no error)", async () => {
+    const { deps, mem, named } = setup();
+    const state = await getSwipeState(deps);
+    if (state.kind !== "batch") throw new Error("expected a batch");
+    await recordSwipe(deps, { batchId: state.batchId, position: 1, action: "would_order", input: "button" });
+    await recordSwipe(deps, { batchId: state.batchId, position: 2, action: "crave", input: "button" });
+    await undo(deps, { batchId: state.batchId, position: 2 });
+    const again = await undo(deps, { batchId: state.batchId, position: 2 });
+    expect(again.kind === "batch" && again.swiped).toBe(1);
+    expect(mem.actions.filter((a) => a.undoneAt !== null).map((a) => a.position)).toEqual([2]);
+    expect(named("swipe_undone")).toHaveLength(1);
   });
 });
 

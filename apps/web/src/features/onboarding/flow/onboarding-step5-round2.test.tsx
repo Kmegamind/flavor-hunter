@@ -235,11 +235,14 @@ describe("step 5: a stale answer reloads through loadStack, never stuck (review-
   });
 });
 
-describe("step 5: a replacement card that fails to load is never a bare placeholder (review-correctness 2; AC-01-26)", () => {
-  it("No impression on the last shown card, its card fails to load: error view with Try again; Try again shows it", async () => {
+// Issue #356 (AC-01-28) revises these two: on reaching the replacement card its load is tried again, and only when that
+// retry also fails does the error view show. A No impression on the last shown card reaches the replacement at once, so
+// both the load after the answer and the retry on reaching it must fail for the error view.
+describe("step 5: a replacement card that fails to load is never a bare placeholder (review-correctness 2; AC-01-26, AC-01-28)", () => {
+  it("No impression on the last shown card, its card fails to load twice: error view with Try again; Try again shows it", async () => {
     const server = fakeServer(Array.from({ length: N - 1 }, () => "would_order" as const));
     await start(server);
-    server.s.loads.push("unavailable");
+    server.s.loads.push("unavailable", "unavailable");
     await tap("No impression");
     expect(errorShown()).toBe(true);
     await tap("Try again");
@@ -253,11 +256,85 @@ describe("step 5: a replacement card that fails to load is never a bare placehol
   it("the same when the load rejects (network)", async () => {
     const server = fakeServer(Array.from({ length: N - 1 }, () => "would_order" as const));
     await start(server);
-    server.s.loads.push("throw");
+    server.s.loads.push("throw", "throw");
     await tap("No impression");
     expect(errorShown()).toBe(true);
     await tap("Try again");
     expect(top()).toBe(`Starter ${N + 1}`);
+  });
+});
+
+/**
+ * Issue #356 (AC-01-28, coordinator default pending): a replacement or top-up card was added on the server but its text
+ * fails to load. The cards already shown stay usable and the error view does not show while any loaded card is left to
+ * answer; the stack loads the card again in the background after the next answer and when the user reaches it; only
+ * when the user reaches that card and the load fails again does the error view of AC-01-26 show, and its Try again
+ * resumes at the same card with the answers given kept.
+ */
+describe("step 5: a replacement card's text that fails to load keeps the loaded cards usable (issue #356; AC-01-28)", () => {
+  it("the load fails while loaded cards are left: no error view, and the next card can be answered", async () => {
+    const server = fakeServer();
+    await start(server);
+    server.s.loads.push("unavailable");
+    await tap("No impression");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe("Starter 2");
+    await tap("Would order");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe("Starter 3");
+    expect(barText()).toBe(`1 of ${N}`);
+  });
+
+  it("the same when the load rejects (network)", async () => {
+    const server = fakeServer();
+    await start(server);
+    server.s.loads.push("throw");
+    await tap("No impression");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe("Starter 2");
+  });
+
+  it("the card is loaded again in the background after the next answer, and shows when reached", async () => {
+    const server = fakeServer();
+    await start(server);
+    server.s.loads.push("unavailable");
+    await tap("No impression");
+    const afterFailure = server.loadStack.mock.calls.length;
+    await tap("Would order");
+    expect(server.loadStack.mock.calls.length).toBeGreaterThan(afterFailure);
+    // Answered to the last loaded card, the replacement shows; no error view on the way.
+    for (let i = 3; i <= N; i += 1) await tap("Would order");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe(`Starter ${N + 1}`);
+  });
+
+  it("reaching the card retries the load; a retry that works shows the card, no error view", async () => {
+    // A No impression on the last shown card reaches its replacement at once: one failed load, then the retry works.
+    const server = fakeServer(Array.from({ length: N - 1 }, () => "would_order" as const));
+    await start(server);
+    server.s.loads.push("unavailable");
+    await tap("No impression");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe(`Starter ${N + 1}`);
+  });
+
+  it("only when the user reaches the card and the load fails again does the error view show; Try again resumes at the same card with the answers kept", async () => {
+    const server = fakeServer(Array.from({ length: N - 2 }, () => "would_order" as const));
+    await start(server);
+    expect(top()).toBe(`Starter ${N - 1}`);
+    // Every load fails until Try again: after the No impression, after the next answer, and on reaching the card.
+    server.s.loads.push("unavailable", "unavailable", "unavailable", "unavailable");
+    await tap("No impression");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe(`Starter ${N}`);
+    await tap("Would order");
+    expect(errorShown()).toBe(true);
+    server.s.loads.length = 0;
+    await tap("Try again");
+    expect(errorShown()).toBe(false);
+    expect(top()).toBe(`Starter ${N + 1}`);
+    expect(barText()).toBe(`${N - 1} of ${N}`);
+    expect(server.s.actions).toHaveLength(N);
   });
 });
 
