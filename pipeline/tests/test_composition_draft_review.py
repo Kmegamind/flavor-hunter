@@ -568,10 +568,15 @@ def test_owner_ok_approves_and_switches_a_flagged_dish_and_a_flagged_common(clon
     sc.write_marked(spath)
     srows, _ = _gate(sd, clone)
     assert {r["dish_id"] for r in _sheet_rows(srows)} & {sc.LABEL_HIT, common} == set()
-    # per dish: the owner's ok approves both
+    # per dish: the owner's ok approves both; each marked row shows the flag as the sheet writer does
+    # (picked_as names `flagged`, label_warn lists the terms), so the ok is an informed one
     h = _hashes(clone)
-    path = _write_review(tmp_path / "rev", [{"dish_id": d, "draft_sha256": h[d], "verdict": "ok"}
-                                            for d in (sc.LABEL_HIT, common)])
+    warn = cd.state_from_db(clone).flagged
+    assert {sc.LABEL_HIT, common} <= set(warn), warn
+    path = _write_review(tmp_path / "rev", [{"dish_id": d, "draft_sha256": h[d], "verdict": "ok",
+                                             "picked_as": "flagged", "label_warn": "; ".join(warn[d])}
+                                            for d in (sc.LABEL_HIT, common)],
+                         header=("dish_id", "draft_sha256", "verdict", "note", "label_warn"))
     rows, _ = _gate(path.parent, clone)
     assert {r["dish_id"] for r in _owner_rows(rows)} == {sc.LABEL_HIT, common}
     assert {r["dish_id"] for r in _sheet_rows(rows)} & {sc.LABEL_HIT, common} == set()

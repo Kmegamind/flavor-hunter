@@ -595,10 +595,11 @@ def _write_review(d: Path, rows: list[dict]) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     buf = io.StringIO()
     buf.write("# Owner review (invented test file).\n")
-    w = csv.DictWriter(buf, fieldnames=["dish_id", "draft_sha256", "verdict", "note"], lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=["dish_id", "picked_as", "label_warn", "draft_sha256", "verdict", "note"],
+                       lineterminator="\n")
     w.writeheader()
     for r in rows:
-        w.writerow({"note": "", **r})
+        w.writerow({"note": "", "picked_as": "sample", "label_warn": "", **r})
     path = d / REVIEW_FILE
     path.write_text(buf.getvalue(), encoding="utf-8")
     return path
@@ -614,7 +615,12 @@ def test_regression_rows_after_a_simulated_switch_stay_hidden_for_the_broken_rul
                                "where dish_id = any(%s)", (list(REGRESSION),)))
     assert set(hashes) == set(REGRESSION)
     d = tmp_path / cd.DRAFT_DIR
-    _write_review(d, [{"dish_id": i, "draft_sha256": h, "verdict": "ok"} for i, h in hashes.items()])
+    # each row shows what the sheet writer shows: a dish the label check flags has picked_as `flagged` and its
+    # label_warn terms, so the owner's ok on it is an informed one (AC-11-56 Owner review)
+    warn = cd.state_from_db(clone).flagged
+    _write_review(d, [{"dish_id": i, "draft_sha256": h, "verdict": "ok",
+                       **({"picked_as": "flagged", "label_warn": "; ".join(warn[i])} if i in warn else {})}
+                      for i, h in hashes.items()])
     rows, _ = cd.gate(d, database_url=clone)
     assert {r["dish_id"] for r in rows if r.get("approval_kind") == "owner_review"} == set(REGRESSION)
     staging = Path(shutil.copytree(STAGING_FIXTURES, tmp_path / "stg"))
