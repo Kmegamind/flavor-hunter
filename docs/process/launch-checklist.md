@@ -19,8 +19,9 @@ one, redeploy production.
 | `NEXT_PUBLIC_SUPABASE_URL` | `apps/web/src/lib/supabase-browser.ts`, `apps/web/src/server/env.ts`, `apps/web/src/app/api/health/route.ts` | Required | Every screen: sign-in, data, health check |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `apps/web/src/lib/supabase-browser.ts` (browser and server clients) | Required | Sign-in and every signed-in request |
 | `SUPABASE_SECRET_KEY` | `apps/web/src/server/env.ts` (`getServerEnv`), used by `src/server/supabase/admin.ts`, the catalog snapshot (`src/server/catalog/snapshot.ts`), AI call log and limits (`src/server/ai/supabase-deps.ts`), Delete account, the rating study | Required, server only | Today and Swipe (no catalog), AI features, Delete account |
-| `DEEPSEEK_API_KEY` | `apps/web/src/server/ai/config.ts` (`DEEPSEEK_API_KEY_VAR`), read at call time in `src/server/ai/run.ts` and `src/server/ai/recipe/supabase-deps.ts` | Optional, server only | AI reasons, recipes, dish lookup and enrichment fall back to their no-AI states |
+| `DEEPSEEK_API_KEY` | `apps/web/src/server/ai/config.ts` (`DEEPSEEK_API_KEY_VAR`), read at call time in `src/server/ai/run.ts` and `src/server/ai/recipe/supabase-deps.ts` | Required for launch, server only (owner decision 2026-12-28: AI reasons, recipes, dish lookup and enrichment are part of the friends test) | Without it AI reasons, recipes, dish lookup and enrichment fall back to their no-AI states |
 | `VERCEL_ENV` | `apps/web/src/app/dev/*/page.tsx` | Set by Vercel | Dev pages would show on production |
+| `NEXT_PUBLIC_EMAIL_SIGN_IN` | `apps/web/src/app/(auth)/welcome/email-sign-in.ts` (AC-09-18) | Optional; leave unset at launch | Unset or any value but `off`: "Continue with email" shows everywhere, production included. `off` (then redeploy) hides it and sends `/welcome/email` to `/welcome` |
 
 Not for Vercel (CI, pipeline or local only): `FH_REQUIRE_SUPABASE_TESTS`, `DATABASE_URL`, `FH_TEST_DATABASE_URL`,
 `FH_REQUIRE_DB_TESTS`, `FH_CATALOG_CSV`, `FH_CATALOG_COUNTRIES_JSON`, `FH_EXTERNAL_DIR`, `FH_STAGING_DIR`,
@@ -42,7 +43,7 @@ built from the request's own origin, so the allow list must cover the production
 - [ ] [owner] Authentication → URL Configuration → Site URL is `https://flavor-hunter.vercel.app`.
 - [ ] [owner] Redirect URLs include `https://flavor-hunter.vercel.app/**`. `localhost:3000` and the Vercel preview pattern may stay (known-issues row of 2026-12-19 lists the three patterns the owner checked then).
 - [ ] [owner] Authentication → Providers → Google is enabled, with the Client ID and secret of the Google OAuth client from section 3.
-- [ ] [owner] Authentication → Providers → Email: decide what friends see (blocker B1 below). Today the live project uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour.
+- [ ] [owner] Authentication → Providers → Email: fix email delivery before friends are invited (blocker B1 below). Today the live project uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour.
 - [ ] [owner] Authentication → Rate Limits: note the current values in the PR (sign-ups and sign-ins, token refresh, email sent). The local values in `supabase/config.jsonc` (`auth.rate_limit`) do not apply to the live project.
 - [ ] [owner] Project plan: if the project is on the Free plan, note that inactive Free projects can be paused; agree who watches for that during the friends test.
 
@@ -125,7 +126,7 @@ the start. Write down the step number of anything that looks wrong, with a scree
 
 | # | Item | Source | Blocks the invitation? |
 |---|---|---|---|
-| B1 | Email sign-in reaches only the project team: Supabase's built-in email service. A friend who taps "Continue with email" gets no link. Owner decision 2026-12-19: friends use Google until a custom SMTP provider (e.g. Resend) is set up, before friends are invited. Custom SMTP needs a sending domain the owner controls (DNS records); `vercel.app` cannot be used. | `docs/known-issues.md` (2026-12-19) | Yes, until the owner either sets up SMTP or confirms "Google only" and tells friends to use Google (open question Q1) |
+| B1 | Email sign-in reaches only the project team: Supabase's built-in email service. A friend who taps "Continue with email" gets no link. Owner decision 2026-12-19: friends use Google until a custom SMTP provider (e.g. Resend) is set up, before friends are invited. Custom SMTP needs a sending domain the owner controls (DNS records); `vercel.app` cannot be used. | `docs/known-issues.md` (2026-12-19) | Yes. Owner decision 2026-12-28: email sign-in stays on at launch (`NEXT_PUBLIC_EMAIL_SIGN_IN` unset) and the owner fixes delivery (custom SMTP) first; if delivery is not fixed before the invitations, set `NEXT_PUBLIC_EMAIL_SIGN_IN=off` for Production and redeploy |
 | B2 | A user can reset their own AI rate-limit counts by deleting their `ai_calls` rows through the Data API. Spend is then capped only by the DeepSeek balance. | `docs/known-issues.md` (2026-12-18) | Owner decision; acceptable for invited friends if the DeepSeek balance is small |
 | B3 | An email link works only in the browser that asked for it (PKCE cookie); opened from a mail app's in-app browser it fails. | `docs/known-issues.md` (2026-12-18) | Only if email sign-in is offered (B1) |
 | B4 | Soy and egg composition is still mostly `unknown`, so users with those rules see few dishes (unknown is hidden by design). | `docs/known-issues.md` (2026-12-18) | No; tell friends with those rules to expect a short list |
@@ -141,6 +142,5 @@ production. It never signs in, writes or calls the AI. Run it after every produc
 
 ## 9. After the checklist
 
-- [ ] [owner] Send the invitations (with the note "sign in with Google" while B1 stands).
-- [ ] [owner] Set the first-week check-in date and write it in the PR.
+- [ ] [owner] Send the invitations (with the note "sign in with Google" if email sign-in was turned off for B1).
 - [ ] [dev] Copy the decisions in the PR description to `docs/decisions.md` at sprint close.
