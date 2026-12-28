@@ -36,7 +36,8 @@
 --
 -- #264 (AC-11-56 [safety]): a relabel row whose draft composition passed the owner's spot check (staging
 -- is_draft_approved) is published as `catalog` with its approved grammar; catalog_source stays
--- flavor_hunter_relabel, so tests/marts/assert_catalog_dish_has_country.sql can find it. It counts as a catalog row
+-- flavor_hunter_relabel. tests/marts/assert_catalog_dish_has_country.sql checks every `catalog` row (#306, AC-11-61).
+-- It counts as a catalog row
 -- for shown_common_version (AC-11-53). country_source is published next to country_code.
 -- #235 (AC-11-41): region_tile_hue is the hue (0-359) of the dish's cuisine region from the seed region_hues
 -- (data/seed/places/region_hues.csv). Every region has a seed row (error test), so it is never null. Display only:

@@ -17,6 +17,7 @@ import {
   hasStack,
   insertAsOwner,
   required,
+  RLS_EXCEPTIONS,
   rowsOf,
   signedInClient,
   TEST_USERS,
@@ -63,6 +64,8 @@ describe("two-user isolation", () => {
       const table: UserTable = { schema, name, qualified };
       const viaApi = API_SCHEMAS.includes(schema);
       const from = (client: SupabaseClient) => client.schema(schema).from(name);
+      // AC-08-28: a table in RLS_EXCEPTIONS refuses the listed commands even on the user's own rows.
+      const noUser: readonly string[] = RLS_EXCEPTIONS[qualified]?.noUserCommands ?? [];
 
       // Fresh rows for A and B before every test, written as the database owner (bypasses RLS).
       // A child table's fixture first resets the parent rows it points at (deleting them also deletes its rows).
@@ -122,7 +125,21 @@ describe("two-user isolation", () => {
         await expectBUnchanged(before);
       });
 
-      it.runIf(viaApi)("positive control: A can change its own row", async () => {
+      it.runIf(viaApi && noUser.includes("UPDATE"))("A cannot change its own row (RLS_EXCEPTIONS)", async () => {
+        const before = await rowsOf(db, table, A);
+        const res = await from(asA).update(fixture.patch).eq("user_id", A).select();
+        expect(res.error?.code).toBe(RLS_DENIED);
+        expect(await rowsOf(db, table, A)).toEqual(before);
+      });
+
+      it.runIf(viaApi && noUser.includes("DELETE"))("A cannot delete its own row (RLS_EXCEPTIONS)", async () => {
+        const before = await rowsOf(db, table, A);
+        const res = await from(asA).delete().eq("user_id", A).select();
+        expect(res.error?.code).toBe(RLS_DENIED);
+        expect(await rowsOf(db, table, A)).toEqual(before);
+      });
+
+      it.runIf(viaApi && !noUser.includes("UPDATE"))("positive control: A can change its own row", async () => {
         const res = await from(asA).update(fixture.patch).eq("user_id", A).select();
         expect(res.error).toBeNull();
         expect(res.data).toHaveLength(1);

@@ -54,6 +54,18 @@ describe("Today card model", () => {
     expect(todayCardModel(pick({ segment: "eat" }, { eatOutUs: null }), PLACES).meta).toBeNull();
   });
 
+  it("a shared dish with no place: the card's place (and so the Stamped line) is the catalog region; inspiring places keep their stored order (AC-02-45)", () => {
+    const origin = { kind: "shared" as const, inspiredBy: ["XT", "JP"], story: null, blurb: null };
+    const model = todayCardModel(pick({}, { countryCode: null, region: "Test Region", origin }), PLACES);
+    // TodayCard passes card.place to the Stamped line (AC-02-35): the region, never an inspired_by place
+    expect(model.place).toEqual({ name: "Test Region", flag: null });
+    expect(model.originKind).toBe("shared");
+    expect(model.inspiredBy).toEqual([
+      { name: "Testland", flag: null },
+      { name: "Japan", flag: FLAG_JP },
+    ]);
+  });
+
   it("has no origin until the catalog labels one (option B, null defaults)", () => {
     const model = todayCardModel(pick(), PLACES);
     expect(model.originKind).toBeNull();

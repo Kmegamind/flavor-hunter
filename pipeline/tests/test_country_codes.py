@@ -6,8 +6,8 @@ not one git would commit; its sha256 equals its manifest entry; one row per dish
 concept, version, curated, subregion, shared; every non-blank code is in raw.countries; a blank code only with
 shared. It upserts the rows into raw.relabel_country_codes. In dbt the precedence is: reviewed dish-origins row >
 non-blank catalog-meta code (the dish's or its concept's catalog code) > side file > the #258 loader's rule.
-The error-severity dbt test `assert_catalog_dish_has_country` fails when a `source = catalog` dish has no code and is
-not `shared`.
+The error-severity dbt test `assert_catalog_dish_has_country` fails when any `source = catalog` dish has no code and
+is not `shared` (widened to every catalog dish by AC-11-61, #306).
 
 Synthetic fixture data only (fixtures/country_codes/README.md).
 """
@@ -314,12 +314,37 @@ def test_country_check_fails_on_a_switched_dish_without_a_code(country_clone):
     assert code != 0
 
 
-def test_country_check_exempts_an_older_catalog_dish_not_in_the_side_file(country_clone):
-    """AC-11-56 (coordinator 2026-12-26): an older catalog dish without a country that the side file does not list
-    (T-6/ref, like the 7 live ones) is out of scope: the check passes, so a build without a side file stays green."""
+def test_country_check_fails_on_an_older_catalog_dish_not_in_the_side_file(country_clone):
+    """AC-11-56 widened by AC-11-61 (#306, coordinator default 2026-12-28): the check covers every `source = catalog`
+    dish, so an older catalog dish the side file does not list (T-6/ref) with a null code and no `shared` source now
+    fails it, and the publish stops (AC-11-08). Old rule (2026-12-26): such a dish was exempt."""
     with psycopg.connect(country_clone, autocommit=True) as c:
         assert c.execute("delete from raw.relabel_country_codes where dish_id = 'T-6/ref'").rowcount == 1
         assert c.execute("update marts.dim_dish set country_code = null, country_source = null "
+                         "where dish_id = 'T-6/ref'").rowcount == 1
+    code = run_dbt(["test", "--select", CHECK], country_clone)
+    assert _results().get(CHECK) == "fail"
+    assert code != 0
+    with pytest.raises(pub.PublishError):
+        pub.publish(country_clone, gates_exit_code=code)
+
+
+def test_country_check_fails_on_a_blank_code_catalog_dish(country_clone):
+    """AC-11-56 widened: a blank (spaces only) country_code on any catalog dish without `shared` fails the check."""
+    with psycopg.connect(country_clone, autocommit=True) as c:
+        c.execute("delete from raw.relabel_country_codes where dish_id = 'T-2/ref'")
+        assert c.execute("update marts.dim_dish set country_code = '  ', country_source = 'prototype' "
+                         "where dish_id = 'T-2/ref'").rowcount == 1
+    code = run_dbt(["test", "--select", CHECK], country_clone)
+    assert _results().get(CHECK) == "fail"
+    assert code != 0
+
+
+def test_country_check_still_passes_a_shared_catalog_dish_without_a_code(country_clone):
+    """AC-11-56 widened: a catalog dish not in the side file with a null code and `country_source = shared` passes."""
+    with psycopg.connect(country_clone, autocommit=True) as c:
+        assert c.execute("delete from raw.relabel_country_codes where dish_id = 'T-6/ref'").rowcount == 1
+        assert c.execute("update marts.dim_dish set country_code = null, country_source = 'shared' "
                          "where dish_id = 'T-6/ref'").rowcount == 1
     code = run_dbt(["test", "--select", CHECK], country_clone)
     assert _results().get(CHECK) == "pass"

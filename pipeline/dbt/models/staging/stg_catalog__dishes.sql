@@ -35,7 +35,8 @@
 -- rows). Everything else about it stays as above (the fixed note too). Without a matching approval nothing changes,
 -- one non-matching `sheet` approval blocks every dish of that sheet, and an `owner_review` approval (the owner's
 -- per-dish ok on an unchanged draft) stands alone (approval_matches below).
--- Country (AC-11-56): a reviewed dish-origins row (applied in the Python catalog staging), then a non-blank
+-- Country (AC-11-56): a reviewed dish-origins row (applied in the Python catalog staging; a blank-place `shared`
+-- row leaves country_source `shared`, AC-11-61), then a non-blank
 -- catalog code (the dish's own, or for a new dish its concept's), then the research side file
 -- (raw.relabel_country_codes, which may set a `shared` row with no code), then the loader's rule.
 {%- set dims = ['sweet', 'salty', 'sour_citrus', 'sour_ferment', 'umami', 'richness', 'chili_heat',
@@ -146,12 +147,17 @@ select
     c.name_key,
     c.region,
     c.subregion,
-    -- #264 (AC-11-56): a non-blank catalog code wins; else the side file's row (code or `shared`)
-    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+    -- #264 (AC-11-56): a non-blank catalog code wins; else the side file's row (code or `shared`).
+    -- #306 (AC-11-61, AC-11-65): a reviewed blank-place `shared` dish-origins row (country_source `shared`, set in
+    -- the Python staging) also wins: the side file never gives that dish a code.
+    case when nullif(trim(c.country_code), '') is null and c.country_source is distinct from 'shared'
+              and sc.dish_id is not null
          then sc.country_code else c.country_code end as country_code,
-    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+    case when nullif(trim(c.country_code), '') is null and c.country_source is distinct from 'shared'
+              and sc.dish_id is not null
          then sc.country_name else c.country_name end as country_name,
-    case when nullif(trim(c.country_code), '') is null and sc.dish_id is not null
+    case when nullif(trim(c.country_code), '') is null and c.country_source is distinct from 'shared'
+              and sc.dish_id is not null
          then sc.country_source else c.country_source end as country_source,
     c.meal_role,
     c.gated                    as is_gated,

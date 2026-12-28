@@ -30,6 +30,7 @@ SEED_COLUMNS = ["dish_id", "place_code", "subregion", "origin_kind", "inspired_b
 STAGING_COLUMNS = ["dish_id", "source", "origin_kind", "inspired_by", "origin_story", "origin_blurb", "version",
                    "model", "prompt_version"]
 COUNTRY_SOURCE = "dish_origins"
+SHARED_SOURCE = "shared"  # country_source of a dish with no single place (AC-11-61)
 MAX_STORY_SENTENCES = 3
 MAX_STORY_CHARS = 450
 MAX_BLURB_SENTENCES = 2
@@ -118,7 +119,9 @@ def apply_seed(cat_rows: Sequence[dict[str, Any]], seed: Sequence[dict[str, str]
                ) -> tuple[list[dict[str, Any]], Step]:
     """Catalog rows with each seeded dish moved to the place it was created (and its subregion, when given).
 
-    The dish id and every other value stay; `country_source` says the place came from the origins seed.
+    The dish id and every other value stay; `country_source` says the place came from the origins seed. A `shared`
+    row with a blank place for a dish that has no catalog code keeps the code null and sets `country_source = shared`
+    (AC-11-61), so no later source (the research side file) fills it; a dish with a catalog code keeps it.
     """
     by_id = {r["dish_id"]: i for i, r in enumerate(cat_rows)}
     out = [dict(r) for r in cat_rows]
@@ -138,6 +141,8 @@ def apply_seed(cat_rows: Sequence[dict[str, Any]], seed: Sequence[dict[str, str]
                 moved += 1
             out[i].update(country_code=code, country_name=countries.display_name(code),
                           country_source=COUNTRY_SOURCE)
+        elif (s.get("origin_kind") or "").strip() == "shared" and not (out[i]["country_code"] or "").strip():
+            out[i].update(country_code=None, country_name=None, country_source=SHARED_SOURCE)
         if (s.get("subregion") or "").strip():
             out[i]["subregion"] = s["subregion"].strip()
     step = Step(SEED_SOURCE, "dish_origins_places", len(seed), len(seed) - sum(dropped.values()),

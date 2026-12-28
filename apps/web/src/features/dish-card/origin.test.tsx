@@ -80,9 +80,50 @@ describe("OriginSection", () => {
     render(<OriginSection origin={fields({ originKind: "shared", inspiredBy: [JP, MX] })} />);
     const section = screen.getByRole("region", { name: "Origin" });
     expect(text(section.querySelector('[data-part="origin-place"]')!)).toBe(
-      `Eaten across ${FLAG_JP} Japan, ${FLAG_MX} Mexico`,
+      `Eaten across ${FLAG_JP} Japan and ${FLAG_MX} Mexico`,
     );
     expect(section.querySelector('[data-part="origin-kind"]')).toBeNull();
+  });
+
+  describe("a shared dish lists every place (AC-03-25, revised 2026-12-28)", () => {
+    const SIX = [
+      JP,
+      MX,
+      XT,
+      { name: "Fourthland", flag: null },
+      { name: "Fifthland", flag: null },
+      { name: "Sixthland", flag: null },
+    ];
+
+    it("one Eaten across line with all 6 places in stored order, joined A, B, … and F, not cut to the card's 3", () => {
+      const region = { name: "Test Region", flag: null };
+      render(<OriginSection origin={fields({ place: region, originKind: "shared", inspiredBy: SIX })} />);
+      const section = screen.getByRole("region", { name: "Origin" });
+      expect(text(section.querySelector('[data-part="origin-place"]')!)).toBe(
+        `Eaten across ${FLAG_JP} Japan, ${FLAG_MX} Mexico, Testland, Fourthland, Fifthland and Sixthland`,
+      );
+      // names no single place: not the catalog region, not a lone flag before "Eaten across"
+      expect(section.textContent).not.toContain("Test Region");
+      expect(text(section.querySelector('[data-part="origin-place"]')!).startsWith("Eaten across")).toBe(true);
+    });
+
+    it("4 places (like the Levant dishes) all show, each with its mark", () => {
+      const four = SIX.slice(0, 4);
+      render(<OriginSection origin={fields({ originKind: "shared", inspiredBy: four })} />);
+      const line = screen.getByRole("region", { name: "Origin" }).querySelector('[data-part="origin-place"]')!;
+      expect(text(line)).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_MX} Mexico, Testland and Fourthland`);
+      // Testland and Fourthland have no flag: one map-pin fallback each
+      expect(line.querySelectorAll("svg")).toHaveLength(2);
+    });
+
+    it("no separate Inspired by line repeats the places", () => {
+      render(<OriginSection origin={fields({ originKind: "shared", inspiredBy: SIX, originStory: "Grilled skewers." })} />);
+      const section = screen.getByRole("region", { name: "Origin" });
+      expect(section.querySelector('[data-part="origin-kind"]')).toBeNull();
+      expect(section.textContent?.toLowerCase()).not.toContain("inspired by");
+      expect(section.textContent?.match(/Sixthland/g)).toHaveLength(1);
+      expect(text(section.querySelector('[data-part="origin-story"]')!)).toBe("Grilled skewers.");
+    });
   });
 
   it("shows a traditional dish's story without a kind line", () => {
