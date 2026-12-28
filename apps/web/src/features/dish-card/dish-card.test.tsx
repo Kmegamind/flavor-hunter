@@ -215,30 +215,79 @@ describe("dish card origin kinds (owner decision 2026-12-20, option B)", () => {
     expect(spoken(originOf())).toBe(`Origin: Japan. ${word} dish.`);
   });
 
-  it("reads a shared dish as eaten across the first 3 places, each with its mark, joined A, B and C (AC-02-45)", () => {
-    const places = [JP, NL, XT, { name: "Fourthland", flag: null }];
-    render(<DishCard card={card({ originKind: "shared", inspiredBy: places })} />);
-    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands and Testland`);
-    expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands and Testland");
-    // Testland has no flag: the map-pin fallback.
-    expect(originOf().querySelector("svg")).not.toBeNull();
-    expect(originOf().textContent).not.toContain("Fourthland");
-  });
+  describe("shared dish place line (AC-02-45, revised 2026-12-28: 2 places + \"+N\")", () => {
+    const P4 = { name: "Fourthland", flag: null };
+    const P5 = { name: "Fifthland", flag: null };
+    const P6 = { name: "Sixthland", flag: null };
 
-  it("a shared dish with no place of its own: no lead flag or region on the line, places in stored order (AC-02-45)", () => {
-    // Like Shashlik (6 places) or the Levant dishes (4): the card's own place is the catalog region with no flag.
-    const region = { name: "Test Region", flag: null };
-    const places = [XT, NL, JP, { name: "Fourthland", flag: null }, { name: "Fifthland", flag: null }];
-    render(<DishCard card={card({ place: region, originKind: "shared", inspiredBy: places })} />);
-    expect(visible(originOf())).toBe(`Eaten across Testland, ${FLAG_NL} Netherlands and ${FLAG_JP} Japan`);
-    expect(spoken(originOf())).toBe("Origin: Eaten across Testland, Netherlands and Japan");
-    expect(originOf().textContent).not.toContain("Test Region");
-    expect(originOf().textContent).not.toContain("Fourthland");
-  });
+    /**
+     * The "fits on one line" test (interface proposed by the test-writer): the card compares the origin line's
+     * scrollWidth with its clientWidth after layout; jsdom has no layout (both 0), so these tests stub the two getters.
+     */
+    function stubLineWidths(scrollWidth: number, clientWidth: number) {
+      const proto = HTMLElement.prototype;
+      const sw = Object.getOwnPropertyDescriptor(proto, "scrollWidth");
+      const cw = Object.getOwnPropertyDescriptor(proto, "clientWidth");
+      Object.defineProperty(proto, "scrollWidth", { configurable: true, get: () => scrollWidth });
+      Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => clientWidth });
+      return () => {
+        if (sw) Object.defineProperty(proto, "scrollWidth", sw);
+        if (cw) Object.defineProperty(proto, "clientWidth", cw);
+      };
+    }
 
-  it("a shared dish with exactly 2 places reads A and B (AC-02-45)", () => {
-    render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL] })} />);
-    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan and ${FLAG_NL} Netherlands`);
+    it("more than 3 places: the first 2 then +N (like Shashlik: +4); the screen reader gets every place", () => {
+      const region = { name: "Test Region", flag: null };
+      render(<DishCard card={card({ place: region, originKind: "shared", inspiredBy: [JP, NL, XT, P4, P5, P6] })} />);
+      expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands +4`);
+      expect(spoken(originOf())).toBe(
+        "Origin: Eaten across Japan, Netherlands, Testland, Fourthland, Fifthland and Sixthland",
+      );
+      // no lead flag or place of its own: the catalog region never shows on the line
+      expect(originOf().textContent).not.toContain("Test Region");
+    });
+
+    it("4 places (like the Levant dishes): the first 2 then +2, stored order kept", () => {
+      render(<DishCard card={card({ originKind: "shared", inspiredBy: [XT, NL, JP, P4] })} />);
+      expect(visible(originOf())).toBe(`Eaten across Testland, ${FLAG_NL} Netherlands +2`);
+      expect(spoken(originOf())).toBe("Origin: Eaten across Testland, Netherlands, Japan and Fourthland");
+      // Testland has no flag: the map-pin fallback.
+      expect(originOf().querySelector("svg")).not.toBeNull();
+    });
+
+    it("exactly 3 places that fit on the line: all 3 joined A, B and C", () => {
+      const restore = stubLineWidths(200, 300);
+      try {
+        render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL, XT] })} />);
+        expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands and Testland`);
+        expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands and Testland");
+      } finally {
+        restore();
+      }
+    });
+
+    it("exactly 3 places that do not fit: the first 2 then +1; the screen reader still gets all 3", () => {
+      const restore = stubLineWidths(400, 300);
+      try {
+        render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL, XT] })} />);
+        expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands +1`);
+        expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands and Testland");
+      } finally {
+        restore();
+      }
+    });
+
+    it("exactly 2 places read A and B", () => {
+      render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL] })} />);
+      expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan and ${FLAG_NL} Netherlands`);
+      expect(spoken(originOf())).toBe("Origin: Eaten across Japan and Netherlands");
+    });
+
+    it("the line stays one line: inline content only, truncate class, no wrapping", () => {
+      render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL, XT, P4, P5, P6] })} />);
+      expect(originOf().querySelectorAll("p, div, ul, ol, li, section, br")).toHaveLength(0);
+      expect(originOf().className).toContain("truncate");
+    });
   });
 
   it("shows the card's own place for a shared dish with no places listed", () => {
