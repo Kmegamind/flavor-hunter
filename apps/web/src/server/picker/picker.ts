@@ -135,8 +135,11 @@ export interface PickerDeps {
   insertVersionChoice(userId: string, choice: { conceptId: string; versionId: string }): Promise<{ id: string }>;
   /** Sets `undone_at` on a live choice of the user's; false when there is none with that id. */
   undoVersionChoice(userId: string, choiceId: string): Promise<boolean>;
-  /** True when the user's choice with that id is already undone (a repeated Undo, AC-02-44). */
-  versionChoiceUndone(userId: string, choiceId: string): Promise<boolean>;
+  /**
+   * True when the user's choice with that id is already undone (a repeated Undo, AC-02-44). Absent (test stand-ins):
+   * a repeated Undo is not found.
+   */
+  versionChoiceUndone?(userId: string, choiceId: string): Promise<boolean>;
   /** The user's Today context, for the Taste of home flag of a version picked on a Today card (absent: no flag). */
   userContext?(userId: string): Promise<TodayUserContext>;
 }
@@ -296,7 +299,7 @@ export async function undoVersionPick(
   let already = false;
   if (!(await deps.undoVersionChoice(userId, choiceId))) {
     // A repeated Undo (a retry, a double tap, a lost answer) is answered as already undone, not as an error (AC-02-44).
-    if (!(await deps.versionChoiceUndone(userId, choiceId))) return { ok: false, error: "not_found" };
+    if (!(await deps.versionChoiceUndone?.(userId, choiceId))) return { ok: false, error: "not_found" };
     already = true;
   }
   const flag = already ? { alreadyUndone: true as const } : {};
