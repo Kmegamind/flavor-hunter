@@ -267,3 +267,54 @@ def test_next_sheet_groups_and_counts(monkeypatch, tmp_path):
                     (cd.GROUP_WRONG, 2), (cd.GROUP_FLAGGED, 1)):
         assert re.search(rf"{name}\W{{0,3}}{n}\b", text), f"opening lines lack `{name} {n}`:\n{pre}"
     assert re.search(r"approved[^\n]*\b3\b", text), f"opening lines lack the 3 dishes approved by the reviews:\n{pre}"
+
+
+# ------------------------------------------------------------------ a review file without the label_warn column
+
+
+def _write_bare_review(d: Path, name: str, rows: list[tuple[str, str, str]], picked_as: str | None = None) -> Path:
+    """A review file with only the required columns (dish_id, draft_sha256, verdict, note), or those plus
+    `picked_as` when given; never a `label_warn` column (the spec accepts such a file: other columns are ignored)."""
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    header = ["dish_id", "draft_sha256", "verdict", "note"] + (["picked_as"] if picked_as is not None else [])
+    with p.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(header)
+        for dish_id, h, verdict in rows:
+            w.writerow([dish_id, h, verdict, ""] + ([picked_as] if picked_as is not None else []))
+    return p
+
+
+def test_ok_in_a_four_column_review_does_not_approve_a_dish_flagged_now(monkeypatch, tmp_path):
+    """AC-11-56 Owner review [safety] (#355, safety review round 1): a file without `label_warn` (and without
+    `picked_as`) showed the owner no flag, so its `ok` never approves a dish the label-composition check flags now;
+    the dish gets no row and is counted `flagged_since_review`."""
+    ids = _ids()
+    d = tmp_path / cd.DRAFT_DIR
+    _write_bare_review(d, REVIEW_A, [(ids[21], OLD, "ok")])
+    rows, step = _gate(monkeypatch, d, _state([_dish(i) for i in ids], flagged={ids[21]: ["shrimp"]}))
+    assert ids[21] not in {r["dish_id"] for r in rows}, step.notes
+    assert re.search(r"flagged_since_review\W{0,4}1\b", json.dumps(step.notes, default=str)), step.notes
+
+
+def test_ok_in_a_review_without_label_warn_approves_a_flagged_pick(monkeypatch, tmp_path):
+    """AC-11-56 Owner review (#355): without `label_warn`, a row whose `picked_as` names `flagged` showed the owner the
+    flag (the sheet lists a flagged dish under that group), so its `ok` approves the dish flagged now."""
+    ids = _ids()
+    d = tmp_path / cd.DRAFT_DIR
+    p = _write_bare_review(d, REVIEW_A, [(ids[22], OLD, "ok")], picked_as=cd.GROUP_FLAGGED)
+    rows, step = _gate(monkeypatch, d, _state([_dish(i) for i in ids], flagged={ids[22]: ["shrimp"]}))
+    assert [(r["draft_sha256"], r["review_id"]) for r in _owner(rows).get(ids[22], [])] == [(OLD, _sha(p))], \
+        step.notes
+
+
+def test_ok_in_a_four_column_review_still_approves_an_unflagged_dish(monkeypatch, tmp_path):
+    """AC-11-56 Owner review (#355): the stricter reading of a file without `label_warn` touches only dishes flagged
+    now; an `ok` on an unflagged dish's current hash in a 4-column file still approves it."""
+    ids = _ids()
+    d = tmp_path / cd.DRAFT_DIR
+    p = _write_bare_review(d, REVIEW_A, [(ids[23], OLD, "ok")])
+    rows, step = _gate(monkeypatch, d, _state([_dish(i) for i in ids]))
+    assert [(r["draft_sha256"], r["review_id"]) for r in _owner(rows).get(ids[23], [])] == [(OLD, _sha(p))], \
+        step.notes
