@@ -100,77 +100,47 @@ test("a failed Undo shows a toast with Try again; Try again brings the card back
   ]);
 });
 
-// Issue #248: the one-time tip (AC-03-21) is retired 2026-12-23. In the user's first batch ever, faint edge labels sit
-// on the card's four edges for the whole batch (AC-03-35; DESIGN 5.8 "Edge labels"). `?state=first-batch` is that batch.
-const edgeLabels = (page: Page) => top(page).getByTestId("swipe-edge-label");
-const edge = (page: Page, side: string) => top(page).locator(`[data-testid="swipe-edge-label"][data-edge="${side}"]`);
+// Issue #248 retired the one-time tip (AC-03-21). Polish A2 (owner, 2026-12-28) retired the first-batch edge labels
+// too (AC-03-35): no static answer label sits on the top card or the peek in any batch; `?state=first-batch` is the
+// user's first batch ever.
+const edgeLabels = (page: Page) =>
+  page.getByTestId("swipe-deck").locator('[data-testid="swipe-edge-label"], [data-edge]');
+/** Answer words drawn on the cards outside the Crave star (an edge label would add one). */
+const strayAnswerWords = (page: Page) =>
+  page
+    .getByTestId("swipe-deck")
+    .getByText(/^(Would order|Wouldn't order|No impression)$/)
+    .filter({ visible: true });
 
-test("first batch: the four labels sit on the card's four edges, inside the card, clear of the content (AC-03-35)", async ({
-  page,
-}) => {
+test("first batch: no edge labels on the top card or the peek (AC-03-35 retired, polish A2)", async ({ page }) => {
   await open(page, "first-batch");
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
-  await expect(edgeLabels(page)).toHaveCount(4);
-  await expect(edge(page, "top")).toHaveText("Crave");
-  await expect(edge(page, "right")).toHaveText("Would order");
-  await expect(edge(page, "bottom")).toHaveText("No impression");
-  await expect(edge(page, "left")).toHaveText("Wouldn't order");
-  for (const label of await edgeLabels(page).all()) await expect(label).toBeVisible();
-
-  const card = (await top(page).boundingBox())!;
-  const box = async (side: string) => (await edge(page, side).boundingBox())!;
-  const [t, r, b, l] = [await box("top"), await box("right"), await box("bottom"), await box("left")];
-  // Each sits inside the card, nearest its own edge.
-  for (const x of [t, r, b, l]) {
-    expect(x.x).toBeGreaterThanOrEqual(card.x - 1);
-    expect(x.y).toBeGreaterThanOrEqual(card.y - 1);
-    expect(x.x + x.width).toBeLessThanOrEqual(card.x + card.width + 1);
-    expect(x.y + x.height).toBeLessThanOrEqual(card.y + card.height + 1);
-  }
-  expect(t.y - card.y).toBeLessThan(card.height / 8);
-  expect(card.y + card.height - (b.y + b.height)).toBeLessThan(card.height / 8);
-  expect(l.x - card.x).toBeLessThan(card.width / 8);
-  expect(card.x + card.width - (r.x + r.width)).toBeLessThan(card.width / 8);
-  // Left and right run vertically (DESIGN 5.8): taller than wide.
-  expect(l.height).toBeGreaterThan(l.width);
-  expect(r.height).toBeGreaterThan(r.width);
-
-  // The top label never overlaps the Crave star; no label overlaps the dish name.
-  const overlaps = (a: typeof t, c: typeof t) =>
-    a.x < c.x + c.width && c.x < a.x + a.width && a.y < c.y + c.height && c.y < a.y + a.height;
-  const star = (await top(page).getByRole("button", { name: "Crave" }).boundingBox())!;
-  expect(overlaps(t, star)).toBe(false);
-  const name = (await top(page).locator('[data-part="name"]').first().boundingBox())!;
-  for (const x of [t, r, b, l]) expect(overlaps(x, name)).toBe(false);
-
-  // Hidden from screen readers: the buttons carry the same names. No tip, note or tooltip.
-  for (const label of await edgeLabels(page).all()) {
-    expect(await label.evaluate((el) => !!el.closest('[aria-hidden="true"]'))).toBe(true);
-  }
+  await expect(edgeLabels(page)).toHaveCount(0);
+  await expect(strayAnswerWords(page)).toHaveCount(0);
   await expect(tip(page)).toHaveCount(0);
   await expect(page.getByRole("note")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Got it" })).toHaveCount(0);
   await expect(page.locator("[title]")).toHaveCount(0);
 });
 
-test("first batch: the edge labels stay on every card of that batch (AC-03-35)", async ({ page }) => {
+test("first batch: still no edge labels after answers and an undo (AC-03-35 retired, polish A2)", async ({ page }) => {
   await open(page, "first-batch");
-  await expect(edgeLabels(page)).toHaveCount(4);
   await page.keyboard.press("ArrowDown");
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
-  await expect(edgeLabels(page)).toHaveCount(4);
+  await expect(edgeLabels(page)).toHaveCount(0);
   await top(page).getByRole("button", { name: "Crave" }).click();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Test stew");
-  await expect(edgeLabels(page)).toHaveCount(4);
+  await expect(edgeLabels(page)).toHaveCount(0);
   await undo(page).click();
   await expect(top(page)).toHaveAttribute("data-dish-name", "Stamppot");
-  await expect(edgeLabels(page)).toHaveCount(4);
+  await expect(edgeLabels(page)).toHaveCount(0);
+  await expect(strayAnswerWords(page)).toHaveCount(0);
 });
 
-test("a later batch has no edge labels and no tip (AC-03-35, AC-03-21 retired)", async ({ page }) => {
+test("a later batch has no edge labels and no tip (AC-03-35 and AC-03-21 retired)", async ({ page }) => {
   await open(page);
   await expect(top(page)).toHaveAttribute("data-dish-name", "Oyakodon");
-  await expect(page.getByTestId("swipe-edge-label")).toHaveCount(0);
+  await expect(edgeLabels(page)).toHaveCount(0);
   await expect(tip(page)).toHaveCount(0);
   await expect(page.getByRole("note")).toHaveCount(0);
 });
@@ -201,7 +171,7 @@ test.describe("light and dark", () => {
       await page.emulateMedia({ colorScheme });
       for (const state of ["first-batch", "out-of-cards", "rules-empty"]) {
         await open(page, state);
-        if (state === "first-batch") await expect(edgeLabels(page)).toHaveCount(4);
+        if (state === "first-batch") await expect(top(page)).toBeVisible();
         else await expect(page.getByRole("heading").last()).toBeVisible();
         const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
         expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);

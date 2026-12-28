@@ -21,6 +21,11 @@ export interface MyTasteDeps {
   profile(userId: string): Promise<{ displayName: string | null; onboardingCompletedAt: string | null } | null>;
   /** ISO codes of the user's homes, in order. */
   homes(userId: string): Promise<string[]>;
+  /**
+   * The user's favourites' names in position order (loadMyFavourites, ./favourites.ts; AC-05-41, AC-05-43). The app
+   * always passes it; without it (older test stand-ins) the view carries no favourites.
+   */
+  favourites?(userId: string): Promise<{ name: string }[]>;
   /** The Taste profile (loadTasteProfile, ./taste-profile.ts). */
   tasteProfile(userId: string): Promise<TasteProfileView>;
   passport(userId: string): Promise<PassportSummary>;
@@ -32,9 +37,10 @@ export interface MyTasteDeps {
 
 /** Everything the identity card shows. Throws when a read fails, so the screen shows its error state (AC-05-25). */
 export async function loadMyTaste(deps: MyTasteDeps, userId: string): Promise<MyTasteData> {
-  const [profile, homeCodes, tasteProfile, passport, places] = await Promise.all([
+  const [profile, homeCodes, favourites, tasteProfile, passport, places] = await Promise.all([
     deps.profile(userId),
     deps.homes(userId),
+    deps.favourites ? deps.favourites(userId) : Promise.resolve(null),
     deps.tasteProfile(userId),
     deps.passport(userId),
     deps.places(),
@@ -56,6 +62,7 @@ export async function loadMyTaste(deps: MyTasteDeps, userId: string): Promise<My
       const row = places.byCode.get(code);
       return row ? [placeHitOf(row)] : [];
     }),
+    ...(favourites ? { favourites: favourites.map((f) => ({ name: f.name })) } : {}),
     onboarded: !!profile?.onboardingCompletedAt,
   };
 }

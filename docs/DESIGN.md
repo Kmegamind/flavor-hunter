@@ -59,7 +59,7 @@ Rules that follow from this:
 | Onboarding | Steps 1–4, saving, reveal, save error (6.2) | 01, 07 |
 | Today | First open, loading, picks (Cook at home / Eat out), swapped, eating, empty, error, no-home notes (6.3) | 02, 04, 07, 08 |
 | Recipe | Loading, recipe, adjusted, failed, unavailable (6.4) | 08, 07 |
-| Swipe | Batch, dragging, first-batch edge labels, batch recap (5.8a), detail sheet, out of cards, save error (6.5) | 03 |
+| Swipe | Batch, dragging, card scroll (AC-03-40), batch recap (5.8a), detail sheet, out of cards, save error (6.5) | 03 |
 | Picks Refreshed | Sheet with an accent hero band and change lines; half-height sheet when steady; option A (6.6); opened by Done on the batch recap (5.8a, AC-03-33) | 03, 05 |
 | Feedback | "How was it?" sheet, reasons step (6.7) | 04 |
 | My Taste | Identity card, taste profile, rules row, My dishes lists, passport, error/cached (6.8) | 05, 06 |
@@ -147,11 +147,11 @@ and P-marked rows = the prototype's computed value. Do not edit one without the 
 | `--color-chili` | `#E4572E` | `#FF7A52` | P `--heat` | Chili. Wouldn't order button fill, heat chillies (4.6). Icons and large shapes only. |
 | `--color-chili-text` | `#B03A15` | `#FF8F6B` | P `--heat-text` | Chili text: "Wouldn't order" drag label, small heat text. |
 | `--color-matcha` | `#8DB580` | `#A6CF98` | P `--fresh` | Matcha. Would order button fill, "Eating this" done state. |
-| `--color-matcha-text` | `#3F6B34` | `#A6CF98` | P `--fresh-ink` | Matcha text: "Would order" drag and edge labels, Would order recap icon, Liked list icon. |
+| `--color-matcha-text` | `#3F6B34` | `#A6CF98` | P `--fresh-ink` | Matcha text: "Would order" drag label, Would order recap icon, Liked list icon. |
 | `--color-on-matcha` | `#1E2E19` | same | (prototype `.act.like` ink) | Text and icons on Matcha. |
 | `--color-pea` | `#3E7CB1` | `#7FB2DE` | P `--discover` | Butterfly pea. No current use: the Crave circle button moved to the card corner as a soft capsule (5.8, 2026-12-24); kept until removed. |
 | `--color-on-pea` | `#FFFFFF` | `#1C1714` | P `--on-discover` | Icon on Butterfly pea (no current use, with `--color-pea`). |
-| `--color-pea-text` | `#2F6A9E` | `#7FB2DE` | new (light darkened for 4.5:1) | "New for you" tag text; Crave star capsule content, "Crave" drag and edge labels, Crave stars in the recap, Liked list and taste-profile rows. |
+| `--color-pea-text` | `#2F6A9E` | `#7FB2DE` | new (light darkened for 4.5:1) | "New for you" tag text; Crave star capsule content, Crave stars in the recap, Liked list and taste-profile rows. |
 | `--color-pea-soft` | `rgba(62, 124, 177, 0.12)` | `rgba(127, 178, 222, 0.16)` | new | "New for you" tag background; Crave star capsule fill. |
 | `--color-ok-bg` | `#DDF3E4` | `#1F3B2A` | P `--ok-bg` | Diet tag "fits" background. |
 | `--color-ok-text` | `#1E5A36` | `#BFE8CB` | P `--ok-ink` | Diet tag "fits" text. |
@@ -643,7 +643,7 @@ regenerated) are announced through the `aria-busy` container and the visible tex
 
 ### 5.8 Swipe card and actions
 
-Labels only (AC-03-08, AC-03-12, AC-03-35): every control on the card screen carries its answer label and nothing
+Labels only (AC-03-08, AC-03-12): every control on the card screen carries its answer label and nothing
 else. No caption, tip, counter sentence or tooltip (no `title` attribute either). Colour follows principle 3: Chili,
 Matcha and Butterfly pea belong to Wouldn't order, Would order and Crave; **No impression is neutral** and uses only
 grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`), never a brand colour.
@@ -651,63 +651,58 @@ grey system colours (`--color-fill`, `--color-label`, `--color-label-secondary`)
 - **Card** (S3–S6, AC-03-06): `--color-surface`, `--radius-card`, `--shadow-float`, padding 16; fills the width inside the
   margin and the height between the progress bar and the action row (gap 16 each). Same order and wording as the
   Today card, without Why this, actions or swaps: tile `tile-lg` centred, origin line, name title-1, native name,
-  version line (5.7 item 2), description 3 lines, ingredients line (footnote secondary), up to 3 flavour word tags led on the same line by the
+  version line (5.7 item 2), description (the full text once, body, not clamped; AC-03-06), ingredients line once (footnote secondary), up to 3 flavour word tags led on the same line by the
   heat mark (4.6, AC-02-37: 0–3 chili icons from `chili_heat`, the value the heat filter of AC-07-10 reads; gap 8; nothing
   at level 0; owner decision 2026-12-24), diet tags. Below 700 px viewport
-  height: tile 80, description 2 lines. The whole card is a button ("Details for {dish}") that opens the detail sheet.
+  height: tile 80. The whole card is a button ("Details for {dish}") that opens the detail sheet.
+  **Scroll** (AC-03-40; owner decision 2026-12-28): the card's content scrolls vertically inside the card
+  (`overflow-y: auto`, `touch-action: pan-y` on the card so the browser owns vertical pans and the card's pointer
+  handling sees only horizontal drags); the card's rounded frame, shadow, the Crave star and the drag label stay fixed
+  while the content moves. A card whose content fits does not scroll and shows no scroll bar. No static answer label sits
+  on the card (the first-batch edge labels were removed, AC-03-35 retired 2026-12-28). Old text: "description 3 lines",
+  "Below 700 px viewport height: tile 80, description 2 lines".
 - **Crave star** (AC-03-08): a capsule on the card's top-right corner, 8 from the top and trailing edges, height
   `--spacing-control`, padding 0 12, `--color-pea-soft` fill, star icon (outline, 1em) + "Crave" in subheadline 600
   `--color-pea-text`, gap 4. Hit area 44 × 44 (`--spacing-touch`) around it. Accessible name "Crave". It is a sibling of
   the card button in the DOM (placed after it and positioned over the corner), never nested inside it, so the card
-  keeps one button and the star is its own tab stop. A tap does exactly what an upward swipe does: for the pressed
+  keeps one button and the star is its own tab stop. A tap records Crave (there is no upward swipe since 2026-12-28, AC-03-07): for the pressed
   state the outline star switches to the filled star and the colours stay the same (white text on `--color-pea` is
   4.45:1 in light, below the 4.5:1 text minimum, so the capsule never turns solid; owner decision 2026-12-24: fill the
-  star only, no new token), then the card flies up.
+  star only, no new token), then the card flies up (the Crave exit stays upward; only the gesture is gone).
   A pointer down on the star never starts a drag or opens the detail sheet. The tile stays centred, so the corner is free
   at every card height; the star moves and rotates with the card.
 - **Next card peek** (S3, A11): the next card sits behind, `scale(0.95)` and 12 px lower, no shadow, no rotation. When the
   top card leaves, it moves to scale 1 / offset 0 in `--duration-swipe`. Its star is drawn but not focusable until it is on top.
-- **Drag** (S5, AC-03-07): the card follows the pointer; rotation = 12° × (dx / card width), clamped to ±12° (vertical
-  drags do not rotate). Commit past 35 % of viewport width horizontally, 25 % of viewport height up or down, or a flick
-  faster than 800 px/s; then fly off in that direction (`--duration-swipe`, `--ease-standard`). Below threshold: spring
-  back (`--duration-spring`, `--ease-sheet`). The direction is the axis with the larger distance.
+- **Drag** (S5, AC-03-07; revised 2026-12-28, owner decision): only horizontal drags move the card. The card follows the
+  pointer horizontally; rotation = 12° × (dx / card width), clamped to ±12°. Commit past 35 % of viewport width or a
+  horizontal flick faster than 800 px/s; then fly off left or right (`--duration-swipe`, `--ease-standard`). Below
+  threshold: spring back (`--duration-spring`, `--ease-sheet`). A gesture whose vertical distance is larger is a scroll of
+  the card body (AC-03-40), never a drag. Old text: "25 % of viewport height up or down", "(vertical drags do not rotate)".
 - **Drag labels** (S6, AC-03-07): title-1 bold text on a `--color-surface` pill (padding 4 12, capsule), no border or tilt,
   fading in with distance (opacity = distance / threshold, max 1):
-  right "Would order" (`--color-matcha-text`, top-leading), left "Wouldn't order" (`--color-chili-text`, top-trailing),
-  up "Crave" (`--color-pea-text`, bottom-centre), down "No impression" (`--color-label-secondary`, top-centre).
-  All four sit 16 inside the card edge. While a drag label shows, the Crave star and any edge label take
-  opacity 1 − (drag label opacity), so only one word is ever strong on the card; on an up-drag the star is exempt and
-  shows the commit cue instead (below; owner decision 2026-12-24).
-- **Edge labels, first batch only** (AC-03-35): during the user's first batch ever (the onboarding stack, 01), the four
-  answer labels sit faintly on the card's four edges, in the card's 16 px padding band (outside the content), centred
-  on each edge: top "Crave"
-  (`--color-pea-text`), right "Would order" (`--color-matcha-text`), bottom "No impression" (`--color-label-secondary`),
-  left "Wouldn't order" (`--color-chili-text`). Caption-2, weight 400, no fill, no icon; left and right run vertically
-  (`writing-mode: vertical-rl`, and both the left and the right label turned 180°, so both read from bottom to top; accepted by the owner 2026-12-24, to be checked in the first usability test,
-  `docs/known-issues.md`). "Faint" comes from the
-  small size and regular weight, not from lowered opacity, so every label keeps its 4.5:1 pair on `--color-surface`.
-  The top label sits between the card's leading edge and the star, centred in the free width. They are `aria-hidden`
-  (the buttons carry the same names) and move with the card. They are not drawn in any later batch; there is no tip
-  sentence or tutorial screen.
+  right "Would order" (`--color-matcha-text`, top-leading), left "Wouldn't order" (`--color-chili-text`, top-trailing).
+  Both sit 16 inside the card edge. While a drag label shows, the Crave star takes opacity 1 − (drag label opacity), so
+  only one word is ever strong on the card. (The up "Crave" and down "No impression" drag labels and the star's
+  up-drag exemption were removed 2026-12-28 with those gestures.)
+- ~~**Edge labels, first batch only**~~ (AC-03-35): retired 2026-12-28 (owner decision, polish A2): no static answer label on the card in any batch.
 - **Action buttons** (S7, AC-03-08): row centred, gap 24, below the card, buttons centred on one line:
   × Wouldn't order (`--spacing-action` circle, `--color-chili` fill, xmark icon 28 `--color-on-tint`) bottom left,
   No impression (`--spacing-action-sm` circle, `--color-fill` fill, minus icon 24 `--color-label`) bottom centre,
   ♥ Would order (`--spacing-action` circle, `--color-matcha` fill, heart icon 28 `--color-on-matcha`) bottom right.
   Label below each (caption-1 600 `--color-label`, gap 4): "Wouldn't order", "No impression", "Would order"; the label
   is part of the button (one target, accessible name = the label). The smaller, grey centre button reads as the neutral
-  answer. No border, no shadow. Each does exactly what the matching swipe does.
+  answer. No border, no shadow. Each records its answer as a committed swipe does (AC-03-08; × and ♥ match the left and
+  right swipes; No impression has no swipe since 2026-12-28).
 - **Progress** (S2, AC-03-12): one segment per card (10 in onboarding, 5 after), in a row under the navigation bar, each
   flexible width, height 4, gap 4, capsule; done `--color-label`, to-do `--color-fill` (no Ube here, 4.2.1; #231). Fill transition `--duration-fast`.
   No caption, no counter text. `role="progressbar"` with `aria-valuenow`, `aria-valuemax` = N and "{n} of {N}" as
   `aria-valuetext`. In the onboarding stack this bar is also the onboarding progress bar, labelled "Step 5 of 5" (6.2;
   owner decision 2026-12-24).
-- **Commit cue** (motion 2; owner decision 2026-12-24): like the three bottom buttons, the Crave star capsule grows to
-  1.1 once an up-drag (Crave) passes the commit threshold and goes back to 1 below it (`--duration-fast`,
-  `--ease-standard`). During an up-drag the star is the matching control, so it keeps full opacity instead of fading
-  with the drag label (the fade rule above applies to it on the other three drag directions); the "Crave" drag label
-  and the star say the same word in the same colour.
-- ~~**Tip**~~ (S13, AC-03-21): retired 2026-12-23, replaced by the edge labels above (AC-03-35).
-- **Keyboard** (S9, AC-03-09): ← Wouldn't order, → Would order, ↑ Crave, ↓ No impression, Enter opens details, Backspace or Cmd/Ctrl+Z undoes.
+- **Commit cue** (motion 2; owner decision 2026-12-24; revised 2026-12-28): the matching bottom button grows to 1.1 once a
+  left or right drag passes the commit threshold (7, motion 2). The Crave star capsule's up-drag cue is gone with the up
+  gesture (AC-03-07); the star keeps its pressed state for a tap.
+- ~~**Tip**~~ (S13, AC-03-21): retired 2026-12-23, replaced by the edge labels (AC-03-35), themselves retired 2026-12-28.
+- **Keyboard** (S9, AC-03-09; unchanged by the 2026-12-28 gesture change): ← Wouldn't order, → Would order, ↑ Crave, ↓ No impression, Enter opens details, Backspace or Cmd/Ctrl+Z undoes.
 
 ### 5.8a Batch recap
 
@@ -834,7 +829,7 @@ slot (same style). Share opens the system share sheet with the identity-card tex
   a Bordered button or Prominent when it is the only way forward. Later the icon slot may hold an approved illustration
   from the 4.6 step 2 pipeline (default; after dish images); the words never change.
 - **First-use tip**: retired 2026-12-24 (owner; AC-02-39 and AC-05-27 retired): no first-use tips on Today or My Taste;
-  the first-batch edge labels (AC-03-35) are the only first-run cue.
+  the first-batch edge labels (AC-03-35) were the only first-run cue and were retired 2026-12-28, so none remains.
 
 ### 5.13 Tolerance band row (retired 2026-12-23)
 
@@ -892,7 +887,8 @@ means visible at 375 × 667 without scrolling.
 **Welcome** (replaces the cover, O1, D10; AC-09-01). No bars. Centred column, max `--spacing-readable`:
 app name (large-title), promise body secondary "Find what to eat tonight, picked for you." (gap 8); bottom-aligned
 buttons (bottom safe area + 16, gap 12): "Continue with Google" (Bordered, neutral variant: `--color-surface` fill, label
-text, hairline `--color-separator` border, Google "G" mark per Google's branding rules), "Continue with email" (Prominent);
+text, hairline `--color-separator` border, Google "G" mark per Google's branding rules), "Continue with email" (Prominent;
+only while email sign-in is on, AC-09-18; when it is off the Google button stands alone in the same place);
 then a plain footnote link "Privacy". Messages (AC-09-04, AC-09-14) show as footnote text above the buttons
 (`--color-destructive` for errors, secondary for "Your account was deleted."). Fits above the fold.
 
@@ -970,7 +966,8 @@ States:
 | Recipe back | One card turned to its recipe back (5.7a, motion 14; owner sign-off 2026-12-27); the back may be taller than the front, so the cards below move down (5.7a) | AC-02-29, AC-08-25, AC-08-26 |
 | Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo; with no eligible replacement left the card leaves (fewer picks, no caption, toast with Undo) | AC-02-27, AC-04-11, AC-02-36, AC-02-43 |
 | Card signal | Too spicy, Too sweet: the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast. Has something I don't eat (after an ingredient is confirmed in its picker): the card is replaced in place (cross-fade) when the ingredient makes it ineligible, with the toast only, else it stays with the Noted caption. Not the version I know (after a version is confirmed): the card cross-fades to that version + Noted caption. A cancelled picker records and shows nothing. Rule: AC-02-36 (rewritten 2026-12-25, owner decision) | AC-02-26, AC-02-36, AC-12-05, AC-07-18 |
-| First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
+| Undo failed (added 2026-12-28, #358) | The card and its change caption unchanged (the caption's Undo still works) + toast "Couldn't undo. Try again." with "Try again" in the Undo slot (5.11); focus stays where it was | AC-02-44 |
+| First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels, the last first-run cue, were retired 2026-12-28 | AC-02-39 (retired), AC-03-35 (retired) |
 | Empty | Content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules), replacing items 7–9 | AC-02-30, AC-07-16, T9 (copy fixed, B7) · [no picks](design/reference/light/today-no-picks.png) |
 | Error | Content unavailable: "Couldn't load picks. Check your connection and try again." + "Try again"; hunger control stays usable | AC-02-31, T10 |
 | AI reason pending | Template reasons visible; small inline spinner after "Why this" at most | AC-02-18, T11 (replaces [reasons busy](design/reference/light/today-reasons-busy.png)) |
@@ -1002,13 +999,13 @@ Inline navigation title "Swipe" (no large title, to leave height for the deck); 
 (arrow.uturn.backward + "Undo", disabled when nothing to undo; AC-03-13). Order: progress segments (5.8, no caption),
 card deck with the Crave star on the top card, action row (Wouldn't order · No impression · Would order), tab bar
 (none in onboarding step 5, 6.2).
-Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no caption, tip or tooltip anywhere on this screen.
+The screen fits without page scrolling at 375 × 667; a card whose content is taller scrolls inside the card (5.8 Scroll, AC-03-40; old text: "Fits without scrolling at 375 × 667 (the card shrinks; 5.8)"). Labels only: no caption, tip or tooltip anywhere on this screen.
 
 | State | What shows | AC / ref |
 |---|---|---|
 | Batch | Top card + peek, Crave star on the top card, progress n of N (10 onboarding, 5 later) | AC-03-06, AC-03-08, AC-03-12 · [start](design/reference/light/swipe-start.png), [mid](design/reference/light/swipe-mid-batch.png) |
-| Dragging | Card follows, the direction's label fades in (down: "No impression", grey, top-centre); star and edge labels fade out | AC-03-07 · [dragging](design/reference/light/swipe-dragging.png) |
-| First batch ever | Faint edge labels on the card's four edges, this batch only | AC-03-35 |
+| Dragging | Horizontal only: card follows, "Would order" or "Wouldn't order" fades in; the star fades out | AC-03-07 · [dragging](design/reference/light/swipe-dragging.png) |
+| Card scroll | A card taller than its space scrolls vertically inside the card; a vertical drag never answers | AC-03-40 |
 | Recap | After the last card: the batch recap (5.8a); Done applies the batch, dismisses the recap and opens Picks Refreshed over the next batch or out-of-cards state (the reveal after the onboarding batch) | AC-03-17, AC-03-33, AC-03-34, AC-03-37, AC-01-25 |
 | Detail | Dish detail sheet, medium detent | AC-03-15, AC-03-16 · [detail](design/reference/light/swipe-detail-sheet.png) |
 | Enrichment pending | Catalog text at once, updates in place (cross-fade) | AC-03-22, S11 (replaces [enriching busy](design/reference/light/swipe-enriching-busy.png)) |
@@ -1067,7 +1064,7 @@ Large title "My Taste"; trailing bar button Settings (gear, "Settings"). Order:
 | Order | Section | Spec | AC / ref |
 |---|---|---|---|
 | 1 | Identity card | `--color-tint-block` card (deep Ube in both themes), `--radius-card`, padding 20, text `--color-on-tint-block` (colours: 4.2.1 C3). Level capsule (height 24, `--color-on-tint-block-soft` with `--color-on-tint-block` text, caption-1 600) "Level 4 · Wanderer"; name title-1 (`--font-rounded` only if the owner picks it, 4.2.1 rule 7; gap 8; absent without a name); up to 2 taste-profile tags (AC-05-01, AC-05-28) as capsules (height 28, subheadline 600, `--color-on-tint-block` text on `--color-on-tint-block-soft`, gap 6, wrap); stats subheadline "9 dishes · 7 places"; home footnote "Home: {flag} {place}" (one entry per home, in the user's order, separated by " · "; AC-05-01); progress bar (track `--color-on-tint-block-track`, fill `--color-on-tint-block`) + caption footnote "4 more places to Navigator" (none at the top level). Whole card is a button "Share your taste" → share sheet (AC-05-04). | AC-05-01–04, AC-05-26 · [my taste](design/reference/light/mytaste.png), [new user](design/reference/light/mytaste-new-user.png) |
-| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the three onboarding favourites and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". **Home part** (proposed, needs owner sign-off; added 2026-12-26, #288): form-style header "Home" (8 below the Food rules group), then a group with one row: title the homes per AC-05-31, body, wraps to 2 lines; chevron → Home screen (6.9a); screen reader name per AC-05-31 (always starts with "Home:"). No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-05-31, AC-12-19, AC-12-20 |
+| 2 | Taste profile (was "Your comfort zone"; band rows retired 2026-12-23) | Prominent header "Taste profile". **Tag group**: one row per tag, at most 5 (`TAG_MAX_SHOWN`), in the order of AC-12-19. Row padding 12 16: line 1 the tag name (headline `--color-label`, named after the food, wraps, never truncated) and, trailing, a plain button "Not right" (subheadline `--color-tint`, 44 target, name "Not right: {tag}"); line 2 (gap 4) the 2–3 example dishes the user answered, Crave first, footnote `--color-label-secondary`, joined by " · ", each Crave dish led by a filled star in `--color-pea-text` (`aria-hidden`; the row reads "crave" before that dish). Rows are not tappable. "Not right" removes the row with a `--duration-base` cross-fade (motion 5) and shows the toast "Tag hidden." with Undo (5.11). **Starting-dishes fallback** (no tag qualifies): the same group lists the user's starting dishes (the onboarding favourites kept, AC-05-41, and any Crave answers, as in AC-01-21) as rows with `tile-sm`, name and "{flag} {place}", under a form-style header "Starting dishes"; no "Not right". **Food rules part**: form-style header "Food rules" (8 below the tag group), then a group with one row: title the rules in short form, safety first: diet and allergies, then ingredients the user doesn't eat, spice level in words last ("Vegetarian · No peanuts · Skip cilantro · Medium heat", or "No rules set"; AC-05-13, AC-05-29; owner decision 2026-12-24), body, wraps to 2 lines; chevron → My rules; name "Food rules: {summary}". **Home part** (proposed, needs owner sign-off; added 2026-12-26, #288): form-style header "Home" (8 below the Food rules group), then a group with one row: title the homes per AC-05-31, body, wraps to 2 lines; chevron → Home screen (6.9a); screen reader name per AC-05-31 (always starts with "Home:"). **Favourites part** (proposed, coordinator default pending; added 2026-12-28, #309): form-style header "Favourites" (8 below the Home group), then a group with one row: title the favourites' names per AC-05-41 joined by " · " (or "No favourites"), body, wraps to 2 lines; chevron → Favourites screen (6.9b); screen reader name per AC-05-41 (always starts with "Favourites:"). No dimension, score, band or sweet spot anywhere. Hidden before onboarding. | AC-05-13, AC-05-28, AC-05-29, AC-05-31, AC-05-41, AC-12-19, AC-12-20 |
 | 3 | My dishes | Prominent header "My dishes". Group of 3 rows: Liked (heart, `--color-matcha-text`), Want to eat (bookmark, `--color-tint`), Not for me (xmark, `--color-chili-text`); trailing count (body secondary) + chevron → List screen. No No impression row. | AC-05-17 · [ledger](design/reference/light/mytaste-ledger-open.png) (content only) |
 | 4 | Food passport | Prominent header with trailing "See all" (when > 8 stamps); stamp grid of the latest 8, then at most one row of empty slots; empty: footnote "Tap Eat this on a pick to collect your first stamp." + one empty row | AC-06-07, AC-06-08 · [passport](design/reference/light/mytaste-passport.png) |
 
@@ -1120,6 +1117,29 @@ A pushed screen from the Home row of My Taste (6.8 row 2, AC-05-31). Behaviour, 
 - States: loading (placeholder group), load error (5.12 error view, copy and Try again per AC-05-38), empty, one home (no Edit), several
   homes, Edit mode, saving error. Visual PR gate (section 10): screenshots of each state, light and dark.
 
+### 6.9b Favourites screen (proposed, coordinator default pending; added 2026-12-28, #309)
+
+A pushed screen from the Favourites row of My Taste (6.8 row 2, AC-05-41). Behaviour, limits and copy are set in 05
+(AC-05-41–AC-05-43); this section only sets the look. It reuses the Home screen (6.9a) and onboarding step 2 (6.2)
+components and adds no token.
+- Navigation bar: inline title "Favourites", Back, trailing plain "Edit" / "Done" (shown with one or more favourites;
+  when the list is empty, Edit mode ends).
+- **Your favourites**: form-style header "Your favourites" (5.4), then one inset grouped group, one row per favourite in
+  position order with the onboarding step-2 row content (tile-sm, name, "{flag} {place}"), body `--color-label`.
+  Remove in Edit mode by a leading remove control (`--color-destructive`, 44 target, named "Remove {dish}"), as 6.9a;
+  no reorder (order has no effect). Focus after Remove and Undo follows 6.9a (next row's remove control, else the
+  previous one's, else the search field; after Undo, the restored row). Empty: the group is replaced by one footnote
+  line "No favourites" in `--color-label-secondary`, padding 16.
+- **Add a dish** (shown while fewer than 3 favourites): the onboarding step-2 search field and suggestion list, the
+  "Find this dish" row and the pending, "Which one?" and failure rows exactly as in 6.2 step 2; tapping a suggestion
+  adds it (AC-05-42). With 3 favourites the search hides, as in onboarding (AC-01-15).
+- Feedback: the toasts of AC-05-42 (5.11); the save error as an inline error (5.5) under the favourites group.
+- Colour: no accent on this screen or on the Favourites row (rule C2, 4.2.1, unchanged); Edit is an Ube control (C1).
+- Motion: rows added or removed cross-fade over `--duration-base` (fade only under Reduce Motion, section 7).
+- States: loading (placeholder group), load error (5.12 error view, copy and Try again per AC-05-43), empty, one to
+  three favourites, Edit mode, lookup pending, saving error. Visual PR gate (section 10): screenshots of each state,
+  light and dark.
+
 ### 6.10 Group recommendations (placeholder; built next round, feature 10)
 
 To be specified in full before the group sprint. Already fixed by this spec: the entry point is a Bordered "Eat with
@@ -1153,7 +1173,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | # | Motion | Trigger | Duration / easing | Reduce Motion | Audit / AC |
 |---|---|---|---|---|---|
 | 1 | `swipe`: drag follow + rotation (±12°), fly-off, spring back | every Swipe card | follow live; `--duration-swipe`; `--duration-spring` `--ease-sheet` | No rotation; fade out / fade in | A9, AC-03-10 |
-| 2 | `drag-cue`: drag label fade-in (the Crave star and first-batch edge labels fade out in step; on an up-drag the star does not fade), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); for an up-drag (Crave) the matching control is the Crave star capsule, which grows to 1.1 the same way (owner decision 2026-12-24, 5.8) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale: a button shows its pressed state (`--color-fill` fill) at once, also when a row button or arrow key commits while the card fades; the star's outline star turns filled at once (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08, AC-03-35 |
+| 2 | `drag-cue`: drag label fade-in on a left or right drag (the Crave star fades out in step), and the matching action button grows to 1.1 once the drag passes the commit threshold (back to 1 below it; default, owner 2026-12-21); the up-drag star cue and the edge labels were removed 2026-12-28 (AC-03-07, AC-03-35 retired) | during a drag | label proportional to distance; button or star `--duration-fast` `--ease-standard` | Label opacity only; button or star does not scale: a button shows its pressed state (`--color-fill` fill) at once, also when a row button or arrow key commits while the card fades; the star's outline star turns filled at once on a tap or ↑ (its pressed state, 5.8) | A10, UX review R7, AC-03-07, AC-03-08 |
 | 3 | `next-card`: next card moves up | every Swipe card | `--duration-swipe` | Fade in | A11 |
 | 4 | `recap-move`: recap row lift, follow and drop; menu or star move between piles (replaces the retired `band-move`, 2026-12-23) | batch recap (5.8a) | lift `--duration-fast`; follow live; drop and move `--duration-base`, `--ease-standard`; release outside a pile returns in `--duration-spring`, `--ease-sheet` | No transitions: the shadow appears at once, the row follows the pointer (direct manipulation), and drop, return and moves are instant | AC-03-33 |
 | 5 | `cross-fade`: content swap (AI reason, swap, enrichment, Not for me replacement, picks appear, last card → recap, hidden tag row, Stamped line, change captions) | on change | `--duration-base` | Instant swap | A2, A3, A5, AC-02-35, AC-02-36 |

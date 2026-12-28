@@ -102,6 +102,13 @@ describe("swipe handlers", () => {
     service.undoLastSwipe.mockReset();
   });
 
+  // Issue #356 (AC-03-39): an Undo for a card that never had a swipe is refused as stale by the service; the handler
+  // answers 409 so the client reloads the batch (the existing stale path).
+  it("an undo the service refuses as stale (a card never swiped, AC-03-39) answers 409", async () => {
+    service.undoLastSwipe.mockRejectedValueOnce(new SwipeError("stale", "card 3 has no swipe"));
+    expect((await swipeUndoResponse(post({ batchId: BATCH, position: 3 }), deps)).status).toBe(409);
+  });
+
   it("POST /api/swipe/detail logs the opened card through the service (204), and maps errors", async () => {
     service.recordDetailOpened.mockResolvedValueOnce(undefined);
     const res = await swipeDetailResponse(post({ batchId: BATCH, position: 2 }), deps);

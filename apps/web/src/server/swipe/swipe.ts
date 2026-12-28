@@ -188,10 +188,17 @@ export interface SwipeStore {
   /** False when the action is already undone or its batch is applied. */
   undoAction(actionId: string): Promise<boolean>;
   /**
-   * Replaces the cards of a batch in progress (a re-check removed cards, AC-03-24). Returns the updated batch, or
-   * null when the batch is applied or gone.
+   * Replaces the cards of a batch in progress (a re-check removed cards, AC-03-24; an onboarding batch drew, trimmed
+   * or topped up cards, AC-01-27). Compare-and-set: written only while the stored list is still exactly `expected` (the
+   * list the caller read, order and length). Returns the updated batch, or null when the list moved on, or the batch
+   * is applied or gone; the caller then reads again.
    */
-  setBatchCards(batchId: string, dishIds: readonly string[]): Promise<StoredBatch | null>;
+  setBatchCards(batchId: string, dishIds: readonly string[], expected: readonly string[]): Promise<StoredBatch | null>;
+  /**
+   * True when the batch has an undone swipe at this position (the caller's own rows only; AC-03-39). Optional for
+   * in-memory stores, which then answer a card with no live swipe as already undone (AC-03-38).
+   */
+  hasUndoneAction?(batchId: string, position: number): Promise<boolean>;
   /** Deletes a batch in progress (every card left it before one was swiped); no-op once it is applied. */
   discardBatch(batchId: string): Promise<void>;
   /**
@@ -332,32 +339,100 @@ interface OpenBatch {
   readonly actions: readonly StoredAction[];
 }
 
+/** How many times a card-list write is retried after another writer changed the list first (AC-01-27). */
+const CARD_WRITE_ATTEMPTS = 4;
+
 /**
  * The batch in progress and its live actions. Every read of a batch goes through here.
  *
  * The remaining (unswiped) cards are re-checked against the user's current rules on every read (issue #75,
  * AC-03-24): a card getEligibleDishes(userId, "swipe") no longer hands out leaves the stored batch before it can
  * show. If that leaves no card at all (nothing swiped yet), the batch is discarded and the caller starts a new one.
+ *
+ * The user's first batch (onboarding step 5) is then brought to its size, kept from its answers and never from the
+ * card list's length (AC-01-27, onboardingSize): missing cards are drawn (a No impression's replacement whose draw
+ * failed, or a top-up after a rule removed cards) and extra unanswered cards are trimmed (a failed trim after an Undo).
+ * Every card-list write is compare-and-set on the list read here; when another request changed it first, the batch is
+ * read again and the write retried. A failed resize write is not the read's failure: the batch is answered as stored
+ * and the next read repairs it; a failed write that drops cards a rule now refuses is (nothing ineligible shows).
  */
 async function readOpenBatch(deps: SwipeDeps, ctx: Context, attempt = 0): Promise<OpenBatch | null> {
   const batch = await ctx.store.openBatch();
   if (batch === null) return null;
-  const [actions, eligibleDishes] = await Promise.all([
+  const [actions, eligibleDishes, first] = await Promise.all([
     ctx.store.liveActions(batch.id),
     getEligibleDishes(ctx.userId, "swipe", deps.eligibility),
+    isFirstBatch(ctx),
   ]);
   const checked = recheckBatchCards(batch.dishIds, actions.length, eligibleDishes);
-  if (checked.dropped.length === 0) return { batch, actions };
-
-  if (checked.dishIds.length === 0) {
+  if (checked.dishIds.length === 0 && actions.length === 0) {
     await ctx.store.discardBatch(batch.id);
     return null;
   }
-  const updated = await ctx.store.setBatchCards(batch.id, checked.dishIds);
+  const open: OpenBatch = { batch, actions };
+  let next = checked.dishIds;
+  try {
+    if (first) next = await onboardingSize(deps, ctx, open, next, eligibleDishes, checked.dropped);
+  } catch (err) {
+    if (checked.dropped.length > 0) throw err;
+    console.error("the onboarding batch was not resized:", err instanceof Error ? err.message : err);
+    return open;
+  }
+  if (sameList(next, batch.dishIds)) return open;
+
+  let updated: StoredBatch | null;
+  try {
+    updated = await ctx.store.setBatchCards(batch.id, next, batch.dishIds);
+  } catch (err) {
+    // Removing a card a rule now refuses must not fail quietly (AC-03-24) [safety]; a resize is repaired on the next read.
+    if (checked.dropped.length > 0) throw err;
+    console.error("the onboarding batch was not resized:", err instanceof Error ? err.message : err);
+    return open;
+  }
   if (updated !== null) return { batch: updated, actions };
-  // The batch was applied by a concurrent request in the meantime: read again (once) what is open now.
-  if (attempt > 0) throw new SwipeError("stale", "the batch changed while its cards were re-checked");
+  // Another request changed the card list (or applied the batch) in the meantime: read again what is open now.
+  if (attempt + 1 >= CARD_WRITE_ATTEMPTS) throw new SwipeError("stale", "the batch changed while its cards were updated");
   return readOpenBatch(deps, ctx, attempt + 1);
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+/**
+ * The first batch's card list at its size (AC-01-24, AC-01-27): ONBOARDING_CARDS plus one replacement per No impression
+ * still answered, at most ONBOARDING_REPLACEMENTS_MAX, never fewer than the cards answered. Kept from the answers, so a
+ * top-up after a rule change never counts toward the replacements. Extra unanswered cards are trimmed from the end;
+ * missing ones are drawn by the engine's onboarding composer (drawReplacement) over the user's eligible pool, only a
+ * dish getEligibleDishes handed out and not already in the list (AC-07-17) [safety]. With nothing left to draw the
+ * list stays shorter (AC-01-25).
+ */
+async function onboardingSize(
+  deps: SwipeDeps,
+  ctx: Context,
+  open: OpenBatch,
+  cards: readonly string[],
+  eligibleDishes: EligibleDishes,
+  dropped: readonly string[],
+): Promise<string[]> {
+  const answered = open.actions.length;
+  const noImpressions = open.actions.filter((a) => a.action === "no_impression");
+  const target = Math.min(
+    K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX,
+    Math.max(answered, K.ONBOARDING_CARDS + Math.min(noImpressions.length, K.ONBOARDING_REPLACEMENTS_MAX)),
+  );
+  if (cards.length >= target) return cards.slice(0, Math.max(target, answered));
+
+  const input = await stackInput(deps, ctx.userId, eligibleDishes);
+  const inBatch = open.actions.flatMap((a) => (isSharedAnswer(a.action) ? [{ version_id: a.dishId, answer: a.action }] : []));
+  const list = [...cards];
+  // The card a draw stands in for, for the composer's home balance: the latest No impressions, then removed cards.
+  const standsFor = [...noImpressions.map((a) => a.dishId).reverse(), ...dropped];
+  for (let i = 0; list.length < target; i += 1) {
+    const card = drawReplacement({ ...input, inBatch }, list, standsFor[i] ?? "");
+    // Defence in depth: only a dish the entry point handed out, and not one already in the batch.
+    if (!card || !eligibleDishes.dishById.has(card.version_id) || list.includes(card.version_id)) break;
+    list.push(card.version_id);
+  }
+  return list;
 }
 
 /** True when the open batch is the user's first batch ever: it is then their only stored batch (AC-03-35). */
@@ -545,44 +620,16 @@ async function stackInput(deps: SwipeDeps, userId: string, eligibleDishes: Eligi
 /**
  * A replacement draw or trim runs after the answer or the undo is stored, so its failure is not the action's failure
  * (AC-03-23, AC-03-13): the batch is answered as stored (without the extra card, or still with it) and the failure is
- * logged. The next No impression draws the missing card (the count of No impressions stays above the cards drawn).
+ * logged. The next read of the batch repairs it (readOpenBatch, AC-01-27).
  */
-async function afterStored(stored: OpenBatch, step: () => Promise<OpenBatch>): Promise<OpenBatch> {
+async function afterStored(stored: OpenBatch, step: () => Promise<OpenBatch | null>): Promise<OpenBatch> {
   try {
-    return await step();
+    const next = await step();
+    return next !== null && next.batch.id === stored.batch.id ? next : stored;
   } catch (err) {
     console.error("the onboarding replacement card was not updated:", err instanceof Error ? err.message : err);
     return stored;
   }
-}
-
-/** How many replacement cards an onboarding batch holds: the cards beyond ONBOARDING_CARDS (AC-01-24). */
-const replacementsIn = (open: OpenBatch): number => Math.max(0, open.batch.dishIds.length - K.ONBOARDING_CARDS);
-const noImpressionsIn = (actions: readonly StoredAction[]): number =>
-  actions.filter((a) => a.action === "no_impression").length;
-
-/**
- * Onboarding step 5 (AC-01-24): a No impression does not count toward the ONBOARDING_CARDS and draws one replacement
- * card, appended to the open batch, at most ONBOARDING_REPLACEMENTS_MAX (so at most 13 cards). The card comes from the
- * engine's onboarding composer over the user's eligible pool (drawReplacement); a later batch draws none (AC-03-30).
- * Returns the batch with the card, or the batch as it was when none is drawn.
- */
-async function withReplacement(deps: SwipeDeps, ctx: Context, open: OpenBatch, replaced: string): Promise<OpenBatch> {
-  // A later batch (SWIPE_BATCH_SIZE cards) or a short pool never reaches ONBOARDING_CARDS: no replacement is drawn.
-  if (open.batch.dishIds.length < K.ONBOARDING_CARDS) return open;
-  const drawn = replacementsIn(open);
-  if (drawn >= K.ONBOARDING_REPLACEMENTS_MAX || noImpressionsIn(open.actions) <= drawn) return open;
-  const eligibleDishes = await getEligibleDishes(ctx.userId, "swipe", deps.eligibility);
-  const input = await stackInput(deps, ctx.userId, eligibleDishes);
-  const card = drawReplacement(
-    { ...input, inBatch: open.actions.flatMap((a) => (isSharedAnswer(a.action) ? [{ version_id: a.dishId, answer: a.action }] : [])) },
-    open.batch.dishIds,
-    replaced,
-  );
-  // Defence in depth: only a dish the entry point handed out, and not one already in the batch.
-  if (!card || !eligibleDishes.dishById.has(card.version_id) || open.batch.dishIds.includes(card.version_id)) return open;
-  const updated = await ctx.store.setBatchCards(open.batch.id, [...open.batch.dishIds, card.version_id]);
-  return updated === null ? open : { batch: updated, actions: open.actions };
 }
 
 /** Builds and stores a new batch from the user's eligible dishes (AC-03-01..04, AC-03-30). */
@@ -702,7 +749,9 @@ export async function recordSwipe(deps: SwipeDeps, input: RecordSwipeInput): Pro
   );
 
   let updated: OpenBatch = { batch: open.batch, actions: [...open.actions, stored] };
-  if (action === "no_impression") updated = await afterStored(updated, () => withReplacement(deps, ctx, updated, dishId));
+  // Onboarding step 5 (AC-01-24, AC-01-27): a No impression draws one replacement card; the read brings the first
+  // batch to its size kept from the answers, compare-and-set (a later batch draws none, AC-03-30).
+  if (action === "no_impression") updated = await afterStored(updated, () => readOpenBatch(deps, ctx));
   return batchState(updated, catalog, await isFirstBatch(ctx));
 }
 
@@ -868,6 +917,10 @@ export async function undoLastSwipe(deps: SwipeDeps, input: UndoSwipeInput): Pro
   const ctx = await context(deps);
   const open = await openBatchFor(deps, ctx, input.batchId);
   if (input.position !== undefined && !open.actions.some((a) => a.position === input.position)) {
+    // A card that never had a swipe (not reached yet): stale, nothing changes, and the client reloads (AC-03-39).
+    if (ctx.store.hasUndoneAction && !(await ctx.store.hasUndoneAction(open.batch.id, input.position))) {
+      throw new SwipeError("stale", `card ${input.position} has no swipe to undo`);
+    }
     // That card's swipe is already undone: the same undo landed before, so nothing changes (AC-03-38).
     const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
     return batchState(open, catalog, firstBatch);
@@ -882,24 +935,9 @@ export async function undoLastSwipe(deps: SwipeDeps, input: UndoSwipeInput): Pro
   }
   await track(deps, ctx.userId, "swipe_undone", { batch_id: open.batch.id, position: last.position });
   let after: OpenBatch = { batch: open.batch, actions: open.actions.slice(0, -1) };
-  if (last.action === "no_impression") after = await afterStored(after, () => withoutReplacement(ctx, after));
+  // Undo of an onboarding No impression takes back the replacement it drew (AC-01-24, PRD rule 4): the read trims the
+  // first batch to its size kept from the answers, never below the cards answered (AC-01-27).
+  if (last.action === "no_impression") after = await afterStored(after, () => readOpenBatch(deps, ctx));
   const [catalog, firstBatch] = await Promise.all([deps.catalog(), isFirstBatch(ctx)]);
   return batchState(after, catalog, firstBatch);
-}
-
-/**
- * Undo of an onboarding No impression takes back the replacement it drew (AC-01-24, PRD rule 4): the batch keeps
- * ONBOARDING_CARDS plus one card per No impression still answered (at most ONBOARDING_REPLACEMENTS_MAX), never fewer
- * than the cards answered. The removed card is the last one, which is unanswered.
- */
-async function withoutReplacement(ctx: Context, open: OpenBatch): Promise<OpenBatch> {
-  const extra = replacementsIn(open);
-  if (extra === 0) return open;
-  const keep = Math.max(
-    K.ONBOARDING_CARDS + Math.min(noImpressionsIn(open.actions), K.ONBOARDING_REPLACEMENTS_MAX),
-    open.actions.length,
-  );
-  if (open.batch.dishIds.length <= keep) return open;
-  const updated = await ctx.store.setBatchCards(open.batch.id, open.batch.dishIds.slice(0, keep));
-  return updated === null ? open : { batch: updated, actions: open.actions };
 }

@@ -28,6 +28,10 @@ jobs:
   # path not listed as non-UI below. It skips when the PR changes only unit test files, web scripts, the Vitest
   # config, docs, or pipeline/analysis/data/scripts/hooks files. Lint, unit/DB tests and build always run with the
   # web job. Owner request 2026-12-25.
+  # Screenshots under docs/ (png, jpg, jpeg, gif, webp) count like Markdown; .env.example and scripts/smoke/ run the
+  # web job only, so a web-only PR that adds screenshots or env names no longer runs the pipeline shards. supabase/,
+  # pipeline/ (dbt included), data/, other scripts/ and every dietary path still run everything. Owner request
+  # 2026-12-28, coordinator checked.
   changes:
     name: changes (docs-only detection)
     runs-on: ubuntu-latest
@@ -60,6 +64,9 @@ jobs:
               "") ;;
               docs/DESIGN.md) code=true ;;
               *.md) ;;
+              docs/*.png|docs/*.jpg|docs/*.jpeg|docs/*.gif|docs/*.webp) ;; # screenshots: no test reads them
+              .env.example) code=true ;; # read only by the secrets hook test (web job)
+              scripts/smoke/*) code=true ;; # tested by apps/web/src/ci/prod-smoke.test.ts (web job)
               apps/web/scripts/test-catalog.mts|apps/web/vitest*|apps/web/src/engine/*.test.ts)
                 code=true; pipeline=true ;;
               apps/web/src/server/*eligibility*.test.ts|apps/web/src/*diet*.test.ts|apps/web/src/*diet*.test.tsx)

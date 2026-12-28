@@ -63,6 +63,11 @@ export interface MyTasteView {
   readonly nDishes: number;
   readonly nPlaces: number;
   readonly homes: readonly MyTastePlace[];
+  /**
+   * The user's favourites' names in position order, for the Favourites row (AC-05-41); absent in a browser copy cached
+   * before issue 309.
+   */
+  readonly favourites?: readonly { readonly name: string }[];
   readonly onboarded: boolean;
 }
 

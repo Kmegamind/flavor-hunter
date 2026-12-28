@@ -12,6 +12,7 @@ import type { PassportStampsView } from "../passport/model";
 import { LEDGER_LIST_META, LEDGER_LISTS } from "../ledger/model";
 
 import { readMyTasteCache, saveMyTasteCache } from "./cache";
+import { FavouritesRow } from "./favourites-row";
 import { HomeRow } from "./home-row";
 import { IdentityCard } from "./identity-card";
 import { CARD_TAGS, EMPTY_TASTE_PROFILE, type MyTasteResult, type MyTasteView } from "./model";
@@ -141,6 +142,7 @@ function Screen({
             view={view.tasteProfile ?? EMPTY_TASTE_PROFILE}
             rulesRow={rulesRow}
             homeRow={<HomeRow homes={view.homes} />}
+            favouritesRow={<FavouritesRow favourites={view.favourites ?? []} />}
             api={tagApi}
             hidden={hiddenTags}
             onHiddenChange={setHiddenTags}
