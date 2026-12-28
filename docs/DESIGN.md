@@ -601,8 +601,9 @@ regenerates and hidden in the failed, unavailable and not-shown states.
 and the revised recipe has arrived. After a save it is replaced by footnote secondary "Saved as My version" with a
 checkmark, and the eyebrow reads "My version", until the next change. A save the server refuses because the recipe
 breaks a rule shows the AC-07-21 footnote and stores nothing; any other failed save shows the inline error (5.5)
-"Couldn't save. Try again." and keeps the button. Unsaved changes stay on the back until picks refresh or Today is
-left.
+"Couldn't save. Try again." and keeps the button. Unsaved changes last only while the back is open: turning the card
+to its front or leaving Today drops them, since each turn loads the recipe again (AC-08-26); a saved My version
+stays (coordinator default 2026-12-28, follows the AC-08-26 safety fix).
 
 **My version shown.** When the back opens on the user's saved My version: the eyebrow reads "My version", the Tweak it
 panel starts open with the saved changes as applied chips (removing one regenerates, AC-08-17), and Save stays hidden
