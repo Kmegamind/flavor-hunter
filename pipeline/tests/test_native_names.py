@@ -72,6 +72,7 @@ HUMMUS_HE = "\u05d7\u05d5\u05de\u05d5\u05e1"               # he
 KHAO_MAN_KAI = "\u0e02\u0e49\u0e32\u0e27\u0e21\u0e31\u0e19\u0e44\u0e01\u0e48"  # th
 CHENPI_JI_HANS = "\u9648\u76ae\u9e21"                      # zh-hans
 YIDALI_MIAN_BING = "\u610f\u5927\u5229\u9762\u997c"        # zh, pinyin "yi da li mian bing"
+YISHI_MIAN_BING = "\u610f\u5f0f\u9762\u997c"              # zh-Hans, the pinned correction on the IT-inspired dish
 BORSCHT = "\u0431\u043e\u0440\u0449"                       # uk label, ru alt label (same key)
 BORSCHT_RU = "\u0443\u043a\u0440\u0430\u0438\u043d\u0441\u043a\u0438\u0439 \u0431\u043e\u0440\u0449"  # ru label
 MANDU_KO = "\ub9cc\ub450"                                  # ko
@@ -137,7 +138,11 @@ FIXTURE_CORRECTIONS = [
      "reason": "synthetic: correction outranks every label", "issue": "#365"},
     {"dish_id": UNKNOWN_DISH, "native_name": RAMEN_KATA, "lang": "ja",
      "reason": "synthetic: dish id not in the catalog", "issue": "#365"},
+    # pinned (spec 5b6deb6): kept although zh fails AC-11-62 for a US dish inspired by IT
+    {"dish_id": "T-NUS2/ref", "native_name": YISHI_MIAN_BING, "lang": "zh-Hans", "pinned": True,
+     "reason": "synthetic: hand-reviewed name kept outside the language rule", "issue": "#365"},
 ]
+PINNED_V1 = {"OD-DI-011/ref", "OD-DI-012/ref", "OD-DI-013/ref"}
 # T-NIN/ref: the published order (AC-11-63) -> rank
 IN_RANKS = {
     DAL_BN: 1,           # the correction
@@ -467,6 +472,15 @@ def test_committed_corrections_match_the_handoff_list():
     assert diff == {}
 
 
+def test_committed_corrections_pin_exactly_the_three_diaspora_entries():
+    """AC-11-63 (spec 5b6deb6): `pinned: true` on exactly OD-DI-011, OD-DI-012 and OD-DI-013 (Lemon chicken keeps its
+    reviewed `shared` origin); every other entry has no `pinned` or `pinned: false`; pinned is a boolean."""
+    entries = _committed()["corrections"]
+    assert all(isinstance(e.get("pinned", False), bool) for e in entries)
+    assert {e["dish_id"] for e in entries if e.get("pinned", False)} == PINNED_V1
+    assert all(e["native_name"] is not None for e in entries if e.get("pinned", False))
+
+
 def test_committed_corrections_are_plain_utf8_not_escapes():
     """Coordinator answer 4 (2026-12-28, binding; overrides the ASCII sentence of AC-11-63): the file is plain UTF-8
     with the names in their own script, not `\\u` escapes."""
@@ -490,9 +504,14 @@ def test_committed_corrections_pass_the_format_rules():
 
 def test_committed_corrections_languages_are_allowed_for_their_dish(seed_catalog_countries):
     """AC-11-62 for corrections (the build stops otherwise): each correction's language is a language of the dish's
-    country or of its region's countries; the Chinese-diaspora `OD-DI-*` dishes may use zh."""
+    country or of its region's countries, plus zh for a Chinese-diaspora dish by its reviewed row in
+    data/seed/catalog/dish_origins.csv (origin_kind diaspora or fusion, inspired_by with CN, TW, HK or MO); no
+    blanket allowance by dish id. Only a pinned entry is exempt (spec 5b6deb6)."""
     langs = _country_languages()
     _, rc = _read_csv(REGION_COUNTRIES)
+    _, origins = _read_csv(SEED_CATALOG / "dish_origins.csv")
+    reviewed = {o["dish_id"]: o["origin_kind"] in ("diaspora", "fusion")
+                and bool({"CN", "TW", "HK", "MO"} & set(o["inspired_by"].split(";"))) for o in origins}
     from flavor_pipeline.staging import catalog as st_catalog
 
     regions = {r["dish_id"]: r["region"] for r in st_catalog.load_csv(SEED_CATALOG / "dishes.csv")}
@@ -505,8 +524,10 @@ def test_committed_corrections_languages_are_allowed_for_their_dish(seed_catalog
         for r in rc:
             if r["region"] == regions.get(d):
                 allowed |= set(langs.get(r["country_code"], []))
-        if d.startswith("OD-DI-"):
+        if reviewed.get(d, False):
             allowed.add("zh")
+        if e.get("pinned", False):
+            continue
         if e["lang"].split("-")[0].lower() not in allowed:
             bad.append((d, e["lang"], sorted(allowed)))
     assert bad == []
@@ -604,6 +625,8 @@ FORMAT_ERRORS = {
     "blank_reason": [{**GOOD, "reason": " "}],
     "blank_issue": [{**GOOD, "issue": ""}],
     "missing_reason": [{k: v for k, v in GOOD.items() if k != "reason"}],
+    # spec 5b6deb6: `pinned: true` only on a string entry
+    "pinned_null_entry": [{**GOOD, "native_name": None, "lang": None, "pinned": True}],
 }
 
 
@@ -735,6 +758,16 @@ def test_chinese_diaspora_dish_counts_zh_and_an_italian_diaspora_dish_does_not(u
     n2 = _names(url, "T-NUS2/ref")
     assert n2[YIDALI_MIAN_BING][0] == "alias"
     assert "yi da li mian bing" not in _keys(url, "T-NUS2/ref")
+
+
+def test_a_pinned_correction_passes_the_language_rule_but_exempts_nothing_else(url):
+    """AC-11-63 pinned (spec 5b6deb6): a pinned zh-Hans correction on a US dish inspired by IT is native (rank 1,
+    source catalog) although zh fails AC-11-62 there; the dish's own zh Wikidata label stays an alias. (An unpinned
+    wrong-language correction stops the build: test_a_bad_correction_stops_the_build[wrong_language].)"""
+    n = _names(url, "T-NUS2/ref")
+    assert n[YISHI_MIAN_BING] == ("native", "zh-Hans", "catalog", 1)
+    assert n[YIDALI_MIAN_BING][0] == "alias" and n[YIDALI_MIAN_BING][3] is None
+    assert [k for k, v in n.items() if v[0] == "native"] == [YISHI_MIAN_BING]
 
 
 def test_ua_dish_keeps_ukrainian_and_a_shared_key_goes_to_the_native_name(url):
@@ -885,10 +918,10 @@ def test_dq_report_counts_native_names(url):
     for pair in ("JP:zh", "LB:he", "SG:th", "US:zh", "UA:ru", "MY:fa", "IN:es"):
         assert dq.get(f"failed_pair:{pair}", 0) >= 1, pair
     assert sum(1 for k in dq if k.startswith("failed_pair:")) <= 25
-    assert dq["dishes_lost_native"] >= 2          # T-NUS2 (zh only), T-NNOC (no allowed language)
+    assert dq["dishes_lost_native"] >= 1          # T-NNOC (no allowed language)
     assert dq["dishes_with_native"] == with_native
     assert dq["native_name_none"] == 1
-    assert dq["corrections:applied"] == 3 and dq["corrections:skipped"] == 1
+    assert dq["corrections:applied"] == 4 and dq["corrections:skipped"] == 1
 
 
 # ------------------------------------------------------------------------------- broken copies of the clean build
@@ -920,6 +953,9 @@ BROKEN_TESTS = {
                        ["dim_dish"]),
     "none_dish_with_a_native_row": (["update marts.dim_dish set native_name_none = true where dish_id = 'T-NJP/ref'"],
                                     ["dim_dish"]),
+    # spec 5b6deb6: a native row passing by exemption must come from a pinned entry in the file
+    "exempt_row_without_pinned_entry": (["update raw.native_name_corrections set pinned = false "
+                                         "where dish_id = 'T-NUS2/ref'"], ["dish_search_names"]),
 }
 
 

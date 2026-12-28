@@ -543,6 +543,10 @@ unit_tests:
         format: sql
         rows: |
           select null::text as region, null::integer as tile_hue, null::text as note where false
+      - input: source('raw_match', 'native_name_corrections')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::text as native_name, null::text as lang where false
     expect:
       rows:
         - {dish_id: M1, course_group: main}
@@ -597,6 +601,10 @@ unit_tests:
       - input: ref('region_hues')
         rows:
           - {region: Testregion, tile_hue: 137, note: synthetic}
+      - input: source('raw_match', 'native_name_corrections')
+        format: sql
+        rows: |
+          select null::text as dish_id, null::text as native_name, null::text as lang where false
     expect:
       rows:
         - {dish_id: A, source: catalog, catalog_source: flavor_hunter_catalog, numbing_level: 2,

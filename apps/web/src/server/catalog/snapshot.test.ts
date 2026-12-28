@@ -97,6 +97,8 @@ describe("dishFromRow", () => {
       makeTimeMin: 25,
       homeMakeDifficulty: 1,
       eatOutUs: 3,
+      // #365 (AC-08-27): a row without native_name_none maps to false
+      nativeNameNone: false,
     };
     expect(dish).toEqual(expected);
   });
