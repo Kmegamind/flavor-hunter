@@ -135,6 +135,8 @@ export interface PickerDeps {
   insertVersionChoice(userId: string, choice: { conceptId: string; versionId: string }): Promise<{ id: string }>;
   /** Sets `undone_at` on a live choice of the user's; false when there is none with that id. */
   undoVersionChoice(userId: string, choiceId: string): Promise<boolean>;
+  /** True when the user's choice with that id is already undone (a repeated Undo, AC-02-44). */
+  versionChoiceUndone(userId: string, choiceId: string): Promise<boolean>;
   /** The user's Today context, for the Taste of home flag of a version picked on a Today card (absent: no flag). */
   userContext?(userId: string): Promise<TodayUserContext>;
 }
@@ -275,11 +277,14 @@ export interface VersionUndoResult {
    * added since the switch excludes it, AC-07-18, AC-07-26) [safety]. The client shows exactly this, never its own copy.
    */
   readonly pick?: TodayPickView | null;
+  /** Set on the answer to a repeated Undo (AC-02-44): the choice was already undone; nothing changed now. */
+  readonly alreadyUndone?: true;
 }
 
 /**
  * Undo of a version pick (AC-02-36, PRD rule 4): the choice made before it, or none, applies again. From a Today card
- * (`card` with the old `versionId`) the answer also carries the old version's card, re-checked [safety].
+ * (`card` with the old `versionId`) the answer also carries the old version's card, re-checked [safety]; a repeated
+ * Undo rebuilds it from a fresh read too, never from the first answer (AC-02-44).
  */
 export async function undoVersionPick(
   deps: PickerDeps,
@@ -288,8 +293,14 @@ export async function undoVersionPick(
   card?: TodayCardRef & { readonly versionId: string },
 ): Promise<Outcome<VersionUndoResult, PickerError>> {
   if (!(await isSessionUser(deps, userId))) return { ok: false, error: "unauthorized" };
-  if (!(await deps.undoVersionChoice(userId, choiceId))) return { ok: false, error: "not_found" };
-  if (!card) return { ok: true, result: { choiceId } };
+  let already = false;
+  if (!(await deps.undoVersionChoice(userId, choiceId))) {
+    // A repeated Undo (a retry, a double tap, a lost answer) is answered as already undone, not as an error (AC-02-44).
+    if (!(await deps.versionChoiceUndone(userId, choiceId))) return { ok: false, error: "not_found" };
+    already = true;
+  }
+  const flag = already ? { alreadyUndone: true as const } : {};
+  if (!card) return { ok: true, result: { choiceId, ...flag } };
   // The strict read after the undo, so a skip term or diet rule added since the switch is applied (PRD rule 2).
   const eligible = await getEligibleDishes(userId, "today", deps.eligibility);
   const context = deps.userContext ? await deps.userContext(userId) : null;
@@ -298,5 +309,5 @@ export async function undoVersionPick(
     eligible,
     context,
   );
-  return { ok: true, result: { choiceId, pick } };
+  return { ok: true, result: { choiceId, pick, ...flag } };
 }

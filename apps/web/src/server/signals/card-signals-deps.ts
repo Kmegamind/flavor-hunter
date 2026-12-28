@@ -59,6 +59,20 @@ export function supabaseCardSignalStore(client: SupabaseClient): CardSignalStore
       const row = data as { id: string; dish_id: string; version_id: string | null; chip: string | null };
       return { id: row.id, dishId: row.dish_id, versionId: row.version_id, chip: row.chip };
     },
+    async undone(userId, signalId) {
+      const { data, error } = await client
+        .from("user_signals")
+        .select("id, dish_id, version_id, chip")
+        .eq("user_id", userId)
+        .eq("id", signalId)
+        .eq("source", "card")
+        .not("undone_at", "is", null)
+        .maybeSingle();
+      if (error) throw new Error(`reading the undone card answer failed: ${error.message}`);
+      if (!data) return null;
+      const row = data as { id: string; dish_id: string; version_id: string | null; chip: string | null };
+      return { id: row.id, dishId: row.dish_id, versionId: row.version_id, chip: row.chip };
+    },
   };
 }
 
@@ -123,6 +137,19 @@ export function supabaseCardListStore(client: SupabaseClient): CardListStore {
       if ((data ?? []).length === 0) return false;
       if (reason === "undo" && row.list === "not_for_me") await restoreMoved(client, userId, row);
       return true;
+    },
+    async undone(userId, rowId) {
+      const { data, error } = await client
+        .from("user_dish_lists")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("id", rowId)
+        .eq("source", "card")
+        .eq("removal_reason", "undo")
+        .not("removed_at", "is", null)
+        .maybeSingle();
+      if (error) throw new Error(`reading the undone list row failed: ${error.message}`);
+      return data !== null;
     },
     // The caller is the client's signed-in user (auth.uid() in the function); userId names the same user.
     async notForMe(_userId, row) {

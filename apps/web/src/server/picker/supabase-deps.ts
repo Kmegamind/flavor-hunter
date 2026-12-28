@@ -60,6 +60,17 @@ export function supabasePickerDeps(
       if (error) throw new Error(`undoing the version choice failed: ${error.message}`);
       return (data ?? []).length > 0;
     },
+    async versionChoiceUndone(userId, choiceId) {
+      const { data, error } = await client
+        .from("user_version_choices")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("id", choiceId)
+        .not("undone_at", "is", null)
+        .maybeSingle();
+      if (error) throw new Error(`reading the version choice failed: ${error.message}`);
+      return data !== null;
+    },
   };
 }
 

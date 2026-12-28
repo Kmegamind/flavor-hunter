@@ -106,6 +106,11 @@ export interface CardSignalStore {
   record(userId: string, input: CardSignalInput): Promise<{ readonly id: string }>;
   /** Sets undone_at; null when there is no standing signal of the user's with that id. */
   undo(userId: string, signalId: string): Promise<StoredCardSignal | null>;
+  /**
+   * The user's card signal with this id when it is already undone, else null (AC-02-44): lets a repeated Undo (a retry,
+   * a double tap, a retry whose first answer was lost) be answered as already undone instead of 404.
+   */
+  undone(userId: string, signalId: string): Promise<StoredCardSignal | null>;
 }
 
 export type CardList = "liked" | "want_to_eat" | "not_for_me";
@@ -134,6 +139,8 @@ export interface CardListStore {
    * of the version is live.
    */
   end(userId: string, rowId: string, reason: "move" | "undo"): Promise<boolean>;
+  /** True when the user's card row with this id was ended as `undo` (a Save already undone; AC-02-44). */
+  undone(userId: string, rowId: string): Promise<boolean>;
   /**
    * Puts back a row of the user's that was ended as `move` (clears `removed_at` and `removal_reason` of that id); false
    * when there is no such ended row.
@@ -194,6 +201,11 @@ export interface CardSignalUndoResult {
    * longer passes them (or the slot or session is unknown). Absent for every other signal.
    */
   readonly restored?: TodayPickView | null;
+  /**
+   * Set on the answer to a repeated Undo (AC-02-44): the signal or save was already undone, nothing was changed now.
+   * For a Not for me, `restored` is still read fresh from getEligibleDishes, never a remembered copy [safety].
+   */
+  readonly alreadyUndone?: true;
 }
 
 const DISH_ID = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,63}$/;
@@ -529,9 +541,11 @@ export async function undoCardSignal(
   const undone = await deps.signals.undo(userId, id);
   if (!undone) {
     // A save: its id is the Want to eat row's (AC-02-42, AC-11-58).
-    if (!(await deps.lists.end(userId, id, "undo"))) return null;
-    await safeLog(deps, userId, "card_signal_undone", { signal: "save" });
-    return { signalId: id };
+    if (await deps.lists.end(userId, id, "undo")) {
+      await safeLog(deps, userId, "card_signal_undone", { signal: "save" });
+      return { signalId: id };
+    }
+    return alreadyUndone(userId, id, deps, where);
   }
   const signal = signalOfChip(undone.chip);
   await safeLog(deps, userId, "card_signal_undone", { dish_id: undone.dishId, signal });
@@ -542,6 +556,28 @@ export async function undoCardSignal(
   if (live?.list === "not_for_me") await deps.lists.undoNotForMe(userId, live.id);
   // The old card comes back only as the shared eligibility function returns it now (AC-02-36).
   return { signalId: undone.id, restored: await restoredPick(userId, undone.dishId, where.slot, where.sessionId, deps) };
+}
+
+/**
+ * A repeated Undo (AC-02-44): the signal or save of the user's is already undone, so nothing is written and no second
+ * event is logged; the answer says so instead of 404. For a Not for me the old dish is re-checked through
+ * getEligibleDishes now (restoredPick), never taken from the first answer [safety]. Null when the id is none of the
+ * user's (still 404).
+ */
+async function alreadyUndone(
+  userId: string,
+  id: string,
+  deps: CardSignalDeps,
+  where: { readonly slot: number | null; readonly sessionId: string | null },
+): Promise<CardSignalUndoResult | null> {
+  const signal = await deps.signals.undone(userId, id);
+  if (signal) {
+    if (signalOfChip(signal.chip) !== "not_for_me") return { signalId: signal.id, alreadyUndone: true };
+    const restored = await restoredPick(userId, signal.dishId, where.slot, where.sessionId, deps);
+    return { signalId: signal.id, restored, alreadyUndone: true };
+  }
+  if (await deps.lists.undone(userId, id)) return { signalId: id, alreadyUndone: true };
+  return null;
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -568,7 +604,10 @@ export async function cardSignalResponse(request: Request, deps: CardSignalDeps)
   }
 }
 
-/** POST /api/signals/undo. 401 signed out, 400 bad body, 404 nothing of the user's left to undo. */
+/**
+ * POST /api/signals/undo. 401 signed out, 400 bad body, 404 no signal or save of the user's with that id; a repeated
+ * Undo answers 200 with `alreadyUndone` (AC-02-44).
+ */
 export async function undoCardSignalResponse(request: Request, deps: CardSignalDeps): Promise<Response> {
   const userId = await deps.eligibility.sessionUserId();
   if (!userId) return json({ error: "unauthorized" }, 401);
