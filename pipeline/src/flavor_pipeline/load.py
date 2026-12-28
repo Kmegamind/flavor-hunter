@@ -10,8 +10,9 @@ always holds one complete, consistent run (or the previous one).
 
 The ingredient lexicon (data/seed/ingredient_lexicon.json) is validated first as well and loaded into
 `raw.ingredient_lexicon` in the same transaction, with the same row-count check. The draft expansion rules
-(data/seed/draft_expansion_rules.json, #264, AC-11-55) are upserted into `raw.draft_expansion_rules` by trigger in
-the same transaction.
+(data/seed/draft_expansion_rules.json, #264, #355, AC-11-55) are upserted into `raw.draft_expansion_rules` by
+(trigger, scope), and the relabel corrections (data/seed/relabel_corrections.json, #355, AC-11-60) into
+`raw.relabel_corrections` by dish_id, in the same transaction; both files are checked before anything is written.
 """
 
 import csv
@@ -22,7 +23,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from flavor_pipeline import composition_draft, native_draft, origins, search_names
+from flavor_pipeline import composition_draft, native_draft, origins, relabel_corrections, search_names
 from flavor_pipeline import lexicon as lx
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS
@@ -79,12 +80,17 @@ TABLES: tuple[Table, ...] = (
           fill="approval_kind = coalesce(approval_kind, 'sheet'), review_id = coalesce(review_id, sheet_sha256)"),
 )
 EXPANSION_TABLE = "draft_expansion_rules"
+CORRECTIONS_TABLE = relabel_corrections.TABLE
 LEXICON_TABLE = "ingredient_lexicon"
 LEXICON_COLUMNS = ("lexicon_version", "kind", "key", "term", "source")
 
 
 class LoadError(RuntimeError):
     pass
+
+
+class CorrectionsLoadError(LoadError, ValueError):
+    """The relabel corrections file is refused (AC-11-60): nothing is written."""
 
 
 def _header(path: Path) -> tuple[str, ...]:
@@ -121,21 +127,48 @@ def _append(conn: psycopg.Connection, t: Table, staging_dir: Path, expected: int
 
 
 def _load_expansion_rules(conn: psycopg.Connection, path: Path) -> int:
-    """#264 (AC-11-55): upsert the seed file's rules into raw.draft_expansion_rules by trigger; returns the rules
-    in the file. A row whose trigger is not in the file is kept (rules only add ingredients, so a kept rule can only
-    make a draft stricter; removing a rule is a migration). Every rule of the file is checked to be in the table."""
+    """#264, #355 (AC-11-55): upsert the seed file's rules into raw.draft_expansion_rules by (trigger, scope);
+    returns the rules in the file. A row whose key is not in the file is kept (rules only add ingredients, so a kept
+    rule can only make a draft stricter; removing a rule is a migration). Every rule of the file is checked to be in
+    the table as written."""
     rules = composition_draft.load_expansion_rules(path)
     table = sql.Identifier(SCHEMA, EXPANSION_TABLE)
     with conn.cursor() as cur:
-        cur.executemany(sql.SQL("insert into {} (trigger, adds) values (%s, %s) on conflict (trigger) do update "
-                                "set adds = excluded.adds, _loaded_at = now()").format(table),
-                        [(trigger, list(adds)) for trigger, adds in rules])
-        got = dict(cur.execute(sql.SQL("select trigger, adds from {}").format(table)).fetchall())
-    missing = [t for t, adds in rules if got.get(t) != list(adds)]
+        cur.executemany(sql.SQL(
+            "insert into {} (trigger, scope, adds, exceptions, tier) values (%s, %s, %s, %s, %s) "
+            "on conflict (trigger, scope) do update set adds = excluded.adds, exceptions = excluded.exceptions, "
+            "tier = excluded.tier, _loaded_at = now()").format(table),
+            [(r.trigger, r.scope, list(r.adds), list(r.exceptions), r.tier) for r in rules])
+        got = {(t, s): (a, e, tier) for t, s, a, e, tier in cur.execute(
+            sql.SQL("select trigger, scope, adds, exceptions, tier from {}").format(table)).fetchall()}
+    missing = [r for r in rules
+               if got.get((r.trigger, r.scope)) != (list(r.adds), list(r.exceptions), r.tier)]
     if missing:
         raise LoadError(f"{SCHEMA}.{EXPANSION_TABLE} does not hold {len(missing)} rule(s) of {path.name} after the "
                         "load. Nothing was loaded.")
     return len(rules)
+
+
+def _load_corrections(conn: psycopg.Connection, corrections: tuple[relabel_corrections.Correction, ...],
+                      path: Path) -> int:
+    """#355 (AC-11-60): upsert the checked corrections into raw.relabel_corrections by dish_id; returns the entries
+    in the file. Every entry of the file is checked to be in the table as written."""
+    table = sql.Identifier(SCHEMA, CORRECTIONS_TABLE)
+    with conn.cursor() as cur:
+        cur.executemany(sql.SQL(
+            "insert into {} (dish_id, canonical_name, variant_label, merged_into, reason, issue) "
+            "values (%s, %s, %s, %s, %s, %s) on conflict (dish_id) do update set "
+            "canonical_name = excluded.canonical_name, variant_label = excluded.variant_label, "
+            "merged_into = excluded.merged_into, reason = excluded.reason, issue = excluded.issue, "
+            "_loaded_at = now()").format(table),
+            [c.row() for c in corrections])
+        got = {r[0]: tuple(r) for r in cur.execute(sql.SQL(
+            "select dish_id, canonical_name, variant_label, merged_into, reason, issue from {}").format(table))}
+    missing = [c.dish_id for c in corrections if got.get(c.dish_id) != c.row()]
+    if missing:
+        raise LoadError(f"{SCHEMA}.{CORRECTIONS_TABLE} does not hold {len(missing)} entr(y/ies) of {path.name} after "
+                        "the load. Nothing was loaded.")
+    return len(corrections)
 
 
 def count_csv_rows(path: Path) -> int:
@@ -163,9 +196,11 @@ def check_staging(staging_dir: Path) -> dict[str, int]:
 
 
 def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
-         expansion_rules_path: Path | None = None) -> dict[str, int]:
-    """Replace the contents of every raw table with its staging CSV, raw.ingredient_lexicon with the lexicon file
-    and raw.draft_expansion_rules with the expansion rules file. Returns rows per table."""
+         expansion_rules_path: Path | None = None, relabel_corrections_path: Path | None = None) -> dict[str, int]:
+    """Replace the contents of every raw table with its staging CSV and raw.ingredient_lexicon with the lexicon file;
+    upsert raw.draft_expansion_rules from the expansion rules file and raw.relabel_corrections from the corrections
+    file. Returns rows per table. A refused corrections file raises CorrectionsLoadError (a LoadError and a
+    ValueError) before anything is written."""
     expected = check_staging(staging_dir)
     try:
         lex_rows = lx.rows(lx.load_lexicon(lexicon_path))
@@ -176,6 +211,11 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
         composition_draft.load_expansion_rules(rules_path)
     except ValueError as e:
         raise LoadError(str(e)) from e
+    corrections_path = Path(relabel_corrections_path or relabel_corrections.CORRECTIONS_PATH)
+    try:
+        corrections = relabel_corrections.load_corrections(corrections_path)
+    except relabel_corrections.CorrectionsError as e:
+        raise CorrectionsLoadError(str(e)) from e
     lex_table = f"{SCHEMA}.{LEXICON_TABLE}"
     loaded: dict[str, int] = {}
     with psycopg.connect(url) as conn:  # one transaction: commit on success, rollback on any error
@@ -217,6 +257,8 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
             loaded[lex_table] = n
             step = f"{SCHEMA}.{EXPANSION_TABLE} from {rules_path}"
             loaded[f"{SCHEMA}.{EXPANSION_TABLE}"] = _load_expansion_rules(conn, rules_path)
+            step = f"{SCHEMA}.{CORRECTIONS_TABLE} from {corrections_path}"
+            loaded[f"{SCHEMA}.{CORRECTIONS_TABLE}"] = _load_corrections(conn, corrections, corrections_path)
         except psycopg.Error as e:
             raise LoadError(f"load failed and was rolled back ({step}): {e}") from e
     return loaded

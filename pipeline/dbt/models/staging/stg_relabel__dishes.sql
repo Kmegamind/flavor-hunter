@@ -3,7 +3,19 @@
 -- A rubric version the loader would refuse ranks below both, so the gate assert_relabel_rubric_version_accepted
 -- still sees it. Columns as delivered (typed), plus the loader-derived name_norm, name_key and country_code.
 -- flavour_grammar is reference and display only (AC-11-43).
-with ranked as (
+-- #355 (AC-11-60): the corrections of raw.relabel_corrections (data/seed/relabel_corrections.json) apply here, to the
+-- dish ids the relabel has: a set canonical_name (with its name_norm and name_key, the loader's normalisation) or
+-- variant_label replaces the delivered value; an entry with merged_into drops the row (stg_relabel__flavour_sources
+-- drops its flavour sources too), so it is not in dim_dish and the next publish leaves it out of public.dishes. Raw
+-- keeps every delivered row. An entry for a dish id the relabel does not have changes nothing (warn test
+-- assert_warn_relabel_correction_skipped); a merge into a dish that is not a kept row of the same concept fails the
+-- error test assert_relabel_correction_merge_target. No grammar, composition or dietary field is corrected.
+with corrections as (
+    select dish_id, canonical_name, variant_label, merged_into
+    from {{ source('raw_seed', 'relabel_corrections') }}
+),
+
+ranked as (
     select
         r.*,
         row_number() over (
@@ -15,10 +27,10 @@ with ranked as (
 )
 
 select
-    dish_id,
+    r.dish_id,
     concept_id,
-    canonical_name,
-    variant_label,
+    coalesce(k.canonical_name, r.canonical_name) as canonical_name,
+    coalesce(k.variant_label, r.variant_label) as variant_label,
     version_note,
     is_common_version,
     meal_eligible,
@@ -67,9 +79,13 @@ select
     labelled_at,
     conf,
     human_edited,
-    name_norm,
-    name_key,
+    case when k.canonical_name is null then r.name_norm else {{ lexicon_norm('k.canonical_name') }} end
+        as name_norm,
+    case when k.canonical_name is null then r.name_key
+         else replace({{ lexicon_norm('k.canonical_name') }}, ' ', '') end as name_key,
     country_code,
     _loaded_at as loaded_at
-from ranked
-where version_rank = 1
+from ranked as r
+left join corrections as k on k.dish_id = r.dish_id
+where r.version_rank = 1
+  and k.merged_into is null
