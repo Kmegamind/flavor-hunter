@@ -262,15 +262,15 @@ native_name_counts as (
     ) as p
 
     union all
-    select 'dishes_lost_native', count(*), 'dishes with a Wikidata or draft native name, none of them in an allowed '
-                                           || 'language, and no correction (deliberate null entries not counted)'
+    select 'dishes_lost_native', count(*), 'dishes with a Wikidata or draft native name, none of them published as '
+                                           || 'native, and no correction (deliberate null entries not counted)'
     from (
         select n.dish_id
         from native_names as n
         where not exists (select 1 from {{ source('raw_match', 'native_name_corrections') }} as z
                           where z.dish_id = n.dish_id and z.native_name is null)
         group by n.dish_id
-        having bool_and(n.name_source <> 'correction') and not bool_or(n.passes_language)
+        having bool_and(n.name_source <> 'correction') and not bool_or(n.is_native)
     ) as l
 
     union all
