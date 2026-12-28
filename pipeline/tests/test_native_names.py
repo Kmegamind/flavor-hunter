@@ -29,6 +29,7 @@ fixture copied outside the repo with rows appended.
 import csv
 import json
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -72,6 +73,7 @@ HUMMUS_HE = "\u05d7\u05d5\u05de\u05d5\u05e1"               # he
 KHAO_MAN_KAI = "\u0e02\u0e49\u0e32\u0e27\u0e21\u0e31\u0e19\u0e44\u0e01\u0e48"  # th
 CHENPI_JI_HANS = "\u9648\u76ae\u9e21"                      # zh-hans
 YIDALI_MIAN_BING = "\u610f\u5927\u5229\u9762\u997c"        # zh, pinyin "yi da li mian bing"
+BABA_GHANOUJ = "\u0628\u0627\u0628\u0627 \u063a\u0646\u0648\u062c"  # ar, pinned on a dish with no country
 YISHI_MIAN_BING = "\u610f\u5f0f\u9762\u997c"              # zh-Hans, the pinned correction on the IT-inspired dish
 BORSCHT = "\u0431\u043e\u0440\u0449"                       # uk label, ru alt label (same key)
 BORSCHT_RU = "\u0443\u043a\u0440\u0430\u0438\u043d\u0441\u043a\u0438\u0439 \u0431\u043e\u0440\u0449"  # ru label
@@ -101,6 +103,7 @@ DISHES = {
     "T-NKR/ref": ("Test dumplings", "Korea", "KR", None),
     "T-NNOC/ref": ("Test pilaf", "Central Asia & Caucasus", "", "Q910"),
     "T-NIN/ref": ("Test lentil stew", "India", "IN", "Q911"),
+    "T-NBG/ref": ("Test eggplant dip", "Levant", "", None),
 }
 NEW_COUNTRIES = {"SG": "Singapore", "MY": "Malaysia", "UA": "Ukraine", "IN": "India", "IT": "Italy"}
 # qid -> [(lang as Wikidata gives it, name)]
@@ -127,6 +130,7 @@ ORIGINS = [
     ("T-NUS1/ref", "llm_draft", "diaspora", ["CN"]),
     ("T-NUS2/ref", "llm_draft", "diaspora", ["IT"]),
     ("T-NNOC/ref", "curated", "shared", ["CN", "TR"]),
+    ("T-NBG/ref", "curated", "shared", ["LB", "TR"]),
 ]
 UNKNOWN_DISH = "T-NNOPE/ref"
 FIXTURE_CORRECTIONS = [
@@ -141,8 +145,11 @@ FIXTURE_CORRECTIONS = [
     # pinned (spec 5b6deb6): kept although zh fails AC-11-62 for a US dish inspired by IT
     {"dish_id": "T-NUS2/ref", "native_name": YISHI_MIAN_BING, "lang": "zh-Hans", "pinned": True,
      "reason": "synthetic: hand-reviewed name kept outside the language rule", "issue": "#365"},
+    # pinned on a dish with no country (no allowed language at all): Baba ghanoush case
+    {"dish_id": "T-NBG/ref", "native_name": BABA_GHANOUJ, "lang": "ar", "pinned": True,
+     "reason": "synthetic: pinned name on a dish without a country", "issue": "#365"},
 ]
-PINNED_V1 = {"OD-DI-011/ref", "OD-DI-012/ref", "OD-DI-013/ref"}
+PINNED_V1 = {"OD-DI-011/ref", "OD-DI-012/ref", "OD-DI-013/ref", "ME-LEV-045/ref"}
 # T-NIN/ref: the published order (AC-11-63) -> rank
 IN_RANKS = {
     DAL_BN: 1,           # the correction
@@ -154,8 +161,9 @@ IN_RANKS = {
     KOOTU_TA: 7,         # then approved drafts
 }
 
-# ------------------------------------------------------------------- AC-11-63 content (version 1.0.0, issue #365)
-# dish_id -> (English name, native name or None, lang or None); from the #365 handoff list, escaped
+# ------------------------------------------------------------------------------- AC-11-63 content (issue #365)
+# dish_id -> (English name, native name or None, lang or None): the 59 rows of the #365 handoff list (version 1.0.0)
+# plus 3 entries approved by the coordinator 2026-12-28 (Baba ghanoush pinned, Kapama, Kokoretsi); escaped
 CONTENT_V1 = {
     'EA-JP-001/tonkotsu': ('Ramen', '\u30e9\u30fc\u30e1\u30f3', 'ja'),
     'EA-JP-004/ref': ('Soba', '\u854e\u9ea6', 'ja'),
@@ -216,6 +224,9 @@ CONTENT_V1 = {
     'SEA-TH-044/ref': ('Yen ta fo', '\u0e40\u0e22\u0e47\u0e19\u0e15\u0e32\u0e42\u0e1f', 'th'),
     'SEU-FR-031/ref': ('Steak tartare', None, None),
     'SEU-GR-038/ref': ('Galaktoboureko', '\u03b3\u03b1\u03bb\u03b1\u03ba\u03c4\u03bf\u03bc\u03c0\u03bf\u03cd\u03c1\u03b5\u03ba\u03bf', 'el'),  # noqa: E501
+    'ME-LEV-045/ref': ('Baba ghanoush', '\u0628\u0627\u0628\u0627 \u063a\u0646\u0648\u062c', 'ar'),
+    'NEU-CEE-046/ref': ('Kapama', '\u043a\u0430\u043f\u0430\u043c\u0430', 'bg'),
+    'SEU-GR-040/ref': ('Kokoretsi', '\u03ba\u03bf\u03ba\u03bf\u03c1\u03ad\u03c4\u03c3\u03b9', 'el'),
 }
 
 
@@ -439,24 +450,27 @@ def _committed() -> dict:
 
 
 def test_committed_corrections_header():
-    """AC-11-63: version 1.0.0 (semver), the fixed source name, a description and a list of corrections."""
+    """AC-11-63: a semver version, bumped from 1.0.0 since the 3 entries were added (the version changes on every
+    change), the fixed source name, a description and a list of corrections."""
     doc = _committed()
-    assert doc["version"] == "1.0.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", doc["version"]), doc["version"]
+    assert tuple(map(int, doc["version"].split("."))) > (1, 0, 0)
     assert doc["source"] == "flavor_hunter_native_name_corrections"
     assert isinstance(doc["description"], str) and doc["description"].strip()
     assert isinstance(doc["corrections"], list)
 
 
-def test_committed_corrections_are_the_59_dishes_with_44_names_and_15_nulls():
-    """AC-11-63 content: exactly the 59 dish ids of the native-name scan, 44 names, 15 `null`, issue #365 each,
+def test_committed_corrections_are_the_62_dishes_with_47_names_and_15_nulls():
+    """AC-11-63 content: exactly the 59 dish ids of the native-name scan plus the 3 approved additions (62), 47
+    names, 15 `null`, issue #365 each,
     one entry per dish, a reason on every entry, `lang` set exactly when there is a name."""
     entries = _committed()["corrections"]
     ids = [e["dish_id"] for e in entries]
     assert len(ids) == len(set(ids)), "a dish_id appears twice"
     assert set(ids) == set(CONTENT_V1)
-    assert len(entries) == 59
+    assert len(entries) == 62
     assert sum(1 for e in entries if e["native_name"] is None) == 15
-    assert sum(1 for e in entries if isinstance(e["native_name"], str)) == 44
+    assert sum(1 for e in entries if isinstance(e["native_name"], str)) == 47
     for e in entries:
         assert e["issue"] == "#365", e["dish_id"]
         assert isinstance(e["reason"], str) and e["reason"].strip(), e["dish_id"]
@@ -472,9 +486,10 @@ def test_committed_corrections_match_the_handoff_list():
     assert diff == {}
 
 
-def test_committed_corrections_pin_exactly_the_three_diaspora_entries():
-    """AC-11-63 (spec 5b6deb6): `pinned: true` on exactly OD-DI-011, OD-DI-012 and OD-DI-013 (Lemon chicken keeps its
-    reviewed `shared` origin); every other entry has no `pinned` or `pinned: false`; pinned is a boolean."""
+def test_committed_corrections_pin_exactly_the_four_reviewed_entries():
+    """AC-11-63 (spec 5b6deb6): `pinned: true` on exactly OD-DI-011, OD-DI-012, OD-DI-013 (Lemon chicken keeps its
+    reviewed `shared` origin) and ME-LEV-045 Baba ghanoush (no country yet; coordinator 2026-12-28); every other entry
+    has no `pinned` or `pinned: false`; pinned is a boolean."""
     entries = _committed()["corrections"]
     assert all(isinstance(e.get("pinned", False), bool) for e in entries)
     assert {e["dish_id"] for e in entries if e.get("pinned", False)} == PINNED_V1
@@ -594,12 +609,12 @@ def _raw_corrections(url: str) -> list[tuple]:
 
 
 def test_load_refills_raw_corrections_from_the_committed_file_by_default(migrated):
-    """AC-11-63: `load` fills raw.native_name_corrections from data/seed/native_name_corrections.json: 59 rows,
+    """AC-11-63: `load` fills raw.native_name_corrections from data/seed/native_name_corrections.json: 62 rows,
     15 with no name."""
     _, url = migrated
     load(url, STAGING_FIXTURES)
     rows = _raw_corrections(url)
-    assert len(rows) == 59
+    assert len(rows) == 62
     assert sum(1 for r in rows if r[1] is None) == 15
     assert {r[0] for r in rows} == set(CONTENT_V1)
 
@@ -770,6 +785,13 @@ def test_a_pinned_correction_passes_the_language_rule_but_exempts_nothing_else(u
     assert [k for k, v in n.items() if v[0] == "native"] == [YISHI_MIAN_BING]
 
 
+def test_a_pinned_correction_counts_on_a_dish_with_no_country(url):
+    """AC-11-63 pinned (Baba ghanoush case): a dish with no country and a region outside region_countries has no
+    allowed language, yet its pinned correction is its rank-1 native name."""
+    n = _names(url, "T-NBG/ref")
+    assert n[BABA_GHANOUJ] == ("native", "ar", "catalog", 1)
+
+
 def test_ua_dish_keeps_ukrainian_and_a_shared_key_goes_to_the_native_name(url):
     """AC-11-62: a UA dish with `ru` and `uk` labels: only `uk` is native. The `ru` alt label with the same key as
     the `uk` label loses the key to it (every other name wins over a failing one)."""
@@ -918,10 +940,13 @@ def test_dq_report_counts_native_names(url):
     for pair in ("JP:zh", "LB:he", "SG:th", "US:zh", "UA:ru", "MY:fa", "IN:es"):
         assert dq.get(f"failed_pair:{pair}", 0) >= 1, pair
     assert sum(1 for k in dq if k.startswith("failed_pair:")) <= 25
-    assert dq["dishes_lost_native"] >= 1          # T-NNOC (no allowed language)
+    # had a native name before the rule, none after: T-8 Rawon (jv, not official in ID), T-NNOC (no allowed language),
+    # T-NKR (its only draft is zh). Not counted: T-NUS2 (its pinned correction is native) and T-NMY (a deliberate
+    # null entry; coordinator 2026-12-28: deliberate nulls are not counted)
+    assert dq["dishes_lost_native"] == 3
     assert dq["dishes_with_native"] == with_native
     assert dq["native_name_none"] == 1
-    assert dq["corrections:applied"] == 4 and dq["corrections:skipped"] == 1
+    assert dq["corrections:applied"] == 5 and dq["corrections:skipped"] == 1
 
 
 # ------------------------------------------------------------------------------- broken copies of the clean build
