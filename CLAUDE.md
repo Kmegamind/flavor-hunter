@@ -156,12 +156,17 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
     [found in code], [housekeeping]) with a recommended default; keep working on the default meanwhile. Only these go
     to the owner (through the coordinator chat): product feature changes, anything that leaves the app less complete,
     taste judgements, loosening dietary safety, spending money, and UI look sign-off.
-  - Batching: one PR per screen; dietary-safety and migration PRs stay separate. Merge one PR at a time in queue
-    order, and bring only the next PR in line up to date with `main`.
+  - Batching: one PR per screen; dietary-safety and migration PRs stay separate. Merging (owner, 2026-12-27): each PR
+    merges as soon as its own checks are green and its reviews pass, in any order, without first updating it to
+    `main` (`docs/process/merging.md` rule 3); a PR is updated only when GitHub reports a conflict. To keep PRs free of
+    conflicts, the append-only logs (`docs/build-log.md`, `docs/known-issues.md`, `docs/process/agent-runs.md`) are
+    written by the scribe straight to `main` after the PR merges, not on the PR branch.
   - Reviews: correctness, safety and design reviewers run in parallel, and in parallel with the full test suite. At
     most 2 review rounds per PR; a round-2 finding blocks only for dietary safety, data loss or a user-visible bug in
     the PR's own feature, otherwise it goes to `docs/known-issues.md` with an issue link and the PR merges.
     Known issues and the Later milestone never hold dietary-safety or data-loss items: those go to the current sprint.
+    A PR's leftover findings go into at most one issue, "PR #N follow-ups", with a checklist (owner, 2026-12-27);
+    a dietary-safety or data-loss item still gets its own issue in the current sprint.
   - Hang rule: an agent silent for 15 minutes gets a ping; no answer within 5 more, stop it and restart it with a
     narrower brief. Nobody holds the local Supabase stack lock during work that does not need the stack.
   - Docs sync: after every 10 merged PRs, one docs PR checks the feature ACs, DESIGN, CLAUDE.md, decisions and known
