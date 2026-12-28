@@ -85,7 +85,7 @@ share sheet hand-off). The "What do these mean?" sheet and the swipe tip are ret
 | Cover screen emoji cloud, tilted badge, giant shadowed title, purple cover | Decoration; replaced by a plain Welcome (feature 09). Still out after the 2026-12-21 decisions: no purple cover, no floating emoji | O1, A1 |
 | Sticker look: 2 px dark borders, hard offset shadows, dotted background, tilted elements, per-dish colour wash, sticker bounce | Decoration; the strongest non-iOS signal. Region colour returns only on the dish tile (4.6), never on the whole card | G5–G7, G10 |
 | Full-screen Mango reveal and Picks Refreshed | Replaced by an accent hero band on the top of those two screens (4.2, owner 2026-12-21; the accent is Hibiscus since 2026-12-26) | O10, A14 (in part) |
-| Card flip for swaps | Replaced by a cross-fade. The Swipe Had it turn is retired (2026-12-23). The Today card's Recipe is a card back again (Recipe + Tweak it; AC-02-29, AC-08-25; owner decision 2026-12-23, applied here 2026-12-25); its layout and motion are not specified yet: the spec writer drafts them here for owner review when that issue starts (02 open question 7). A Recipe opened from a Liked row stays a pushed screen (6.4) | C16, C21, R1, R11 |
+| Card flip for swaps | Replaced by a cross-fade. The Swipe Had it turn is retired (2026-12-23). The Today card's Recipe is a card back again (Recipe + Tweak it; AC-02-29, AC-08-25; owner decision 2026-12-23, applied here 2026-12-25); its layout and motion are proposed in 5.7a and motion 14 (2026-12-27, pending owner review; 02 open question 7). A Recipe opened from a Liked row stays a pushed screen (6.4) | C16, C21, R1, R11 |
 | Centred busy loaders that cover content | Replaced by inline progress | T11, S11, R9, K9, A20 |
 | Ledger accordions and "See all" inside them | Replaced by pushed list screens | M8, M11, A19 |
 | Curious list and Curious outline stamps | Curious no longer exists (2026-12-23); lists are Liked / Want to eat / Not for me | D2, D3 |
@@ -291,13 +291,13 @@ inside a card, 4 between a title and its subtitle.
 | `--radius-capsule` | `9999px` | Buttons, chips, tags, progress bars, tracks, bands; circles (stamps, action buttons, marker) |
 | `--shadow-float` | `0 8px 24px rgba(0, 0, 0, 0.12)` | `0 8px 24px rgba(0, 0, 0, 0.5)` |
 | `--blur-bar` | `20px` | Backdrop blur behind `--color-bar` |
-| `--ease-standard` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | Fades, cross-fades, fills, fly-off, band slide |
+| `--ease-standard` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | Fades, cross-fades, fills, fly-off, band slide, card flip (motion 14) |
 | `--ease-sheet` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheet present/dismiss, spring-back of a released card |
 | `--duration-fast` | `150ms` | Progress segment fill, pressed states |
 | `--duration-base` | `200ms` | Fades, cross-fades, toast in/out, new stamp fade |
 | `--duration-swipe` | `250ms` | Card fly-off |
 | `--duration-spring` | `300ms` | Card spring-back |
-| `--duration-sheet` | `350ms` | Sheet present/dismiss |
+| `--duration-sheet` | `350ms` | Sheet present/dismiss; card flip (motion 14, half each way) |
 | `--duration-band` | `600ms` | Unused: tolerance bands retired 2026-12-23; token kept until removed |
 | `--duration-toast` | `5000ms` | Toast visible time (Undo window, AC-02-23) |
 | `--ease-emphasized` | `cubic-bezier(0.2, 0, 0, 1)` | Fast start, soft landing: Eat this check draw-on, new stamp ring, stamp press |
@@ -525,7 +525,7 @@ width inside the screen margin; 16 between cards. Order top to bottom, gaps 12 u
    the "just right" / "bolder than usual" notes were removed 2026-12-25, owner decision). Dots are `aria-hidden`; the row reads "Sour: medium".
 7. **Diet tags** (wrap, gap 6) and **safety notes**: footnote, warning icon `--color-warn-text`, text label
    ("Check with the cook: fish sauce.", "Ask for it without the pork.", "Skip the Sichuan pepper."; AC-07-04, AC-07-11, AC-07-12, AC-07-14).
-8. **Actions**: row, gap 8: Eat this (Prominent, flexible width), Recipe (Bordered, book icon + "Recipe"; flips the card to its recipe back, AC-02-29, AC-08-25),
+8. **Actions**: row, gap 8: Eat this (Prominent, flexible width), Recipe (Bordered, book icon + "Recipe"; a button that flips the card to its recipe back, 5.7a, AC-02-29, AC-08-25),
    ⋯ (Circle icon, name "More for {dish}"; opens the card menu 5.10). **Stamped line** (AC-02-35, owner 2026-12-21):
    once Eat this is saved, a footnote line 8 below the row reads "{stamp mark} Stamped · {place mark} {place}" for the
    rest of the local day (also after a reload), in `--color-label-secondary`. The stamp mark is a 16 px circle with a
@@ -558,6 +558,73 @@ all flavour rows, textures, "What goes in" grouped as base / main / finish in a 
 built in #248, implementer choice pending the owner's UI review, decisions 2026-12-26: Wouldn't order, No impression
 and Would order in one row, then the Crave capsule and "I'm eating this now" on one line under it); Want to eat /
 Passport → Eat this; Liked → Cook. No swaps in the sheet.
+
+### 5.7a Dish card recipe back (proposed 2026-12-27, pending owner review; #254)
+
+Closes the layout part of 02 open question 7 once the owner signs off. Behaviour: AC-02-29, AC-08-25, AC-08-26;
+recipe content and states: AC-08-15 to AC-08-20 and 6.4. This section is the one place for the back's layout and flip.
+
+**Turning the card.** The front's Recipe button (5.7 item 8) is a button, not a link: it turns the card in place
+(motion 14 `card-flip`, section 7); nothing is pushed. "Back to card" on the back, or Escape while focus is inside the
+back, turns it to the front. Only one card shows its back at a time: turning another card, switching Cook at home /
+Eat out, Refresh picks or leaving Today turns it to its front first. The face that is not showing is `inert` and
+`aria-hidden` (or unmounted), so a screen reader and the keyboard reach exactly one Eat this (AC-02-29).
+
+**Frame and size.** Same container as the front: `--color-surface`, `--radius-card`, padding 16, no border or shadow,
+full width. Height: the front's measured height (so the cards below do not move), capped so the whole back fits in the
+visible area between the navigation bar and the tab bar; when the cap makes it shorter, the cards below move up at
+once when the turn ends and back when it turns to the front. On turning, if the card's top is above the visible area,
+the page scrolls it to the top of the content area. The back has three parts:
+
+1. **Header** (fixed at the top of the back): an eyebrow, footnote `--color-label-secondary`, "Recipe", or "My version"
+   when the shown recipe is the user's saved My version (AC-08-26; see below); 2 below it the dish name in title-3,
+   wrapping, never truncated. Eyebrow and name form one heading (`tabindex="-1"`), read as "Recipe, {dish}" or
+   "My version, {dish}".
+2. **Body** (scrolls inside the back: `overflow-y: auto`, `overscroll-behavior: contain`), gap 12, in this order: the
+   facts line (6.4 item 1, without the name), Servings (6.4 item 2), "Fitted to your rules" (6.4 item 3), the "Tweak it"
+   control and its panel (below), Ingredients, Steps, Tip and Serve with (6.4 items 5 to 7), and the allergen reminder
+   (6.4 item 8). Groups inside the back sit on `--color-surface-inset` with `--radius-control` and no side margin
+   (the card is already the surface); rows follow 5.4.
+3. **Action row** (fixed at the bottom of the back): hairline `--color-separator` above it, 12 above the row; row gap 8:
+   Eat this (Prominent, flexible width; the same button and states as the front, 5.2, AC-02-23) and "Back to card"
+   (Bordered, in the place the front's Recipe button holds, so the same spot turns the card both ways). No ⋯ and no
+   swaps on the back. Eat this done on the back draws its check (motion 9) and shows the toast as on the front; the
+   Stamped line (5.7 item 8) appears on the front.
+
+**Tweak it.** A Bordered small button "Tweak it" (pencil icon) with `aria-expanded`; it opens a panel in place, right
+below it, holding the 6.4 item 4 controls: the "Change anything…" field and the quick chips in a group labelled
+"Quick changes" (`role="group"`; the chips are exactly the AC-08-17 list), then the applied changes as removable chips
+(5.5 token field). A refused change shows the AC-07-21 footnote there. "Tweak it" is disabled while the recipe loads or
+regenerates and hidden in the failed, unavailable and not-shown states.
+
+**Save as My version.** A Bordered small button under the applied chips, shown once at least one change is applied
+and the revised recipe has arrived. After a save it is replaced by footnote secondary "Saved as My version" with a
+checkmark, and the eyebrow reads "My version", until the next change. A save the server refuses because the recipe
+breaks a rule shows the AC-07-21 footnote and stores nothing; any other failed save shows the inline error (5.5)
+"Couldn't save. Try again." and keeps the button. Unsaved changes stay on the back until picks refresh or Today is
+left.
+
+**My version shown.** When the back opens on the user's saved My version: the eyebrow reads "My version", the Tweak it
+panel starts open with the saved changes as applied chips (removing one regenerates, AC-08-17), and Save stays hidden
+until a change is made. The text "My version" is always visible, not colour or icon alone.
+
+**States** (inside the body; header and action row stay):
+
+| State | What shows | AC |
+|---|---|---|
+| Loading (the My version lookup, then the recipe) | 6.4 loading placeholders + "Writing your recipe…" (5.12; `aria-busy`) | AC-08-15 |
+| Recipe | the body above | AC-08-15 to AC-08-19 |
+| Regenerating after a change | placeholders over ingredients and steps only | AC-08-17 |
+| Failed | compact content unavailable (5.12, no icon): "Couldn't write this recipe" + Bordered "Try again" | AC-08-20 |
+| Unavailable | compact content unavailable: "Recipes aren't available right now" + Bordered "Search the web" | AC-08-20 |
+| Not shown **[safety]** (the dish no longer passes the user's rules, or its composition is unknown for one) | compact content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules); no recipe, no My version, no Tweak it | AC-08-26, AC-08-16, AC-07-16 |
+
+A saved My version that breaks a current rule is never drawn: the back shows the re-toned recipe or, when there is
+none, the Failed or Unavailable state (AC-08-26).
+
+**Focus and screen readers.** On turning to the back, focus moves to the back's heading; on turning to the front, to
+the front's Recipe button. A state change inside the back (recipe arrived, regenerated, saved) is announced through the
+`aria-busy` container and the visible text, not by moving focus.
 
 ### 5.8 Swipe card and actions
 
@@ -885,6 +952,7 @@ States:
 | Swapped | Card content cross-fades; "Swapped: {kind}" + Back; toast when the home pick moves segment | AC-02-21, AC-02-22 · [swapped](design/reference/light/today-swapped.png) |
 | Eating | Eat this done state (check draws on) + Stamped line on the card (5.7 item 8) + "Stamped!" toast with Undo; level-up toast with Share after it | AC-02-23, AC-06-04, AC-06-15 · [eating toast](design/reference/light/today-eating-toast.png) |
 | Menu open | Card menu (5.10) | AC-02-26 · [menu](design/reference/light/today-card-menu.png) |
+| Recipe back | One card turned to its recipe back (5.7a, motion 14; proposed 2026-12-27, pending owner review) | AC-02-29, AC-08-25, AC-08-26 |
 | Not for me | The card is replaced in place by the next eligible dish (cross-fade) + "Replaced {dish} · Undo" on the card (5.7 item 10) + toast with Undo; with no eligible replacement left the card leaves (fewer picks, no caption, toast with Undo) | AC-02-27, AC-04-11, AC-02-36, AC-02-43 |
 | Card signal | Too spicy, Too sweet: the card stays + "Noted: {chip} · Undo" on the card (e.g. "Noted: too spicy · Undo") + toast. Has something I don't eat (after an ingredient is confirmed in its picker): the card is replaced in place (cross-fade) when the ingredient makes it ineligible, with the toast only, else it stays with the Noted caption. Not the version I know (after a version is confirmed): the card cross-fades to that version + Noted caption. A cancelled picker records and shows nothing. Rule: AC-02-36 (rewritten 2026-12-25, owner decision) | AC-02-26, AC-02-36, AC-12-05, AC-07-18 |
 | First picks ever | Retired 2026-12-24: no first-use tip; the first-batch edge labels are the only first-run cue | AC-02-39 (retired), AC-03-35 |
@@ -894,7 +962,7 @@ States:
 
 Keyboard and gesture-free use (AC-02-32): every card control is a button in tab order; swap row scrolls with focus.
 
-### 6.4 Recipe (pushed from a Liked row; its content is also the Today card's recipe back, AC-02-29; features 08, 02)
+### 6.4 Recipe (pushed from a Liked row; its content is also the Today card's recipe back, 5.7a, AC-02-29; features 08, 02)
 
 Inline title = dish name (truncates in the bar; the full name repeats as title-2 at the top of the content). Trailing
 bar button Share. Tab bar hidden; bottom action bar with Eat this (same states as the card, AC-02-23). Order:
@@ -1049,7 +1117,8 @@ is a confirmation dialog (AC-10-11). No new tokens are expected.
 ## 7. Motion
 
 The prototype had 23 custom motions (audit section 12); the audit kept seven. On 2026-12-21 the owner raised the set to
-**12 named motions** (asked for "about 12"; a thirteenth, the Had it card turn of issue 222, is retired 2026-12-24),
+**12 named motions** (asked for "about 12"; a thirteenth, the Had it card turn of issue 222, is retired 2026-12-24;
+a fourteenth, `card-flip` for the Today card's recipe back, is proposed 2026-12-27 pending owner review),
 because the reviews showed the two payoff moments, Eat this and a new stamp, had no motion at all and that haptics do
 nothing on iPhone Safari (UX review 5.4, visual review "Motion inventory"). Everything else is a system-style
 transition (sheet, fade, dialog, menu). Under `prefers-reduced-motion: reduce`, `globals.css` cuts every animation and
@@ -1081,6 +1150,7 @@ transition to 1 ms, and each motion below states what replaces it.
 | 11 | `stamp-press`: the small stamp mark on the card's Stamped line scales 1.15 → 1 while its ring fades in (rewritten 2026-12-27, coordinator default: matches the build), once | first stamp from a new place; level-up | `--duration-press` (400 ms) `--ease-emphasized` | Mark appears still | A16, design §11 (reversed in part), AC-06-18 |
 | 12 | `badge-in`: tab dot scales 0 → 1.25 → 1 (not decided: owner UI sign-off batch with screenshots of pop and plain appear, decisions 2026-12-26, #234) | My Taste dot appears | `--duration-base` `--ease-standard` | Dot appears | N2, AC-03-19, AC-06-05 |
 | 13 | ~~`card-turn`~~ retired 2026-12-24: the Had it action no longer exists (Stream 1 answer scale) | — | — | — | — |
+| 14 | `card-flip` (proposed 2026-12-27, pending owner review; 5.7a): the Today card turns about its vertical axis; the showing face scales horizontally 1 → 0, the other face then 0 → 1 (2D, no perspective); a needed page scroll to the card's top runs with it | Recipe on a Today card; "Back to card" or Escape on its back | each half `calc(var(--duration-sheet) / 2)`, `--ease-standard` | No turn and no smooth scroll: the other face shows at once; focus moves as in 5.7a | AC-02-29, AC-08-25 |
 
 **New motion tokens** (values proposed here; each is added to `tokens.css`, `token-map.json` and the 4.5 table in the
 first PR that uses it, never before, so the token check stays green):
@@ -1103,7 +1173,7 @@ Vibration API, so no moment may rely on a haptic.
 - Every gesture has a button: swipe actions, swipe-to-delete (visible remove or Edit), sheet dismiss (Done / Escape).
 - Screen reader text: origin "Origin: {place}"; taste tag rows read the tag, then the example dishes ("crave" before a Crave dish); flavour dots as words; heat mark as "Mild heat" / "Medium heat" / "Hot" (4.6); Swipe progress reads "{n} of {N}" in `aria-valuetext` (5.8, AC-03-12); stamps "{dish}, {place}, eaten 3 times"; Taste of home marker per AC-02-10; badge ", new".
 - Native-script names carry `lang` (BCP 47 from enrichment).
-- Live regions: toasts (`polite`); loading containers `aria-busy`; Picks Refreshed moves focus to its title.
+- Live regions: toasts (`polite`); loading containers `aria-busy`; Picks Refreshed moves focus to its title; a card flip moves focus as in 5.7a.
 - Text scales with browser font size (rem type); at 200 % the card meta wraps, tags wrap, and the swipe tile shrinks before text does.
 - Reduce Motion respected (section 7). Dark mode follows the system; there is no in-app theme switch in v1.
 
@@ -1171,6 +1241,6 @@ the reference for content and order.
 | Paddings | 18 distinct | 4 px grid (9 steps) |
 | Shadows | 5 (hard offset) | 1 soft, floating elements only |
 | Colour custom properties | 38 | 32 colour tokens (16 measured from the prototype, both themes), 30 contrast pairs checked |
-| Custom motions | 23 | 13 named motions (7 until 2026-12-21), each a token with a Reduce Motion fallback |
+| Custom motions | 23 | 13 named motions (7 until 2026-12-21; one retired since), each a token with a Reduce Motion fallback; a 14th, `card-flip`, proposed 2026-12-27 pending owner review |
 | Overlays before the payoff | 2 (3.4 s and 4.6 s) | 0 |
 | Captured prototype states | 52 | 18 screens + 7 overlay components (every captured state maps to one of them or is removed in 2.3) |
