@@ -599,9 +599,10 @@ regenerates and hidden in the failed, unavailable and not-shown states.
 
 **Save as My version.** A Bordered small button under the applied chips, shown once at least one change is applied
 and the revised recipe has arrived. After a save it is replaced by footnote secondary "Saved as My version" with a
-checkmark, and the eyebrow reads "My version", until the next change. A save the server refuses because the recipe
-breaks a rule shows the AC-07-21 footnote and stores nothing; any other failed save shows the inline error (5.5)
-"Couldn't save. Try again." and keeps the button. Unsaved changes last only while the back is open: turning the card
+checkmark, and the eyebrow reads "My version", until the next change (focus and announcement: Focus and screen
+readers below). A save the server refuses because the recipe breaks a rule shows the AC-07-21 footnote and stores
+nothing; a save whose recipe could not be checked shows the "Save not checked" state below; any other failed save
+shows the inline error (5.5) "Couldn't save. Try again." and keeps the button. Unsaved changes last only while the back is open: turning the card
 to its front or leaving Today drops them, since each turn loads the recipe again (AC-08-26); a saved My version
 stays (coordinator default 2026-12-28, follows the AC-08-26 safety fix).
 
@@ -618,14 +619,17 @@ until a change is made. The text "My version" is always visible, not colour or i
 | Regenerating after a change | placeholders over ingredients and steps only | AC-08-17 |
 | Failed | compact content unavailable (5.12, no icon): "Couldn't write this recipe" + Bordered "Try again" | AC-08-20 |
 | Unavailable | compact content unavailable: "Recipes aren't available right now" + Bordered "Search the web" | AC-08-20 |
+| Save not checked **[safety]** (the server refused the save without naming a rule: the recipe could not be checked against one of the user's rules) | under the applied chips, in Save's place: inline error (5.5) "We couldn't check this recipe against your rules, so it wasn't saved." + Bordered small "Try again", which writes the recipe again with the same changes (a new revise request, AC-08-17), not a re-send of the same save; nothing is stored, the recipe stays shown (coordinator default 2026-12-28, PR #359 design review) | AC-08-26, AC-08-17 |
 | Not shown **[safety]** (the dish no longer passes the user's rules, or its composition is unknown for one) | compact content unavailable: "Nothing fits all your rules right now" + Bordered "Review my rules" (pushes My rules); no recipe, no My version, no Tweak it | AC-08-26, AC-08-16, AC-07-16 |
 
 A saved My version that breaks a current rule is never drawn: the back shows the re-toned recipe or, when there is
 none, the Failed or Unavailable state (AC-08-26).
 
 **Focus and screen readers.** On turning to the back, focus moves to the back's heading; on turning to the front, to
-the front's Recipe button. A state change inside the back (recipe arrived, regenerated, saved) is announced through the
-`aria-busy` container and the visible text, not by moving focus.
+the front's Recipe button. After a successful save, focus moves to the back's heading, and "Saved as My version" is
+announced in a status line (`role="status"`) that is present the whole time Tweak it is open, so the announcement is
+not lost (coordinator default 2026-12-28, PR #359 design review). Other state changes inside the back (recipe arrived,
+regenerated) are announced through the `aria-busy` container and the visible text, not by moving focus.
 
 ### 5.8 Swipe card and actions
 
