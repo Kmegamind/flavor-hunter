@@ -12,9 +12,12 @@ import { getPassport } from "../passport/eat-this";
 import { supabaseEatThisDeps } from "../passport/supabase-deps";
 import { getPlaces } from "../places/places";
 import { supabaseEligibilityDeps } from "../eligibility/supabase-deps";
-import { getHomes } from "../repos/onboarding";
+import { favouriteCards } from "../favourites/favourites";
+import { supabaseFavouritesDeps } from "../favourites/supabase-deps";
+import { deleteFavouriteRow, getFavouriteRows, getHomes, insertFavouriteRow } from "../repos/onboarding";
 import { createServerSupabaseClient } from "../supabase/server";
 import { supabaseTasteRows } from "../taste/taste-input";
+import { loadMyFavourites, type LoadMyFavouritesDeps, type MyFavouritesStore } from "./favourites";
 import type { MyTasteDeps } from "./my-taste";
 import type { TagActionDeps } from "./tag-actions";
 import { loadTasteProfile, type TasteProfileDeps } from "./taste-profile";
@@ -42,6 +45,9 @@ export function supabaseMyTasteDeps(client: SupabaseClient): MyTasteDeps {
         : null;
     },
     homes: (userId) => getHomes(client, userId),
+    async favourites(userId) {
+      return (await loadMyFavourites(supabaseLoadMyFavouritesDeps(client), userId)).map((f) => ({ name: f.name }));
+    },
     tasteProfile: (userId) => loadTasteProfile(supabaseTasteProfileDeps(client), userId),
     passport: (userId) => getPassport(supabaseEatThisDeps(client), userId),
     places: () => getPlaces(client),
@@ -50,6 +56,27 @@ export function supabaseMyTasteDeps(client: SupabaseClient): MyTasteDeps {
     async logEvent(userId, eventName, props) {
       await logEvent(events, { userId, eventName, props });
     },
+  };
+}
+
+/**
+ * The user's `user_favourites` rows on a Supabase client acting as the signed-in user (issue 309, AC-05-42,
+ * AC-05-43): one insert or one delete per write; row level security keeps them to the caller's own rows.
+ */
+export function supabaseMyFavouritesStore(client: SupabaseClient): MyFavouritesStore {
+  return {
+    getFavouriteRows: (userId) => getFavouriteRows(client, userId),
+    insertFavouriteRow: (userId, position, favourite) => insertFavouriteRow(client, userId, position, favourite),
+    deleteFavouriteRow: (userId, position) => deleteFavouriteRow(client, userId, position),
+  };
+}
+
+/** The Favourites row and screen's read (AC-05-43): the rows, named from `dishes` or the user's own `custom_dishes`. */
+export function supabaseLoadMyFavouritesDeps(client: SupabaseClient): LoadMyFavouritesDeps {
+  const cards = supabaseFavouritesDeps(client);
+  return {
+    slots: (userId) => getFavouriteRows(client, userId),
+    cards: (userId, favourites) => favouriteCards(cards, userId, favourites),
   };
 }
 
