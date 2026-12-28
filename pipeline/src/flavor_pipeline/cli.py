@@ -333,7 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         code = run_dbt(["build"], url)
         if code != 0:
             print(f"dbt build failed (exit {code}): stopped before publish, the app tables were not touched")
-            print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code)}")
+            # database_url: the report counts the popularity rows dropped for retired dish ids (#355)
+            print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code, database_url=url)}")
             return code
         print("== 5/6 data-quality report + mart exports")
         print(f"report written to {rpt.write_dq_report(url, cfg.staging_dir)}")
