@@ -235,17 +235,16 @@ test.describe("main flow", () => {
     expect(meals.map((m) => m.canonical_name)).toEqual([eatenName]);
     expect(await rowsOf("select 1 from public.stamps where user_id = $1", [userId])).toHaveLength(1);
 
-    // 5. Recipe from a Cook at home card.
+    // 5. Recipe from a Cook at home card: the card flips to its recipe back and stays on Today (issue #254, AC-02-29,
+    // AC-08-25); a control on the back turns it to its front.
     await page.getByRole("radiogroup", { name: "Cook at home or eat out" }).getByRole("radio", { name: /^Cook at home/ }).click();
     const cookCard = cards(page).first();
-    const cookName = (await cookCard.getByRole("heading").first().textContent())!.trim();
-    await cookCard.getByRole("link", { name: "Recipe" }).click();
-    await expect(page).toHaveURL(/\/recipe\//);
-    await expect(page.getByRole("heading", { level: 1, name: cookName })).toBeVisible();
+    await cookCard.getByRole("button", { name: "Recipe" }).click();
     await expect(page.getByText("30 min total · 15 min hands-on · Easy")).toBeVisible();
-    expect(ai.recipeRequests.length).toBeGreaterThanOrEqual(1);
-    await page.goBack();
     await expect(page).toHaveURL(/\/today$/);
+    expect(ai.recipeRequests.length).toBeGreaterThanOrEqual(1);
+    await page.getByRole("button", { name: /^(Done|Back to card)$/ }).click();
+    await expect(cookCard.getByRole("button", { name: "Recipe" })).toBeVisible();
 
     // 6. A whole Swipe batch. The onboarding stack was answered in step 5 (issue #330), so this is a later batch of
     // SWIPE_BATCH_SIZE (5) cards (AC-03-30): Would order, except every third Wouldn't order (issue #248 labels); the

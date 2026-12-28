@@ -185,6 +185,10 @@ async function mockApis(page: Page) {
   await page.route("**/api/today/picks", (route) => route.fulfill({ json: { ...PICKS, sessionId: randomUUID() } }));
   await page.route("**/api/reasons", (route) => route.fulfill({ json: { reasons: [] } }));
   await page.route("**/api/recipe", (route) => route.fulfill({ json: RECIPE }));
+  // The card back asks for a saved My version first (issue #254, AC-08-26); the made-up picks have none.
+  await page.route("**/api/recipe/my-version**", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { status: "none" } }) : route.fulfill({ json: { ok: true } }),
+  );
   // Eat this: the made-up picks are not in the catalog, so the meal log is answered too (as in e2e/eat-this.spec.ts).
   await page.route("**/api/eat-this/undo", (route) =>
     route.fulfill({ json: { result: { mealLogId: MEAL_ID, dishId: DISH_ID, count: 0 } } }),
@@ -614,11 +618,11 @@ test.describe("accessibility: the main flow", () => {
     await page.keyboard.press("Enter");
     await expect(undo).toHaveCount(0);
 
-    // Recipe opens with Enter; Back returns to Today.
-    noRing.push(...(await tabTo(page, card.getByRole("link", { name: "Recipe" }))));
+    // Recipe flips the card to its recipe back with Enter (issue #254, AC-02-29, AC-08-25).
+    noRing.push(...(await tabTo(page, card.getByRole("button", { name: "Recipe" }))));
     await page.clock.setFixedTime(new Date());
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Dish 1" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /^onion/ })).toBeVisible();
     noRing.push(...(await tabTo(page, page.getByRole("checkbox", { name: /^onion/ }))));
     await page.keyboard.press(" ");
     await expect(page.getByRole("checkbox", { name: /^onion/ })).toHaveAttribute("aria-checked", "true");
@@ -658,8 +662,9 @@ test.describe("accessibility: the main flow", () => {
     const card = page.getByRole("article").filter({ hasText: "Dish 1" });
     await card.getByRole("button", { name: "Eat this" }).click();
     await expect(page.locator("[data-toast]").getByRole("button", { name: "Undo" })).toBeVisible();
-    await card.getByRole("link", { name: "Recipe" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Dish 1" })).toBeVisible();
+    // The card flips to its recipe back (issue #254, AC-02-29): under Reduce Motion nothing moves.
+    await card.getByRole("button", { name: "Recipe" }).click();
+    await expect(page.getByRole("checkbox", { name: /^onion/ })).toBeVisible();
     await page.goto("/my-taste");
     await expect(page.getByRole("heading", { level: 1, name: "My Taste" })).toBeVisible();
     await settle(page);

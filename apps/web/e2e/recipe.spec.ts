@@ -164,7 +164,9 @@ async function openFromToday(page: Page) {
   await expect(page.getByRole("article").filter({ hasText: DISH.name })).toBeVisible();
   // Back to the real date: the server accepts a recipe_state day only within a day of its own.
   await page.clock.setFixedTime(new Date());
-  await page.getByRole("article").filter({ hasText: DISH.name }).getByRole("link", { name: "Recipe" }).click();
+  // The card's Recipe now flips the card to its back (issue #254, AC-02-29, AC-08-25; e2e/recipe-back.spec.ts). The
+  // pushed Recipe screen stays for a Liked row's Cook (DESIGN 6.4), so it is opened by its address here.
+  await page.goto(`/recipe/${encodeURIComponent(DISH_ID)}`);
   await expect(page).toHaveURL(/\/recipe\/e2e-recipe-1/);
 }
 
@@ -182,7 +184,7 @@ test.describe("Recipe", () => {
     await withDb((db) => db.query("delete from auth.users where email = any ($1::text[])", [createdEmails]));
   });
 
-  test("Recipe on a card pushes the screen: placeholders, then the recipe; ticks and servings survive a reload", async ({
+  test("the Recipe screen: placeholders, then the recipe; ticks and servings survive a reload", async ({
     page,
   }) => {
     const email = await newUser(page);
