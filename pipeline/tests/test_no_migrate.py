@@ -41,6 +41,8 @@ def steps(monkeypatch):
     monkeypatch.setattr(cli, "_stage", lambda cfg, args, skip_fetch: calls.append("stage") or True)
     monkeypatch.setattr(cli, "_migrate", lambda url: calls.append("migrate"))
     monkeypatch.setattr(cli, "_load", lambda url, cfg: calls.append("load"))
+    # #355 (AC-11-60): the user-row pre-check of `all` finds nothing here (no database)
+    monkeypatch.setattr("flavor_pipeline.relabel_corrections.removed_dish_user_rows", lambda *a, **k: {})
     monkeypatch.setattr("flavor_pipeline.dbt.run_dbt", lambda args, url: calls.append("dbt " + " ".join(args)) or 0)
     monkeypatch.setattr("flavor_pipeline.report.write_dq_report",
                         lambda url, out: calls.append("report") or out / "dq_summary.md")

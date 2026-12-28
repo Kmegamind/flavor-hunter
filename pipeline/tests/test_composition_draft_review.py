@@ -299,14 +299,20 @@ def _load_approvals(url: str, rows: list[dict], staging: Path) -> None:
 
 
 def test_expansion_rules_seed_file_holds_the_2026_12_27_rules():
-    """AC-11-55: one file `data/seed/draft_expansion_rules.json`, one entry per trigger (`trigger`, `adds`)."""
+    """AC-11-55: one file `data/seed/draft_expansion_rules.json`; the eight 2026-12-27 rules are kept unchanged as
+    `item` rules with no exceptions (rewritten for #355: the file now holds the 1.1.0 rules, one entry per
+    (`trigger`, `scope`); the full table is checked in test_composition_draft_rules.py)."""
     path = REPO / "data/seed/draft_expansion_rules.json"
     assert path.exists(), f"{path} is missing"
     data = json.loads(path.read_text(encoding="utf-8"))
     entries = data["rules"] if isinstance(data, dict) else data
-    got = {e["trigger"]: list(e["adds"]) for e in entries}
-    assert len(got) == len(entries), "one entry per trigger"
-    assert got == EXPANSION
+    keys = [(e["trigger"], e.get("scope", "item")) for e in entries]
+    assert len(set(keys)) == len(keys), "one entry per (trigger, scope)"
+    items = {e["trigger"]: e for e in entries if e.get("scope", "item") == "item"}
+    for trigger, adds in EXPANSION.items():
+        assert trigger in items, f"the 2026-12-27 rule {trigger!r} is missing"
+        assert list(items[trigger]["adds"]) == adds, trigger
+        assert not items[trigger].get("exceptions"), trigger
 
 
 def test_expansion_rules_migration_exists():
@@ -326,7 +332,7 @@ def test_raw_draft_expansion_rules_loaded_and_never_null(rbase):
     cols = dict(_rows(rbase["url"], q))
     assert cols.get("trigger") == "NO" and cols.get("adds") == "NO", cols
     rows = _rows(rbase["url"], "select trigger, adds from raw.draft_expansion_rules")
-    assert {r[0] for r in rows} == set(EXPANSION)
+    assert set(EXPANSION) <= {r[0] for r in rows}  # #355: the 1.1.0 rules hold the 2026-12-27 rules and more
     assert all(r[0] and r[1] for r in rows)
 
 
@@ -496,17 +502,26 @@ def test_regression_wheat_rows_name_wheat_and_gluten_is_hidden(rbase, dish_id):
         assert _status(url)[(dish_id, "egg_free")] == "not_compatible"
 
 
-@pytest.mark.parametrize("dish_id", [WONTON, BENTO])
+@pytest.mark.parametrize("dish_id", [WONTON])
 def test_regression_note_names_missing_ingredient_so_flagged(rbase, sheet_approved, dish_id):
-    """AC-11-56 Label-composition check: the wonton note names egg ("egg-dough") and the bento note names sesame,
-    which their drafts lack, so both are flagged: no sheet approval although they have a known structure and a
-    country."""
+    """AC-11-56 Label-composition check: the wonton note names egg ("egg-dough"), which its draft lacks, so it is
+    flagged: no sheet approval although it has a known structure and a country. (#355: the bento note names
+    sesame, and the 1.1.0 `sesame` description rule now adds `sesame seeds` to its draft, so it is no longer flagged;
+    test_bento_draft_now_names_sesame_seeds checks that instead.)"""
     url = rbase["url"]
     known = dict(_rows(url, "select dish_id, is_structure_known from intermediate.int_composition_draft"))
     country = dict(_rows(url, "select dish_id, country_code from marts.dim_dish"))
     assert known[dish_id] and country.get(dish_id), "the scenario needs a dish that would otherwise qualify"
     assert sheet_approved, "the sheet-wide pass approved nothing"
     assert dish_id not in sheet_approved
+
+
+def test_bento_draft_now_names_sesame_seeds(rbase):
+    """AC-11-55 (#355) regression row EA-JP-N008/ref: the note names sesame and no draft item does, so the
+    `sesame` description rule adds `sesame seeds` to `accent`; sesame_free stays unknown or not_compatible."""
+    rows = _draft_ing(rbase["url"], BENTO)
+    assert ("accent", "sesame seeds", False) in rows, rows
+    assert _status(rbase["url"])[(BENTO, "sesame_free")] in ("unknown", "not_compatible")
 
 
 # ------------------------------------------------------------------------------- owner review (cases 1, 4-7)
@@ -553,10 +568,15 @@ def test_owner_ok_approves_and_switches_a_flagged_dish_and_a_flagged_common(clon
     sc.write_marked(spath)
     srows, _ = _gate(sd, clone)
     assert {r["dish_id"] for r in _sheet_rows(srows)} & {sc.LABEL_HIT, common} == set()
-    # per dish: the owner's ok approves both
+    # per dish: the owner's ok approves both; each marked row shows the flag as the sheet writer does
+    # (picked_as names `flagged`, label_warn lists the terms), so the ok is an informed one
     h = _hashes(clone)
-    path = _write_review(tmp_path / "rev", [{"dish_id": d, "draft_sha256": h[d], "verdict": "ok"}
-                                            for d in (sc.LABEL_HIT, common)])
+    warn = cd.state_from_db(clone).flagged
+    assert {sc.LABEL_HIT, common} <= set(warn), warn
+    path = _write_review(tmp_path / "rev", [{"dish_id": d, "draft_sha256": h[d], "verdict": "ok",
+                                             "picked_as": "flagged", "label_warn": "; ".join(warn[d])}
+                                            for d in (sc.LABEL_HIT, common)],
+                         header=("dish_id", "draft_sha256", "verdict", "note", "label_warn"))
     rows, _ = _gate(path.parent, clone)
     assert {r["dish_id"] for r in _owner_rows(rows)} == {sc.LABEL_HIT, common}
     assert {r["dish_id"] for r in _sheet_rows(rows)} & {sc.LABEL_HIT, common} == set()
@@ -673,7 +693,13 @@ def test_changed_draft_never_inherits_an_ok_and_goes_to_the_next_sheet(clone, tm
         assert kind is not None, "raw.draft_expansion_rules.adds does not exist"
         adds = ["test added ingredient"]
         value = json.dumps(adds) if kind[0] in ("json", "jsonb", "text") else adds
-        c.execute("insert into raw.draft_expansion_rules (trigger, adds) values ('garlic', %s)", (value,))
+        has_scope = c.execute("select 1 from information_schema.columns where table_schema = 'raw' "
+                              "and table_name = 'draft_expansion_rules' and column_name = 'scope'").fetchone()
+        if has_scope:  # #355: scope, exceptions and tier (an item rule has no tier)
+            c.execute("insert into raw.draft_expansion_rules (trigger, scope, adds, exceptions, tier) "
+                      "values ('garlic', 'item', %s, array[]::text[], null)", (value,))
+        else:
+            c.execute("insert into raw.draft_expansion_rules (trigger, adds) values ('garlic', %s)", (value,))
     _rebuild_and_publish(clone)
     h2 = _hashes(clone)[UNTOUCHED]
     assert h2 != h1, "the scenario needs the expansion to change the draft"

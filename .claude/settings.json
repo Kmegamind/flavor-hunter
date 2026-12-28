@@ -50,10 +50,10 @@
       "mcp__ccd_session_mgmt__list_events",
       "mcp__ccd_session_mgmt__list_sessions",
       "mcp__claude-artifacts__guide",
-      "Bash(python3 ../handoff-2026-12-19/live_backup.py *)",
-      "Bash(uv run --project pipeline python ../handoff-2026-12-19/live_ro_q.py *)",
-      "Bash(python3 ../handoff-2026-12-19/live_migrate_wt.py *)",
-      "Bash(python3 ../handoff-2026-12-19/live_run.py *)"
+      "Bash(python3 scripts/live/live_backup.py *)",
+      "Bash(uv run --project pipeline python scripts/live/live_ro_q.py *)",
+      "Bash(python3 scripts/live/live_migrate_wt.py *)",
+      "Bash(python3 scripts/live/live_run.py *)"
     ]
   }
 }

@@ -22,13 +22,14 @@ from dagster import (
 )
 
 from dagster_defs.resources import PipelineSettings
-from flavor_pipeline.load import EXPANSION_TABLE, LEXICON_TABLE, TABLES
+from flavor_pipeline.load import CORRECTIONS_TABLE, EXPANSION_TABLE, LEXICON_TABLE, TABLES
 from flavor_pipeline.publish import MART_OF
 
 INGEST, DATABASE, OUTPUTS = "ingest", "database", "outputs"
 RAW_TABLES: tuple[str, ...] = (*(t.table for t in TABLES), LEXICON_TABLE)
-# #264 (AC-11-55): raw tables the load step upserts from a seed file (dbt source group `raw_seed`, schema raw)
-SEED_TABLES: tuple[str, ...] = (EXPANSION_TABLE,)
+# #264, #355 (AC-11-55, AC-11-60): raw tables the load step upserts from a seed file (dbt source group `raw_seed`,
+# schema raw)
+SEED_TABLES: tuple[str, ...] = (EXPANSION_TABLE, CORRECTIONS_TABLE)
 # marts exported to CSV by mart_exports; listed so the graph shows what the exports read
 EXPORTED_MARTS: tuple[str, ...] = (*MART_OF.values(), "dq_summary")
 

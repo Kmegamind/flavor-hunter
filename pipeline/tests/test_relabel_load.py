@@ -426,6 +426,19 @@ def test_crlf_delivery_loads_without_carriage_returns(test_db, tmp_path):
             ("fixture-run-v2.4",)
 
 
+def test_a_label_with_a_comma_inside_parentheses_loads_unchanged(test_db, tmp_path):
+    """AC-11-60 (#355): the loader stores `variant_label` exactly as delivered and never splits a label; a label with
+    a comma inside parentheses loads as one value, in one row."""
+    label = "soupy sesame-peanut (Taiwan, overseas)"
+    files = make_relabel_delivery(tmp_path / "comma", edit_dishes=_set("T-7/egg", variant_label=label))
+    assert _load(test_db, files) == {DISHES_TABLE: 13, SOURCES_TABLE: 13}
+    with psycopg.connect(test_db) as c:
+        assert c.execute(f"select variant_label from {DISHES_TABLE} where dish_id = 'T-7/egg'").fetchall() == \
+            [(label,)]
+        assert c.execute(f"select count(*) from {DISHES_TABLE} where variant_label like '%%overseas%%'"
+                         ).fetchone()[0] == 1
+
+
 # --------------------------------------------------------------------------------------------- CLI
 
 

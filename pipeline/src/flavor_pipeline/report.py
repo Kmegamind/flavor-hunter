@@ -249,6 +249,17 @@ def outputs_fingerprint(staging: dict[str, dict[str, Any]], marts: dict[str, dic
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def retired_popularity_ids(database_url: str) -> list[str] | None:
+    """#355 (AC-11-60): the dish ids whose popularity rows staging dropped because a relabel correction retires them
+    (staging.stg_popularity__retired), sorted; None when that model is not built (the run stopped before it)."""
+    import psycopg
+
+    with psycopg.connect(database_url) as conn:
+        if conn.execute("select to_regclass('staging.stg_popularity__retired')").fetchone()[0] is None:  # type: ignore[index]
+            return None
+        return [r[0] for r in conn.execute("select dish_id from staging.stg_popularity__retired order by dish_id")]
+
+
 def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None = None,
                      dbt_build_exit_code: int | None = None,
                      published: dict[str, int] | None = None,
@@ -256,7 +267,8 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
     """Assemble the run report from what is on disk (the staging report dq_report.json, the source manifests, the
     staging CSVs) plus the database results passed in (None when the run stopped before the database). After a
     publish (`published` and `database_url` given) it adds the AC-11-56 switch counts of the published catalog
-    (#264): dishes switched to catalog, dishes still relabel_pending, per rule the switched dishes visible."""
+    (#264): dishes switched to catalog, dishes still relabel_pending, per rule the switched dishes visible. With
+    `database_url` it also lists the popularity rows dropped for retired dish ids (#355, `retired_popularity`)."""
     from flavor_pipeline.run import OUT
 
     composition_switch = None
@@ -264,6 +276,7 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
         from flavor_pipeline.publish import switch_summary
 
         composition_switch = switch_summary(database_url)
+    retired_popularity = retired_popularity_ids(database_url) if database_url else None
 
     dq_path = cfg.staging_dir / "dq_report.json"
     if not dq_path.exists():
@@ -284,6 +297,7 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
         "dbt_build_exit_code": dbt_build_exit_code,
         "published": published,
         "composition_switch": composition_switch,
+        "retired_popularity": retired_popularity,
         "outputs_sha256": outputs_fingerprint(staging, marts),
     }
 
@@ -294,6 +308,11 @@ def _hash_table(title: str, files: dict[str, dict[str, Any]]) -> list[str]:
         rows = "" if m["rows"] is None else f"{m['rows']:,}"
         out.append(f"| {name} | {rows} | `{m['sha256']}` |")
     return [*out, ""]
+
+
+def _retired_popularity_line(ids: list[str]) -> str:
+    return (f"Popularity rows dropped for dish ids a relabel correction retires (staging.stg_popularity__retired): "
+            f"{len(ids)}{' (' + ', '.join(ids) + ')' if ids else ''}")
 
 
 def render_run_report_markdown(rep: dict[str, Any]) -> str:
@@ -332,6 +351,9 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
         out.append(f"- Published: {len(rep['published'])} app tables, {sum(rep['published'].values()):,} rows")
     else:
         out.append("- Published: no")
+    rp = rep.get("retired_popularity")
+    if rp is not None:  # #355 (AC-11-60)
+        out.append(f"- {_retired_popularity_line(rp)}")
     sw = rep.get("composition_switch")
     if sw is not None:  # #264 (AC-11-56 Report): counts only, never dish rows
         out += ["", "## Draft composition switch (AC-11-56)", "",
@@ -352,6 +374,8 @@ def write_run_report(cfg: "Config", **results: Any) -> Path:
     path. Keyword arguments are the database results taken by `build_run_report`."""
     rep = build_run_report(cfg, **results)
     md = render_run_report_markdown(rep)
+    if rep.get("retired_popularity") is not None:  # #355: also in the run output
+        print(_retired_popularity_line(rep["retired_popularity"]))
     s = cfg.staging_dir
     write_json(s / "run_report.json", rep)
     atomic_write_text(s / "run_report.md", md)
