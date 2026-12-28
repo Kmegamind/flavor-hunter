@@ -28,6 +28,7 @@
     "test_int_checks.py": 135.7,
     "test_label.py": 0.1,
     "test_lexicon.py": 1.1,
+    "test_live_guard.py": 18.1,
     "test_load.py": 1.7,
     "test_match.py": 0.0,
     "test_migrate.py": 1.6,
