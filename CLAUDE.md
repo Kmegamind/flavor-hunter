@@ -120,6 +120,7 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
 - **Hooks enforce some of these rules** (`.claude/settings.json`, `.githooks/pre-commit`, `docs/process/hooks.md`): never work around a denied or asked hook, and never use `git commit --no-verify`.
 - **Everything committed to this repo (docs, code, comments, PR and issue text) is in English.** Chinese is used only in chat with the owner; never add a Chinese summary to a file.
   This covers code and docs, not catalog data: dish names in their original language live in the database and in git-ignored external files. A test fixture that needs a non-English name writes it as Unicode escapes (`"\u6ef7\u8089\u98ef"`).
+  Exception: data corrections files that hold original-language dish names (e.g. native_name_corrections.json) may contain non-Latin script; every other field in them stays English.
 
 ## Workflow
 - **Who is who.** Two sessions, named by role (session names change). The *main session* (terminal orchestrator:

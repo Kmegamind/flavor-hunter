@@ -8,7 +8,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flavor_pipeline import composition_draft, countries, native_draft, origin_draft, origins, search_names
+from flavor_pipeline import (
+    composition_draft,
+    countries,
+    native_corrections,
+    native_draft,
+    origin_draft,
+    origins,
+    search_names,
+)
 from flavor_pipeline.config import Config
 from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
@@ -179,10 +187,14 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     # ---- search names (#175): LLM drafts behind their spot-check gate, then every non-English name's forms
     draft_rows, step = native_draft.gate(cfg.external_dir / native_draft.DRAFT_DIR)
     report.add(step)
+    # #365 (AC-11-63): the hand-corrected native names get their forms (and script variants) like any native name;
+    # `load` refills raw.native_name_corrections from the same committed file
+    corrected = [c for c in native_corrections.load_corrections() if c.native_name and c.lang]
     form_rows, step = search_names.build_forms([
         *(search_names.NameIn(r["native_name"], r["lang"], "wikimedia") for r in native_rows + native_alt_rows),
         *(search_names.NameIn(r["alias"], r["language"] or "", "language_name") for r in wc_alias),
         *(search_names.NameIn(r["native_name"], r["lang"], "bcp47") for r in draft_rows),
+        *(search_names.NameIn(c.native_name, c.lang, "bcp47") for c in corrected),
     ])
     report.add(step)
 

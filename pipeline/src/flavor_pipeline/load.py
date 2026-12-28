@@ -11,7 +11,8 @@ always holds one complete, consistent run (or the previous one).
 The ingredient lexicon (data/seed/ingredient_lexicon.json) is validated first as well and loaded into
 `raw.ingredient_lexicon` in the same transaction, with the same row-count check. The draft expansion rules
 (data/seed/draft_expansion_rules.json, #264, AC-11-55) are upserted into `raw.draft_expansion_rules` by trigger in
-the same transaction.
+the same transaction. The native-name corrections (data/seed/native_name_corrections.json, #365, AC-11-63) refill
+`raw.native_name_corrections` in the same transaction; the file is checked before anything is written.
 """
 
 import csv
@@ -22,7 +23,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from flavor_pipeline import composition_draft, native_draft, origins, search_names
+from flavor_pipeline import composition_draft, native_corrections, native_draft, origins, search_names
 from flavor_pipeline import lexicon as lx
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS
@@ -138,6 +139,24 @@ def _load_expansion_rules(conn: psycopg.Connection, path: Path) -> int:
     return len(rules)
 
 
+def _load_native_corrections(conn: psycopg.Connection,
+                             corrections: tuple[native_corrections.NativeCorrection, ...], path: Path) -> int:
+    """#365 (AC-11-63): refill raw.native_name_corrections with the checked entries (the file is the only source, so
+    an entry removed from the file leaves raw); returns the entries. The table is counted again afterwards."""
+    table = sql.Identifier(SCHEMA, native_corrections.TABLE)
+    cols = sql.SQL(", ").join(map(sql.Identifier, native_corrections.COLUMNS))
+    with conn.cursor() as cur:
+        cur.execute(sql.SQL("truncate {}").format(table))
+        cur.executemany(sql.SQL("insert into {} ({}) values ({})").format(
+            table, cols, sql.SQL(", ").join([sql.Placeholder()] * len(native_corrections.COLUMNS))),
+            [c.row() for c in corrections])
+        n = cur.execute(sql.SQL("select count(*) from {}").format(table)).fetchone()[0]  # type: ignore[index]
+    if n != len(corrections):
+        raise LoadError(f"row count mismatch for {SCHEMA}.{native_corrections.TABLE}: {path.name} has "
+                        f"{len(corrections)} entries, table has {n}. Nothing was loaded.")
+    return n
+
+
 def count_csv_rows(path: Path) -> int:
     """Data rows (header excluded); a quoted cell may span several lines."""
     with path.open(newline="", encoding="utf-8") as f:
@@ -163,9 +182,12 @@ def check_staging(staging_dir: Path) -> dict[str, int]:
 
 
 def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
-         expansion_rules_path: Path | None = None) -> dict[str, int]:
-    """Replace the contents of every raw table with its staging CSV, raw.ingredient_lexicon with the lexicon file
-    and raw.draft_expansion_rules with the expansion rules file. Returns rows per table."""
+         expansion_rules_path: Path | None = None,
+         native_name_corrections_path: Path | None = None) -> dict[str, int]:
+    """Replace the contents of every raw table with its staging CSV, raw.ingredient_lexicon with the lexicon file,
+    raw.draft_expansion_rules with the expansion rules file and raw.native_name_corrections with the native-name
+    corrections file (default: the committed data/seed/native_name_corrections.json). Returns rows per table. A
+    corrections file that breaks the format (AC-11-63) raises LoadError before anything is written."""
     expected = check_staging(staging_dir)
     try:
         lex_rows = lx.rows(lx.load_lexicon(lexicon_path))
@@ -175,6 +197,11 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
     try:
         composition_draft.load_expansion_rules(rules_path)
     except ValueError as e:
+        raise LoadError(str(e)) from e
+    native_path = Path(native_name_corrections_path or native_corrections.CORRECTIONS_PATH)
+    try:
+        native_rows = native_corrections.load_corrections(native_path)
+    except native_corrections.NativeCorrectionsError as e:
         raise LoadError(str(e)) from e
     lex_table = f"{SCHEMA}.{LEXICON_TABLE}"
     loaded: dict[str, int] = {}
@@ -217,6 +244,8 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
             loaded[lex_table] = n
             step = f"{SCHEMA}.{EXPANSION_TABLE} from {rules_path}"
             loaded[f"{SCHEMA}.{EXPANSION_TABLE}"] = _load_expansion_rules(conn, rules_path)
+            step = f"{SCHEMA}.{native_corrections.TABLE} from {native_path}"
+            loaded[f"{SCHEMA}.{native_corrections.TABLE}"] = _load_native_corrections(conn, native_rows, native_path)
         except psycopg.Error as e:
             raise LoadError(f"load failed and was rolled back ({step}): {e}") from e
     return loaded
