@@ -120,7 +120,7 @@ def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
     from flavor_pipeline.database import resolve_database_url
 
     d = cfg.external_dir / cd.DRAFT_DIR
-    if not ((d / cd.SHEET_FILE).exists() or (d / cd.REVIEW_FILE).exists()):
+    if not cd.has_reviews_or_sheet(d):
         return None
     try:
         return resolve_database_url(getattr(args, "database_url", None))
@@ -178,6 +178,24 @@ def _load(url: str, cfg: Config) -> None:
     w = max(len(k) for k in counts)
     for table, n in counts.items():
         print(f"  {table:<{w}} {n:>8,}")
+
+
+def _removed_dish_rows_block(url: str) -> bool:
+    """AC-11-60 Owner gates [stop]: True (and a message per table) when a user row still names a dish id a relabel
+    correction merges away; publish would drop that dish from the catalog, so the caller stops before publishing.
+    Looked up on the module at call time so tests can replace it."""
+    from flavor_pipeline import relabel_corrections as rc
+
+    found = rc.removed_dish_user_rows(url)
+    if not found:
+        print("pre-check: no user row names a dish id a relabel correction removes")
+        return False
+    ids = ", ".join(rc.removed_dish_ids())
+    print(f"stopped before publish: user rows name a dish id a relabel correction removes ({ids}); "
+          "the app tables were not touched, take this to the owner (AC-11-60):", file=sys.stderr)
+    for table, n in sorted(found.items()):
+        print(f"  {table}: {n} row(s)", file=sys.stderr)
+    return True
 
 
 def _publish(url: str, gates_exit_code: int) -> dict[str, int]:
@@ -288,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "publish":
             from flavor_pipeline.publish import run_gates
 
+            if _removed_dish_rows_block(url):
+                return 1
             print("== 1/2 gates (dbt test on the published marts and everything upstream)")
             code = run_gates(url)
             print("== 2/2 publish")
@@ -313,13 +333,16 @@ def main(argv: list[str] | None = None) -> int:
         code = run_dbt(["build"], url)
         if code != 0:
             print(f"dbt build failed (exit {code}): stopped before publish, the app tables were not touched")
-            print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code)}")
+            # database_url: the report counts the popularity rows dropped for retired dish ids (#355)
+            print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code, database_url=url)}")
             return code
         print("== 5/6 data-quality report + mart exports")
         print(f"report written to {rpt.write_dq_report(url, cfg.staging_dir)}")
         marts = rpt.export_marts(url, cfg.staging_dir / rpt.MART_EXPORT_DIR)
         print(f"{len(marts)} marts exported to {cfg.staging_dir / rpt.MART_EXPORT_DIR} (rows sorted, byte-stable)")
         print("== 6/6 publish")
+        if _removed_dish_rows_block(url):
+            return 1
         published = _publish(url, gates_exit_code=code)
         # database_url: the report reads the AC-11-56 switch counts of the catalog just published (#264)
         md = rpt.write_run_report(cfg, marts=marts, dbt_build_exit_code=code, published=published,

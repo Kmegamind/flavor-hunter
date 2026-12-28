@@ -19,7 +19,8 @@ const TEST_FILE = [
   /(^|\/)tests?\/.*\.py$/,
   /(^|\/)test_[^/]*\.py$/,
 ];
-const GUARDRAILS = [/^\.claude\//, /^\.githooks\//, /^CLAUDE\.md$/, /(^|\/)\.env/];
+// scripts/live/: the live database helpers run without a prompt, so a change needs a PR and review (#353).
+const GUARDRAILS = [/^\.claude\//, /^\.githooks\//, /^CLAUDE\.md$/, /(^|\/)\.env/, /^scripts\/live\//];
 
 /** What each role may edit: `allow` patterns (any match), then `deny` patterns (any match wins). */
 export const ROLES = {

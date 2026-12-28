@@ -165,7 +165,9 @@ def test_one_draft_row_per_pending_dish_and_none_for_catalog_dishes(built):
     assert not set(got) & set(built["ids"])
 
 
-EXPANDED = {sc.LABEL_HIT}  # its draft names "wheat noodles", an expansion trigger (AC-11-55, rewritten 2026-12-27)
+# drafts an expansion rule changes (AC-11-55): T-L1/shrimp names "wheat noodles"; T-9/alt names "hand-pulled noodles",
+# which the 1.1.0 `noodle` rule expands (#355)
+EXPANDED = {sc.LABEL_HIT, "T-9/alt"}
 
 
 def test_draft_grammar_is_the_delivered_relabel_grammar_unchanged(built):
@@ -181,6 +183,8 @@ def test_draft_grammar_is_the_delivered_relabel_grammar_unchanged(built):
                                                                    if d not in EXPANDED}
     expanded_body = [i["ingredient"] for i in rows[sc.LABEL_HIT]["body"]]
     assert "wheat noodles" in expanded_body and "wheat" in expanded_body, expanded_body
+    noodle_body = [i["ingredient"] for i in rows["T-9/alt"]["body"]]
+    assert "chicken and hand-pulled noodles" in noodle_body and "wheat" in noodle_body, noodle_body  # #355
 
 
 def test_draft_provenance_columns(built):

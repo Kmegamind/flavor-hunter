@@ -138,14 +138,15 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   loosening dietary safety and spending money stay with the owner. See `docs/process/merging.md`.
 - PR scope follows the Batching rule below (one PR per screen; dietary-safety and migration PRs separate); the old
   wave PRs are history in `docs/process/merging.md`.
-- **Live database steps** (owner decision 2026-12-27): the four reviewed helper scripts run without an approval
-  prompt, only in the fixed forms of `docs/process/hooks.md` (from the repo root, no `cd` prefix, no chained
-  commands). Still mandatory every time: backup, read-only pre-check, migration-order check, post-check, and stop and
-  report to the coordinator chat on any mismatch. The migrate and live-run scripts refuse to run without a backup of
-  this PR from the last 2 hours (`--backup <label>`) and unless the worktree is clean and is the pushed head of an open
-  PR with all required checks green. If the auto-mode check still blocks a matching call, tell the coordinator chat
-  "Owner action: approve live step for #N", ask the owner in the terminal to reply yes, and retry the blocked call
-  once. Never route the step through another session.
+- **Live database steps** (owner decision 2026-12-27): the four reviewed helper scripts in `scripts/live/` (changed
+  only by a reviewed PR; no role agent edits them; they read the database URL from the git-ignored `.env.live`) run
+  without an approval prompt, only in the fixed forms of `docs/process/hooks.md` (from the root of the main checkout,
+  no `cd` prefix, no chained commands). Still mandatory every time: backup, read-only pre-check, migration-order
+  check, post-check, and stop and report to the coordinator chat on any mismatch. The migrate and live-run scripts
+  refuse to run without a backup of this PR from the last 2 hours (`--backup <label>`) and unless the worktree is
+  clean and is the pushed head of an open PR with all required checks green. If the auto-mode check still blocks a
+  matching call, tell the coordinator chat "Owner action: approve live step for #N", ask the owner in the terminal
+  to reply yes, and retry the blocked call once. Never route the step through another session.
 - **Migration order:** before a live step, check that the migration's version is newer than the last version applied
   live. If another migration went live first, rename yours after it (and every test or AC that cites the version),
   merge `main`, wait for green CI and redo the pre-check.

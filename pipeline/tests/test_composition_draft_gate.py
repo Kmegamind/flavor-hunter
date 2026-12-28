@@ -533,6 +533,20 @@ def _gate(d: Path, url: str | None = None):
     return rows, step
 
 
+def _no_sheet_row_and_only_per_dish_oks(rows: list[dict], path: Path, url: str) -> None:
+    """AC-11-56 Fail (rewritten #355): a failed sheet-wide pass writes no `sheet` row, but cancels no per-dish
+    approval: every row the gate writes is an `owner_review` row of a dish whose sheet row says `ok` on exactly its
+    current draft_sha256 (a `wrong`, unmarked or edited row, and every dish not on the sheet, gets nothing)."""
+    sheet = {r["dish_id"]: r for r in sc.split_sheet(path)[2]}
+    current = {d: v[1] for d, v in _drafts(url).items()}
+    assert [r["dish_id"] for r in rows if r.get("approval_kind", "sheet") != "owner_review"] == []
+    for r in rows:
+        row = sheet.get(r["dish_id"])
+        assert row is not None, f"{r['dish_id']} is not on the sheet but got an approval"
+        assert (row.get("verdict") or "").strip() == "ok", r["dish_id"]
+        assert row["draft_sha256"] == r["draft_sha256"] == current[r["dish_id"]], r["dish_id"]
+
+
 def _sampled_ids(path: Path) -> list[str]:
     return sorted(r["dish_id"] for r in sc.split_sheet(path)[2] if r["dish_id"] not in sc.PENDING_COMMONS)
 
@@ -551,22 +565,28 @@ def test_gate_approves_nothing_with_one_unmarked_row(base, sheet, tmp_path):
     d = _copy_dir(sheet[0], tmp_path / "incomplete")
     path = d / _cd().SHEET_FILE
     sc.write_marked(path, verdicts={_sampled_ids(path)[0]: ""})
-    assert _gate(d, base["url"])[0] == []
+    _no_sheet_row_and_only_per_dish_oks(_gate(d, base["url"])[0], path, base["url"])
 
 
 def test_gate_approves_nothing_with_one_wrong_row(base, sheet, tmp_path):
-    """AC-11-56: pass = zero `wrong`; one wrong row (a false compatible) stops every dish."""
+    """AC-11-56: pass = zero `wrong`; one wrong row (a false compatible) stops the sheet-wide pass: no `sheet` row,
+    and the wrong dish gets nothing (#355: the `ok` rows still approve their own dishes per dish)."""
     d = _copy_dir(sheet[0], tmp_path / "wrong")
     path = d / _cd().SHEET_FILE
-    sc.write_marked(path, verdicts={_sampled_ids(path)[0]: "wrong"})
-    assert _gate(d, base["url"])[0] == []
+    wrong = _sampled_ids(path)[0]
+    sc.write_marked(path, verdicts={wrong: "wrong"})
+    rows = _gate(d, base["url"])[0]
+    _no_sheet_row_and_only_per_dish_oks(rows, path, base["url"])
+    assert wrong not in {r["dish_id"] for r in rows}
 
 
 def test_gate_approves_nothing_with_one_wrong_common(base, sheet, tmp_path):
-    """AC-11-56: a `wrong` common stops every dish too."""
+    """AC-11-56: a `wrong` common stops the sheet-wide pass too (#355: per-dish oks still approve their dishes)."""
     d = _copy_dir(sheet[0], tmp_path / "wrongcommon")
     sc.write_marked(d / _cd().SHEET_FILE, verdicts={"T-9/alt": "wrong"})
-    assert _gate(d, base["url"])[0] == []
+    rows = _gate(d, base["url"])[0]
+    _no_sheet_row_and_only_per_dish_oks(rows, d / _cd().SHEET_FILE, base["url"])
+    assert "T-9/alt" not in {r["dish_id"] for r in rows}
 
 
 def test_gate_approves_nothing_on_an_edited_draft_sha(base, sheet, tmp_path):
@@ -577,7 +597,7 @@ def test_gate_approves_nothing_on_an_edited_draft_sha(base, sheet, tmp_path):
         rows[0]["draft_sha256"] = "0" * 64
 
     sc.write_marked(d / _cd().SHEET_FILE, edit=edit)
-    assert _gate(d, base["url"])[0] == []
+    _no_sheet_row_and_only_per_dish_oks(_gate(d, base["url"])[0], d / _cd().SHEET_FILE, base["url"])
 
 
 def test_gate_approves_nothing_when_a_required_row_is_missing(base, sheet, tmp_path):
@@ -588,7 +608,7 @@ def test_gate_approves_nothing_when_a_required_row_is_missing(base, sheet, tmp_p
         rows[:] = [r for r in rows if r["dish_id"] != "T-2/alt"]
 
     sc.write_marked(d / _cd().SHEET_FILE, edit=edit)
-    assert _gate(d, base["url"])[0] == []
+    _no_sheet_row_and_only_per_dish_oks(_gate(d, base["url"])[0], d / _cd().SHEET_FILE, base["url"])
 
 
 def test_gate_approves_nothing_with_fewer_than_10_sampled_rows(base, sheet, tmp_path):
@@ -602,7 +622,7 @@ def test_gate_approves_nothing_with_fewer_than_10_sampled_rows(base, sheet, tmp_
         rows[:] = [r for r in rows if r["dish_id"] != drop]
 
     sc.write_marked(path, edit=edit)
-    assert _gate(d, base["url"])[0] == []
+    _no_sheet_row_and_only_per_dish_oks(_gate(d, base["url"])[0], path, base["url"])
 
 
 @pytest.fixture(scope="module")
@@ -885,7 +905,12 @@ def test_a_changed_draft_of_a_sheet_dish_switches_no_dish_of_that_sheet(base, sh
                    "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
                    (CORRECTED, target))
     switched = sorted(d for d in base["pending"] if src.get(d) == "catalog")
-    assert switched == [], f"{len(switched)} dishes of the sheet switched although a sheet dish's draft changed"
+    # #355 (AC-11-56 Switch): an `owner_review` row stands alone, so a sheet dish the owner marked `ok` on an
+    # unchanged draft may still switch; no dish approved only through the `sheet` rows does, nor the changed dish.
+    per_dish = {r["dish_id"] for r in passed[1] if r.get("approval_kind") == "owner_review"}
+    assert target not in switched
+    assert set(switched) <= per_dish - {target}, \
+        f"{len(set(switched) - per_dish)} dishes switched through the sheet although a sheet dish's draft changed"
 
 
 def test_a_wrong_row_flipped_to_ok_after_its_draft_changed_switches_nothing(base, sheet, tmp_path_factory):
@@ -898,7 +923,7 @@ def test_a_wrong_row_flipped_to_ok_after_its_draft_changed_switches_nothing(base
     path = d / cd.SHEET_FILE
     target = _sampled_ids(path)[0]
     sc.write_marked(path, verdicts={target: "wrong"})
-    assert _gate(d, base["url"])[0] == []
+    _no_sheet_row_and_only_per_dish_oks(_gate(d, base["url"])[0], path, base["url"])
     name, url = _new_db(base["admin"], "flip", template=base["name"])
     try:
         with psycopg.connect(url, autocommit=True) as c:
@@ -910,7 +935,12 @@ def test_a_wrong_row_flipped_to_ok_after_its_draft_changed_switches_nothing(base
         _rebuild_and_publish(url)
         src = _sources(url)
         switched = sorted(x for x in base["pending"] if src.get(x) == "catalog")
-        assert switched == [], f"{len(switched)} dishes switched on a sheet whose wrong dish changed afterwards"
+        # #355: the other `ok` rows of the sheet are per-dish approvals and may switch; the changed dish and every
+        # dish not on the sheet must not
+        on_sheet = _sheet_ids((d, path))
+        assert target not in switched
+        assert set(switched) <= on_sheet - {target}, \
+            f"{len(set(switched) - on_sheet)} dishes not on the sheet switched although its wrong dish changed"
     finally:
         _drop(base["admin"], name)
 
@@ -1122,13 +1152,19 @@ def test_a_flagged_common_is_on_sheet_1_but_never_switches(base, tmp_path_factor
         assert len(by_id) == len(sc.PENDING_COMMONS) + cd.SAMPLE_SIZE
         tok = _number_token(len(FLAGGED) + 1)
         assert any("exclud" in ln.lower() and tok.search(ln) for ln in pre), "the flagged count must include the common"
+        # #355 (AC-11-56 Owner review): the owner's `ok` on the flagged common's own row is a per-dish approval; it
+        # never gets a `sheet` row. Marked `ok` it switches through its `owner_review` row only; left unmarked it does
+        # not switch (and the sheet-wide pass fails, so only the other `ok` rows switch, per dish).
         sc.write_marked(path)
         approvals, _ = _gate(d, url)
-        got = {r["dish_id"] for r in approvals}
-        assert FLAGGED_COMMON not in got, "a flagged common must not get an approval row"
-        assert set(sc.PENDING_COMMONS) - {FLAGGED_COMMON} <= got
-        assert got & FLAGGED == set()
-        _load_approvals(url, approvals, tmp_path_factory.mktemp("flagcommon_stg") / "staging")
+        kinds = {(r["dish_id"], r.get("approval_kind", "sheet")) for r in approvals}
+        assert (FLAGGED_COMMON, "sheet") not in kinds, "a flagged common must not get a `sheet` approval row"
+        assert set(sc.PENDING_COMMONS) - {FLAGGED_COMMON} <= {r["dish_id"] for r in approvals}
+        assert {r["dish_id"] for r in approvals} & FLAGGED == set()
+        sc.write_marked(path, verdicts={FLAGGED_COMMON: ""})
+        unmarked, _ = _gate(d, url)
+        assert FLAGGED_COMMON not in {r["dish_id"] for r in unmarked}
+        _load_approvals(url, unmarked, tmp_path_factory.mktemp("flagcommon_stg") / "staging")
         _rebuild_and_publish(url)
         src = _sources(url)
         assert src[FLAGGED_COMMON] == "relabel_pending"

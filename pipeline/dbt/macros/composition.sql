@@ -10,65 +10,185 @@
 encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {%- endmacro %}
 
-{#- AC-11-55 (rewritten 2026-12-27, owner decision): the draft grammar of a relabel grammar `expr` (jsonb). An item
-    whose ingredient matches a trigger of raw.draft_expansion_rules (the lexicon matching of AC-11-51: whole words,
-    the last word optionally plural; a trigger ending in consonant + y also as -ies) gets each `adds` ingredient that
-    its tier does not already name (lexicon-normalised text equal) appended to that tier as a new item
-    `{"ingredient": ..., "drives": []}` (not optional; no prominence: nothing is guessed), in the order of the first
-    matching item, then trigger, then the rule's order. The original item is kept. A grammar no trigger touches is
-    returned unchanged, so its draft_sha256 does not change. Used by int_composition_draft and, for the switch, by
-    stg_catalog__dishes: one rule, one macro. -#}
-{% macro draft_expand(expr) -%}
+{#- The occurrences [first_word, last_word] of one lexicon-normalised phrase `phrase` (text) in `words` (text[], the
+    words of a lexicon-normalised text): the lexicon matching of AC-11-51 (matching rule 2): whole words, the last
+    word optionally followed by 's' or 'es'; a phrase ending in consonant + 'y' matches 'y' or 'ies'. A FROM item. -#}
+{% macro phrase_spans(words, phrase) -%}
+(
+    select s.i as first_word, s.i + p.n - 1 as last_word
+    from (select v, cardinality(v) as n from (select string_to_array({{ phrase }}, ' ') as v) as v0) as p
+    cross join lateral generate_series(1, cardinality({{ words }}) - p.n + 1) as s (i)
+    where p.n > 0
+      and ({{ words }})[s.i:s.i + p.n - 2] = p.v[1:p.n - 1]
+      and (({{ words }})[s.i + p.n - 1] = p.v[p.n]
+           or (p.v[p.n] ~ '[^aeiou]y$' and ({{ words }})[s.i + p.n - 1] = left(p.v[p.n], -1) || 'ies')
+           or (p.v[p.n] !~ '[^aeiou]y$'
+               and ({{ words }})[s.i + p.n - 1] in (p.v[p.n] || 's', p.v[p.n] || 'es')))
+)
+{%- endmacro %}
+
+{#- True when the normalised phrase `phrase` occurs in `words` outside every occurrence of the normalised phrases of
+    `exceptions` (text[]): an occurrence inside an exception occurrence is ignored (lexicon matching rule 3). -#}
+{% macro phrase_hit(words, phrase, exceptions) -%}
+exists (
+    select 1
+    from {{ phrase_spans(words, phrase) }} as o
+    where not exists (
+        select 1
+        from unnest({{ exceptions }}) as xp (phrase)
+        cross join lateral {{ phrase_spans(words, 'xp.phrase') }} as xo
+        where xo.first_word <= o.first_word and o.last_word <= xo.last_word))
+{%- endmacro %}
+
+{#- AC-11-55 (rewritten 2026-12-27, owner decisions, #264 and #355): the draft grammar of a pending dish, from its
+    relabel grammar `grammar` (jsonb) and its description texts: canonical name `name`, `label` (variant_label), the
+    `<variant>` part of `dish_id` and `note` (version_note). Three steps, one pass (an added item is never expanded
+    again), "names" being the lexicon matching (macro phrase_hit, a rule's `exceptions` shielding its trigger):
+    1. `item` rules of raw.draft_expansion_rules: a grammar item naming the trigger gets each `adds` ingredient that
+       its tier does not already hold (lexicon-normalised text equal) appended to that tier.
+    2. `description` rules: when a description text names the trigger and no draft item (after step 1) names the
+       trigger or an added ingredient, each `adds` ingredient is appended to the rule's `tier`.
+    3. Hidden forms in names: when the canonical name, label or `<variant>` part names a hidden form
+       (raw.ingredient_lexicon) of egg, shellfish or soy (the rules with ingredient evidence, AC-11-13) and no draft
+       item (after steps 1 and 2) names a term or hidden form of that rule, that rule's ingredient (`egg`,
+       `shellfish`, `soy`, each a term of its rule) is appended to `body`, so the draft status becomes
+       not_compatible. Other rules' hidden forms in a name add nothing (the label-composition check flags them).
+    Each new item is `{"ingredient": ..., "drives": []}` (not optional; no prominence: nothing is guessed), ordered by
+    step, then (step 1) the first matching item, trigger and the rule's order. Original items are kept, a tier an
+    addition needs is created, and a grammar nothing touches (or that is not an object) is returned unchanged, so its
+    draft_sha256 does not change. Rules only add ingredients, so a draft status can only become not_compatible.
+    Used by int_composition_draft and, for the switch, by stg_catalog__dishes: one rule, one macro. -#}
+{% macro draft_expand(grammar, name, label, dish_id, note) -%}
 (
     with src as (
-        select ({{ expr }})::jsonb as g
+        select ({{ grammar }})::jsonb as g
     ),
 
     items as (
-        select p.key as tier, e.pos, ' ' || {{ lexicon_norm("e.item ->> 'ingredient'") }} || ' ' as txt
+        select p.key as tier, e.pos, x.txt, string_to_array(x.txt, ' ') as w
         from src
         cross join lateral jsonb_each(case when jsonb_typeof(src.g) = 'object' then src.g else '{}'::jsonb end)
             as p
         cross join lateral jsonb_array_elements(
             case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end)
             with ordinality as e (item, pos)
+        cross join lateral (select {{ lexicon_norm("e.item ->> 'ingredient'") }} as txt) as x
         where jsonb_typeof(e.item -> 'ingredient') = 'string'
     ),
 
+    descs as (
+        select d.kind, string_to_array({{ lexicon_norm('d.txt') }}, ' ') as w
+        from (values
+            ('name', ({{ name }})::text),
+            ('label', ({{ label }})::text),
+            ('variant', case when strpos(({{ dish_id }})::text, '/') > 0
+                             then substr(({{ dish_id }})::text, strpos(({{ dish_id }})::text, '/') + 1) end),
+            ('note', ({{ note }})::text)) as d (kind, txt)
+        where d.txt is not null
+    ),
+
     rules as (
-        select r.trigger, {{ lexicon_norm('r.trigger') }} as t, r.adds
+        select
+            r.trigger, r.scope, r.tier, r.adds, {{ lexicon_norm('r.trigger') }} as t,
+            array(select {{ lexicon_norm('u.x') }} from unnest(r.exceptions) as u (x)) as exc
         from {{ source('raw_seed', 'draft_expansion_rules') }} as r
     ),
 
-    added as (
+    item_added as (
         select i.tier, a.ingredient, min(i.pos) as pos, min(r.trigger) as trigger, min(a.n) as n
         from items as i
         join rules as r
-          on r.t <> ''
-         and case when r.t ~ '[^aeiou]y$'
-                  then i.txt like '% ' || r.t || ' %' or i.txt like '% ' || left(r.t, -1) || 'ies %'
-                  else i.txt like '% ' || r.t || ' %' or i.txt like '% ' || r.t || 's %'
-                       or i.txt like '% ' || r.t || 'es %' end
+          on r.scope = 'item'
+         and r.t <> ''
+         and {{ phrase_hit('i.w', 'r.t', 'r.exc') }}
         cross join lateral unnest(r.adds) with ordinality as a (ingredient, n)
         where not exists (
             select 1 from items as x
-            where x.tier = i.tier and x.txt = ' ' || {{ lexicon_norm('a.ingredient') }} || ' ')
+            where x.tier = i.tier and x.txt = {{ lexicon_norm('a.ingredient') }})
         group by i.tier, a.ingredient
+    ),
+
+    after_items as (
+        select w from items
+        union all
+        select string_to_array({{ lexicon_norm('ia.ingredient') }}, ' ') from item_added as ia
+    ),
+
+    desc_added as (
+        select r.tier, a.ingredient, min(r.trigger) as trigger, min(a.n) as n
+        from rules as r
+        cross join lateral unnest(r.adds) with ordinality as a (ingredient, n)
+        where r.scope = 'description'
+          and r.t <> ''
+          and exists (select 1 from descs as d where {{ phrase_hit('d.w', 'r.t', 'r.exc') }})
+          and not exists (
+              select 1 from after_items as x
+              where {{ phrase_hit('x.w', 'r.t', 'r.exc') }}
+                 or exists (
+                     select 1 from unnest(r.adds) as b (ingredient)
+                     where {{ phrase_hit('x.w', lexicon_norm('b.ingredient'), "'{}'::text[]") }}))
+        group by r.tier, a.ingredient
+    ),
+
+    after_descs as (
+        select w from after_items
+        union all
+        select string_to_array({{ lexicon_norm('da.ingredient') }}, ' ') from desc_added as da
+    ),
+
+    -- the rules with ingredient evidence (AC-11-13) and the lexicon term each adds
+    evidence_rules as (
+        select k.rule_key, k.ingredient,
+               array(select l.term from {{ source('raw', 'ingredient_lexicon') }} as l
+                     where l.key = k.rule_key and l.kind = 'exception') as exc
+        from (values ('egg', 'egg'), ('shellfish', 'shellfish'), ('soy', 'soy')) as k (rule_key, ingredient)
+    ),
+
+    hidden_added as (
+        select h.rule_key, h.ingredient
+        from evidence_rules as h
+        where exists (
+                select 1
+                from descs as d
+                join {{ source('raw', 'ingredient_lexicon') }} as l
+                  on l.key = h.rule_key and l.kind = 'hidden_form'
+                where d.kind in ('name', 'label', 'variant')
+                  and {{ phrase_hit('d.w', 'l.term', 'h.exc') }})
+          and not exists (
+                select 1
+                from after_descs as x
+                join {{ source('raw', 'ingredient_lexicon') }} as l
+                  on l.key = h.rule_key and l.kind in ('term', 'hidden_form')
+                where {{ phrase_hit('x.w', 'l.term', 'h.exc') }})
+    ),
+
+    added as (
+        select tier, ingredient, 1 as step, pos, trigger, n from item_added
+        union all
+        select tier, ingredient, 2, 0::bigint, trigger, n from desc_added
+        union all
+        select 'body', ingredient, 3, 0::bigint, rule_key, 1::bigint from hidden_added
     )
 
     select case
-        when not exists (select 1 from added) then (select g from src)
+        when jsonb_typeof((select g from src)) is distinct from 'object' or not exists (select 1 from added)
+            then (select g from src)
         else (
             select jsonb_object_agg(
                 p.key,
-                case when jsonb_typeof(p.value) = 'array'
-                     then p.value || coalesce(
+                case when p.value is null or jsonb_typeof(p.value) = 'array'
+                     then coalesce(p.value, '[]'::jsonb) || coalesce(
                          (select jsonb_agg(jsonb_build_object('ingredient', ad.ingredient, 'drives', '[]'::jsonb)
-                                           order by ad.pos, ad.trigger, ad.n)
+                                           order by ad.step, ad.pos, ad.trigger, ad.n)
                           from added as ad where ad.tier = p.key),
                          '[]'::jsonb)
                      else p.value end)
-            from src cross join lateral jsonb_each(src.g) as p)
+            from (
+                select e.key, e.value from src cross join lateral jsonb_each(src.g) as e
+                union all
+                select distinct ad.tier, null::jsonb from added as ad
+                where not ((select g from src) ? ad.tier)
+            ) as p)
     end
 )
 {%- endmacro %}
