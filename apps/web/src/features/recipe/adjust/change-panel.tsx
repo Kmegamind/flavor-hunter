@@ -72,7 +72,7 @@ export function ChangePanel({
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 rounded-card bg-surface pl-4 pr-1">
+      <div data-part="change-field" className="flex items-center gap-2 rounded-card bg-surface pl-4 pr-1">
         <input
           type="text"
           aria-label={CHANGE_PLACEHOLDER}

@@ -32,8 +32,8 @@ export type { RecipeApi } from "./api";
 export const ALLERGEN_REMINDER = "Check labels and ask the cook — we can't rule out cross-contact.";
 export const WRITING = "Writing your recipe…";
 export const DEFAULT_SERVINGS = 2;
-const MIN_SERVINGS = 1;
-const MAX_SERVINGS = 12;
+export const MIN_SERVINGS = 1;
+export const MAX_SERVINGS = 12;
 
 const PART_HEADERS: Readonly<Record<RecipePart, string>> = { base: "The base", star: "The star", finish: "To finish" };
 
@@ -288,7 +288,8 @@ function RecipeNavBar({ title }: { title: string }) {
   );
 }
 
-function Loading() {
+/** The loading placeholders and "Writing your recipe…" (AC-08-15); also the card recipe back's (DESIGN 5.7a). */
+export function Loading() {
   return (
     <>
       <p className="flex items-center gap-2 px-1 text-footnote text-label-secondary">{WRITING}</p>
@@ -299,7 +300,11 @@ function Loading() {
   );
 }
 
-function Recipe({
+/**
+ * The recipe content (DESIGN 6.4 items 1 to 7), shared by this screen and the card recipe back (5.7a), where the
+ * header already names the dish (`showName` false).
+ */
+export function Recipe({
   dish,
   recipe,
   servings,
@@ -308,6 +313,7 @@ function Recipe({
   onToggle,
   busy,
   changes,
+  showName = true,
 }: {
   dish: RecipeDishRef;
   recipe: RecipeView;
@@ -319,11 +325,13 @@ function Recipe({
   busy: boolean;
   /** "Change anything…" and its chips (issue 102). */
   changes: ReactNode;
+  /** False on the card back: its header already shows the dish name. */
+  showName?: boolean;
 }) {
   return (
     <>
       <div className="flex flex-col gap-1 px-1">
-        <h2 className="text-title-2 text-label">{dish.name}</h2>
+        {showName && <h2 className="text-title-2 text-label">{dish.name}</h2>}
         <p className="text-footnote text-label-secondary">
           {recipe.totalMin} min total {"·"} {recipe.handsOnMin} min hands-on {"·"} {recipe.difficulty}
         </p>
@@ -522,7 +530,7 @@ function InfoRow({ label, text }: { label: string; text: string }) {
 }
 
 /** The cross-contact reminder (AC-07-15), with a warning symbol. */
-function Reminder() {
+export function Reminder() {
   return (
     <p className="flex items-start gap-1.5 px-1 text-footnote text-label-secondary">
       <Icon name="exclamationmark.triangle" className="mt-0.5 size-3.5 shrink-0" />

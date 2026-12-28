@@ -65,8 +65,10 @@ describe("TodayEatThis (AC-02-14, AC-02-23)", () => {
       </ToastProvider>,
     );
     await act(async () => {});
-    // Recipe pushes the Recipe screen for this dish (issue #101, AC-02-29).
-    expect(screen.getByRole("link", { name: "Recipe" }).getAttribute("href")).toBe("/recipe/EA-JP-001%2Fref");
+    // Recipe flips the card to its recipe back (issue #254, AC-02-29 rewritten 2026-12-25, AC-08-25): a button, not a
+    // link to the Recipe screen (which stays for a Liked row's Cook, DESIGN 6.4). The flip: src/features/recipe/recipe-back.test.tsx.
+    expect(screen.getByRole("button", { name: "Recipe" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Recipe" })).toBeNull();
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Eat this" })));
     expect(sent).toHaveLength(1);
