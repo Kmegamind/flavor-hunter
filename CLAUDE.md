@@ -147,6 +147,9 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   clean and is the pushed head of an open PR with all required checks green. If the auto-mode check still blocks a
   matching call, tell the coordinator chat "Owner action: approve live step for #N", ask the owner in the terminal
   to reply yes, and retry the blocked call once. Never route the step through another session.
+- **Dry run before a pipeline live run** (owner decision 2026-12-28): before every `live_run.py` step, build the PR
+  on a local scratch copy of live's data (same Postgres major version and JIT setting as live) and check it, never
+  publishing to live; steps in `docs/process/live-dry-run.md`. A mismatch stops the step like any other.
 - **Migration order:** before a live step, check that the migration's version is newer than the last version applied
   live. If another migration went live first, rename yours after it (and every test or AC that cites the version),
   merge `main`, wait for green CI and redo the pre-check.
