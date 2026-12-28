@@ -14,6 +14,46 @@ def test_repo_migrations_are_named_and_ordered():
     assert all(len(m.version) == 14 for m in ms)
 
 
+# AC-08-28 / AC-11-66 (#306 Phase B): the migration that takes delete and update on ai_calls away from users.
+NEWEST_ON_MAIN_BEFORE = "20261228100000"  # PR #362 (fix/355-composition-gaps)
+AI_CALLS_MIGRATION = "20261218120000_ai_calls.sql"
+AI_CALLS_SHA256 = "c4a8b57ac6e6a0d912d7efa4b2b94350a7e468cf00fcf7a2bffc19dd8512a43c"
+
+
+def _normalised_sql(path) -> str:
+    import re
+
+    text = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8")).lower()
+    return re.sub(r"\s+", " ", text)
+
+
+def test_ai_calls_no_user_write_migration_is_new_and_complete():
+    """AC-08-28, AC-11-66: exactly one migration drops ai_calls_delete_own; its version is newer than 20261228100000;
+    it also drops ai_calls_update_own and revokes delete and update on public.ai_calls from authenticated."""
+    import re
+
+    hits = [m for m in find_migrations(MIGRATIONS_DIR)
+            if re.search(r"drop policy (if exists )?ai_calls_delete_own", _normalised_sql(m.path))]
+    assert len(hits) == 1, f"expected one migration dropping ai_calls_delete_own, found {[m.path.name for m in hits]}"
+    m = hits[0]
+    assert m.version > NEWEST_ON_MAIN_BEFORE
+    text = _normalised_sql(m.path)
+    assert re.search(r"drop policy (if exists )?ai_calls_update_own on public\.ai_calls", text)
+    revoke = re.search(r"revoke ([a-z, ]+) on (table )?public\.ai_calls from ([a-z_, ]+);", text)
+    assert revoke, "no revoke on public.ai_calls"
+    privileges = {p.strip() for p in revoke.group(1).split(",")}
+    assert {"delete", "update"} <= privileges or "all" in privileges
+    assert "authenticated" in revoke.group(3)
+    assert not re.search(r"grant [a-z, ]*(delete|update)[a-z, ]* on (table )?public\.ai_calls to authenticated", text)
+
+
+def test_the_original_ai_calls_migration_is_not_edited():
+    """AC-08-28, AC-11-66: earlier migration files are never edited (the change is a new migration)."""
+    import hashlib
+
+    assert hashlib.sha256((MIGRATIONS_DIR / AI_CALLS_MIGRATION).read_bytes()).hexdigest() == AI_CALLS_SHA256
+
+
 def test_bad_file_name_is_an_error(tmp_path):
     (tmp_path / "20260101000000_ok.sql").write_text("select 1;")
     (tmp_path / "2026_bad.sql").write_text("select 1;")

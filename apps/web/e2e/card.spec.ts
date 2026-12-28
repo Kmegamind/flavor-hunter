@@ -65,7 +65,20 @@ test.describe("origin kinds (owner decision 2026-12-20, option B)", () => {
     const fusion = page.getByTestId("origin-fusion").locator('[data-part="origin"]');
     await expect(fusion).toHaveText(/United States · Fusion\. Fusion dish\.$/);
     const shared = page.getByTestId("origin-shared").locator('[data-part="origin"]');
-    await expect(shared).toHaveText(/^Origin: Eaten across .+ Mexico, .+ United States, .+ Japan$/);
+    // AC-02-45 (revised 2026-12-28): 3 places show as "A, B and C" when they fit on the line, else "A, B +1"; the
+    // screen reader always gets every place (text without aria-hidden parts, as in dish-card.test.tsx).
+    const spokenShared = await shared.evaluate((el) => {
+      const copy = el.cloneNode(true) as Element;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+      return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+    });
+    expect(spokenShared).toBe("Origin: Eaten across Mexico, United States and Japan");
+    const visibleShared = await shared.evaluate((el) => {
+      const copy = el.cloneNode(true) as Element;
+      copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+      return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+    });
+    expect(visibleShared).toMatch(/^Eaten across .+ Mexico, (.+ United States and .+ Japan|.+ United States \+1)$/);
     // Still one line: no taller than a plain place line.
     const plain = (await page.getByTestId("cook-time").locator('[data-part="origin"]').boundingBox())!;
     for (const line of [fusion, shared]) expect((await line.boundingBox())!.height).toBe(plain.height);
