@@ -43,8 +43,9 @@ built from the request's own origin, so the allow list must cover the production
 - [ ] [owner] Authentication → URL Configuration → Site URL is `https://flavor-hunter.vercel.app`.
 - [ ] [owner] Redirect URLs include `https://flavor-hunter.vercel.app/**`. `localhost:3000` and the Vercel preview pattern may stay (known-issues row of 2026-12-19 lists the three patterns the owner checked then).
 - [ ] [owner] Authentication → Providers → Google is enabled, with the Client ID and secret of the Google OAuth client from section 3.
-- [ ] [owner] Authentication → Providers → Email: fix email delivery before friends are invited (blocker B1 below). Today the live project uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour.
-- [ ] [owner] Authentication → Rate Limits: note the current values in the PR (sign-ups and sign-ins, token refresh, email sent). The local values in `supabase/config.jsonc` (`auth.rate_limit`) do not apply to the live project.
+- [ ] [owner] Authentication → Emails → SMTP Settings: turn on custom SMTP with the owner's Gmail (owner decision 2026-12-28; blocker B1 below): host `smtp.gmail.com`, port 465, username = the Gmail address, password = a Google app password (entered only in the Supabase dashboard; never written in the repo, a PR or a chat), sender name "Flavor Hunter". Until this is on, the live project uses Supabase's built-in email service, which sends only to the project team's addresses and a few emails per hour.
+- [ ] [owner] Send a test sign-in link to an address outside the project team and open it in the same browser; it signs in.
+- [ ] [owner] Authentication → Rate Limits: set "emails sent" to 30 per hour (owner decision 2026-12-28, after custom SMTP is on) and note the other current values in the PR (sign-ups and sign-ins, token refresh). The local values in `supabase/config.jsonc` (`auth.rate_limit`) do not apply to the live project.
 - [ ] [owner] Project plan: if the project is on the Free plan, note that inactive Free projects can be paused; agree who watches for that during the friends test.
 
 ## 3. Google OAuth consent screen and client (Google Cloud Console)
@@ -77,7 +78,7 @@ The limits are counted per user from `ai_calls` (`apps/web/src/server/ai/limits.
 flag to switch them off. If the count cannot be read, the call is refused (fails closed).
 
 - [ ] [dev] Confirm the values above still match `apps/web/src/server/ai/config.ts` on the deployed commit.
-- [ ] [owner] DeepSeek platform: check the balance and that auto top-up is off, so the balance is the spend cap. Choose the amount to keep there (spending money is the owner's call).
+- [x] [owner] DeepSeek platform: balance prepaid at $5 with auto top-up off, so the balance is the spend cap (owner, 2026-12-28).
 - [ ] [owner] Accept or refuse the known gap (blocker B2): a signed-in user can delete their own `ai_calls` rows through the Data API and so reset their own AI limits.
 - [ ] [dev] One week after the invitations: read the `ai_call` logs and propose new limits (feature 08 open question 1).
 
@@ -126,7 +127,7 @@ the start. Write down the step number of anything that looks wrong, with a scree
 
 | # | Item | Source | Blocks the invitation? |
 |---|---|---|---|
-| B1 | Email sign-in reaches only the project team: Supabase's built-in email service. A friend who taps "Continue with email" gets no link. Owner decision 2026-12-19: friends use Google until a custom SMTP provider (e.g. Resend) is set up, before friends are invited. Custom SMTP needs a sending domain the owner controls (DNS records); `vercel.app` cannot be used. | `docs/known-issues.md` (2026-12-19) | Yes. Owner decision 2026-12-28: email sign-in stays on at launch (`NEXT_PUBLIC_EMAIL_SIGN_IN` unset) and the owner fixes delivery (custom SMTP) first; if delivery is not fixed before the invitations, set `NEXT_PUBLIC_EMAIL_SIGN_IN=off` for Production and redeploy |
+| B1 | Email sign-in reaches only the project team: Supabase's built-in email service. A friend who taps "Continue with email" gets no link. Owner decision 2026-12-28 (replaces 2026-12-19 "Google until a custom SMTP provider with an owned domain"): custom SMTP through the owner's own Gmail (app password), set in the Supabase dashboard by the owner; no code change and no sending domain needed. | `docs/known-issues.md` (2026-12-19) | Yes, until Gmail SMTP is on and the non-team test link works (section 2). Email sign-in stays on at launch (`NEXT_PUBLIC_EMAIL_SIGN_IN` unset); if delivery is not working before the invitations, set `NEXT_PUBLIC_EMAIL_SIGN_IN=off` for Production and redeploy |
 | B2 | A user can reset their own AI rate-limit counts by deleting their `ai_calls` rows through the Data API. Spend is then capped only by the DeepSeek balance. | `docs/known-issues.md` (2026-12-18) | Owner decision; acceptable for invited friends if the DeepSeek balance is small |
 | B3 | An email link works only in the browser that asked for it (PKCE cookie); opened from a mail app's in-app browser it fails. | `docs/known-issues.md` (2026-12-18) | Only if email sign-in is offered (B1) |
 | B4 | Soy and egg composition is still mostly `unknown`, so users with those rules see few dishes (unknown is hidden by design). | `docs/known-issues.md` (2026-12-18) | No; tell friends with those rules to expect a short list |
