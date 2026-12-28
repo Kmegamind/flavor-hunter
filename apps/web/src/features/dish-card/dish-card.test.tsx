@@ -215,14 +215,30 @@ describe("dish card origin kinds (owner decision 2026-12-20, option B)", () => {
     expect(spoken(originOf())).toBe(`Origin: Japan. ${word} dish.`);
   });
 
-  it("reads a shared dish as eaten across up to 3 places, each with its mark", () => {
+  it("reads a shared dish as eaten across the first 3 places, each with its mark, joined A, B and C (AC-02-45)", () => {
     const places = [JP, NL, XT, { name: "Fourthland", flag: null }];
     render(<DishCard card={card({ originKind: "shared", inspiredBy: places })} />);
-    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands, Testland`);
-    expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands, Testland");
+    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan, ${FLAG_NL} Netherlands and Testland`);
+    expect(spoken(originOf())).toBe("Origin: Eaten across Japan, Netherlands and Testland");
     // Testland has no flag: the map-pin fallback.
     expect(originOf().querySelector("svg")).not.toBeNull();
     expect(originOf().textContent).not.toContain("Fourthland");
+  });
+
+  it("a shared dish with no place of its own: no lead flag or region on the line, places in stored order (AC-02-45)", () => {
+    // Like Shashlik (6 places) or the Levant dishes (4): the card's own place is the catalog region with no flag.
+    const region = { name: "Test Region", flag: null };
+    const places = [XT, NL, JP, { name: "Fourthland", flag: null }, { name: "Fifthland", flag: null }];
+    render(<DishCard card={card({ place: region, originKind: "shared", inspiredBy: places })} />);
+    expect(visible(originOf())).toBe(`Eaten across Testland, ${FLAG_NL} Netherlands and ${FLAG_JP} Japan`);
+    expect(spoken(originOf())).toBe("Origin: Eaten across Testland, Netherlands and Japan");
+    expect(originOf().textContent).not.toContain("Test Region");
+    expect(originOf().textContent).not.toContain("Fourthland");
+  });
+
+  it("a shared dish with exactly 2 places reads A and B (AC-02-45)", () => {
+    render(<DishCard card={card({ originKind: "shared", inspiredBy: [JP, NL] })} />);
+    expect(visible(originOf())).toBe(`Eaten across ${FLAG_JP} Japan and ${FLAG_NL} Netherlands`);
   });
 
   it("shows the card's own place for a shared dish with no places listed", () => {

@@ -63,6 +63,22 @@ export const MANAGED_SCHEMAS = [
 
 export const POLICY_COMMANDS = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
 
+/**
+ * User tables that, by a named criterion, have no policy and no `authenticated` privilege for some commands. Every
+ * other user table needs all four policies. Keyed by schema.table; the commands listed must have exactly 0 policies
+ * and `authenticated` must hold neither the table privilege nor (for UPDATE) any column privilege for them.
+ */
+export const RLS_EXCEPTIONS: Readonly<
+  Record<string, { readonly noUserCommands: readonly (typeof POLICY_COMMANDS)[number][]; readonly reason: string }>
+> = {
+  "public.ai_calls": {
+    noUserCommands: ["UPDATE", "DELETE"],
+    reason:
+      "AC-08-28: a signed-in user cannot delete or update their own ai_calls rows (that would reset the rate limits); " +
+      "only the server inserts them and delete_account removes them",
+  },
+};
+
 export const USER_DATA_COMMENT = /\bfh:user_data reset=(delete|keep)\b/;
 
 /** True only for this machine; guards against running these tests against a real project by mistake. */
@@ -194,9 +210,21 @@ export async function findRlsViolations(db: pg.ClientBase): Promise<string[]> {
          from pg_policies where schemaname = $1 and tablename = $2 order by policyname`,
       [t.schema, t.name],
     );
+    const noUser: readonly string[] = RLS_EXCEPTIONS[t.qualified]?.noUserCommands ?? [];
     for (const cmd of POLICY_COMMANDS) {
       const n = policies.filter((pol) => pol.cmd === cmd).length;
-      if (n !== 1) p(`expected exactly 1 ${cmd} policy, found ${n}`);
+      const want = noUser.includes(cmd) ? 0 : 1;
+      if (n !== want) p(`expected exactly ${want} ${cmd} policy, found ${n}`);
+    }
+    for (const cmd of noUser) {
+      const {
+        rows: [priv],
+      } = await db.query<{ tbl: boolean; col: boolean }>(
+        `select has_table_privilege('authenticated', $1::regclass, $2) as tbl,
+                ($2 = 'UPDATE' and has_any_column_privilege('authenticated', $1::regclass, 'UPDATE')) as col`,
+        [t.qualified, cmd],
+      );
+      if (priv.tbl || priv.col) p(`authenticated has ${cmd}; expected none (RLS_EXCEPTIONS)`);
     }
     for (const pol of policies) {
       const where = `policy "${pol.policyname}" (${pol.cmd})`;

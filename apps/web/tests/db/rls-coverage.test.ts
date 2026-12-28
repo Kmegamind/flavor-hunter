@@ -2,6 +2,8 @@
  * AC-09-07: every table holding user data has row level security with owner-only policies for select, insert,
  * update and delete, a `fh:user_data reset=...` comment, and a user_id that cascades from auth.users.
  * User tables are discovered from the catalog, so a new migration is checked without editing this file.
+ * One exception (AC-08-28): public.ai_calls has no update or delete policy and no update or delete grant for
+ * `authenticated` (RLS_EXCEPTIONS in helpers.ts); every other user table keeps all four policies.
  *
  * Study tables (issue #77, comment `fh:study`) hold rating-study rows of raters without an app account. They are
  * server-only: row level security on, no policies, no privileges for anon or authenticated (only the service role
@@ -19,6 +21,7 @@ import {
   hasStack,
   isLocalUrl,
   required,
+  RLS_EXCEPTIONS,
   USER_TABLE_FIXTURES,
 } from "./helpers";
 
@@ -122,6 +125,21 @@ describe("RLS coverage of user tables", () => {
       expect(await findRlsViolations(db)).toEqual([]);
     });
 
+    it("names public.ai_calls as its one exception: no update or delete for users (AC-08-28)", () => {
+      expect(Object.keys(RLS_EXCEPTIONS)).toEqual(["public.ai_calls"]);
+      expect([...RLS_EXCEPTIONS["public.ai_calls"].noUserCommands].sort()).toEqual(["DELETE", "UPDATE"]);
+      expect(RLS_EXCEPTIONS["public.ai_calls"].reason).toMatch(/AC-08-28/);
+    });
+
+    it("public.ai_calls has select and insert policies only, and no update or delete grant (AC-08-28)", async () => {
+      const v = await findRlsViolations(db);
+      expect(v.filter((m) => m.startsWith("public.ai_calls: "))).toEqual([]);
+      const { rows } = await db.query<{ cmd: string }>(
+        "select cmd from pg_policies where schemaname = 'public' and tablename = 'ai_calls' order by cmd",
+      );
+      expect(rows.map((r) => r.cmd)).toEqual(["INSERT", "SELECT"]);
+    });
+
     it("every user table has an isolation-test fixture, and every fixture a table", async () => {
       const tables = (await discoverUserTables(db)).map((t) => t.qualified).sort();
       expect(Object.keys(USER_TABLE_FIXTURES).sort()).toEqual(tables);
@@ -186,6 +204,41 @@ describe("RLS coverage of user tables", () => {
           ]),
         );
         expect(mine.some((m) => m.includes("row level security is not enabled"))).toBe(false);
+      });
+
+      it("public.ai_calls given back a delete policy, an update policy or the grants (AC-08-28)", async () => {
+        const v = await violationsWith(`
+          create policy fh_probe_delete on public.ai_calls for delete to authenticated
+            using ((select auth.uid()) = user_id);
+          create policy fh_probe_update on public.ai_calls for update to authenticated
+            using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+          grant update, delete on public.ai_calls to authenticated;
+        `);
+        expect(v.filter((m) => m.startsWith("public.ai_calls: "))).toEqual(
+          expect.arrayContaining([
+            "public.ai_calls: expected exactly 0 UPDATE policy, found 1",
+            "public.ai_calls: expected exactly 0 DELETE policy, found 1",
+            "public.ai_calls: authenticated has UPDATE; expected none (RLS_EXCEPTIONS)",
+            "public.ai_calls: authenticated has DELETE; expected none (RLS_EXCEPTIONS)",
+          ]),
+        );
+      });
+
+      it("the exception is for ai_calls only: another table without a delete policy is still caught", async () => {
+        const v = await violationsWith(`
+          create table public.fh_probe_nodelete (
+            user_id uuid not null references auth.users (id) on delete cascade
+          );
+          comment on table public.fh_probe_nodelete is 'Probe. fh:user_data reset=keep';
+          alter table public.fh_probe_nodelete enable row level security;
+          create policy s on public.fh_probe_nodelete for select to authenticated using ((select auth.uid()) = user_id);
+          create policy i on public.fh_probe_nodelete for insert to authenticated
+            with check ((select auth.uid()) = user_id);
+        `);
+        expect(v.filter((m) => m.startsWith("public.fh_probe_nodelete: "))).toEqual([
+          "public.fh_probe_nodelete: expected exactly 1 UPDATE policy, found 0",
+          "public.fh_probe_nodelete: expected exactly 1 DELETE policy, found 0",
+        ]);
       });
 
       it("a correct table produces no messages", async () => {
