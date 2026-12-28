@@ -9,7 +9,7 @@
 ## Summary
 
 v1 replaces the prototype's local storage with real accounts so that the owner and friends can use the app on any
-device and their data can feed the model evaluation. Users sign in with Google, and with email (magic link) where email sign-in is on (AC-09-18: off on the production launch, Google only). Every user table
+device and their data can feed the model evaluation. Users sign in with Google, and with email (magic link) where email sign-in is on (AC-09-18: on by default everywhere, production included; off only when the switch is set to `off`). Every user table
 has Row Level Security: a user can read and change only their own rows. Users can start over (reset their taste) or
 delete their account, which deletes all their data. A short privacy page says what is stored and why.
 
