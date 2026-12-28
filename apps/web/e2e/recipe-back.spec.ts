@@ -250,7 +250,8 @@ test.describe("Recipe back: flip, Tweak it, Save as My version, reopen", () => {
 const NAVBAR = 44;
 const TABBAR = 49;
 
-const back = (page: Page) => page.getByRole("region").filter({ has: page.getByRole("button", { name: "Back to card" }) });
+/** The back's own region, named by its heading "Recipe, {dish}" (not the Today section that contains it). */
+const back = (page: Page) => page.getByRole("region", { name: new RegExp(`^Recipe, ${DISH.name}`) });
 
 /** Flips the card under Reduce Motion and waits for the recipe. */
 async function openBack(page: Page) {
