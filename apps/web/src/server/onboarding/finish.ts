@@ -1,6 +1,6 @@
 import "server-only";
 
-import { identityTags } from "../../engine/templates/identity-tags";
+import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
 import type { RevealData } from "../../features/onboarding/reveal/reveal-data";
 import { type EventStore, logEvent } from "../events/log-event";
 import { rebuildProfile, type ProfileCatalog, type ProfileStore } from "../profile/profile-service";
@@ -28,6 +28,8 @@ export interface FinishDeps {
   catalog(): Promise<ProfileCatalog>;
   /** server_ts of the user's latest onboarding_started event, or null (for onboarding_completed.duration_ms). */
   startedAt(userId: string): Promise<string | null>;
+  /** The user's Taste profile tag names (AC-12-19, loadTasteProfile); omitted: the reveal shows no tags. */
+  tasteTags?(userId: string): Promise<readonly string[]>;
   readonly now?: () => Date;
 }
 
@@ -42,6 +44,21 @@ async function tryLog(events: EventStore, userId: string, eventName: string, pro
   }
 }
 
+/**
+ * The reveal's tags (AC-01-21, DESIGN 6.2 Reveal): only taste-profile tags that already meet the evidence rule
+ * (AC-12-19), the same as My Taste's Taste profile shows; no identity tag and never "Open to anything". Often none
+ * right after onboarding. A failed read shows none rather than failing the build: the tags are optional on the reveal.
+ */
+async function revealTags(deps: FinishDeps, userId: string): Promise<readonly string[]> {
+  if (!deps.tasteTags) return [];
+  try {
+    return (await deps.tasteTags(userId)).slice(0, K.TAG_MAX_SHOWN);
+  } catch (err) {
+    console.error("the reveal's taste-profile tags were not read:", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
 /** "Build my taste" (AC-01-21, AC-01-22). */
 export async function buildMyTaste(deps: FinishDeps, userId: string): Promise<BuildResult> {
   const fail = async (errorCode: OnboardingErrorCode): Promise<BuildResult> => {
@@ -52,9 +69,8 @@ export async function buildMyTaste(deps: FinishDeps, userId: string): Promise<Bu
     const profile = await deps.store.readProfile(userId);
     if (profile?.completedAt) return fail("already_completed");
     const catalog = await deps.catalog();
-    const { current } = await rebuildProfile(deps.profile, catalog, "onboarding");
-    // Tags come from the stored snapshot, never a live profile (identity-tags.ts), so My Taste shows the same ones.
-    return { ok: true, reveal: { displayName: profile?.displayName ?? null, tags: identityTags(current.snapshot) } };
+    await rebuildProfile(deps.profile, catalog, "onboarding");
+    return { ok: true, reveal: { displayName: profile?.displayName ?? null, tags: await revealTags(deps, userId) } };
   } catch (err) {
     console.error("the profile was not built:", err instanceof Error ? err.message : err);
     return fail("save_failed");

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { SWIPE_ACTION_KINDS } from "../../engine/swipe/apply";
-import { BATCH_SIZE } from "../../engine/swipe/batch";
+import { TASTE_CONSTANTS as K } from "../../engine/config/taste-constants";
 import { PICKS_REFRESHED_CHOICES, type PicksRefreshedChoice } from "../../features/swipe/refreshed/model";
 import { SHARED_ANSWERS } from "../taste/taste-input";
 import {
@@ -21,12 +21,19 @@ import {
 } from "./swipe";
 
 /**
+ * The most cards a batch holds: an onboarding batch with every replacement (AC-01-24; the database checks the same,
+ * supabase/migrations/20261227440000_swipe_onboarding_replacements.sql). A later batch has SWIPE_BATCH_SIZE.
+ */
+const MAX_BATCH_CARDS = K.ONBOARDING_CARDS + K.ONBOARDING_REPLACEMENTS_MAX;
+
+/**
  * HTTP handlers for Swipe (issue #72), used by the route handlers in src/app/api/swipe/:
  *
  *   GET  /api/swipe          the batch in progress or a new one (`kind: "batch"`), `applied` with the Picks Refreshed
  *                            data, or `out_of_cards`
  *   POST /api/swipe/actions  `{ batchId, position, action, input }`: one swipe on the next card (1-based position)
- *   POST /api/swipe/undo     `{ batchId }`: undo the last swipe of the batch in progress
+ *   POST /api/swipe/undo     `{ batchId, position }`: undo that card's swipe while it is the last one of the batch in
+ *                            progress; a repeat changes nothing (AC-03-38)
  *   POST /api/swipe/done     `{ batchId, answers }`: "Done" on the batch recap applies the final answers (issue 249,
  *                            AC-03-17); answers `applied` with the Picks Refreshed data
  *   POST /api/swipe/detail   `{ batchId, position }`: the detail sheet of that card opened (`swipe_detail_opened`,
@@ -75,8 +82,8 @@ export async function swipeActionResponse(request: Request, deps: SwipeDeps): Pr
   if (body === null) return badRequest("expected a JSON object");
   const { batchId, position, action, input } = body;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
-    return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > MAX_BATCH_CARDS) {
+    return badRequest(`position must be a whole number from 1 to ${MAX_BATCH_CARDS}`);
   }
   // The shared scale (AC-03-31) and, until issue 248 ships the new card, the old buttons (mapped onto it, owner answer 4).
   const actions: readonly string[] = [...SHARED_ANSWERS, ...SWIPE_ACTION_KINDS];
@@ -93,7 +100,12 @@ export async function swipeUndoResponse(request: Request, deps: SwipeDeps): Prom
   const body = await readBody(request);
   const batchId = body?.batchId;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  return respond(() => undoLastSwipe(deps, { batchId }));
+  // The card whose swipe is undone, so a retry that lands twice undoes it once (AC-03-38, issue 329).
+  const position = body?.position;
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > MAX_BATCH_CARDS) {
+    return badRequest(`position must be a whole number from 1 to ${MAX_BATCH_CARDS}`);
+  }
+  return respond(() => undoLastSwipe(deps, { batchId, position }));
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -103,7 +115,7 @@ const shortString = (v: unknown, max = 100): v is string => typeof v === "string
 function recapAnswer(value: unknown): RecapAnswerInput | null {
   if (!isRecord(value)) return null;
   const { position, action, chips = [], wantToEat = false, skipTerms = [], versionId } = value;
-  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) return null;
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > MAX_BATCH_CARDS) return null;
   if (!shortString(action, 40)) return null;
   if (!Array.isArray(chips) || chips.length > 5 || !chips.every((c) => shortString(c, 40))) return null;
   if (typeof wantToEat !== "boolean") return null;
@@ -125,7 +137,7 @@ export async function swipeDoneResponse(request: Request, deps: SwipeDeps): Prom
   if (body === null) return badRequest("expected a JSON object");
   const { batchId, answers } = body;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  if (!Array.isArray(answers) || answers.length > BATCH_SIZE) return badRequest(`answers must be a list of at most ${BATCH_SIZE}`);
+  if (!Array.isArray(answers) || answers.length > MAX_BATCH_CARDS) return badRequest(`answers must be a list of at most ${MAX_BATCH_CARDS}`);
   const parsed = answers.map(recapAnswer);
   if (parsed.some((a) => a === null)) return badRequest("an answer is not { position, action, chips, wantToEat, skipTerms }");
   return respond(() => finishBatch(deps, { batchId, answers: parsed as RecapAnswerInput[] }));
@@ -153,8 +165,8 @@ export async function swipeDetailResponse(request: Request, deps: SwipeDeps): Pr
   if (body === null) return badRequest("expected a JSON object");
   const { batchId, position } = body;
   if (typeof batchId !== "string" || !UUID.test(batchId)) return badRequest("batchId must be a uuid");
-  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > BATCH_SIZE) {
-    return badRequest(`position must be a whole number from 1 to ${BATCH_SIZE}`);
+  if (typeof position !== "number" || !Number.isInteger(position) || position < 1 || position > MAX_BATCH_CARDS) {
+    return badRequest(`position must be a whole number from 1 to ${MAX_BATCH_CARDS}`);
   }
   try {
     await recordDetailOpened(deps, { batchId, position });

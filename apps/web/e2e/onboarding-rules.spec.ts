@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import pg from "pg";
+import { finishOnboardingStack, reachReveal } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -155,8 +156,8 @@ test.describe("onboarding rules and heat", () => {
     await expectNoAxeViolations(page);
 
     await page.getByRole("button", { name: "Build my taste" }).click();
-    // The reveal follows (issue #62, e2e/onboarding-finish.spec.ts); step 4 is saved by then.
-    await expect(page.getByRole("button", { name: "Show my picks" })).toBeVisible();
+    // Step 5 and its recap, then the reveal (AC-01-24, AC-01-25, issue #330; e2e/onboarding-finish.spec.ts).
+    await finishOnboardingStack(page);
     expect(await storedHeat(email)).toEqual([{ level: 2, numbing: 1 }]);
   });
 
@@ -185,7 +186,8 @@ test.describe("onboarding rules and heat", () => {
     await page.getByRole("radio", { name: "Hot", exact: true }).click();
     await page.getByRole("radio", { name: "Bring the tingle" }).click();
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await expect(page.getByRole("button", { name: "Show my picks" })).toBeVisible();
+    // Vegan + no shellfish may leave nothing eligible in the local catalog: then the reveal shows at once (#330).
+    await reachReveal(page);
     expect(await storedHeat(email)).toEqual([{ level: 3, numbing: 2 }]);
   });
 });

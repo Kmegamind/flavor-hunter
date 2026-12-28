@@ -10,8 +10,14 @@ import {
  * (client) and src/server/onboarding/ (which checks the input again: it comes from the browser).
  */
 
+/** The input steps (1-4); each saves its answers. */
 export const STEP_COUNT = 4;
 export type StepNumber = 1 | 2 | 3 | 4;
+/**
+ * The steps onboarding shows on its progress bar: the four input steps and step 5, the card stack (AC-01-01 revised
+ * 2026-12-23, AC-01-24; DESIGN 6.2). The rating study has no step 5 and shows STEP_COUNT (AC-11-30).
+ */
+export const SHOWN_STEP_COUNT = STEP_COUNT + 1;
 
 /** A favourite is a catalog dish or one of the user's own looked-up dishes (08). */
 export type FavouriteAnswer = { readonly dishId: string } | { readonly customDishId: string };

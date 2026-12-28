@@ -22,6 +22,7 @@ import pg from "pg";
 
 import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
 import { annotationTestName } from "./study-annotation-seed";
+import { finishOnboardingStack, REVEAL_TITLE } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -164,7 +165,7 @@ test.describe("main flow", () => {
 
     // 2. Onboarding step 1: home.
     await expect(page.getByRole("heading", { level: 1, name: "Where's home?" })).toBeVisible();
-    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 4");
+    await expect(progress(page)).toHaveAttribute("aria-label", "Step 1 of 5");
     await page.getByRole("list", { name: "Places" }).getByRole("checkbox", { name: "Japan" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
 
@@ -190,8 +191,12 @@ test.describe("main flow", () => {
     await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
     await expect(page.getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("button", { name: "Build my taste" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: /you're a…$/i })).toBeVisible();
-    await expect(page.getByRole("list", { name: "Your favorites" }).getByRole("listitem")).toHaveCount(3);
+    // Step 5: the 10-card stack and its recap; Done opens the reveal "Your starting dishes", never Picks Refreshed
+    // (AC-01-21, AC-01-24, AC-01-25, issue #330).
+    const stackLiked = await finishOnboardingStack(page);
+    await expect(page.getByRole("heading", { level: 1, name: REVEAL_TITLE })).toBeVisible();
+    // The three favourites are starting dishes, as rows (AC-01-21, DESIGN 6.2; no "Your favorites" list any more).
+    for (const name of favourites) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 
     const saved = await rowsOf(
       `select (select array_agg(place_code order by position) from public.user_homes where user_id = $1) as homes,
@@ -242,19 +247,22 @@ test.describe("main flow", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/today$/);
 
-    // 6. A whole Swipe batch: seven Would order, three Wouldn't order (issue #248 labels); the last card opens the recap.
+    // 6. A whole Swipe batch. The onboarding stack was answered in step 5 (issue #330), so this is a later batch of
+    // SWIPE_BATCH_SIZE (5) cards (AC-03-30): Would order, except every third Wouldn't order (issue #248 labels); the
+    // last card opens the recap.
     await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: /^Swipe/ }).click();
     await expect(page).toHaveURL(/\/swipe$/);
     const batch = page.getByRole("progressbar", { name: "Batch progress" });
     await expect(batch).toHaveAttribute("aria-valuenow", "0");
-    await expect(batch.locator("[data-segment]")).toHaveCount(10);
-    const wanted: string[] = [];
-    for (let i = 1; i <= 10; i += 1) {
+    const BATCH = 5;
+    await expect(batch.locator("[data-segment]")).toHaveCount(BATCH);
+    const wanted: string[] = [...stackLiked];
+    for (let i = 1; i <= BATCH; i += 1) {
       const top = await page.getByTestId("swipe-top-card").getAttribute("data-dish-name");
       const want = i % 3 !== 0;
       if (want) wanted.push(top!);
       await page.getByRole("button", { name: want ? "Would order" : "Wouldn't order" }).click();
-      if (i < 10) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
+      if (i < BATCH) await expect(batch).toHaveAttribute("aria-valuenow", String(i));
     }
 
     // 6b. The last card opens the batch recap (issue #249, AC-03-17, AC-03-33); Done applies the batch.
@@ -269,9 +277,10 @@ test.describe("main flow", () => {
     await page.getByRole("button", { name: "Refresh picks" }).click();
     await newPicks;
     await expect(cards(page).first().getByRole("heading")).toBeVisible({ timeout: 15_000 });
+    // Two applied batches: the onboarding stack of step 5 (AC-01-25, issue #330) and this later batch.
     expect(
       await rowsOf("select 1 from public.swipe_batches where user_id = $1 and completed_at is not null", [userId]),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
 
     // 8. My Taste: the tab dot clears; My dishes and the Food passport show what was done. Swipe Would order answers
     // and the onboarding favourites are on Liked (AC-03-31, AC-05-17); Want to eat holds only Save-to-list dishes.

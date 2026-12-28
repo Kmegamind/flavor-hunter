@@ -823,7 +823,7 @@ then a plain footnote link "Privacy". Messages (AC-09-04, AC-09-14) show as foot
 ### 6.2 Onboarding (feature 01)
 
 Shell for steps 1–4 (O2, AC-01-01, AC-01-02): no tab bar. Navigation bar: Back (from step 2), and under it a progress bar
-(width = margin to margin, value 20/40/60/80 %, `aria-label="Step {n} of 5"`; AC-01-01 revised 2026-12-23, AC-01-24). Large title per step, subtitle
+(width = margin to margin, value 20/40/60/80 %, `aria-label="Step {n} of 5"`; AC-01-01 revised 2026-12-23, AC-01-24; the rating study's steps: AC-11-30). Large title per step, subtitle
 subheadline secondary under it. Bottom action bar with the primary button (and the step's plain button). Content scrolls;
 the bar stays. Answers persist per step (AC-01-03).
 
@@ -832,7 +832,11 @@ in the same place, labelled as the last onboarding step (`aria-label="Step 5 of 
 fills with the 10 cards, from 0 of 10 at the first card to full when the last card is answered, before the recap and
 the reveal (AC-01-25). It is drawn as the Swipe progress of 5.8 (one segment per counted card, `ONBOARDING_CARDS` = 10;
 a No impression answer fills no segment, as it does not count toward the 10) with `aria-valuetext` "{n} of 10"
-(AC-03-12), so the screen has one progress bar. The rest of the step-5 shell is not decided here.
+(AC-03-12), so the screen has one progress bar.
+
+**Step 5 shell** (AC-01-26; coordinator default 2026-12-27): the Swipe screen of 6.5 showing the onboarding stack
+(AC-12-11): inline title "Swipe", trailing Undo bar button, the one progress bar described above; no Back and no tab bar.
+Empty stack, load error, resume and an already applied batch: AC-01-26 (the error uses the 5.12 content unavailable view).
 
 | Step | Elements (top to bottom) | States | Reference |
 |---|---|---|---|
@@ -913,7 +917,8 @@ unavailable: "Recipes aren't available right now" + "Search the web" (AC-08-20; 
 
 Inline navigation title "Swipe" (no large title, to leave height for the deck); trailing bar button Undo
 (arrow.uturn.backward + "Undo", disabled when nothing to undo; AC-03-13). Order: progress segments (5.8, no caption),
-card deck with the Crave star on the top card, action row (Wouldn't order · No impression · Would order), tab bar.
+card deck with the Crave star on the top card, action row (Wouldn't order · No impression · Would order), tab bar
+(none in onboarding step 5, 6.2).
 Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no caption, tip or tooltip anywhere on this screen.
 
 | State | What shows | AC / ref |
@@ -925,6 +930,7 @@ Fits without scrolling at 375 × 667 (the card shrinks; 5.8). Labels only: no ca
 | Detail | Dish detail sheet, medium detent | AC-03-15, AC-03-16 · [detail](design/reference/light/swipe-detail-sheet.png) |
 | Enrichment pending | Catalog text at once, updates in place (cross-fade) | AC-03-22, S11 (replaces [enriching busy](design/reference/light/swipe-enriching-busy.png)) |
 | Save failed | Card returns to top (spring back) + toast "Couldn't save that swipe. Try again." | AC-03-23 |
+| Undo failed | Card and progress unchanged + toast "Couldn't undo. Try again." with "Try again" in the Undo slot (5.11); on the Swipe stack every toast sits above the answer buttons | AC-03-38 |
 | Out of cards | Content unavailable: "You've seen everything for now. New dishes arrive tomorrow." + Bordered "Back to Today" | AC-03-20 · [out of cards](design/reference/light/swipe-out-of-cards.png) |
 | Reduce Motion | No rotation, no fly: card fades out, next fades in (`--duration-base`); recap per section 7 row 4 | AC-03-10 |
 

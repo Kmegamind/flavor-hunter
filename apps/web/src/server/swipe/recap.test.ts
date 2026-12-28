@@ -218,7 +218,9 @@ async function answerAll(deps: SwipeDeps, kinds: readonly Answer[]) {
   const first = await getSwipeState(deps);
   if (first.kind !== "batch") throw new Error(`expected a batch, got ${first.kind}`);
   let last: SwipeState = first;
-  for (let p = 1; p <= first.total; p += 1) {
+  // Until every card is answered, reading the total from the latest state: an onboarding No impression appends a
+  // replacement card (AC-01-24, #250).
+  for (let p = 1; last.kind === "batch" && last.swiped < last.total; p += 1) {
     last = await recordSwipe(deps, { batchId: first.batchId, position: p, action: kinds[(p - 1) % kinds.length]!, input: "button" });
   }
   return { first, last };

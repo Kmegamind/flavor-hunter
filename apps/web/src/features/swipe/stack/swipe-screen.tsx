@@ -5,8 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Enrichment } from "../../../server/ai/enrich/enrich";
 
-import { ToastProvider, useToast } from "../../../ui";
+import { TASTE_CONSTANTS as K } from "../../../engine/config/taste-constants";
+import { PlaceholderCard, ToastProvider, useToast } from "../../../ui";
 import { eatThisApi, type EatThisApi } from "../../eat-this/api";
+import { COULDNT_UNDO } from "../../eat-this/stamp-toast";
 import { EatThisProvider } from "../../eat-this/eat-this-state";
 import { SwipeDetailSheet, type DetailAction } from "../detail/detail-sheet";
 import { SwipeProgress, UndoButton } from "../progress/progress";
@@ -17,7 +19,7 @@ import { freshTodayStartHref } from "../../today/start";
 import type { PicksRefreshedChoice, PicksRefreshedView } from "../refreshed/model";
 import { PicksRefreshedSheet } from "../refreshed/picks-refreshed-sheet";
 import { UnavailableStub } from "./slots";
-import { SwipeStack } from "./swipe-stack";
+import { SWIPE_BUTTONS_HEIGHT, SwipeStack } from "./swipe-stack";
 import type { SwipeActionKind, SwipeDeckCard, SwipeInputKind, SwipeView } from "./types";
 
 /**
@@ -47,7 +49,11 @@ export type SwipeApiResult =
 
 export interface SwipeApi {
   act(body: { batchId: string; position: number; action: SwipeActionKind; input: SwipeInputKind }): Promise<SwipeApiResult>;
-  undo(batchId: string): Promise<SwipeApiResult>;
+  /**
+   * Undo of the swipe on card `position`, the last answered card (AC-03-13). The server undoes it only while it is the
+   * last live swipe and answers the current state unchanged when it is already undone, so a retry is safe (AC-03-38).
+   */
+  undo(batchId: string, position: number): Promise<SwipeApiResult>;
   /**
    * "Done" on the batch recap (issue 249, AC-03-17): applies the final answers; answers `applied` on success.
    * Optional only for stand-ins that never reach the recap; the app's API always has it.
@@ -91,7 +97,7 @@ async function post(url: string, body: unknown): Promise<SwipeApiResult> {
 
 export const fetchSwipeApi: SwipeApi = {
   act: (body) => post("/api/swipe/actions", body),
-  undo: (batchId) => post("/api/swipe/undo", { batchId }),
+  undo: (batchId, position) => post("/api/swipe/undo", { batchId, position }),
   done: (body) => post("/api/swipe/done", body),
   async detailOpened(body) {
     try {
@@ -141,6 +147,11 @@ export function SwipeScreen({
   api = fetchSwipeApi,
   eatApi = eatThisApi,
   pickerApi = fetchPickerApi,
+  progressLabel,
+  onApplied,
+  bottomInset,
+  countedTotal,
+  reloadView,
 }: {
   initial: SwipeView;
   api?: SwipeApi;
@@ -148,17 +159,58 @@ export function SwipeScreen({
   eatApi?: EatThisApi;
   /** The shared picker behind the recap's two picker chips (AC-03-34); its picks travel with Done. */
   pickerApi?: PickerApi;
-}) {
+} & StackMode) {
   return (
-    <ToastProvider>
+    // Onboarding (onApplied) has no tab bar, so its toasts sit at the bottom; on every Swipe screen they sit above the
+    // answer buttons, the screen's bottom action bar, so a failed save or Undo can be read and tried again (DESIGN 5.11).
+    <ToastProvider
+      placement={onApplied ? "bottom" : "tabbar"}
+      offset={bottomInset ? `calc(${SWIPE_BUTTONS_HEIGHT} + ${bottomInset})` : SWIPE_BUTTONS_HEIGHT}
+    >
       <EatThisProvider api={eatApi}>
-        <SwipeScreenBody initial={initial} api={api} pickerApi={pickerApi} />
+        <SwipeScreenBody
+          initial={initial}
+          api={api}
+          pickerApi={pickerApi}
+          progressLabel={progressLabel}
+          onApplied={onApplied}
+          countedTotal={countedTotal}
+          reloadView={reloadView}
+        />
       </EatThisProvider>
     </ToastProvider>
   );
 }
 
-function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi }) {
+/** How the onboarding stack (step 5, AC-01-24, AC-01-25) differs from a later batch; a later batch passes neither. */
+interface StackMode {
+  /** The progress bar's accessible name: "Step 5 of 5" in onboarding (DESIGN 6.2 "Step 5 progress"). */
+  progressLabel?: string;
+  /**
+   * Called once Done is applied, instead of Picks Refreshed and the next batch: onboarding opens the reveal there
+   * (AC-01-25; AC-03-17 "after the onboarding batch the reveal shows instead").
+   */
+  onApplied?: (craves: readonly SwipeDeckCard[]) => void;
+  /** Room the page keeps under the screen besides the safe area (a CSS length from tokens), so toasts clear the buttons. */
+  bottomInset?: string;
+  /**
+   * Onboarding: the progress counts only answers that count, out of this many (ONBOARDING_CARDS); a No impression
+   * leaves it where it is (AC-01-24; DESIGN 6.2 "Step 5 progress"). Without it the bar counts every card of the batch.
+   */
+  countedTotal?: number;
+  /** Onboarding: the dressed view again, once the server appended a replacement card (the Swipe tab reloads the page). */
+  reloadView?: () => Promise<SwipeView>;
+}
+
+function SwipeScreenBody({
+  initial,
+  api,
+  pickerApi,
+  progressLabel,
+  onApplied,
+  countedTotal,
+  reloadView,
+}: { initial: SwipeView; api: SwipeApi; pickerApi: PickerApi } & StackMode) {
   const router = useRouter();
   const toast = useToast();
   const [view, setView] = useState<SwipeView>(initial);
@@ -178,12 +230,33 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
     if (initial.kind === "applied") setSheet(initial.refresh);
   }
 
-  const reload = useCallback(() => router.refresh(), [router]);
+  // The server's state again: the page on the Swipe tab; in onboarding step 5 the view the flow holds is loaded again
+  // through `reloadView` and replaces this one as it is (a stale answer, AC-01-26, AC-03-23); the flow handles a load
+  // that fails or brings no first batch.
+  const reload = useCallback(() => {
+    if (!reloadView) {
+      router.refresh();
+      return;
+    }
+    reloadView().then(
+      (next) => {
+        if (next.kind === "batch") setView(next);
+      },
+      () => {
+        // The flow shows the error view with Try again.
+      },
+    );
+  }, [reloadView, router]);
 
   // A new view from the server answers the reload Done asked for.
   useEffect(() => {
     nextAsked.current = false;
   }, [initial]);
+
+  // How many API answers have gone through: an old "Try again" for a failed Undo is void once this moves (AC-03-38).
+  const takenCount = useRef(0);
+  // The cards that end Done in the Crave pile, in batch order: onboarding's reveal lists them (AC-01-21).
+  const doneCraves = useRef<readonly SwipeDeckCard[]>([]);
 
   /** Applies an API answer to the view; false when the action did not go through. */
   const take = useCallback(
@@ -193,7 +266,13 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
         else toast.show({ message: SAVE_FAILED });
         return false;
       }
+      takenCount.current += 1;
       const state = result.state;
+      if (state.kind === "applied" && onApplied) {
+        // The onboarding batch: the reveal shows instead of Picks Refreshed; no next batch is built here (AC-01-25).
+        onApplied(doneCraves.current);
+        return true;
+      }
       if (state.kind === "applied") {
         // The batch is applied (the transaction committed): the recap goes, the sheet opens, and the server builds the
         // next state from the committed rows, once (AC-03-17).
@@ -208,17 +287,49 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
         if (state.kind === "out_of_cards") return state;
         if (current.kind !== "batch" || current.batchId !== state.batchId) return current;
         const actions = new Map(state.cards.map((c) => [c.position, c.action]));
+        // Onboarding replacements (AC-01-24): a No impression appends a card (its text arrives with the next view, see
+        // below), and its Undo takes the card back; the batch never shrinks below ONBOARDING_CARDS this way.
+        const grown = state.cards.length > current.cards.length;
+        const trimmed = state.cards.length < current.cards.length && current.cards.length > K.ONBOARDING_CARDS;
+        const kept = trimmed
+          ? current.cards.filter((c) => c.position <= Math.max(state.cards.length, K.ONBOARDING_CARDS))
+          : current.cards;
         return {
           ...current,
           swiped: state.swiped,
           canUndo: state.canUndo,
-          cards: current.cards.map((c) => ({ ...c, action: actions.get(c.position) ?? null })),
+          total: grown || trimmed ? state.cards.length : current.total,
+          cards: kept.map((c) => ({ ...c, action: actions.get(c.position) ?? null })),
         };
       });
       if (state.kind === "batch" && view.kind === "batch" && state.batchId !== view.batchId) reload();
+      else if (state.kind === "batch" && view.kind === "batch" && state.cards.length > view.cards.length) {
+        // A replacement card was drawn: fetch the dressed view (onboarding), or reload the page (Swipe tab).
+        if (reloadView) {
+          reloadView().then(
+            (next) => {
+              if (next.kind !== "batch" || next.batchId !== state.batchId) return;
+              // Answers given while it loaded stay: the newer count of answered cards wins.
+              setView((current) => {
+                if (current.kind !== "batch" || current.batchId !== next.batchId || current.swiped <= next.swiped) return next;
+                const mine = new Map(current.cards.map((c) => [c.position, c.action]));
+                return {
+                  ...next,
+                  swiped: current.swiped,
+                  canUndo: current.canUndo,
+                  cards: next.cards.map((c) => ({ ...c, action: mine.get(c.position) ?? c.action })),
+                };
+              });
+            },
+            () => {
+              // The card shows after the next reload; the cards already here stay usable.
+            },
+          );
+        } else reload();
+      }
       return true;
     },
-    [reload, toast, view],
+    [onApplied, reload, reloadView, toast, view],
   );
 
   // AI enrichment (issue #98, AC-08-23): one request per batch, when the batch is shown; cards show catalog text until
@@ -242,7 +353,13 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
 
   const batch = shownView.kind === "batch" ? shownView : null;
   const remaining = batch ? batch.cards.filter((c) => c.position > batch.swiped) : [];
-  const recap = batch && remaining.length === 0 ? batch : null;
+  // A replacement card whose text is still loading (onboarding, AC-01-24) is not the end of the batch yet.
+  const waitingForCard = batch !== null && remaining.length === 0 && batch.cards.length < batch.total;
+  const recap = batch && remaining.length === 0 && !waitingForCard ? batch : null;
+  // Step 5 counts only answers that count toward ONBOARDING_CARDS: a No impression does not (AC-01-24, DESIGN 6.2).
+  const counted = batch && countedTotal !== undefined
+    ? batch.cards.filter((c) => c.action !== null && c.action !== "no_impression" && c.action !== "curious").length
+    : null;
 
   const onCommit = useCallback(
     async (action: SwipeActionKind, input: SwipeInputKind) => {
@@ -293,6 +410,8 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
   const onDone = useCallback(
     async (answers: RecapAnswer[]): Promise<boolean> => {
       if (!batch || !api.done) return false;
+      const final = new Map(answers.map((a) => [a.position, a.action as string]));
+      doneCraves.current = batch.cards.filter((c) => (final.get(c.position) ?? c.action) === "crave");
       const result = await api.done({ batchId: batch.batchId, answers });
       if (!result.ok) {
         if (result.stale) reload();
@@ -303,10 +422,41 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
     [api, batch, reload, take],
   );
 
+  /**
+   * Undo (AC-03-13) names the last answered card. While one is on its way, another tap waits for it (a double tap undoes
+   * one swipe). A failed Undo leaves the card and progress as they were and shows the failure toast with "Try again",
+   * which re-sends the same Undo (AC-03-38); once anything else has gone through since, that old Try again does nothing.
+   */
+  const undoing = useRef(false);
+  const sendUndo = useCallback(
+    (batchId: string, position: number) => {
+      const attempt = async (): Promise<void> => {
+        if (undoing.current) return;
+        undoing.current = true;
+        const result = await api.undo(batchId, position).finally(() => {
+          undoing.current = false;
+        });
+        if (result.ok || result.stale) {
+          take(result);
+          return;
+        }
+        const epoch = takenCount.current;
+        toast.show({
+          message: COULDNT_UNDO,
+          undoLabel: "Try again",
+          onUndo: () => {
+            if (takenCount.current === epoch) void attempt();
+          },
+        });
+      };
+      return attempt();
+    },
+    [api, take, toast],
+  );
   const onUndo = useCallback(async () => {
     if (!batch || !batch.canUndo) return;
-    take(await api.undo(batch.batchId));
-  }, [api, batch, take]);
+    await sendUndo(batch.batchId, batch.swiped);
+  }, [batch, sendUndo]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip [overflow-clip-margin:var(--spacing-margin)]">
@@ -319,9 +469,12 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
         </div>
       </div>
 
+      {/* Step 5's bar stays on the recap, full after the 10th counted answer (AC-01-24, DESIGN 6.2 "Step 5 progress"). */}
+      {batch && (remaining.length > 0 || counted !== null) && (
+        <SwipeProgress swiped={counted ?? batch.swiped} total={countedTotal ?? batch.total} label={progressLabel} />
+      )}
       {batch && remaining.length > 0 && (
         <>
-          <SwipeProgress swiped={batch.swiped} total={batch.total} />
           <div className="mt-4 flex min-h-0 flex-1 flex-col">
             <SwipeStack
               cards={remaining}
@@ -335,11 +488,14 @@ function SwipeScreenBody({ initial, api, pickerApi }: { initial: SwipeView; api:
           <SwipeDetailSheet card={detail} onClose={() => setDetail(null)} onAction={onDetailAction} />
         </>
       )}
+      {waitingForCard && <PlaceholderCard lines={4} />}
       {sheet && <PicksRefreshedSheet refresh={sheet} onChoose={onRefreshedChoice} />}
       {recap && (
         // Every card answered: the recap, before anything is applied (AC-03-17, AC-03-33). Keyed by batch, so a new
-        // batch starts a fresh recap; once Done commits it is gone for good.
-        <BatchRecap key={recap.batchId} cards={recap.cards} pickerApi={pickerApi} onDone={onDone} />
+        // batch starts a fresh recap; once Done commits it is gone for good. Under step 5's bar it keeps the stack's gap.
+        <div className={counted !== null ? "mt-4 flex min-h-0 flex-1 flex-col" : "contents"}>
+          <BatchRecap key={recap.batchId} cards={recap.cards} pickerApi={pickerApi} onDone={onDone} />
+        </div>
       )}
       {view.kind === "out_of_cards" && <SwipeOutOfCards onBack={() => router.push("/today")} />}
       {view.kind === "rules_empty" && <SwipeRulesEmpty onReview={() => router.push(MY_RULES_HREF)} />}

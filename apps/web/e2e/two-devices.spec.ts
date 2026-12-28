@@ -21,6 +21,7 @@ import pg from "pg";
 
 import { ANNOTATION_SET } from "../src/features/study/annotation/annotation-set";
 import { annotationTestName } from "./study-annotation-seed";
+import { finishOnboardingStack } from "./helpers/onboarding-stack";
 
 const MAILPIT = "http://127.0.0.1:54324";
 // The local stack's Postgres (built-in local password, the same on every machine; not a secret).
@@ -101,7 +102,8 @@ function seededMains(n: number): string[] {
 }
 
 /** Onboarding through the UI: home Japan, three favourites, No pork, heat Hot; ends on Today. */
-async function onboard(page: Page): Promise<void> {
+/** Onboards a new user; answers the names of the step-5 dishes answered Would order (they join Liked at Done). */
+async function onboard(page: Page): Promise<string[]> {
   await expect(page.getByRole("heading", { level: 1, name: "Where's home?" })).toBeVisible();
   await page.getByRole("list", { name: "Places" }).getByRole("checkbox", { name: "Japan" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -121,8 +123,11 @@ async function onboard(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeVisible();
   await page.getByRole("radio", { name: "Hot", exact: true }).click();
   await page.getByRole("button", { name: "Build my taste" }).click();
+  // Step 5: the 10-card stack and its recap; Done opens the reveal (AC-01-24, AC-01-25, issue #330).
+  const liked = await finishOnboardingStack(page);
   await page.getByRole("button", { name: "Show my picks" }).click();
   await expect(page).toHaveURL(/\/today$/);
+  return liked;
 }
 
 const cards = (page: Page) => page.getByRole("region", { name: "Your picks" }).getByRole("article");
@@ -202,13 +207,13 @@ test.describe("two devices, one account", () => {
     const email = `e2e-${randomUUID().slice(0, 8)}@${EMAIL_DOMAIN}`;
     createdEmails.push(email);
 
-    // Device A: sign up, onboard, eat a pick, swipe a whole batch (the 10 starter cards, as the user has no answer on
-    // the shared scale yet: AC-12-11; applied: the ledger fills), then three cards of the next batch (pending:
-    // AC-03-11, not in the ledger until its last card; a later batch has SWIPE_BATCH_SIZE = 5 cards, AC-03-30).
+    // Device A: sign up, onboard (the 10 starter cards are answered in onboarding step 5, AC-01-24, issue #330), eat a
+    // pick, swipe a whole later batch (SWIPE_BATCH_SIZE = 5 cards, AC-03-30; applied: the ledger fills), then three
+    // cards of the next batch (pending: AC-03-11, not in the ledger until its last card).
     const a = await newDevice(browser);
     await signIn(a, email);
     await expect(a).toHaveURL(/\/onboarding$/);
-    await onboard(a);
+    const stepFiveLiked = await onboard(a);
     await expect(cards(a).first().getByRole("heading")).toBeVisible({ timeout: 15_000 });
     const eaten = cards(a).first();
     await eaten.getByRole("button", { name: "Eat this" }).click();
@@ -216,9 +221,14 @@ test.describe("two devices, one account", () => {
 
     await a.goto("/swipe");
     await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", "0");
-    for (let i = 1; i <= 10; i += 1) {
-      await a.getByRole("button", { name: i % 3 === 0 ? "Wouldn't order" : "Would order" }).click();
-      if (i < 10) await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", String(i));
+    const BATCH = 5; // SWIPE_BATCH_SIZE (AC-03-30)
+    await expect(batchProgress(a).locator("[data-segment]")).toHaveCount(BATCH);
+    let batchLiked = 0;
+    for (let i = 1; i <= BATCH; i += 1) {
+      const want = i % 3 !== 0;
+      if (want) batchLiked += 1;
+      await a.getByRole("button", { name: want ? "Would order" : "Wouldn't order" }).click();
+      if (i < BATCH) await expect(batchProgress(a)).toHaveAttribute("aria-valuenow", String(i));
     }
     // The last card opens the batch recap (issue #249, AC-03-17, AC-03-33); Done applies the batch.
     await a.getByRole("button", { name: "Done", exact: true }).click();
@@ -248,9 +258,11 @@ test.describe("two devices, one account", () => {
     // Issue #248: Wouldn't order on its own excludes nothing and lists nothing (AC-03-31); only "Don't show again"
     // on the recap (AC-03-34, #249) puts a dish on Not for me. The old Nope button did that at once (AC-11-48).
     // Swipe Would order answers are on Liked (AC-03-31, AC-05-17), and so are the three onboarding favourites
-    // (AC-05-17): 7 Would order answers + 3 favourites = 10. Want to eat holds only Save-to-list dishes.
-    expect(onA.lists).toEqual(["Liked\n10", "Want to eat\n0", "Not for me\n0"]);
-    expect(onA.listItems["liked"]).toHaveLength(10);
+    // (AC-05-17): the step-5 Would order answers + 4 from the later batch + 3 favourites. Want to eat holds only
+    // Save-to-list dishes.
+    const likedCount = stepFiveLiked.length + batchLiked + 3;
+    expect(onA.lists).toEqual([`Liked\n${likedCount}`, "Want to eat\n0", "Not for me\n0"]);
+    expect(onA.listItems["liked"]).toHaveLength(likedCount);
     expect(onA.listItems["want-to-eat"]).toHaveLength(0);
     expect(onA.listItems["not-for-me"]).toHaveLength(0);
     expect(onA.recent).toHaveLength(1);

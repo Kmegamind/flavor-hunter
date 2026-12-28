@@ -132,7 +132,7 @@ describe("Swipe screen: progress and Undo (AC-03-12, AC-03-13)", () => {
     expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
-    expect(fake.undo).toHaveBeenCalledWith("b");
+    expect(fake.undo).toHaveBeenCalledWith("b", 1);
     expect(progressNow()).toBe("0");
     expect(topName()).toBe("Test stew");
   });
@@ -210,6 +210,7 @@ describe("Swipe screen: the 10 starter cards after onboarding (AC-12-11, owner d
     expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull();
     expect(screen.queryByLabelText(/Step \d+ of \d+/)).toBeNull();
     expect(screen.queryByText(/you're a/i)).toBeNull();
+    expect(screen.queryByText("Your starting dishes")).toBeNull(); // the onboarding reveal title (AC-01-21)
   };
 
   // Round 8: the normal bar has no caption (AC-03-12 revised 2026-12-23); its value reads "0 of ONBOARDING_CARDS".
@@ -317,5 +318,194 @@ describe("Swipe screen: AI enrichment (issue #98; AC-08-23, AC-03-22)", () => {
     await act(async () => {});
     expect(enrich).toHaveBeenCalledOnce();
     expect(screen.getByTestId("swipe-top-card").textContent).toContain("A main dish.");
+  });
+});
+
+/**
+ * Issue #329 (PRD rule 4 "every signal can be undone in one tap"; AC-03-13; AC-03-38, coordinator default 2026-12-27,
+ * owner may change): a failed Undo shows the screen's failure toast with a "Try again" action that re-sends the same
+ * Undo; the card stays where it is and progress does not change until an Undo succeeds; a second failure shows the
+ * toast again. The retry is idempotent: two Undo requests for the same swipe that both land (a double tap, or a retry
+ * after a request that committed but whose reply was lost) undo that one swipe only, never the swipe before it.
+ *
+ * Pinned interface (see .agent-handoff/329/tests.md): `SwipeApi.undo(batchId, position)` names the card whose swipe is
+ * undone (the last answered card); the server undoes it only while it is the last live action and answers the current
+ * state, unchanged, when that card is already undone (src/server/swipe/swipe.test.ts). The fake below plays that
+ * server: an undo without a position undoes whatever is last, as the old request did.
+ */
+describe("Swipe screen: a failed Undo can be tried again, once per swipe (issue #329; AC-03-13, AC-03-38)", () => {
+  const cards3 = [deckCard(1, "Test stew"), deckCard(2, "Test pie"), deckCard(3, "Test soup")];
+  const stateOf = (total: number, swiped: number): SwipeApiResult => ({
+    ok: true,
+    state: {
+      kind: "batch",
+      batchId: "b",
+      cards: Array.from({ length: total }, (_, i) => ({ position: i + 1, action: i + 1 <= swiped ? "wouldnt_order" : null })),
+      swiped,
+      canUndo: swiped > 0,
+    },
+  });
+
+  /** A stateful stand-in for /api/swipe: `failUndos` replies fail; with `committed`, those undos were stored anyway. */
+  function server(total: number, options: { failUndos?: number; committed?: boolean; hold?: boolean } = {}) {
+    let failUndos = options.failUndos ?? 0;
+    const held: (() => void)[] = [];
+    const s = {
+      swiped: 0,
+      undos: [] as (number | undefined)[],
+      release: async () => {
+        await act(async () => {
+          for (const r of held.splice(0)) r();
+        });
+      },
+      api: undefined as unknown as SwipeApi,
+    };
+    const undoOnServer = (position: number | undefined): SwipeApiResult | null => {
+      const target = position ?? s.swiped;
+      if (s.swiped > 0 && target === s.swiped) {
+        s.swiped -= 1;
+        return null;
+      }
+      if (target > s.swiped) return null; // already undone: answer the current state, change nothing
+      return { ok: false, stale: true };
+    };
+    s.api = {
+      act: vi.fn(async () => {
+        s.swiped += 1;
+        return stateOf(total, s.swiped);
+      }),
+      undo: vi.fn((batchId: string, position?: number): Promise<SwipeApiResult> => {
+        expect(batchId).toBe("b");
+        s.undos.push(position);
+        const answer = (): SwipeApiResult => {
+          if (failUndos > 0) {
+            failUndos -= 1;
+            if (options.committed) undoOnServer(position);
+            return { ok: false, stale: false };
+          }
+          return undoOnServer(position) ?? stateOf(total, s.swiped);
+        };
+        if (options.hold) return new Promise((resolve) => held.push(() => resolve(answer())));
+        return Promise.resolve(answer());
+      }) as unknown as SwipeApi["undo"],
+    };
+    return s;
+  }
+
+  const tapUndo = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+  const swipe = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Wouldn't order" })));
+  const toastTryAgain = () => screen.getByRole("status").querySelector("button");
+  const tapTryAgain = async () => {
+    const button = toastTryAgain();
+    expect(button?.textContent).toBe("Try again");
+    await act(async () => fireEvent.click(button!));
+  };
+
+  it("fails once: the toast offers Try again, nothing moves; Try again restores the card and steps progress back", async () => {
+    const s = server(2, { failUndos: 1 });
+    render(<SwipeScreen initial={batch()} api={s.api} />);
+    await swipe();
+    expect(progressNow()).toBe("1");
+
+    await tapUndo();
+    expect(s.api.undo).toHaveBeenCalledTimes(1);
+    expect(s.api.undo).toHaveBeenLastCalledWith("b", 1);
+    // The card stays where it is and progress does not change until an Undo succeeds.
+    expect(topName()).toBe("Test pie");
+    expect(progressNow()).toBe("1");
+    expect(screen.getByRole("status").textContent).toMatch(/Couldn't/);
+    expect(toastTryAgain()?.textContent).toBe("Try again");
+
+    await tapTryAgain();
+    // The same Undo again: same batch, same card.
+    expect(s.api.undo).toHaveBeenCalledTimes(2);
+    expect(s.api.undo).toHaveBeenLastCalledWith("b", 1);
+    expect(topName()).toBe("Test stew");
+    expect(progressNow()).toBe("0");
+    expect(s.swiped).toBe(0);
+  });
+
+  it("fails twice: the toast shows again with Try again, and nothing has changed", async () => {
+    const s = server(2, { failUndos: 2 });
+    render(<SwipeScreen initial={batch()} api={s.api} />);
+    await swipe();
+    await tapUndo();
+    await tapTryAgain();
+    expect(s.api.undo).toHaveBeenCalledTimes(2);
+    expect(topName()).toBe("Test pie");
+    expect(progressNow()).toBe("1");
+    expect(s.swiped).toBe(1);
+    // The second failure offers Try again again (TOAST: one at a time, the new one is on screen now).
+    expect(screen.getByRole("status").textContent).toMatch(/Couldn't/);
+    expect(toastTryAgain()?.textContent).toBe("Try again");
+
+    await tapTryAgain();
+    expect(topName()).toBe("Test stew");
+    expect(progressNow()).toBe("0");
+  });
+
+  it("a retry after an Undo that was stored but whose reply was lost undoes that one swipe only", async () => {
+    const s = server(3, { failUndos: 1, committed: true });
+    render(<SwipeScreen initial={batch({ cards: cards3, total: 3 })} api={s.api} />);
+    await swipe();
+    await swipe();
+    expect(progressNow()).toBe("2");
+
+    await tapUndo(); // stored on the server, but the reply is lost
+    expect(progressNow()).toBe("2");
+    expect(s.swiped).toBe(1);
+
+    await tapTryAgain();
+    // The retry names the same swipe (card 2), so the server undoes nothing more: card 1 keeps its answer.
+    expect(s.undos).toEqual([2, 2]);
+    expect(s.swiped).toBe(1);
+    expect(progressNow()).toBe("1");
+    expect(topName()).toBe("Test pie");
+  });
+
+  it("a double tap on Undo while the first request is on its way undoes one swipe, not two", async () => {
+    const s = server(3, { hold: true });
+    render(<SwipeScreen initial={batch({ cards: cards3, total: 3 })} api={s.api} />);
+    await swipe();
+    await swipe();
+    await tapUndo();
+    await tapUndo();
+    await s.release();
+    await s.release();
+    expect(s.swiped).toBe(1);
+    expect(progressNow()).toBe("1");
+    expect(topName()).toBe("Test pie");
+  });
+
+  it("Try again on an old failure toast, after Undo has since worked, undoes nothing more", async () => {
+    const s = server(3, { failUndos: 1 });
+    render(<SwipeScreen initial={batch({ cards: cards3, total: 3 })} api={s.api} />);
+    await swipe();
+    await swipe();
+    await tapUndo(); // fails, toast with Try again stays on screen
+    const stale = toastTryAgain();
+    expect(stale?.textContent).toBe("Try again");
+    await tapUndo(); // the user taps Undo in the bar instead: it works
+    expect(s.swiped).toBe(1);
+    expect(progressNow()).toBe("1");
+
+    await act(async () => fireEvent.click(stale!));
+    expect(s.swiped).toBe(1);
+    expect(progressNow()).toBe("1");
+    expect(topName()).toBe("Test pie");
+  });
+
+  it("fetchSwipeApi.undo sends the batch and the card position to /api/swipe/undo", async () => {
+    const fetchMock = vi.fn(async () => Response.json(stateOf(2, 0).ok ? (stateOf(2, 0) as { state: unknown }).state : {}));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { fetchSwipeApi } = await import("./swipe-screen");
+      await (fetchSwipeApi.undo as unknown as (batchId: string, position: number) => Promise<SwipeApiResult>)("b", 2);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/swipe/undo");
+      expect(JSON.parse(String(init.body))).toEqual({ batchId: "b", position: 2 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

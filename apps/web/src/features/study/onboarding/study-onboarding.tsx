@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 
 import { FavouritesStep } from "../../onboarding/favourites/favourites-step";
-import type { OnboardingAnswers, StepNumber } from "../../onboarding/flow/answers";
+import { STEP_COUNT, type OnboardingAnswers, type StepNumber } from "../../onboarding/flow/answers";
 import { OnboardingFlow, type OnboardingFlowActions } from "../../onboarding/flow/onboarding-flow";
 import { STEPS, type StepBodyProps, type StepDefinition } from "../../onboarding/flow/steps";
 import { HomeStep } from "../../onboarding/home/home-step";
@@ -61,6 +61,13 @@ export function StudyOnboarding({
     [actions, router, ratePath],
   );
   return (
-    <OnboardingFlow initialStep={initialStep} initialAnswers={initialAnswers} actions={flowActions} steps={STUDY_STEPS} />
+    <OnboardingFlow
+      initialStep={initialStep}
+      initialAnswers={initialAnswers}
+      actions={flowActions}
+      steps={STUDY_STEPS}
+      // The study has no step 5 (no card stack): its bar reads "Step n of 4" (AC-11-30).
+      shownSteps={STEP_COUNT}
+    />
   );
 }

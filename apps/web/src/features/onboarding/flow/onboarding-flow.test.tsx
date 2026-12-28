@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Issue #54: the onboarding shell (DESIGN 6.2): step n of 4 with a progress bar (AC-01-01), Back keeps the answers
+ * Issue #54: the onboarding shell (DESIGN 6.2): step n of 5 with a progress bar (AC-01-01), Back keeps the answers
  * (AC-01-02), each Continue saves that step on the server (AC-01-03), a failed save keeps the answers (AC-01-22).
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -49,10 +49,11 @@ const skipButton = () => screen.getByRole("button", { name: "Skip for now" });
 const SKIP_NOTE = "No home set, so we won't promise a taste of home. You can add one in My Taste.";
 
 describe("OnboardingFlow", () => {
-  it("shows step 1 of 4 with a progress bar, a title and no Back (AC-01-01)", () => {
+  it("shows step 1 of 5 with a progress bar, a title and no Back (AC-01-01, revised 2026-12-23)", () => {
     render(<OnboardingFlow initialStep={1} initialAnswers={DEFAULT_ANSWERS} actions={actions()} />);
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
-    expect(progress().getAttribute("aria-valuenow")).toBe("25");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
+    // AC-01-01 (revised 2026-12-23), DESIGN 6.2: five steps; steps 1-4 fill 20/40/60/80 %, step 5 is the card stack.
+    expect(progress().getAttribute("aria-valuenow")).toBe("20");
     expect(screen.getByRole("heading", { level: 1, name: "Where's home?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
@@ -78,7 +79,8 @@ describe("OnboardingFlow", () => {
     render(
       <OnboardingFlow initialStep={3} initialAnswers={{ ...DEFAULT_ANSWERS, displayName: "Mei" }} actions={actions()} />,
     );
-    expect(progress().getAttribute("aria-label")).toBe("Step 3 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 3 of 5");
+    expect(progress().getAttribute("aria-valuenow")).toBe("60"); // AC-01-01
     expect(screen.getByRole("heading", { level: 1, name: "Anything you can't eat?" })).toBeTruthy();
   });
 
@@ -88,7 +90,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(continueButton()));
     expect(a.save).toHaveBeenCalledWith({ step: 1, displayName: "Mei", homes: ["TW"] }, expect.any(Number));
-    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 5");
     expect(screen.getByRole("heading", { level: 1, name: "Your top 3 dishes" })).toBeTruthy();
     expect(screen.queryByText(SKIP_NOTE)).toBeNull();
   });
@@ -103,7 +105,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     expect(a.save).toHaveBeenCalledWith({ step: 1, displayName: "Mei", homes: [] }, expect.any(Number));
-    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 2 of 5");
     expect(screen.getByRole("status").textContent).toBe(SKIP_NOTE);
 
     // The note belongs to that arrival only; Back clears it.
@@ -126,7 +128,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })));
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
     expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
     expect(a.back).toHaveBeenCalledWith(2);
   });
@@ -137,7 +139,7 @@ describe("OnboardingFlow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "First name (optional)" }), { target: { value: "Mei" } });
     await act(async () => fireEvent.click(skipButton()));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
-    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 4");
+    expect(progress().getAttribute("aria-label")).toBe("Step 1 of 5");
     expect((screen.getByRole("textbox", { name: "First name (optional)" }) as HTMLInputElement).value).toBe("Mei");
   });
 
@@ -176,15 +178,15 @@ describe("OnboardingFlow", () => {
     expect(a.finish).toHaveBeenCalled();
     expect(a.cards).toHaveBeenCalledWith(THREE);
 
-    // The reveal: "{Name}, you're a…", the identity tags, the three favourites and "Show my picks"; no Back, no
-    // progress bar (pushed with no back, DESIGN 6.2).
-    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
-    const tags = screen.getByRole("list", { name: "Your taste" });
-    expect(Array.from(tags.querySelectorAll("li")).map((li) => li.textContent)).toEqual(["Bright & sour", "Deep umami"]);
-    const favourites = screen.getByRole("list", { name: "Your favorites" });
-    expect(favourites.querySelectorAll("li")).toHaveLength(3);
-    expect(favourites.textContent).toContain("Dish 1");
-    expect(favourites.textContent).toContain("Testland");
+    // The reveal (AC-01-21, DESIGN 6.2): the title "Your starting dishes" (the same with or without a name), the
+    // starting dishes as rows (the three favourites), the taste-profile tags under "Taste profile" (here the fake
+    // answers two), and "Show my picks"; no Back, no progress bar (pushed with no back).
+    expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
+    expect(screen.getByText("Taste profile")).toBeTruthy();
+    expect(screen.getByText("Bright & sour")).toBeTruthy();
+    expect(screen.getByText("Deep umami")).toBeTruthy();
+    for (const name of ["Dish 1", "Dish 2", "Dish 3"]) expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.getByText("Testland")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(a.onFinished).not.toHaveBeenCalled();
@@ -197,14 +199,15 @@ describe("OnboardingFlow", () => {
     await act(async () => fireEvent.click(buildButton()));
     expect(a.finish).toHaveBeenCalled();
     expect(a.onFinished).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("list", { name: "Your taste" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Your starting dishes" })).toBeNull();
   });
 
-  it("the reveal uses neutral wording without a name (AC-01-08)", async () => {
+  it("the reveal title is the same without a name: no name and no \"you're a\" line (AC-01-08, AC-01-21)", async () => {
     const a = actions({ finish: vi.fn(async () => ({ ok: true as const, reveal: { displayName: null, tags: ["Open to anything"] } })) });
     render(<OnboardingFlow initialStep={4} initialAnswers={{ ...atStep4, displayName: "" }} actions={a} />);
     await act(async () => fireEvent.click(buildButton()));
-    expect(screen.getByRole("heading", { level: 1, name: "You're a…" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
+    expect(screen.queryByText(/you're a/i)).toBeNull();
   });
 
   it("while building, the button is busy and reads Building your taste… (no overlay, option A)", async () => {
@@ -216,7 +219,7 @@ describe("OnboardingFlow", () => {
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.getAttribute("aria-disabled")).toBe("true");
     await act(async () => release({ ok: true, reveal: { displayName: null, tags: [] } }));
-    expect(screen.getByRole("heading", { level: 1, name: "You're a…" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
   });
 
   it("Show my picks finishes onboarding, then goes to Today (AC-01-23)", async () => {
@@ -234,7 +237,7 @@ describe("OnboardingFlow", () => {
     await act(async () => fireEvent.click(buildButton()));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show my picks" })));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
-    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
     expect(a.onFinished).not.toHaveBeenCalled();
   });
 
@@ -247,7 +250,7 @@ describe("OnboardingFlow", () => {
     render(<OnboardingFlow initialStep={4} initialAnswers={{ ...atStep4, heat: "hot" }} actions={a} />);
     await act(async () => fireEvent.click(buildButton()));
     expect(screen.getByRole("alert").textContent).toBe("We couldn't save your answers. Try again.");
-    expect(screen.queryByRole("heading", { level: 1, name: /you're a/ })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Your starting dishes" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "How do you handle heat?" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Hot" }).getAttribute("aria-checked")).toBe("true");
     expect(a.onFinished).not.toHaveBeenCalled();
@@ -257,6 +260,6 @@ describe("OnboardingFlow", () => {
     Object.assign(a, { finish: fixed.finish, cards: fixed.cards });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
     expect(a.save).toHaveBeenLastCalledWith({ step: 4, heat: "hot", numbing: "a_little" }, expect.any(Number));
-    expect(screen.getByRole("heading", { level: 1, name: "Mei, you're a…" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your starting dishes" })).toBeTruthy();
   });
 });

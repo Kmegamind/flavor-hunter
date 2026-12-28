@@ -19,7 +19,8 @@ import type { SwipeDeckCard, SwipeView, WhatGoesIn } from "../../../features/swi
  * `?state=` picks a state for the e2e state tests (issue #74): `first-batch` (the user's first batch ever, with the
  * edge labels of AC-03-35, issue 248), `long-place` (the first batch with a long place name on the first card, for
  * the no-truncation check of DESIGN principle 7), `save-fails` (the
- * first save fails, AC-03-23), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
+ * first save fails, AC-03-23), `undo-fails` (the first Undo fails, logged "undo {n} failed"; the next works, AC-03-38,
+ * issue 329), `out-of-cards` (AC-03-20), `rules-empty` (AC-07-16) and `steady-refresh` (Picks
  * Refreshed with the steady line; otherwise Picks Refreshed has two change lines, issue #82, and lists
  * "refreshed {choice}"). The last card opens the batch recap (issue 249); its Done is listed as one item
  * "done {position}={action}[+{chip}...][+want_to_eat][+skip:{term}...]" per recap dish, separated by spaces, and
@@ -127,6 +128,7 @@ export function DevSwipe() {
   // null on the server and during hydration; then the `state` query parameter ("" when there is none).
   const scenario = useSyncExternalStore(noSubscribe, readScenario, () => null);
   const saveFails = scenario === "save-fails";
+  const undoFails = scenario === "undo-fails";
   const steadyRefresh = scenario === "steady-refresh";
   // The view the scenario starts from; the plain batch keeps one `initial` object from the server render on.
   const view =
@@ -140,6 +142,7 @@ export function DevSwipe() {
     // The batch in progress (mutable on purpose: an in-memory stand-in for the server's rows).
     const batch = { id: "dev", actions: CARDS.map((): string | null => null) };
     const fail = { next: saveFails };
+    const undoFail = { next: undoFails };
     // Every card answered is the recap (issue 249): still the batch, until Done.
     const state = (): SwipeApiState => {
       const swiped = batch.actions.filter((a) => a !== null).length;
@@ -183,15 +186,22 @@ export function DevSwipe() {
       async detailOpened({ position }) {
         setLog((l) => [...l, `detail ${position}`]);
       },
-      async undo() {
+      async undo(_batchId, position) {
+        if (undoFail.next) {
+          undoFail.next = false;
+          setLog((l) => [...l, `undo ${position} failed`]);
+          return { ok: false, stale: false };
+        }
+        // As the server does (AC-03-38): that card only while it is the last answered one; a repeat changes nothing.
         const last = batch.actions.findLastIndex((a) => a !== null);
-        if (last < 0) return { ok: false, stale: true };
+        if (batch.actions[position - 1] === null) return { ok: true, state: state() };
+        if (last !== position - 1) return { ok: false, stale: true };
         batch.actions[last] = null;
-        setLog((l) => [...l, `undo ${last + 1}`]);
+        setLog((l) => [...l, `undo ${position}`]);
         return { ok: true, state: state() };
       },
     };
-  }, [saveFails, steadyRefresh]);
+  }, [saveFails, undoFails, steadyRefresh]);
 
   // Eat this in memory: every meal is a new stamp, so the toast reads "Stamped! {dish} added to your Passport."
   const eatApi = useMemo<EatThisApi>(

@@ -44,7 +44,7 @@ describe("swipe handlers", () => {
     service.recordSwipe.mockRejectedValueOnce(new SwipeError("stale", "x"));
     expect((await swipeActionResponse(post({ batchId: BATCH, position: 1, action: "nope", input: "button" }), deps)).status).toBe(409);
     service.undoLastSwipe.mockRejectedValueOnce(new SwipeError("nothing_to_undo", "x"));
-    expect((await swipeUndoResponse(post({ batchId: BATCH }), deps)).status).toBe(409);
+    expect((await swipeUndoResponse(post({ batchId: BATCH, position: 1 }), deps)).status).toBe(409);
   });
 
   it("passes a valid swipe to the service", async () => {
@@ -59,7 +59,8 @@ describe("swipe handlers", () => {
     ["no batch id", { position: 1, action: "nope", input: "button" }],
     ["a batch id that is not a uuid", { batchId: "b1", position: 1, action: "nope", input: "button" }],
     ["position 0", { batchId: BATCH, position: 0, action: "nope", input: "button" }],
-    ["position 11", { batchId: BATCH, position: 11, action: "nope", input: "button" }],
+    // An onboarding batch holds up to ONBOARDING_CARDS + ONBOARDING_REPLACEMENTS_MAX = 13 cards (AC-01-24, #250).
+    ["position 14", { batchId: BATCH, position: 14, action: "nope", input: "button" }],
     ["a fractional position", { batchId: BATCH, position: 1.5, action: "nope", input: "button" }],
     ["an unknown action", { batchId: BATCH, position: 1, action: "like", input: "button" }],
     ["an unknown input", { batchId: BATCH, position: 1, action: "nope", input: "voice" }],
@@ -86,6 +87,19 @@ describe("swipe handlers", () => {
 
   it("refuses an undo without a batch id (400)", async () => {
     expect((await swipeUndoResponse(post({}), deps)).status).toBe(400);
+  });
+
+  // Issue #329 (AC-03-38): the undo names the card whose swipe it undoes, so a retry that lands twice undoes it once.
+  it("undo needs the card position (400 without one) and passes it to the service (issue #329)", async () => {
+    service.undoLastSwipe.mockReset();
+    service.undoLastSwipe.mockResolvedValue({ kind: "out_of_cards" });
+    for (const body of [{ batchId: BATCH }, { batchId: BATCH, position: 0 }, { batchId: BATCH, position: "2" }, { batchId: BATCH, position: 1.5 }]) {
+      expect((await swipeUndoResponse(post(body), deps)).status).toBe(400);
+    }
+    expect(service.undoLastSwipe).not.toHaveBeenCalled();
+    expect((await swipeUndoResponse(post({ batchId: BATCH, position: 2 }), deps)).status).toBe(200);
+    expect(service.undoLastSwipe).toHaveBeenLastCalledWith(deps, { batchId: BATCH, position: 2 });
+    service.undoLastSwipe.mockReset();
   });
 
   it("POST /api/swipe/detail logs the opened card through the service (204), and maps errors", async () => {

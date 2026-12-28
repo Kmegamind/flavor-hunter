@@ -5,11 +5,7 @@ import { Suspense } from "react";
 import type { SwipeView } from "../../../features/swipe/stack/types";
 import { SwipeScreen } from "../../../features/swipe/stack/swipe-screen";
 import { pageTitle } from "@/lib/site";
-import { getEligibleDishes } from "../../../server/eligibility/service";
-import { getPlaces, placeIndex } from "../../../server/places/places";
-import { NO_ELIGIBLE_DISHES, swipeView } from "../../../server/swipe/cards";
-import { supabaseSwipeDeps } from "../../../server/swipe/supabase-store";
-import { getSwipeState } from "../../../server/swipe/swipe";
+import { loadSwipeView } from "../../../server/swipe/load-view";
 import { createServerSupabaseClient } from "../../../server/supabase/server";
 import { PlaceholderCard } from "../../../ui";
 
@@ -23,18 +19,7 @@ export const metadata: Metadata = { title: pageTitle("Swipe") };
  */
 async function loadView(): Promise<SwipeView> {
   try {
-    const client = await createServerSupabaseClient();
-    const deps = supabaseSwipeDeps(client);
-    const state = await getSwipeState(deps);
-    if (state.kind !== "batch") return swipeView(state, NO_ELIGIBLE_DISHES, placeIndex([]));
-    // getSwipeState only answers for the signed-in user, so the session user is there.
-    const userId = await deps.eligibility.sessionUserId();
-    if (!userId) throw new Error("no signed-in user");
-    const [eligibility, places] = await Promise.all([
-      getEligibleDishes(userId, "swipe", deps.eligibility),
-      getPlaces(client),
-    ]);
-    return swipeView(state, eligibility, places);
+    return await loadSwipeView(await createServerSupabaseClient());
   } catch (error) {
     console.error(`Swipe could not load: ${error instanceof Error ? error.message : String(error)}`);
     return { kind: "unavailable" };

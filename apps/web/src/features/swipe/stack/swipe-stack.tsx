@@ -493,6 +493,13 @@ const BUTTONS: readonly {
 ];
 
 /**
+ * The height of the SwipeButtons row below, from its tokens: `py-4` (8 steps), the largest circle (`--spacing-action`),
+ * `gap-1` (1 step) and one caption-1 label line. The row acts as the screen's bottom action bar, so toasts sit above it
+ * (DESIGN 5.11).
+ */
+export const SWIPE_BUTTONS_HEIGHT = "calc(var(--spacing-action) + var(--text-caption-1--line-height) + var(--spacing) * 9)";
+
+/**
  * The three round action buttons with their labels (AC-03-08; DESIGN 5.8): Wouldn't order, No impression, Would
  * order. Tapping one equals the matching swipe; the label is part of the button. `cue` grows the matching circle to
  * 1.1 while a drag is past its commit threshold (motion 2).

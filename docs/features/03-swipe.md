@@ -51,6 +51,7 @@ Every control carries its label only: no captions, tips, sentence counters or to
 - AC-03-12 (revised 2026-12-23): Given a batch, then a segmented progress bar with one segment per card is shown under the title, with no caption or sentence; its accessible value reads "{n} of {N}".
 - AC-03-13: Given at least one swipe in the current batch, when the user taps Undo (navigation bar), then the last action is removed, its card returns to the top, and progress steps back. Given no swipe yet in the batch, Undo is disabled.
 - AC-03-14 (revised 2026-12-25 to the current batch lengths): Given the batch has been applied (Done on its recap, AC-03-17; after 10 answered cards in onboarding, `SWIPE_BATCH_SIZE` (5) cards later, AC-03-30), then Undo cannot reach into it; corrections go through My dishes (05).
+- AC-03-38 (added 2026-12-27, coordinator default, #329): Given an Undo (AC-03-13) on the Swipe stack whose request fails, then a toast "Couldn't undo. Try again." shows (the Undo-failure copy used elsewhere, e.g. Eat this) with a "Try again" action in the toast's Undo slot (DESIGN 5.11), placed above the answer buttons, that re-sends the same Undo, and the card and progress stay as they were until an Undo succeeds. Given two Undo requests for the same swipe (a retry, a double tap) that both reach the server, then that swipe is undone once and the swipe before it is never undone (PRD rule 4).
 
 **Detail sheet**
 

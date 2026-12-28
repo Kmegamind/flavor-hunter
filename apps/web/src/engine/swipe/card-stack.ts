@@ -460,6 +460,18 @@ class Composer {
     this.blocked.add(concept);
   }
 
+  /**
+   * A card already in the stored batch (drawReplacement): it is never drawn again, and it counts toward the country
+   * use, the coverage and HOME_CARD_MAX as a pick of this composition would.
+   */
+  account(r: StackRow): void {
+    this.blocked.add(r.concept_id);
+    this.used.add(r.version_id);
+    this.countryUse.set(r.country, (this.countryUse.get(r.country) ?? 0) + 1);
+    if (this.isHome(r)) this.homeCards += 1;
+    this.count(r);
+  }
+
   /** Main-pool candidates not yet picked; in onboarding, no more home cards than HOME_CARD_MAX (AC-12-11). */
   open(): Candidate[] {
     const capHome = this.x.input.kind === "onboarding" && this.homeCards >= K.HOME_CARD_MAX;
@@ -786,6 +798,33 @@ function continueBatch(x: ComposeContext, k: Composer, queue: Pick[]): Pick[] {
     queue.splice(pos >= 0 ? pos : queue.length, 0, rep);
   }
   return queue;
+}
+
+// ---- One replacement for a stored onboarding batch ----
+
+/**
+ * The replacement card for a No impression in a stored onboarding batch (AC-01-24, AC-12-11): one dish drawn by the
+ * onboarding composer from the same filtered and gated pool (so it passes `isEligible`), never a concept already in
+ * `batch`, with the batch's cards counted toward HOME_CARD_MAX; a non-home card is replaced by a non-home card
+ * (NONHOME_COVERAGE_MIN). The caller appends it and keeps the ONBOARDING_REPLACEMENTS_MAX count (the stored batch is
+ * the record of how many were drawn). Null when nothing is left, or for a later batch (no replacements, AC-03-30).
+ */
+export function drawReplacement(input: BuildBatchInput, batch: readonly string[], replaced: string): StackCard | null {
+  if (input.kind !== "onboarding") return null;
+  const p = withVersionChoices(
+    replay(createProfile({ home_countries: input.homes }), input.events.map((e) => e.event), input.catalog),
+    input.versionChoices,
+  );
+  const facts = readEvents(input);
+  const pool = buildPool(input, p, facts, rng(input.seed));
+  const k = new Composer({ input, p, pool, facts });
+  for (const id of batch) {
+    const row = input.catalog.get(id);
+    if (row) k.account(row);
+  }
+  const was = input.catalog.get(replaced);
+  const rep = k.replacement("coverage", was ? k.isHome(was) : false, () => true);
+  return rep ? { version_id: rep.c.row.version_id, slot: rep.slot } : null;
 }
 
 // ---- Entry point ----

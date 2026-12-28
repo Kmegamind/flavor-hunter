@@ -10,7 +10,7 @@ Status: **approved** (2026-12-17). The owner accepted every proposed default in 
 
 | # | Feature | v1 status | User stories | Acceptance criteria |
 |---|---|---|---:|---:|
-| 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home (country), top 3 dishes, no-gos, heat, 10-card stack, reveal | Build | 6 | 25 |
+| 01 | [Onboarding](01-onboarding.md): sign-in hand-off, home (country), top 3 dishes, no-gos, heat, 10-card stack, reveal | Build | 6 | 26 |
 | 02 | [Today](02-today.md): hunger level, 6 slots split Cook at home (up to 3) / Eat out (the rest), Taste of home, Why this, swaps, Eat this | Build (restaurant layer deferred) | 8 | 40 (+ 1 retired) |
 | 03 | [Swipe](03-swipe.md): Crave / Would order / Wouldn't order / No impression, card stack, recap, Picks Refreshed | Build | 7 | 30 (+ 2 retired) |
 | 04 | [Feedback](04-feedback.md): "How was it?" on the shared scale (Crave / Would order / Wouldn't order), reason chips, card feedback | Build | 4 | 13 (+ 3 retired) |
