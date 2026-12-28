@@ -97,6 +97,28 @@ function measureFront(front: HTMLElement | null, recipe: HTMLElement | null): Fr
 const VISIBLE_AREA =
   "calc(100dvh - var(--spacing-navbar) - var(--spacing-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))";
 
+/** A CSS length in px, measured on a hidden probe (so `env()` and tokens resolve as in the layout). */
+function cssLength(expression: string): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;height:${expression}`;
+  document.body.appendChild(probe);
+  const px = probe.getBoundingClientRect().height;
+  probe.remove();
+  return Number.isFinite(px) ? px : 0;
+}
+
+/**
+ * Whether the card lies outside the visible area between the navigation bar and the tab bar (DESIGN 5.7a): its top
+ * above it or its bottom below it.
+ */
+function outsideVisibleArea(root: HTMLElement): boolean {
+  const rect = root.getBoundingClientRect();
+  const top = cssLength("calc(var(--spacing-navbar) + env(safe-area-inset-top))");
+  const bottom = window.innerHeight - cssLength("calc(var(--spacing-tabbar) + env(safe-area-inset-bottom))");
+  // One px of slack for sub-pixel layout.
+  return rect.top < top - 1 || rect.bottom > bottom + 1;
+}
+
 function backStyle(front: FrontMeasures): CSSProperties {
   // At least 70% of the viewport (owner sign-off 2026-12-27), at least the front, never more than the visible area.
   const minimum = front.height ? `max(${front.height}px, 70dvh)` : "70dvh";
@@ -118,6 +140,7 @@ export function FlipCard({ front: frontFace, back }: { front: ReactNode; back: (
   const headingRef = useRef<HTMLHeadingElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<CardFace | null>(null);
+  const smoothScroll = useRef(false);
   const timers = useRef<number[]>([]);
 
   const clearTimers = () => {
@@ -141,6 +164,7 @@ export function FlipCard({ front: frontFace, back }: { front: ReactNode; back: (
       if (options.focus && root && root.getBoundingClientRect().top < 0) {
         root.scrollIntoView?.({ block: "start", behavior: instant ? "auto" : "smooth" });
       }
+      smoothScroll.current = !instant;
       const show = () => {
         focusNext.current = options.focus ? to : null;
         setFace(to);
@@ -172,12 +196,19 @@ export function FlipCard({ front: frontFace, back }: { front: ReactNode; back: (
     [id],
   );
 
-  // Focus follows the turn (DESIGN 5.7a): the back's heading, or the front's Recipe button.
+  // Focus follows the turn (DESIGN 5.7a): the back's heading, or the front's Recipe button. Once the back is drawn
+  // (the faces swap, or at once under Reduce Motion), a back whose top is above the visible area or whose bottom is
+  // below it scrolls the card's top to the top of the content area (`scroll-mt-navbar`); the back is capped to the
+  // visible area, so it then fits whole.
   useEffect(() => {
     const next = focusNext.current;
     focusNext.current = null;
-    if (next === "back") headingRef.current?.focus();
-    else if (next === "front") recipeButtonRef.current?.focus();
+    if (next === "back") {
+      const root = rootRef.current;
+      const scroll = !!root && outsideVisibleArea(root);
+      if (scroll) root.scrollIntoView?.({ block: "start", behavior: smoothScroll.current ? "smooth" : "auto" });
+      headingRef.current?.focus({ preventScroll: scroll });
+    } else if (next === "front") recipeButtonRef.current?.focus();
   }, [face]);
 
   // One card shows its back at a time.
