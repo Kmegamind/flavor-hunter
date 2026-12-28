@@ -394,14 +394,19 @@ class Review:
     sha256: str = ""
     rows: dict[str, tuple[str, str]] = field(default_factory=dict)  # dish_id -> (draft_sha256, verdict)
     refused: str | None = None
-    # dish ids whose row showed the owner no label-composition flag (a `label_warn` column with a blank value, and a
-    # `picked_as` that does not name `flagged`); empty when the file has no `label_warn` column
+    # dish ids whose row showed the owner no label-composition flag: a `picked_as` that does not name `flagged` and,
+    # when the file has a `label_warn` column, a blank value there (no `label_warn` column: every such row)
     shown_unflagged: set[str] = field(default_factory=set)
 
 
 def _shown_unflagged(r: dict[str, Any], has_label_warn: bool) -> bool:
-    return (has_label_warn and not (r.get("label_warn") or "").strip()
-            and GROUP_FLAGGED not in (r.get("picked_as") or ""))
+    """True when the row showed the owner no label-composition flag (AC-11-56 Owner review): its `picked_as` does not
+    name `flagged` and, when the file has a `label_warn` column, that value is blank. A file without `label_warn`
+    (or without `picked_as`) gives no evidence the flag was shown, so such a row counts as shown without one."""
+    groups = {g.strip() for g in (r.get("picked_as") or "").split(";")}
+    if GROUP_FLAGGED in groups:
+        return False
+    return not has_label_warn or not (r.get("label_warn") or "").strip()
 
 
 def _git_would_track(path: Path) -> bool:

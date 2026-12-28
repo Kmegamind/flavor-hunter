@@ -7,8 +7,8 @@ and `variant_label`, an optional `merged_into` (the row leaves staging, so the n
 `stg_relabel__dishes` to the dish ids the current relabel has.
 
 `removed_dish_user_rows(url)` is the read-only pre-check of the live step (AC-11-60 Owner gates): for every dish id a
-correction merges away, the rows of each `public` table outside the catalog tables that still name it. The live step
-stops when it returns anything.
+correction merges away, the rows of each `public` table outside the catalog tables that still name it. `flavor-pipeline
+all` and `publish` run it before publishing and stop without publishing when it returns anything.
 """
 
 from __future__ import annotations
@@ -102,45 +102,66 @@ def load_corrections(path: Path = CORRECTIONS_PATH) -> tuple[Correction, ...]:
     return tuple(out)
 
 
-def removed_dish_user_rows(url: str) -> dict[str, int]:
-    """AC-11-60 Owner gates (read-only pre-check): `schema.table` -> the number of rows naming a dish id that
-    raw.relabel_corrections merges away, for every `public` base table outside the catalog tables with a dish id or
-    version id column (a text column named `dish_id`, `version_id` or ending in `_dish_id` / `_version_id`, or a text
-    array of such ids); only tables with a count above 0. Runs in a read-only transaction and writes nothing."""
+def removed_dish_ids(path: Path = CORRECTIONS_PATH) -> list[str]:
+    """The dish ids the corrections file merges away (sorted)."""
+    return sorted(c.dish_id for c in load_corrections(path) if c.merged_into)
+
+
+def removed_dish_user_rows(url: str, path: Path = CORRECTIONS_PATH) -> dict[str, int]:
+    """AC-11-60 Owner gates (read-only pre-check): `schema.table` -> the number of rows naming a dish id a correction
+    merges away, for every `public` base table outside the catalog tables with a dish id or version id column (a text
+    column named `dish_id`, `version_id` or ending in `_dish_id` / `_version_id`, or a text array of such ids) or a
+    jsonb column holding a `dish_id` / `version_id` key at any depth (e.g. `today_sessions.picks`); only tables with
+    a count above 0. The removed ids come from the corrections file (so the check answers before the migration and
+    before the load), plus any already in raw.relabel_corrections. Runs in a read-only transaction, writes nothing."""
     import psycopg
     from psycopg import sql
 
     with psycopg.connect(url) as conn:
         conn.read_only = True
-        removed = [r[0] for r in conn.execute(
-            "select dish_id from raw.relabel_corrections where merged_into is not null order by dish_id")]
+        removed = set(removed_dish_ids(path))
+        if conn.execute("select to_regclass('raw.relabel_corrections')").fetchone()[0] is not None:  # type: ignore[index]
+            removed |= {r[0] for r in conn.execute(
+                "select dish_id from raw.relabel_corrections where merged_into is not null")}
         if not removed:
             return {}
-        cols = conn.execute(
-            """select c.table_name, c.column_name, c.data_type = 'ARRAY' as is_array
-                 from information_schema.columns as c
-                 join information_schema.tables as t
-                   on t.table_schema = c.table_schema and t.table_name = c.table_name
-                where c.table_schema = 'public' and t.table_type = 'BASE TABLE'
-                  and (c.column_name in ('dish_id', 'version_id')
-                       or c.column_name like '%%\\_dish\\_id' or c.column_name like '%%\\_version\\_id'
-                       or c.column_name in ('dish_ids', 'version_ids')
-                       or c.column_name like '%%\\_dish\\_ids' or c.column_name like '%%\\_version\\_ids')
-                  and (c.data_type = 'text' or (c.data_type = 'ARRAY' and c.udt_name = '_text'))
-                  and c.table_name <> all(%s)
-                order by c.table_name, c.column_name""", (list(CATALOG_TABLES),)).fetchall()
-        by_table: dict[str, list[tuple[str, bool]]] = {}
-        for table, column, is_array in cols:
-            by_table.setdefault(table, []).append((column, bool(is_array)))
-        out: dict[str, int] = {}
-        for table, columns in by_table.items():
-            cond = sql.SQL(" or ").join(
-                (sql.SQL("{} && %(ids)s::text[]") if is_array else sql.SQL("{} = any(%(ids)s::text[])")).format(
-                    sql.Identifier(column))
-                for column, is_array in columns)
-            n = conn.execute(sql.SQL("select count(*) from {} where {}").format(
-                sql.Identifier("public", table), cond), {"ids": removed}).fetchone()[0]  # type: ignore[index]
-            if n:
-                out[f"public.{table}"] = int(n)
+        out = _count_user_rows(conn, sorted(removed), sql)
         conn.rollback()
+    return out
+
+
+# a jsonb value names a removed id when a `dish_id` or `version_id` key at any depth holds it
+_JSONB_NAMES = ("exists (select 1 from unnest(%(ids)s::text[]) as i(id) where jsonb_path_exists({}, "
+                "'$.** ? (@.dish_id == $id || @.version_id == $id)', jsonb_build_object('id', i.id)))")
+
+
+def _count_user_rows(conn, removed: list[str], sql) -> dict[str, int]:
+    """`public.table` -> rows naming a removed id, over the id columns and jsonb columns of the non-catalog tables."""
+    cols = conn.execute(
+        """select c.table_name, c.column_name,
+                  case when c.data_type = 'ARRAY' then 'array' when c.data_type = 'jsonb' then 'jsonb'
+                       else 'text' end as kind
+             from information_schema.columns as c
+             join information_schema.tables as t
+               on t.table_schema = c.table_schema and t.table_name = c.table_name
+            where c.table_schema = 'public' and t.table_type = 'BASE TABLE'
+              and (c.data_type = 'jsonb'
+                   or ((c.column_name in ('dish_id', 'version_id')
+                        or c.column_name like '%%\\_dish\\_id' or c.column_name like '%%\\_version\\_id'
+                        or c.column_name in ('dish_ids', 'version_ids')
+                        or c.column_name like '%%\\_dish\\_ids' or c.column_name like '%%\\_version\\_ids')
+                       and (c.data_type = 'text' or (c.data_type = 'ARRAY' and c.udt_name = '_text'))))
+              and c.table_name <> all(%s)
+            order by c.table_name, c.column_name""", (list(CATALOG_TABLES),)).fetchall()
+    by_table: dict[str, list[tuple[str, str]]] = {}
+    for table, column, kind in cols:
+        by_table.setdefault(table, []).append((column, kind))
+    tests = {"array": "{} && %(ids)s::text[]", "text": "{} = any(%(ids)s::text[])", "jsonb": _JSONB_NAMES}
+    out: dict[str, int] = {}
+    for table, columns in by_table.items():
+        cond = sql.SQL(" or ").join(sql.SQL(tests[kind]).format(sql.Identifier(column)) for column, kind in columns)
+        n = conn.execute(sql.SQL("select count(*) from {} where {}").format(
+            sql.Identifier("public", table), cond), {"ids": removed}).fetchone()[0]  # type: ignore[index]
+        if n:
+            out[f"public.{table}"] = int(n)
     return out
