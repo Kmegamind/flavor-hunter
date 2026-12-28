@@ -593,13 +593,13 @@ quick chip fully into view (no chip clipped at the body's top or bottom edge). T
    (the card is already the surface); rows follow 5.4.
 3. **Action row** (fixed at the bottom of the back): hairline `--color-separator` above it, 12 above the row; row gap 8:
    Eat this (Prominent, flexible width; the same button and states as the front, 5.2, AC-02-23) and "Back to card"
-   (Bordered), then an empty 44-wide slot where the front's ⋯ sits. No ⋯ and no swaps on the back. Eat this done on
-   the back draws its check (motion 9) and shows the toast as on the front; the Stamped line (5.7 item 8) appears on
-   the front. Alignment (owner sign-off 2026-12-27), checked at the same viewport width: "Back to card" has the same
-   right edge as the front's Recipe button (within 1 px) and the same distance from the bottom edge of its face, and
-   its box spans at least the Recipe button's horizontal extent, so the spot that turned the card turns it back; the
-   boxes of Eat this and "Back to card" never intersect (gap 8; Eat this gives up width, "Back to card" never
-   truncates). In the not-shown state (States below) the row has no Eat this: only "Back to card", in the same place.
+   (Bordered). No ⋯ and no swaps on the back. Eat this done on the back draws its check (motion 9) and shows the toast
+   as on the front; the Stamped line (5.7 item 8) appears on the front. Alignment (owner sign-off 2026-12-27), checked
+   at the same viewport width: the back is taller than the front, so "Back to card" sits in the back's bottom action
+   row at the same left offset from the card's left edge and the same distance from the card's bottom edge as the
+   front's Recipe button (both within 1 px); Eat this does not overlap it (their boxes never intersect; gap 8, and
+   "Back to card" never truncates). In the not-shown state (States below) the row has no Eat this: only "Back to card",
+   in the same place.
 
 **Tweak it.** A Bordered small button "Tweak it" (pencil icon) with `aria-expanded`; it opens a panel in place, right
 below it, holding the 6.4 item 4 controls: the "Change anything…" field and the quick chips in a group labelled
