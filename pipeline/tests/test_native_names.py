@@ -288,7 +288,10 @@ def make_staging(dest: Path) -> Path:
                        "subregion": "National", "country_code": cc,
                        "country_name": names.get(cc, {"JP": "Japan", "LB": "Lebanon", "US": "United States",
                                                       "KR": "South Korea"}.get(cc, "")),
-                       "country_source": "prototype" if cc else ""})
+                       # a dish without a country is `shared` (AC-11-61, the widened assert_catalog_dish_has_country);
+                       # country_source plays no part in the allowed languages (AC-11-62: country_code,
+                       # region_countries, diaspora origin), so T-NNOC still has none and T-NBG stays the exemption case
+                       "country_source": "prototype" if cc else "shared"})
         if qid:
             codes = [cc] if cc else []
             wd.append({**item_base, "qid": qid, "label": name, "name_norm": norm(name), "name_key": key(name),
