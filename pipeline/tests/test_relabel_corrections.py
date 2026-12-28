@@ -391,15 +391,14 @@ MERGE_BROKEN = {
     "target_in_another_concept": f"update raw.relabel_corrections set merged_into = 'T-7/egg' "
                                  f"where dish_id = '{MERGED}'",
     "target_not_a_kept_row": f"update raw.relabel_corrections set merged_into = '{MERGED}' where dish_id = '{MERGED}'",
-    "unknown_dish_id": "insert into raw.relabel_corrections (dish_id, canonical_name, reason, issue) "
-                       "values ('T-NOPE/ref', 'Nothing', 'test', '#355')",
 }
+SKIPPED_WARN = "assert_warn_relabel_correction_skipped"
 
 
 @pytest.mark.parametrize("case", sorted(MERGE_BROKEN))
 def test_merge_target_test_fails_on_a_broken_copy(clone, case):
-    """AC-11-60: the error test fails when `merged_into` names a dish id that is not a kept row of the same concept,
-    or when an entry names a dish id the relabel does not have."""
+    """AC-11-60: the error test fails when `merged_into` names a dish id that is not a kept row of the same concept
+    (another concept's row, or the merged row itself)."""
     with psycopg.connect(clone, autocommit=True) as c:
         assert c.execute(MERGE_BROKEN[case]).rowcount == 1
     run_dbt(["run", "--select", "+dim_dish"], clone)
@@ -408,6 +407,54 @@ def test_merge_target_test_fails_on_a_broken_copy(clone, case):
     code = run_dbt(["test", "--select", *names], clone)
     assert any(_results().get(n, {}).get("status") == "fail" for n in names), case
     assert code != 0
+
+
+def test_a_correction_for_an_unknown_dish_id_is_skipped_and_listed_by_the_warn_test(clone):
+    """AC-11-60 (e68c730): an entry naming a dish id the relabel does not have is skipped (no row changes) and a
+    warn-severity dbt test lists it; the error merge-target test still passes and the build does not fail."""
+    q = "select dish_id, canonical_name, variant_label from marts.dim_dish order by dish_id"
+    before = _rows(clone, q)
+    with psycopg.connect(clone, autocommit=True) as c:
+        assert c.execute("insert into raw.relabel_corrections (dish_id, canonical_name, reason, issue) "
+                         "values ('T-NOPE/ref', 'Nothing', 'test', '#355')").rowcount == 1
+    assert run_dbt(["build", "--exclude", *RUN_ALONE], clone) == 0, "an unknown dish id must not fail the build"
+    assert _rows(clone, q) == before
+    names = _merge_check_names()
+    assert names, "no dbt test named assert_relabel_correction*"
+    nodes = _test_nodes()
+    assert SKIPPED_WARN in nodes, f"dbt test {SKIPPED_WARN} not found"
+    assert nodes[SKIPPED_WARN]["config"]["severity"].lower() == "warn"
+    code = run_dbt(["test", "--select", *names, SKIPPED_WARN], clone)
+    results = _results()
+    assert {n: results[n]["status"] for n in names} == {n: "pass" for n in names}
+    assert (results[SKIPPED_WARN]["status"], results[SKIPPED_WARN]["failures"]) == ("warn", 1)
+    assert code == 0
+
+
+def test_skipped_warn_test_lists_nothing_on_the_corrections(built):
+    """AC-11-60: on the corrections of the scenario every entry names a delivered dish: the warn test lists 0."""
+    run_dbt(["test", "--select", SKIPPED_WARN], built["url"])
+    r = _results()[SKIPPED_WARN]
+    assert (r["status"], r["failures"]) == ("pass", 0)
+
+
+def test_a_corrected_name_that_triggers_a_rule_changes_the_draft_sha256(built, clone):
+    """AC-11-60 (e68c730): a correction changes names only, but a corrected canonical name that triggers a
+    `description` rule (`carbonara` adds egg) or the hidden-form step changes the draft and so its `draft_sha256`;
+    the dish then needs a new owner ok. A name that triggers nothing leaves the hash unchanged (tested above)."""
+    q = "select draft_sha256 from intermediate.int_composition_draft where dish_id = %s"
+    before = _rows(built["url"], q, (RENAMED,))
+    with psycopg.connect(clone, autocommit=True) as c:
+        assert c.execute("update raw.relabel_corrections set canonical_name = 'Fixture carbonara' where dish_id = %s",
+                         (RENAMED,)).rowcount == 1
+    _build_and_publish(clone)
+    assert _rows(clone, q, (RENAMED,)) != before
+    names = [r[0] for r in _rows(clone, "select ingredient from intermediate.int_dish_ingredients_draft "
+                                        "where dish_id = %s", (RENAMED,))]
+    assert "egg" in names, names
+    status = _rows(clone, "select status::text from intermediate.int_dietary_derived_draft "
+                          "where dish_id = %s and rule = 'egg_free'", (RENAMED,))
+    assert status == [("not_compatible",)]
 
 
 # ------------------------------------------------------------------------------- live-step pre-check

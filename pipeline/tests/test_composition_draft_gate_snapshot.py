@@ -69,6 +69,15 @@ def _sheet_rows(rows):
     return [r for r in rows if r.get("approval_kind", cd.KIND_SHEET) == cd.KIND_SHEET]
 
 
+def _kinds(rows) -> dict[str, tuple[str, str]]:
+    """dish_id -> (approval_kind, draft_sha256); one row per dish and review (key (dish_id, review_id))."""
+    out: dict[str, tuple[str, str]] = {}
+    for r in rows:
+        assert r["dish_id"] not in out, f"two approval rows for {r['dish_id']} from one sheet"
+        out[r["dish_id"]] = (r.get("approval_kind", cd.KIND_SHEET), r["draft_sha256"])
+    return out
+
+
 # ------------------------------------------------------------------ 1. a draft changed after the sheet was written
 
 
@@ -91,8 +100,10 @@ def test_unchanged_drafts_are_still_approved_on_their_snapshot_hash(monkeypatch,
     d = _write(tmp_path / cd.DRAFT_DIR, ids[:10], {i: OLD for i in ids})
     current = [_dish(i, NEW if i == CHANGED else OLD) for i in ids]
     rows, _ = _gate_with(monkeypatch, d, current)
-    got = {r["dish_id"]: r["draft_sha256"] for r in _sheet_rows(rows)}
-    assert got == {i: OLD for i in ids if i != CHANGED}
+    # AC-11-56 Switch (e68c730): an `ok` sample row on a passing sheet qualifies for both kinds under the same key
+    # (dish_id, review_id) and is written once, as `owner_review`; the dishes not on the sheet get `sheet` rows
+    expected = {i: (cd.KIND_OWNER if i in ids[:10] else cd.KIND_SHEET, OLD) for i in ids if i != CHANGED}
+    assert _kinds(rows) == expected
 
 
 def test_a_dish_missing_from_the_snapshot_gets_no_sheet_approval(monkeypatch, tmp_path):
@@ -112,8 +123,10 @@ def test_the_flag_recheck_on_the_current_drafts_is_kept(monkeypatch, tmp_path):
     d = _write(tmp_path / cd.DRAFT_DIR, ids[:10], {i: OLD for i in ids})
     rows, _ = _gate_with(monkeypatch, d, [_dish(i) for i in ids], flagged={late: ["peanut"]})
     got = {r["dish_id"] for r in _sheet_rows(rows)}
-    assert late not in got
-    assert got == set(ids) - {late}
+    assert late not in got and late not in _kinds(rows)
+    # the 10 sampled `ok` rows are written as `owner_review` (same key, AC-11-56 Switch, e68c730)
+    assert got == set(ids) - {late} - set(ids[:10])
+    assert {i for i, (k, _) in _kinds(rows).items() if k == cd.KIND_OWNER} == set(ids[:10])
 
 
 # ------------------------------------------------------------------ 2. sheet 1: only unflagged sampled rows count
