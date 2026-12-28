@@ -145,6 +145,14 @@ function memorySignals() {
       const row = rows.find((r) => r.id === id && r.undoneAt !== null);
       return row ? { id: row.id, dishId: row.dishId, versionId: row.versionId, chip: row.chip } : null;
     },
+    /**
+     * #358 round 2 (AC-02-44, proposed by the test writer): true when the user has a live (not undone) card signal with
+     * this chip on this version. Lets a repeated Not for me Undo finish a half-landed list step only when no newer live
+     * Not for me stands for the dish.
+     */
+    async liveChip(_userId: string, versionId: string, chip: string) {
+      return rows.some((r) => r.undoneAt === null && r.chip === chip && (r.versionId ?? r.dishId) === versionId);
+    },
   };
 }
 
@@ -1265,5 +1273,123 @@ describe("#358 [safety] a repeated Undo lands once and is answered as already un
     expect(second.body.alreadyUndone).toBe(true);
     expect(second.body).toHaveProperty("restored", null);
     expect(JSON.stringify(second.body)).not.toContain("C2/ref");
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ #358 round 2
+//
+// AC-02-44 [safety], review-correctness High: a Not for me Undo whose first request set undone_at but whose list step
+// (`undoNotForMe`, the RPC `undo_not_for_me_list`) failed answered 503. The retry (the toast's Try again, answered as
+// already undone) must finish that list step: when the version's live row is still the card's Not for me row and no
+// newer live Not for me signal stands for the dish, it calls `undoNotForMe` once, so the Not for me row ends as `undo`
+// and the row it moved off is live again. No second `card_signal_undone` event. When a newer live Not for me stands
+// (the user sent Not for me again meanwhile), the retry leaves that row alone.
+// Interface proposed here: `CardSignalStore.liveChip(userId, versionId, chip): Promise<boolean>` (see memorySignals);
+// a rename goes through a test change request.
+
+describe("#358 round 2 [safety] a half-landed Not for me Undo is finished by the retry (AC-02-44, PRD rule 4)", () => {
+  /** deps whose `undoNotForMe` throws for the first `failures` calls (the RPC timing out), then behaves as stored. */
+  function flakyUndoNotForMe(deps: CardSignalDeps, failures = 1) {
+    const base = deps.lists as unknown as ReturnType<typeof memoryLists>;
+    const calls: string[] = [];
+    const lists = {
+      ...base,
+      async undoNotForMe(userId: string, id: string) {
+        calls.push(id);
+        if (calls.length <= failures) throw new Error("undo_not_for_me_list timed out");
+        return base.undoNotForMe(userId, id);
+      },
+    };
+    return { deps: { ...deps, lists } as unknown as CardSignalDeps, calls };
+  }
+
+  it.each(["liked", "want_to_eat"] as const)(
+    "the first Undo's list step fails (503); the retry answers alreadyUndone and ends the Not for me row as undo, the %s row is live again, one event",
+    async (list) => {
+      const { deps, lists, signals, events } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+        lists: [{ list, dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+      });
+      const old = lists.rows[0]!;
+      const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+      expect(sent.status).toBe(200);
+      const nfm = lists.rows.find((x) => x.list === "not_for_me" && x.removedAt === null)!;
+      const flaky = flakyUndoNotForMe(deps);
+
+      const first = await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION });
+      expect(first.status, "the list step failed").toBe(503);
+      expect(signals.rows[0]!.undoneAt, "undone_at was set before the list step").not.toBeNull();
+      expect(nfm.removedAt, "the Not for me row is still live after the failed step").toBeNull();
+
+      const retry = await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION });
+      expect(retry.status).toBe(200);
+      expect(retry.body.alreadyUndone).toBe(true);
+      expect(flaky.calls, "the retry finishes the list step with the Not for me row's id").toEqual([nfm.id, nfm.id]);
+      expect(nfm).toMatchObject({ removalReason: "undo" });
+      expect(nfm.removedAt).not.toBeNull();
+      expect(old).toMatchObject({ removedAt: null, removalReason: null });
+      expect(lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null)).toEqual([
+        expect.objectContaining({ id: old.id, list }),
+      ]);
+      expect(retry.body.restored, "the old dish, re-checked now").toMatchObject({ slot: 2, dish: { dishId: "C2/ref" } });
+      expect(events.rows.filter((e) => e.event_name === "card_signal_undone"), "no second undo event").toHaveLength(1);
+    },
+  );
+
+  it("no row it moved off: the retry still ends the card's Not for me row as undo", async () => {
+    const { deps, lists } = setup([...boardDishes(), dish("SPARE")], BOARD);
+    const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    const nfm = lists.rows.find((x) => x.list === "not_for_me" && x.removedAt === null)!;
+    const flaky = flakyUndoNotForMe(deps);
+    expect((await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION })).status).toBe(503);
+    const retry = await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION });
+    expect(retry.status).toBe(200);
+    expect(retry.body.alreadyUndone).toBe(true);
+    expect(nfm).toMatchObject({ removalReason: "undo" });
+    expect(lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null)).toEqual([]);
+  });
+
+  it("a newer live Not for me for the dish stands (sent again after the failed Undo): the retry leaves the Not for me row live", async () => {
+    const { deps, lists, signals, events } = setup([...boardDishes(), dish("SPARE")], BOARD, {
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    });
+    const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    const nfm = lists.rows.find((x) => x.list === "not_for_me" && x.removedAt === null)!;
+    const flaky = flakyUndoNotForMe(deps);
+    expect((await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION })).status).toBe(503);
+    // The user sends Not for me on the dish again (another card or device): a new live signal, the row already stands.
+    const again = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    expect(again.status).toBe(200);
+    expect(signals.rows.filter((r) => r.undoneAt === null && r.chip === signals.rows[0]!.chip)).toHaveLength(1);
+
+    const retry = await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION });
+    expect(retry.status).toBe(200);
+    expect(retry.body.alreadyUndone).toBe(true);
+    expect(flaky.calls, "no second list undo while a newer Not for me stands").toEqual([nfm.id]);
+    expect(nfm.removedAt, "the dish stays on Not for me").toBeNull();
+    expect(events.rows.filter((e) => e.event_name === "card_signal_undone")).toHaveLength(1);
+  });
+
+  it("[safety] the retry's restored dish still comes only from the eligibility function now: a rule added between the two requests gives restored null", async () => {
+    const dishes = [
+      ...boardDishes().map((d) => (d.dishId === "C2/ref" ? dish("C2", { dietary: { dairy_free: "not_compatible" } }) : d)),
+      dish("SPARE"),
+    ];
+    const options: { base?: UserRules; lists?: Omit<ListRow, "id" | "removedAt" | "removalReason">[] } = {
+      base: makeRules(),
+      lists: [{ list: "liked", dishId: "C2/ref", versionId: "C2/ref", source: "card" }],
+    };
+    const { deps, lists } = setup(dishes, BOARD, options);
+    const sent = await send(deps, { signal: "not_for_me", dishId: "C2/ref", ...at(2) });
+    const flaky = flakyUndoNotForMe(deps);
+    expect((await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION })).status).toBe(503);
+    options.base = makeRules(["dairy_free"]);
+    const retry = await undoBody(flaky.deps, { signalId: sent.body.signalId, slot: 2, sessionId: SESSION });
+    expect(retry.status).toBe(200);
+    expect(retry.body).toHaveProperty("restored", null);
+    expect(JSON.stringify(retry.body)).not.toContain("C2/ref");
+    // The list step is still finished (the Liked row is back), even though the card does not come back.
+    expect(lists.rows.filter((x) => x.versionId === "C2/ref" && x.removedAt === null)).toEqual([
+      expect.objectContaining({ list: "liked" }),
+    ]);
   });
 });

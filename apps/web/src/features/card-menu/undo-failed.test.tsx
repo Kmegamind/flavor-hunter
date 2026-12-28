@@ -359,3 +359,72 @@ describe("#358 [safety] Not the version I know: a failed Undo keeps the switched
     expect(within(card("Test rice")!).queryByText("Ask for it without the pork.")).toBeNull();
   });
 });
+
+// ------------------------------------------------------------------------------------------------ #358 round 2
+//
+// review-design blocker (DESIGN 6.3 "Undo failed": focus stays where it was; AC-02-44): Undo or Try again pressed in the
+// toast dismisses that toast, so the focused button is gone. On failure (and after Try again) focus moves to that
+// card's ⋯ button ("More for {dish}"), never to the page body. When the caption's Undo had focus, it still exists, so
+// focus stays on it. The tests focus the button first, as a keyboard or VoiceOver user would, then activate it.
+
+async function pressToastAction(text: string | RegExp, action: string) {
+  const toast = toastWith(text);
+  expect(toast, `a toast with ${String(text)}`).not.toBeNull();
+  const button = within(toast!).getByRole("button", { name: action });
+  button.focus();
+  await act(async () => fireEvent.click(button));
+  await settle();
+}
+const moreButton = (dish: string) => screen.getByRole("button", { name: `More for ${dish}` });
+const focused = () => document.activeElement;
+
+describe("#358 round 2: focus after a failed Undo (DESIGN 6.3, AC-02-44)", () => {
+  it("Too spicy: Undo pressed in the toast fails; focus moves to that card's ⋯ button, not the page body", async () => {
+    await showPicks(chipRoutes(failing(1, (b) => ({ signalId: b.signalId }))));
+    await openMenu("Test rice", "Too spicy");
+    await pressToastAction("Noted: too spicy.", "Undo");
+    expectUndoFailedToast();
+    expect(focused(), "not the page body").not.toBe(document.body);
+    expect(focused()).toBe(moreButton("Test rice"));
+  });
+
+  it("Try again pressed in the toast fails again; focus moves to the card's ⋯ button", async () => {
+    await showPicks(chipRoutes(failing(2, (b) => ({ signalId: b.signalId }))));
+    await openMenu("Test rice", "Too spicy");
+    await pressToastAction("Noted: too spicy.", "Undo");
+    await pressToastAction(COULDNT_UNDO, "Try again");
+    expectUndoFailedToast();
+    expect(focused()).toBe(moreButton("Test rice"));
+  });
+
+  it("Try again pressed in the toast succeeds; focus moves to the card's ⋯ button, not the page body", async () => {
+    await showPicks(chipRoutes(failing(1, (b) => ({ signalId: b.signalId }))));
+    await openMenu("Test rice", "Too spicy");
+    await pressToastAction("Noted: too spicy.", "Undo");
+    await pressToastAction(COULDNT_UNDO, "Try again");
+    expect(within(card("Test rice")!).queryByText("Noted: too spicy")).toBeNull();
+    expect(focused()).toBe(moreButton("Test rice"));
+  });
+
+  it("[safety] Not for me: Undo pressed in the toast fails; focus moves to the replacement card's ⋯ button", async () => {
+    await showPicks({
+      "/api/signals": () => ({ signalId: "sig-1", replacement: REPLACEMENT }),
+      "/api/signals/undo": failing(1, (b) => ({ signalId: b.signalId, restored: PICKS[0] })),
+    });
+    await openMenu("Test noodles", "Not for me");
+    await pressToastAction("show fewer", "Undo");
+    expectUndoFailedToast();
+    expect(focused()).toBe(moreButton("Test dumplings"));
+  });
+
+  it("the caption's Undo had focus and fails: focus stays on the caption's Undo", async () => {
+    await showPicks(chipRoutes(failing(1, (b) => ({ signalId: b.signalId }))));
+    await openMenu("Test rice", "Too spicy");
+    const captionUndo = within(card("Test rice")!).getByRole("button", { name: "Undo" });
+    captionUndo.focus();
+    await act(async () => fireEvent.click(captionUndo));
+    await settle();
+    expectUndoFailedToast();
+    expect(focused()).toBe(within(card("Test rice")!).getByRole("button", { name: "Undo" }));
+  });
+});

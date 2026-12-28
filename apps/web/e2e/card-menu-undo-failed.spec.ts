@@ -182,6 +182,27 @@ test.describe("#358 failed Undo on a Today card (made-up picks)", () => {
     expect(undos[1]).toEqual(undos[0]);
   });
 
+  test("keyboard: Undo in the toast fails; focus moves to that card's ⋯ button; Try again from the keyboard keeps it there (round 2, DESIGN 6.3, AC-02-44)", async ({
+    page,
+  }) => {
+    await newUser(page);
+    await stubSignals(page, {}, 2);
+    await showPicks(page);
+    await choose(page, "Undo dish 2", "Too spicy");
+    await expect(toast(page)).toContainText("Noted: too spicy.");
+    const undo = toast(page).getByRole("button", { name: "Undo", exact: true });
+    await undo.focus();
+    await page.keyboard.press("Enter");
+    await expect(toast(page)).toContainText(COULDNT_UNDO);
+    const more = page.getByRole("button", { name: "More for Undo dish 2" });
+    await expect(more, "focus moves to the card's ⋯ button, not the page body").toBeFocused();
+
+    await toast(page).getByRole("button", { name: "Try again" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(toast(page)).toContainText(COULDNT_UNDO);
+    await expect(more).toBeFocused();
+  });
+
   test("[safety] Not for me: the caption's Undo fails; the replacement and its caption stay; the caption's Undo still works (AC-02-44)", async ({
     page,
   }) => {

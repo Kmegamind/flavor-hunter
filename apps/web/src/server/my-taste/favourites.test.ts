@@ -8,7 +8,8 @@
  *   interface MyFavouritesStore {                       // user_favourites only, one row per call
  *     getFavouriteRows(userId): Promise<FavouriteSlot[]>;          // in position order, gaps allowed
  *     insertFavouriteRow(userId, position: number, favourite): Promise<void>;   // one insert
- *     deleteFavouriteRow(userId, position: number): Promise<void>;              // one delete
+ *     deleteFavouriteRow(userId, position: number, favourite): Promise<boolean>; // one delete of that position
+ *       only while it still holds that favourite (dish_id or custom_dish_id); false = already gone (round 2)
  *   }
  *   saveMyFavourite(store: MyFavouritesStore, events: EventStore, userId: string, raw: unknown)
  *     : Promise<{ ok: true; favourites: FavouriteSlot[] } | { ok: false; errorCode: "invalid_input" | "save_failed" }>
@@ -40,13 +41,18 @@ type Slot = { position: number; favourite: Fav };
  * An in-memory user_favourites store. Any other method (saveFavourites, answers, lists, meals, stamps, snapshots,
  * custom dish deletes) throws and is recorded, so an edit that touches anything else fails the test (AC-05-42).
  */
-function fakeStore(initial: Slot[] = [], { failWrite = false } = {}) {
+const favKey = (f: Fav) => ("dishId" in f ? `d:${f.dishId}` : `c:${f.customDishId}`);
+
+function fakeStore(initial: Slot[] = [], { failWrite = false, staleRead }: { failWrite?: boolean; staleRead?: Slot[] } = {}) {
   let rows = initial.map((r) => ({ ...r }));
   const writes: string[] = [];
+  const deletes: { position: number; favourite: Fav | undefined }[] = [];
   const otherCalls: string[] = [];
   const base = {
     async getFavouriteRows() {
-      return [...rows].sort((a, b) => a.position - b.position).map((r) => ({ ...r }));
+      // staleRead: what an earlier read saw before another device changed the rows (round 2 race).
+      const seen = staleRead ?? rows;
+      return [...seen].sort((a, b) => a.position - b.position).map((r) => ({ ...r }));
     },
     async insertFavouriteRow(_userId: string, position: number, favourite: Fav) {
       if (failWrite) throw new Error("db down");
@@ -54,10 +60,15 @@ function fakeStore(initial: Slot[] = [], { failWrite = false } = {}) {
       writes.push(`insert ${position}`);
       rows.push({ position, favourite });
     },
-    async deleteFavouriteRow(_userId: string, position: number) {
+    /** As the store must: deletes the position only while it holds that favourite (a delete with no favourite
+     * deletes by position alone, as the code before round 2 did). True when a row was deleted. */
+    async deleteFavouriteRow(_userId: string, position: number, favourite?: Fav) {
       if (failWrite) throw new Error("db down");
       writes.push(`delete ${position}`);
-      rows = rows.filter((r) => r.position !== position);
+      deletes.push({ position, favourite });
+      const before = rows.length;
+      rows = rows.filter((r) => !(r.position === position && (favourite === undefined || favKey(r.favourite) === favKey(favourite))));
+      return rows.length < before;
     },
   };
   const store = new Proxy(base, {
@@ -72,7 +83,7 @@ function fakeStore(initial: Slot[] = [], { failWrite = false } = {}) {
       return undefined;
     },
   });
-  return { store, writes, otherCalls, current: () => [...rows].sort((a, b) => a.position - b.position) };
+  return { store, writes, deletes, otherCalls, current: () => [...rows].sort((a, b) => a.position - b.position) };
 }
 
 function fakeEvents(fail = false) {
@@ -275,5 +286,30 @@ describe("loadMyFavourites (AC-05-43 data source)", () => {
         USER,
       ),
     ).rejects.toThrow();
+  });
+});
+
+// Round 2 (review-correctness Medium; AC-05-42): a remove deletes the row only while it still holds the dish being
+// removed. Race: this request read X at position 2; meanwhile another device removed X and added Y, which took the
+// lowest free position, 2. The delete must not remove Y; 0 rows deleted means X is already gone (ok).
+describe("saveMyFavourite: remove matches the dish, not only the position (round 2, AC-05-42)", () => {
+  it("the delete names the favourite being removed, so the store can match dish_id or custom_dish_id", async () => {
+    const s = fakeStore([A, B, C]);
+    await save(s.store, fakeEvents().events, { action: "remove", favourite: { dishId: "T-B/ref" } });
+    expect(s.deletes).toEqual([{ position: 2, favourite: { dishId: "T-B/ref" } }]);
+  });
+
+  it("a looked-up favourite is deleted by its custom dish id", async () => {
+    const s = fakeStore([A, L]);
+    await save(s.store, fakeEvents().events, { action: "remove", favourite: { customDishId: CUSTOM } });
+    expect(s.deletes).toEqual([{ position: 2, favourite: { customDishId: CUSTOM } }]);
+  });
+
+  it("race: position 2 now holds another dish; removing the old one never deletes it and answers ok (already gone)", async () => {
+    const Y: Slot = { position: 2, favourite: { dishId: "T-Y/ref" } };
+    const s = fakeStore([A, Y, C], { staleRead: [A, B, C] });
+    const r = await save(s.store, fakeEvents().events, { action: "remove", favourite: { dishId: "T-B/ref" } });
+    expect(r).toMatchObject({ ok: true });
+    expect(s.current(), "Y, which the user never asked to remove, stays").toEqual([A, Y, C]);
   });
 });

@@ -8,7 +8,8 @@
  *     getFavouriteRows(client, userId): Promise<{ position: number; favourite: Favourite }[]>  (order by position)
  *     insertFavouriteRow(client, userId, position: number, favourite: Favourite): Promise<void>  (one insert;
  *       refuses a hidden catalog dish like saveFavourites, AC-11-49)
- *     deleteFavouriteRow(client, userId, position: number): Promise<void>                       (one delete)
+ *     deleteFavouriteRow(client, userId, position: number, favourite): Promise<boolean>
+ *       (one delete, only while that position holds that dish_id / custom_dish_id; false = already gone; round 2)
  *   src/server/my-taste/supabase-deps.ts
  *     supabaseMyFavouritesStore(client): MyFavouritesStore   (the three functions above, bound to the client)
  *   src/server/my-taste/favourites.ts  saveMyFavourite(store, events, userId, raw)  (see favourites.test.ts)
@@ -127,8 +128,46 @@ describe("editing favourites (issue #309)", () => {
         { position: 1, favourite: { dishId: D1 } },
         { position: 3, favourite: { dishId: D3 } },
       ]);
-      await deleteFavouriteRow(asA, A, 1);
+      await deleteFavouriteRow(asA, A, 1, { dishId: D1 });
       expect(await stored(A)).toEqual([{ position: 3, dish_id: D3, custom_dish_id: null }]);
+    });
+
+    // Round 2 (review-correctness Medium; AC-05-42): a remove deletes the row only while it still holds that dish.
+    it("deleteFavouriteRow deletes a position only while it holds that dish; another dish there stays and the answer is false", async () => {
+      await insertFavouriteRow(asA, A, 2, { dishId: D4 });
+      expect(await deleteFavouriteRow(asA, A, 2, { dishId: D2 }), "0 rows deleted: already gone").toBe(false);
+      expect(await stored(A)).toEqual([{ position: 2, dish_id: D4, custom_dish_id: null }]);
+      expect(await deleteFavouriteRow(asA, A, 2, { dishId: D4 })).toBe(true);
+      expect(await stored(A)).toEqual([]);
+    });
+
+    it("deleteFavouriteRow matches a looked-up favourite by custom_dish_id", async () => {
+      const mine = await seedCustomDish(db, A, "Fav309 race one");
+      const other = await seedCustomDish(db, A, "Fav309 race two");
+      await insertFavouriteRow(asA, A, 1, { customDishId: other });
+      expect(await deleteFavouriteRow(asA, A, 1, { customDishId: mine })).toBe(false);
+      expect((await stored(A)).map((r) => r.custom_dish_id)).toEqual([other]);
+    });
+
+    it("race: A read X at 2, another device removed X and added Y at 2; A's remove of X never deletes Y and answers ok", async () => {
+      await saveFavourites(asA, A, [{ dishId: D1 }, { dishId: D2 }]);
+      const real = supabaseMyFavouritesStore(asA);
+      const racing = {
+        ...real,
+        async getFavouriteRows(userId: string) {
+          const seen = await real.getFavouriteRows(userId);
+          // Between this read and the delete, the other device removes D2 and adds D4 at the lowest free position, 2.
+          await db.query("delete from public.user_favourites where user_id = $1 and dish_id = $2", [A, D2]);
+          await db.query("insert into public.user_favourites (user_id, position, dish_id) values ($1, 2, $2)", [A, D4]);
+          return seen;
+        },
+      };
+      const r = await saveMyFavourite(racing, supabaseEventStore(asA), A, { action: "remove", favourite: { dishId: D2 } });
+      expect(r).toMatchObject({ ok: true });
+      expect((await stored(A)).map((x) => [x.position, x.dish_id]), "D4 stays").toEqual([
+        [1, D1],
+        [2, D4],
+      ]);
     });
 
     it("add takes the lowest free position; remove leaves a gap; Undo restores the old position (AC-05-42)", async () => {
@@ -253,7 +292,7 @@ describe("editing favourites (issue #309)", () => {
 
       it("cannot remove", async () => {
         await asA.from("user_favourites").delete().eq("user_id", B);
-        await deleteFavouriteRow(asA, B, 1).catch(() => {});
+        await deleteFavouriteRow(asA, B, 1, { dishId: D1 }).catch(() => {});
         expect(await bRows()).toEqual(B_ROWS());
       });
 

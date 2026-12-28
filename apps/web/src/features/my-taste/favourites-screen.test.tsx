@@ -310,3 +310,62 @@ describe("Favourites screen load error (AC-05-43)", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+// ------------------------------------------------------------------------------------------------ round 2
+//
+// review-design Mediums (DESIGN 6.9a / 6.9b focus rules; AC-05-42). The test writer's pick, following 6.9b ("after
+// Undo, the restored row"; the 6.9a chain ends at the search field):
+//   - an Undo whose save fails: the restored row is removed again, so focus moves to the search field (the list is
+//     back to its stored state, below 3, so the search shows), never the page body;
+//   - an add from the keyboard (a suggestion or "Find" row unmounts when the query clears; at 3 the whole search
+//     hides): focus moves to the new row (as the restored row after Undo; its remove control in Edit mode).
+// The tests focus the control first, as a keyboard user would, then activate it.
+
+const focusedEl = () => document.activeElement;
+const rowOf = (name: string) =>
+  within(favList()!)
+    .getAllByRole("listitem")
+    .find((li) => li.textContent?.includes(name)) ?? null;
+async function press(button: HTMLElement) {
+  button.focus();
+  await act(async () => fireEvent.click(button));
+  await act(async () => {});
+}
+
+describe("Favourites screen focus (round 2, DESIGN 6.9a/6.9b)", () => {
+  it("an Undo whose save fails: focus moves to the search field, not the page body", async () => {
+    const save = vi.fn<Save>(async (input) =>
+      input.action === "remove"
+        ? { ok: true, favourites: [{ position: 1, favourite: SINIGANG.favourite }] }
+        : { ok: false, errorCode: "save_failed" },
+    );
+    await renderScreen([SINIGANG, ADOBO], save);
+    await enterEdit();
+    await press(screen.getByRole("button", { name: "Remove Adobo" }));
+    const undo = within(toastEl()!).getByRole("button", { name: "Undo" });
+    await press(undo);
+    expect(screen.getByText(ERROR)).toBeTruthy();
+    expect(names()).toEqual(["Sinigang"]);
+    expect(focusedEl(), "not the page body").not.toBe(document.body);
+    expect(focusedEl()).toBe(screen.getByRole("searchbox", { name: "Search dishes" }));
+  });
+
+  it("adding a suggestion from the keyboard (below 3 after): focus moves to the new row", async () => {
+    await renderScreen([SINIGANG]);
+    await type("Si");
+    const list = await screen.findByRole("list", { name: "Suggestions" }, { timeout: 2000 });
+    await press(within(list).getByRole("button", { name: /Silog/ }));
+    expect(names()).toEqual(["Sinigang", "Silog"]);
+    expect(focusedEl(), "not the page body").not.toBe(document.body);
+    expect(focusedEl()).toBe(rowOf("Silog"));
+  });
+
+  it("adding the 3rd favourite from the keyboard hides the search: focus moves to the new row", async () => {
+    await renderScreen([SINIGANG, ADOBO]);
+    await type("Si");
+    const list = await screen.findByRole("list", { name: "Suggestions" }, { timeout: 2000 });
+    await press(within(list).getByRole("button", { name: /Silog/ }));
+    expect(screen.queryByRole("searchbox", { name: "Search dishes" }), "the search hides at 3").toBeNull();
+    expect(focusedEl()).toBe(rowOf("Silog"));
+  });
+});
