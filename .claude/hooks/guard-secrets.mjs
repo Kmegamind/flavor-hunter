@@ -3,7 +3,7 @@
 //   1. any touch of a `.env*` file other than `.env.example` (reading, sourcing, copying, editing it),
 //      and commands that dump environment variables (`printenv`, bare `env`, `echo $SECRET_NAME`);
 //   2. `git push` whose target is `main` (explicit refspec, `--all`/`--mirror`, or a bare push while on main),
-//      except a plain fast-forward push of the checked-out `main` whose new commits change only Markdown docs
+//      except a plain fast-forward push of the checked-out `main` whose new commits change only Markdown docs or images under docs/
 //      (owner, 2026-12-27; see docsOnlyMainPush).
 // The deny reason tells the model what to do instead. It never prints a secret value.
 // Docs: docs/process/hooks.md. Tests: guard-secrets.test.mjs.
@@ -21,7 +21,7 @@ const PUSH_REASON =
   'Blocked by the guard-secrets hook: pushing to main is not allowed. Push a branch (feat/, fix/, docs/, chore/, ' +
   'wave/) and open a pull request; only the owner merges into main. Exception: a plain `git push origin main` from ' +
   'the main checkout whose new commits change only plain Markdown docs (not CLAUDE.md, AGENTS.md, docs/features/, ' +
-  'docs/DESIGN.md, .claude/ or .github/).';
+  'docs/DESIGN.md, .claude/ or .github/) or images under docs/.';
 
 // A `.env` file name: starts a word or follows a slash, quote, `=`, `<`, `>` or `:`.
 const ENV_FILE = /(?:^|[\s/'"=<>:(])(\.env[A-Za-z0-9_.-]*)/g;
@@ -144,6 +144,8 @@ function filesAheadOfMain(cwd) {
  * docs/DESIGN.md (CI treats it as code) and anything under .claude/ or .github/ (guardrails).
  */
 export function isPlainDoc(file) {
+  // Images under docs/ (screenshots, references, frame strips) may also go straight to main (owner, 2026-12-27).
+  if (file.startsWith('docs/') && !file.startsWith('docs/features/') && /\.(png|jpe?g|gif|webp)$/i.test(file)) return true;
   return (
     /\.md$/i.test(file) &&
     file !== 'docs/DESIGN.md' &&

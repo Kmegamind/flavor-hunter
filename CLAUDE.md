@@ -127,9 +127,9 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   (design and decision reviewer) answers questions and relays owner decisions; it never merges. A new main session
   first sends the coordinator chat one state line by SendMessage, so the link works both ways.
 - From Sprint 1 on: one GitHub issue → one branch (`feat/<issue#>-<slug>`, `fix/`, `docs/`, `chore/`).
-  Code reaches `main` only by PR. Exception (owner, 2026-12-27, #325): Markdown-only commits may be pushed straight
-  to `main`, except rule docs (CLAUDE.md, AGENTS.md, `docs/features/`, `docs/DESIGN.md`, `.claude/`, `.github/`),
-  which still need a PR. The coordinator (main session) turns on auto-merge for PRs it opens
+  Code reaches `main` only by PR. Exception (owner, 2026-12-27, #325): commits of Markdown and of images under
+  `docs/` may be pushed straight to `main`, except rule docs (CLAUDE.md, AGENTS.md, `docs/features/`, `docs/DESIGN.md`,
+  `.claude/`, `.github/`), which still need a PR. The coordinator (main session) turns on auto-merge for PRs it opens
   (GitHub merges once the four required checks are green). **Owner authority v3 (owner decision 2026-12-26):**
   the coordinator merges dietary-safety and eligibility-core PRs itself once reviewer-safety passes and CI is green,
   and runs live database steps itself: first back up the affected tables outside the repo, run a read-only
@@ -159,8 +159,9 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   - Batching: one PR per screen; dietary-safety and migration PRs stay separate. Merging (owner, 2026-12-27): each PR
     merges as soon as its own checks are green and its reviews pass, in any order, without first updating it to
     `main` (`docs/process/merging.md` rule 3); a PR is updated only when GitHub reports a conflict. To keep PRs free of
-    conflicts, the append-only logs (`docs/build-log.md`, `docs/known-issues.md`, `docs/process/agent-runs.md`) are
-    written by the scribe straight to `main` after the PR merges, not on the PR branch.
+    conflicts, the append-only logs (`docs/build-log.md`, `docs/known-issues.md`, `docs/process/agent-runs.md`) and the
+    `docs/decisions.md` rows are written by the scribe straight to `main` after the PR merges, not on the PR branch
+    (role agents draft decision rows in the issue's handoff folder).
   - Reviews: correctness, safety and design reviewers run in parallel, and in parallel with the full test suite. At
     most 2 review rounds per PR; a round-2 finding blocks only for dietary safety, data loss or a user-visible bug in
     the PR's own feature, otherwise it goes to `docs/known-issues.md` with an issue link and the PR merges.

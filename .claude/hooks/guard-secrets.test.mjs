@@ -95,6 +95,17 @@ test('allows a plain push of main whose new commits change only Markdown docs (o
   }
 });
 
+test('allows a plain push of main whose new commits change only images under docs/ (owner 2026-12-27)', () => {
+  const files = ['docs/design/app/today-recipe-back-front-light.png', 'docs/design/reference/x.jpg', 'docs/build-log.md'];
+  assert.equal(decision(bash('git push origin main', 'main', files)), 'none');
+});
+
+test('still denies images outside docs/ or under docs/features/, and other binary or code files', () => {
+  for (const f of ['apps/web/public/icon.png', 'docs/features/flow.png', 'docs/design/app/x.svg', 'docs/design/tokens.css', 'data/seed/x.png']) {
+    assert.equal(decision(bash('git push origin main', 'main', [f])), 'deny', f);
+  }
+});
+
 test('still denies a push of main that is not a plain docs-only fast-forward', () => {
   const docs = ['docs/decisions.md'];
   const cases = [
