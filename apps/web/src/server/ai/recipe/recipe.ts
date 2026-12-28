@@ -182,7 +182,17 @@ function checkedTexts(recipe: RecipeOutput): { ingredients: string[]; other: str
   };
 }
 
-type Check = { ok: boolean; ingredients: RecipeCheckResult; rulesHit: string[]; avoid: string[] };
+export type RecipeRuleCheck = { ok: boolean; ingredients: RecipeCheckResult; rulesHit: string[]; avoid: string[] };
+type Check = RecipeRuleCheck;
+
+/**
+ * The rule and skip-term check of a whole recipe (ingredients, steps, tip, Serve with) against the user's rules;
+ * unreadable composition fails it (AC-07-19). The one check every recipe passes before it is shown, including a
+ * saved My version (AC-08-26).
+ */
+export function checkRecipeOutput(recipe: RecipeOutput, rules: UserRules): RecipeRuleCheck {
+  return check(recipe, rules);
+}
 
 function check(recipe: RecipeOutput, rules: UserRules): Check {
   const texts = checkedTexts(recipe);
@@ -232,6 +242,11 @@ function dishFacts(dish: Dish, places: PlaceIndex, rules: UserRules): DishFacts 
     ingredients: [...tier("base", g.base), ...tier("star", g.body), ...tier("finish", g.accent)],
     heatLimit: HEAT_WORDS[rules.heat],
   };
+}
+
+/** The recipe as shown, each ingredient marked "Check the label" from the current check (AC-08-16). */
+export function recipeView(recipe: RecipeOutput, result: RecipeCheckResult): RecipeView {
+  return view(recipe, result);
 }
 
 function view(recipe: RecipeOutput, result: RecipeCheckResult): RecipeView {
