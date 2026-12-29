@@ -18,7 +18,7 @@ def require_reviewed_copy() -> None:
     import subprocess as _sp
 
     def git(cwd: str, *a: str) -> _sp.CompletedProcess:
-        return _sp.run(["git", "-C", cwd, *a], capture_output=True, text=True)
+        return _sp.run(["git", "-c", "core.fsmonitor=false", "-C", cwd, *a], capture_output=True, text=True)
 
     dirs = git(here, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
     lines = dirs.stdout.splitlines()
@@ -44,6 +44,27 @@ def require_reviewed_copy() -> None:
     status = git(top, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", "scripts/live")
     if status.returncode != 0 or status.stdout.strip():
         sys.exit("REFUSED: scripts/live/ has uncommitted, untracked or ignored files; run only the reviewed version")
+    # #366: index flags (skip-worktree, assume-unchanged) and stat settings can hide an edit from status and diff, so
+    # refuse any flag and compare every file's bytes with the origin/main blob, independent of the index.
+    flags = git(top, "ls-files", "-v", "--", "scripts/live")
+    if flags.returncode != 0 or any(not ln.startswith("H ") for ln in flags.stdout.splitlines()):
+        sys.exit(
+            "REFUSED: scripts/live/ has files marked skip-worktree or assume-unchanged; run only the reviewed version"
+        )
+    tree = git(top, "ls-tree", "--name-only", "refs/remotes/origin/main", "scripts/live/")
+    names = sorted(os.path.basename(n) for n in tree.stdout.splitlines())
+    if tree.returncode != 0 or not names:
+        sys.exit("REFUSED: could not list scripts/live/ on origin/main")
+    if sorted(os.listdir(os.path.join(top, "scripts", "live"))) != names:
+        sys.exit("REFUSED: scripts/live/ holds other files than origin/main; run only the reviewed version")
+    for name in names:
+        ref = f"refs/remotes/origin/main:scripts/live/{name}"
+        cmd = ["git", "-c", "core.fsmonitor=false", "-C", top, "cat-file", "blob", ref]
+        blob = _sp.run(cmd, capture_output=True, check=False)
+        with open(os.path.join(top, "scripts", "live", name), "rb") as fh:
+            same = blob.returncode == 0 and blob.stdout == fh.read()
+        if not same:
+            sys.exit(f"REFUSED: scripts/live/{name} does not match origin/main; run only the reviewed version")
 
 
 def load_live_guard() -> dict:
