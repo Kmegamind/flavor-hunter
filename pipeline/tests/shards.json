@@ -18,7 +18,6 @@
     "test_dbt_seeds.py": 3.2,
     "test_dietary_contradiction_gate.py": 24.6,
     "test_dietary_derived.py": 22.6,
-    "test_wheat_evidence.py": 142.0,
     "test_dish_marts.py": 12.8,
     "test_engine_config.py": 0.9,
     "test_export_catalog.py": 0.3,
@@ -63,7 +62,7 @@
     "test_sharding.py": 12.7,
     "test_study_export.py": 15.3,
     "test_variants.py": 0.0,
-    "test_wheat_evidence.py": 84.6,
+    "test_wheat_evidence.py": 142.0,
     "test_wikidata.py": 0.0,
     "test_workflows.py": 3.3,
     "test_worldcuisines.py": 0.0
