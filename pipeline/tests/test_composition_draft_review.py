@@ -1472,7 +1472,11 @@ def test_384_accepted_file_ok_still_approves_next_to_a_scannable_refused_file(mo
 def test_384_refused_rows_are_not_recorded_and_a_fixed_file_is(clone, tmp_path):
     """AC-11-83 Not recorded [safety] (Tests 7): no row of a refused file is in the staged verdict rows or, after
     `load`, in raw.composition_owner_reviews, and the run writes no `sheet` row; after the owner fixes the file, the
-    next run records its rows and the passing sheet writes `sheet` rows again."""
+    gate accepts it, its verdict rows (the `wrong` on dd too) are recorded under its new review id, the status is no
+    longer `review_file_refused`, and dd gets no approval. (Here the old sheet cannot pass after the fix: the fixed
+    file's `wrong` on dd makes a required `wrong_fixed` row the old sheet lacks, AC-11-56 Next sheet (3), AC-11-77; the
+    pass's return once no file is refused is shown by the control of
+    test_384_any_refused_review_file_stops_the_sheet_wide_pass.)"""
     cd = _cd()
     d = tmp_path / cd.DRAFT_DIR
     path = Path(cd.write_sheet(clone, d, seed=SEED))
@@ -1504,10 +1508,14 @@ def test_384_refused_rows_are_not_recorded_and_a_fixed_file_is(clone, tmp_path):
     assert step2.notes["review_files"][R83_A]["status"] == "read", step2.notes
     assert {(v["dish_id"], v["verdict"]) for v in verdicts2 if v["review_id"] == fixed_id} == {
         (dd, "wrong"), (f, "ok"), (x, "ok")}
-    assert _sheet_rows(rows2), "after the fix the passing sheet writes sheet rows again"
-    assert dd not in {r["dish_id"] for r in rows2}
+    assert step2.notes.get("status") != R83_STATUS, step2.notes
+    assert dd not in {r["dish_id"] for r in rows2}, "dd is marked wrong at its current hash: no approval of any kind"
     _load_approvals(clone, rows2, tmp_path / "stg2", verdicts=verdicts2)
     assert {r[0] for r in _rows(clone, q, (fixed_id, R83_A))} == {dd, f, x}
+    qv = "select dish_id, draft_sha256, verdict from raw.composition_owner_reviews where review_id = %s"
+    assert {tuple(r) for r in _rows(clone, qv, (fixed_id,))} == {
+        (dd, h[dd], "wrong"), (f, h[f], "ok"), (x, h[x], "ok")}
+    assert _rows(clone, q, (refused_id, "__none__")) == [], "the refused version's rows were never recorded"
 
 
 @pytest.mark.parametrize("case", ["repeated_dish_id", "marked_row_bad_hash"])
@@ -1617,7 +1625,12 @@ def test_384_stage_prints_each_refused_file_and_keeps_its_exit_code(monkeypatch,
     with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
         staged = list(csv.DictReader(fh))
     assert _sheet_rows(staged) == []
-    assert {r["dish_id"] for r in _owner_rows(staged)} == ({ids[25]} if case == "scannable" else set())
+    # Scannable: the accepted file B's `ok` (ids[25]) and the accepted current sheet's `ok` rows (ids[:10], none of
+    # which the refused file marks `wrong`) still approve per dish (AC-11-83 Other files, AC-11-56 Owner review / Fail);
+    # the dishes the refused file marks `wrong` (ids[20:23]) get nothing.
+    owner = {r["dish_id"] for r in _owner_rows(staged)}
+    assert owner == ({ids[25], *ids[:10]} if case == "scannable" else set())
+    assert not owner & set(ids[20:24])
 
 
 @pytest.mark.parametrize("case", ["scannable", "not_utf8"])
