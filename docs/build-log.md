@@ -2510,3 +2510,42 @@ the pipeline, and applied it live with the published catalog unchanged.
 `pipeline/src/flavor_pipeline/composition_draft.py`, `pipeline/tests/test_composition_owner_reviews.py`,
 `docs/features/11-data-model.md` (AC-11-67 to AC-11-69), PR #381 (merge `beae359`); follow-ups #383 and #384. The
 live figures come from the coordinator's run record (2026-12-29), not a file in this repo.
+
+---
+
+## 73 · 2026-12-29 · Safety rules that can only grow, and a second look at what they skip (#335)
+Area: data engineering, product
+
+**Q: What was the situation?**
+Expansion rules add the ingredients a dish name implies (a wrapper adds wheat flour) to draft compositions. The load
+overwrote each stored rule's `adds` with the list in the seed file, although the spec said rules only add ingredients.
+Rule exceptions could also keep an ingredient out of a draft without the reviewer seeing it.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An edit to a config file could silently shrink a safety rule. It failed safe (the changed draft lost its approval and
+the dish was hidden), but a new approval could then be given to the shorter list. A dish whose ingredient an exception
+had removed could be approved sheet-wide by sampling other rows.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The load now keeps the union of stored and file names; a name leaves only through `retired_adds` in a reviewed PR, and
+is logged. No migration: retired names are not stored. A new `removed_by_rule` column shows the reviewer each
+kept-out ingredient. Such "removal dishes" are never sampled or approved sheet-wide, and an owner `ok` counts only on
+the exact text shown. To keep sheets reviewable, the sheet is capped (`--max-rows`, default 20); dishes left off stay
+hidden and are counted as waiting instead of blocking the sheet-wide pass.
+
+**Q: What changed? (before → after, with numbers)**
+Review sheet: no size cap (the #373 sheet, built before this change, had 40 rows) → 20 rows by default. Live
+2026-12-29: catalog 2,306 and `relabel_pending` 162, both unchanged; `draft_expansion_rules` 48 rows; 89 approvals;
+103 verdict rows; 0 catalog dishes with a `wrong` verdict on their current hash. Waiting for a per-dish review: 11
+removal dishes and 25 flagged. Live build: 566 pass, 8 warnings, 0 errors, after a dry run on a local copy (ICU,
+Postgres 17) and backup `pr386-20261229T190535Z`. One review round, safety and correctness both PASS, plus a separate
+safety check of the merge with #334 (6 conflict spots).
+
+**Q: How would I describe it in one line?**
+Made a data pipeline's ingredient-expansion rules append-only unless explicitly retired, and routed every dish a rule
+kept an ingredient out of to individual human review.
+
+**Evidence:** `pipeline/src/flavor_pipeline/load.py`, `pipeline/src/flavor_pipeline/composition_draft.py`,
+`pipeline/tests/test_expansion_rules_load.py`, `docs/features/11-data-model.md` (AC-11-72 to AC-11-77), PR #386 (merge
+`e6d4e20`); follow-ups #388. The live figures and the 40-row sheet come from the coordinator's run record
+(2026-12-29), not a file in this repo.
