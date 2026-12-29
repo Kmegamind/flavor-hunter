@@ -2629,3 +2629,41 @@ Made a human-review gate fail closed, so a malformed input file can no longer hi
 **Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `pipeline/tests/test_composition_draft_review.py`,
 `docs/features/11-data-model.md` (AC-11-83), PR #392 (merge `a017aab`); follow-up #390. The dry-run, live and CI
 figures come from the coordinator's run record (2026-12-29), not a file in this repo.
+
+## 76 · 2026-12-29 · The owner's 33-row review sheet goes live: 25 dishes appear, 8 stay hidden (#373)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The owner had marked a sheet of 33 drafted dish compositions (AC-11-56): 25 `ok`, 8 `wrong`. The sheet is git-ignored,
+so loading it changes no tracked file, but the live-run script runs only from an open PR whose required checks are green.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A load of human labels had no code change to ride on. The first attempt used a docs-only PR; CI skips the code jobs for
+those, and the live script refused the skipped checks, so nothing was written. The CI test shards had also drifted apart.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep the guard as it is and give the PR a real change that cannot alter the build: refreshed pytest shard durations.
+PR #395 carried that change and a rule in `docs/process/live-dry-run.md`: cut such a PR from current `main`, and all its
+required checks must run.
+
+**Q: What changed? (before → after, with numbers)**
+- Shards (6,033 local seconds measured): 1,218 to 1,814 s per shard → about 1,508 s each. CI shard times after the
+  change: 12.0, 14.1, 16.0 and 16.5 minutes (estimate 14, limit 30).
+- Dry run on a Postgres 17 copy of live: the 33 rows sit under 1 new review id; the 8 `wrong` dishes stay
+  `relabel_pending`; 0 approvals on a wrong hash; 25 dishes switched, matching the 25 `ok`. The only status changes were
+  `unknown` → `not_compatible` on the newly visible dishes (gluten 18, soy 11, egg 8, shellfish 2).
+- Live (backup `pr395-20261229T212404Z`), post-check identical to the dry run: visible dishes 2,306 → 2,331,
+  `relabel_pending` 162 → 137, approvals 89 → 114, owner verdict rows 103 → 136. `gluten_free`: `compatible` 1,168,
+  `not_compatible` 926, `unknown` 327. dbt: 569 pass, 8 warnings, 0 errors.
+- The PR had to merge `main` again because docs were pushed to `main` while it was open. Lesson: hold every push to
+  `main`, docs included, while a live vehicle PR is open.
+- 4 of the 8 `wrong` rows come from one expansion rule that adds wheat flour for batter although the dish states a
+  potato-starch batter. The fix (`retired_adds` and a conditional add, AC-11-73) is planned in the #373 fix round.
+
+**Q: How would I describe it in one line?**
+Shipped a batch of human-reviewed food labels to production through a guarded release path, and traced half of the
+rejected rows to a single over-broad expansion rule.
+
+**Evidence:** `pipeline/tests/shards.json`, `docs/process/live-dry-run.md`, `docs/features/11-data-model.md`
+(AC-11-56, AC-11-73), PR #395 (merge `22f06ff`). The sheet, dry-run, live and CI figures come from the coordinator's
+run record (2026-12-29), not a file in this repo.
