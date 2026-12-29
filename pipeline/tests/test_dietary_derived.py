@@ -229,3 +229,16 @@ def test_seed_catalog_has_no_label_contradicting_its_ingredients(seed_db):
         where kind <> 'implied_blocked' order by 1, 2""")
     assert rows == []
     assert run_dbt(["test", "--select", "assert_no_dietary_label_contradictions"], seed_db) == 0
+
+
+def test_confirmed_soy_sauce_correction_loads_as_not_compatible(seed_db):
+    """AC-11-85 Labelled rows (D6, coordinator confirmation 2026-12-29): after the load the corrected seed row
+    SEA-PH-026/ref (Crispy pata) is gluten_free not_compatible from its label (label_version v2.0.4-draft), so the
+    warn test of AC-11-85 no longer lists it."""
+    rows = _query(seed_db, """
+        select d.status::text, d.source, l.status::text from intermediate.int_dietary_derived d
+        join staging.stg_catalog__dietary l using (dish_id, rule)
+        where d.dish_id = 'SEA-PH-026/ref' and d.rule = 'gluten_free'""")
+    assert rows == [("not_compatible", "label", "not_compatible")]
+    assert _query(seed_db, "select label_version from staging.stg_catalog__dishes "
+                           "where dish_id = 'SEA-PH-026/ref'") == [("v2.0.4-draft",)]

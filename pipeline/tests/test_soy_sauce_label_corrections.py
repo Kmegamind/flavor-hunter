@@ -158,3 +158,31 @@ def test_readme_byte_count_and_sha256_match_the_file(before):
     text = README.read_text(encoding="utf-8")
     assert re.search(rf"^{hashlib.sha256(data).hexdigest()}\s+dishes\.csv$", text, re.M), "sha256 line"
     assert f"`dishes.csv` | {len(data):,} bytes" in text, "byte count in the file table"
+
+
+# ------------------------------------------------------------------------------- the confirmed correction (D6)
+CONFIRMED = {"SEA-PH-026/ref": "soy-vinegar-chili dip"}  # Crispy pata; confirmed by the coordinator 2026-12-29
+
+
+def test_confirmed_row_is_corrected_and_nothing_else_changes(before):
+    """AC-11-85 Labelled rows (D6, coordinator confirmation 2026-12-29): SEA-PH-026/ref (Crispy pata, required item
+    `soy-vinegar-chili dip`) goes from gluten `compatible` to `not_compatible` with label_version v2.0.4-draft; it is
+    the only changed row, and no other column of it changes."""
+    _, rows = _read()
+    by_id = {r["dish_id"]: r for r in rows}
+    for dish_id, item in CONFIRMED.items():
+        assert before["candidates"][dish_id][0] == "compatible", "the fixture saw it labelled compatible"
+        row = by_id[dish_id]
+        assert (row["gluten_status"], row["label_version"]) == ("not_compatible", NEW_LABEL_VERSION)
+        grammar = json.loads(row["flavour_grammar"])
+        assert item in [i for i in _required_items(grammar) if soy_sauce_match(i)]
+    assert set(_changed(before)) == set(CONFIRMED)
+
+
+def test_confirmed_row_is_in_the_readme_changelog():
+    """AC-11-85 Labelled rows: the README changelog names the corrected dish, its column and the matched text."""
+    text = README.read_text(encoding="utf-8")
+    for dish_id, item in CONFIRMED.items():
+        line = next((ln for ln in text.splitlines() if dish_id in ln and "gluten_status" in ln), None)
+        assert line is not None, f"no changelog line for {dish_id} gluten_status"
+        assert item in line, line
