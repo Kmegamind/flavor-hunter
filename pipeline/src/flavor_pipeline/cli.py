@@ -128,13 +128,17 @@ def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback, or when
     the composition gate refused because a review file the database knows is missing (#334, AC-11-68)."""
     from flavor_pipeline.report import write_run_report
-    from flavor_pipeline.run import review_file_refusal, run
+    from flavor_pipeline.run import refused_review_lines, review_file_refusal, run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch, database_url=_gate_database_url(cfg, args))
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
     print(f"run report written to {write_run_report(cfg)}")
+    # #384 (AC-11-83 Messages): a refused review file is reported; the exit code is unchanged, so the per-dish
+    # approvals of accepted files still load
+    for line in refused_review_lines(rep):
+        print(f"warning: {line}", file=sys.stderr)
     refusal = review_file_refusal(rep)
     if refusal:
         print(f"error: {refusal}", file=sys.stderr)

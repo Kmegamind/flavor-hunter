@@ -83,7 +83,8 @@ models:
     description: >
       Final dietary status per dish and rule (13 rows per dish).
       `source`: `label` (catalog value, unchanged), `ingredients` (a required grammar ingredient matches the
-      rule's lexicon: `not_compatible`, shellfish/egg/soy only), `implied` (follows from a definition:
+      rule's lexicon: `not_compatible`, shellfish/egg/soy only; for gluten a required ingredient with a wheat match
+      of the seed `wheat_evidence`, #327 AC-11-81), `implied` (follows from a definition:
       vegan compatible => dairy, egg, shellfish compatible; vegetarian compatible => shellfish compatible; legacy
       fish compatible, which meant no fish and no shellfish => shellfish compatible), `llm_draft` (a gated LLM
       shellfish/egg/soy label from int_dietary_labels, #96: only where the status is still `unknown` and no
@@ -215,6 +216,10 @@ unit_tests:
           select 'A'::text as dish_id, 'grammar'::text as origin, 'base'::text as grammar_part, 1::bigint as position, 'shrimp paste'::text as ingredient, false as is_optional, 'shellfish'::text as rule_key, 'definite'::text as match_class, array['shrimp', 'shrimp paste']::text[] as matched_terms
           union all select 'D', 'grammar', 'base', 1, 'egg', false, 'egg', 'definite', array['egg']::text[]
           union all select 'E', 'grammar', 'accent', 1, 'dried shrimp', true, 'shellfish', 'definite', array['shrimp']::text[]
+      # the wheat evidence seed (#327, AC-11-80); no dish here has a gluten row
+      - input: ref('wheat_evidence')
+        rows:
+          - {kind: term, phrase: wheat}
       - input: ref('int_dietary_labels')
         format: sql
         rows: |
@@ -279,6 +284,10 @@ unit_tests:
         rows: |
           select 'H'::text as dish_id, 'grammar'::text as origin, 'accent'::text as grammar_part, 1::bigint as position, 'fried egg'::text as ingredient, true as is_optional, 'egg'::text as rule_key, 'definite'::text as match_class, array['egg']::text[] as matched_terms
           union all select 'I', 'grammar', 'base', 1, 'egg', false, 'egg', 'definite', array['egg']::text[]
+      # the wheat evidence seed (#327, AC-11-80); no dish here has a gluten row
+      - input: ref('wheat_evidence')
+        rows:
+          - {kind: term, phrase: wheat}
       - input: ref('int_dietary_labels')
         format: sql
         rows: |
