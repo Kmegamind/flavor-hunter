@@ -544,3 +544,79 @@ def test_scripts_still_refuse_an_edit_visible_to_git_status(main_repo: Path, nam
 @pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
 def test_scripts_pass_the_hardened_check_on_a_clean_checkout(main_repo: Path, name: str):
     passed_reviewed_copy_check(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)))
+
+
+# --- #366 follow-up: extra and missing files in scripts/live/ are named; a run leaves no file behind ----------------
+
+EXTRA_REASON = "scripts/live/ holds files origin/main does not"
+MISSING_REASON = "scripts/live/ lacks files origin/main has"
+# An untracked or ignored extra file may be refused by the git status check or by the file-list check; either way the
+# refusal line must name the file.
+EXTRA_FILE_REASONS = (EXTRA_REASON, "scripts/live/ has uncommitted, untracked or ignored files")
+
+
+def no_traceback(p: subprocess.CompletedProcess) -> None:
+    assert "Traceback" not in p.stderr, p.stderr
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_planted_live_guard_pyc_and_name_pycache(main_repo: Path, name: str):
+    pyc = main_repo / "scripts" / "live" / "__pycache__" / f"live_guard.{sys.implementation.cache_tag}.pyc"
+    pyc.parent.mkdir()
+    pyc.write_bytes(b"not reviewed")
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, EXTRA_FILE_REASONS)
+    assert "__pycache__" in line
+    no_traceback(p)
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_ds_store_and_name_it(main_repo: Path, name: str):
+    (main_repo / "scripts" / "live" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, EXTRA_FILE_REASONS)
+    assert ".DS_Store" in line
+    no_traceback(p)
+
+
+def live_files(main_repo: Path) -> list:
+    return sorted(str(f.relative_to(main_repo)) for f in (main_repo / "scripts" / "live").rglob("*"))
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_two_runs_on_a_clean_checkout_both_pass_and_leave_no_file_in_scripts_live(
+    main_repo: Path, name: str, monkeypatch
+):
+    # Bytecode writing on, as on the owner's machine: the scripts themselves must not leave a .pyc behind.
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    # A backup exists, so live_migrate_wt and live_run go on to exec live_guard.py (and stop at the missing worktree).
+    dump(main_repo, "pr9-a.dump", age_s=60)
+    before = live_files(main_repo)
+    for _ in range(2):
+        p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+        refusals = [ln for ln in p.stderr.splitlines() if ln.startswith("REFUSED: ")]
+        assert not any("scripts/live" in ln or "origin/main" in ln for ln in refusals), p.stderr
+        if name in ("live_migrate_wt.py", "live_run.py"):
+            assert "backup ok: pr9-a.dump" in p.stdout and "does not exist" in p.stderr, p.stderr
+        else:
+            assert "FileNotFoundError" in p.stderr and ".env.live" in p.stderr, p.stderr
+        assert live_files(main_repo) == before
+    assert not (main_repo / "scripts" / "live" / "__pycache__").exists()
+
+
+@pytest.mark.parametrize("hide", [None, "--skip-worktree"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_deleted_tracked_script_cleanly(main_repo: Path, name: str, hide):
+    # Delete a script other than the one that runs; with skip-worktree, git status hides the deletion.
+    gone = "live_ro_q.py" if name != "live_ro_q.py" else "live_backup.py"
+    if hide:
+        git(main_repo, "update-index", hide, f"scripts/live/{gone}")
+    (main_repo / "scripts" / "live" / gone).unlink()
+    if hide:
+        assert hidden_by_git(main_repo)
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, (*HIDDEN_EDIT_REASONS, MISSING_REASON))
+    no_traceback(p)
+    if hide is None:
+        # Visible deletion: today's diff check may refuse first; the missing-file check is the fallback.
+        assert "scripts/live/ differs" in line or (MISSING_REASON in line and gone in line), line
