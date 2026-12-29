@@ -149,5 +149,5 @@ production. It never signs in, writes or calls the AI. Run it after every produc
 
 ## 9. After the checklist
 
-- [ ] [owner] Send the invitations (with the note "sign in with Google" if email sign-in was turned off for B1).
+- [x] [owner] (owner, 2026-12-29: "the phone check is fine, I'm sending the invitations now") Send the invitations (with the note "sign in with Google" if email sign-in was turned off for B1).
 - [ ] [dev] Copy the decisions in the PR description to `docs/decisions.md` at sprint close.
