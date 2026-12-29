@@ -51,7 +51,13 @@ scratch database's name. If either check fails, stop and do not run the command.
    on live (pre-check). The ledger is not restored from the dump, because `migrate` writes its own.
 4. **Restore live's data.** Run `pg_restore --data-only --disable-triggers` from the dump into the scratch database,
    using the tables listed in step 1.
-5. **Run the PR's build.** From the PR worktree, against the scratch database, run `flavor-pipeline migrate` (the PR's
+5. **Run the PR's build.** First check that the PR worktree contains current `origin/main` (coordinator default
+   2026-12-29): after `git fetch origin`, `git merge-base --is-ancestor origin/main HEAD` in the worktree must succeed.
+   If it fails, stop: merge `main` into the PR, wait for green CI and start the dry run again. Otherwise the live step
+   would run pipeline code older than what is already live (#385 branched before #381 merged). The same check applies
+   right before `live_migrate_wt.py` and `live_run.py`; #389 moves it into `live_guard.py`. The worktree also needs the
+   git-ignored inputs of `data/external/` (`wikidata/`, `worldcuisines/`, `composition_draft/` with every owner review
+   file and the current sheet), copied from the main checkout. From the PR worktree, against the scratch database, run `flavor-pipeline migrate` (the PR's
    new migrations), then `flavor-pipeline all --offline --skip-fetch --external-dir data/external`, the same command
    `live_run.py` runs. Its publish step writes only to the scratch database.
 6. **Check.** Run the step's planned post-check queries against the scratch database. Compare them, the dbt
@@ -62,6 +68,10 @@ scratch database's name. If either check fails, stop and do not run the command.
    Delete the restored dump copy if one was made; the backup itself stays in `../live-backups`.
 
 ## Limits
+
+- Never restore `raw.composition_owner_reviews` on live from an older backup. The restore command that
+  `live_backup.py` prints uses `pg_restore --clean`, which drops the table, and its append-only trigger does not stop
+  a drop; the owner's recorded verdicts would be lost (#381 safety review).
 
 - Time-sensitive data, such as rows written by users between the backup and the real step, can still differ. The
   live step's own pre-check and post-check remain mandatory.
