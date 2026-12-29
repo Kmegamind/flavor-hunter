@@ -620,3 +620,62 @@ def test_scripts_refuse_a_deleted_tracked_script_cleanly(main_repo: Path, name: 
     if hide is None:
         # Visible deletion: today's diff check may refuse first; the missing-file check is the fallback.
         assert "scripts/live/ differs" in line or (MISSING_REASON in line and gone in line), line
+
+
+# --- #366 review round 1: replace refs and hooks must not change what the check sees ---------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_edit_hidden_by_a_replace_ref(main_repo: Path, name: str):
+    # `git replace <reviewed scripts/live tree> <edited tree>`: with replace refs honoured, origin/main, HEAD and the
+    # index all show the edited live_ro_q.py, so status, diff and the blob comparison see nothing.
+    target = main_repo / "scripts" / "live" / "live_ro_q.py"
+    target.write_text(target.read_text() + "\n# edit hidden by a replace ref\n")
+    git(main_repo, "add", "scripts/live/live_ro_q.py")
+    new_tree = git(main_repo, "write-tree", "--prefix=scripts/live/")
+    git(main_repo, "replace", git(main_repo, "rev-parse", "HEAD:scripts/live"), new_tree)
+    assert hidden_by_git(main_repo)  # precondition: plain git status and diff see nothing
+    assert git(main_repo, "cat-file", "blob", "refs/remotes/origin/main:scripts/live/live_ro_q.py") == (
+        target.read_text().strip()
+    )
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    refused_for_scripts_live(p, (*HIDDEN_EDIT_REASONS, "has uncommitted"))
+    no_traceback(p)
+
+
+def install_ref_hook(main_repo: Path, where: str, evil: str) -> Path:
+    """A reference-transaction hook that moves refs/remotes/origin/main back to `evil` after any update of it."""
+    marker = main_repo.parent / "ref-hook-ran"
+    hooks = main_repo.parent / "hooks" if where == "core.hooksPath" else main_repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    hook = hooks / "reference-transaction"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"echo \"$1\" >> '{marker}'\n"
+        'refs=$(cat)\n[ "$1" = committed ] || exit 0\n[ -n "$FH_NESTED" ] && exit 0\n'
+        'case "$refs" in *refs/remotes/origin/main*)\n'
+        f"  FH_NESTED=1 git update-ref refs/remotes/origin/main {evil} ;;\nesac\nexit 0\n"
+    )
+    hook.chmod(0o755)
+    if where == "core.hooksPath":
+        git(main_repo, "config", "core.hooksPath", str(hooks))
+    return marker
+
+
+@pytest.mark.parametrize("where", ["core.hooksPath", ".git/hooks"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_never_run_a_reference_transaction_hook_during_the_fetch(main_repo: Path, name: str, where: str):
+    # A local commit edits live_guard.py; the hook repoints origin/main to it whenever the fetch updates that ref.
+    local_commit(main_repo)
+    evil = git(main_repo, "rev-parse", "HEAD")
+    git(main_repo, "update-ref", "refs/remotes/origin/main", evil)  # so the fetch has a ref to update
+    marker = install_ref_hook(main_repo, where, evil)
+    # Precondition: with the hook honoured, the same fetch the check runs leaves origin/main on the local commit.
+    git(main_repo, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    assert git(main_repo, "rev-parse", "refs/remotes/origin/main") == evil and marker.exists()
+    assert hidden_by_git(main_repo)
+    marker.unlink()
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    assert not marker.exists(), "a reference-transaction hook ran during the reviewed-copy check"
+    refused_for_scripts_live(p)
+    no_traceback(p)
