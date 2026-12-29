@@ -24,7 +24,9 @@ from flavor_pipeline.normalize import norm
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-NEW_RULES = {"shellfish_free": "shellfish", "egg_free": "egg", "soy_free": "soy"}
+# AC-11-13, AC-11-87 (#391): the nine rules whose ingredient evidence is a definite lexicon match
+NEW_RULES = {"shellfish_free": "shellfish", "egg_free": "egg", "soy_free": "soy", "pork_free": "pork", "halal": "halal",
+             "fish_free": "fish", "dairy_free": "dairy", "vegetarian": "veg", "vegan": "vegan"}
 # target rule -> rules whose `compatible` implies it (Q26)
 IMPLIED_BY = {
     "dairy_free": ("vegan",),
@@ -102,20 +104,12 @@ def _possible(text: str) -> frozenset[str]:
 
 
 @cache
-def _wheat_lists() -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(terms, exceptions) of the dbt seed data/seed/dietary/wheat_evidence.csv (#327, AC-11-80)."""
-    from test_wheat_evidence import wheat_lists
-
-    terms, exceptions = wheat_lists()
-    return tuple(terms), tuple(exceptions)
-
-
-@cache
 def _wheat(text: str) -> bool:
-    from test_wheat_evidence import wheat_match
+    """AC-11-80 (#327, #376, #379): a gluten evidence match (a seed term or a soy-sauce match) over the dbt seed
+    data/seed/dietary/wheat_evidence.csv and the lexicon's gluten exceptions."""
+    from test_wheat_evidence import gluten_evidence
 
-    terms, exceptions = _wheat_lists()
-    return wheat_match(text, list(terms), list(exceptions))
+    return gluten_evidence(text)
 
 
 def _ingredients(grammar: dict | None) -> list[tuple[str, bool]] | None:
@@ -155,7 +149,7 @@ def _reference(url: str) -> dict[tuple[str, str], tuple[str, str]]:
             if rule in NEW_RULES and definite:
                 out[d, rule] = ("not_compatible", "ingredients")
                 continue
-            # #327 (AC-11-13, AC-11-80, AC-11-81): gluten's ingredient evidence is a wheat match only
+            # AC-11-13, AC-11-80, AC-11-81: gluten's ingredient evidence is a gluten evidence match only
             if rule == "gluten_free" and any(not opt and _wheat(i) for i, opt in ings or []):
                 out[d, rule] = ("not_compatible", "ingredients")
                 continue
@@ -204,8 +198,12 @@ def test_shrimp_paste_dishes_are_not_shellfish_free(seed_db):
 
 
 def test_fish_rule_is_the_legacy_fish_status(seed_db):
+    """AC-07-09: the fish rule is the legacy fish status, except a legacy `unknown` that fish evidence makes
+    `not_compatible` (AC-11-87)."""
     rows = _query(seed_db, """
-        select count(*) filter (where d.status is distinct from l.status or d.source <> 'label'), count(*)
+        select count(*) filter (where not ((d.status = l.status and d.source = 'label')
+                                           or (l.status = 'unknown' and d.status = 'not_compatible'
+                                               and d.source = 'ingredients'))), count(*)
         from intermediate.int_dietary_derived d
         join staging.stg_catalog__dietary l using (dish_id, rule) where rule = 'fish_free'""")
     bad, n = rows[0]
