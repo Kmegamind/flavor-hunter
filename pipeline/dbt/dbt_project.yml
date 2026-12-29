@@ -9,9 +9,10 @@ require-dbt-version: [">=1.12.0", "<2.0.0"]
 model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
-# Reference data that is ours to publish lives in data/seed/ (CC BY 4.0). Only this folder is a dbt seed folder;
-# the catalog CSV in data/seed/catalog/ is loaded by the Python pipeline instead.
-seed-paths: ["../../data/seed/places"]
+# Reference data that is ours to publish lives in data/seed/ (CC BY 4.0). Only these folders are dbt seed folders
+# (places; dietary: the wheat evidence list of AC-11-80, #327); the catalog CSV in data/seed/catalog/ is loaded by
+# the Python pipeline instead.
+seed-paths: ["../../data/seed/places", "../../data/seed/dietary"]
 target-path: target
 clean-targets: [target, logs]
 
@@ -38,6 +39,10 @@ seeds:
     # #235 (AC-11-41): one tile hue (integer degrees 0-359) per cuisine region; tests in models/marts/_dish_marts.yml
     region_hues:
       +column_types: {region: text, tile_hue: integer, note: text}
+    # #327 (AC-11-80): the wheat evidence list for gluten_free (one term, its exceptions); all text, no migration.
+    # Checked by tests/dietary/assert_wheat_evidence_seed_valid.sql; read by macro dietary_derived.
+    wheat_evidence:
+      +column_types: {kind: text, phrase: text, note: text}
 
 data_tests:
   flavor_hunter:

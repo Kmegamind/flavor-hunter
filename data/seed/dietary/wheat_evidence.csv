@@ -1,0 +1,8 @@
+kind,phrase,note
+term,wheat,The only word that gives gluten ingredient evidence (AC-11-80); also a gluten term of the ingredient lexicon
+exception,gluten free wheat,Gluten-free wheat starch is processed to remove gluten
+exception,wheat free,Wheat-free products such as wheat-free tamari
+exception,without wheat,An ingredient text that says it is made without wheat
+exception,no wheat,An ingredient text that says it contains no wheat
+exception,non wheat,An ingredient text that says it is non-wheat
+exception,saracen wheat,Saracen wheat is an old name for buckwheat which is not wheat
