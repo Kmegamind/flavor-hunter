@@ -2595,3 +2595,37 @@ to a lock held by an orphaned database session.
 `pipeline/tests/test_wheat_evidence.py`, `docs/features/11-data-model.md` (AC-11-13, AC-11-80 to AC-11-82), PR #385
 (merge `379d5e5`); follow-ups #387, #389, #393. The dry-run and live figures come from the coordinator's run record
 (2026-12-29), not a file in this repo.
+
+## 75 · 2026-12-29 · A broken review file can no longer make the owner's "wrong" disappear (#384)
+Area: data engineering, product
+
+**Q: What was the situation?**
+The owner spot-checks drafted dish compositions in review files. The gate refused a file with any malformed row, and a
+refused file was then ignored entirely, including its `wrong` verdicts.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An input check that rejected bad data also dropped a safety signal inside it: another sheet's pass could approve a
+dish the owner had rejected. The safety review of PR #381 found the gap, which is older than that PR.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A refused file now stops the sheet-wide pass, and its `wrong` rows still block their dishes (at every hash when the
+hash cell is bad). If the file cannot be scanned at all, the run writes no approval of any kind. Accepted files'
+per-dish `ok` rows still load, except blocked dishes. Recording the refused rows in the database was not done: it would
+have made the broken file's id expected (AC-11-68), so fixing the file would stop every later run. The accepted cost is
+that the block lasts only while the file stays in the folder.
+
+**Q: What changed? (before → after, with numbers)**
+- Before: a refused file's `wrong` rows blocked nothing. After: they block, and `status` and `sheet` exit 1.
+- New tests: 46 failed and 1 passed before the code; the test file then passed 112 of 112 in the correctness review,
+  after two test change requests. CI 12 of 12 green.
+- Dry run on a local copy of live (Postgres 17, JIT off, ICU en-US): dbt 569 pass, 8 warnings, 0 errors.
+- Live (backup `pr392-20261229T205409Z`, no migration): the post-check matches the dry run. Catalog 2,306 and
+  `relabel_pending` 162; `gluten_free` `compatible` 1,168, `not_compatible` 908, `unknown` 345; approvals 89; owner
+  verdict rows 103; no refused files. Publish replaced 8 app tables (58,906 rows); 0 sessions idle in transaction.
+
+**Q: How would I describe it in one line?**
+Made a human-review gate fail closed, so a malformed input file can no longer hide a reviewer's rejection.
+
+**Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `pipeline/tests/test_composition_draft_review.py`,
+`docs/features/11-data-model.md` (AC-11-83), PR #392 (merge `a017aab`); follow-up #390. The dry-run, live and CI
+figures come from the coordinator's run record (2026-12-29), not a file in this repo.
