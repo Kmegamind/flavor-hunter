@@ -5,6 +5,9 @@
 --      definition are listed in int_dietary_contradictions for the owner, never corrected here.
 --   2. shellfish / egg / soy: a required (not optional) grammar ingredient that matches the rule's terms or hidden
 --      forms sets `not_compatible` (source `ingredients`, Q10). Ingredient evidence never sets `compatible`.
+--      gluten (#327, AC-11-80, AC-11-81): a required grammar ingredient with a wheat match (the dbt seed
+--      `wheat_evidence`: its term outside its exceptions) sets `not_compatible` (source `ingredients`,
+--      derived_from = the wheat items only). No other gluten word gives evidence.
 --   3. `compatible` implied by a definition (source `implied`, Q26): vegan compatible => dairy, egg, shellfish;
 --      vegetarian compatible => shellfish; legacy fish compatible (no fish and no shellfish) => shellfish.
 --      Applied only when the dish's ingredient structure is fully known and nothing in it or in its hidden-risk

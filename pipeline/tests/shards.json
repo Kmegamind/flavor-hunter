@@ -64,6 +64,7 @@
     "test_sharding.py": 12.7,
     "test_study_export.py": 15.3,
     "test_variants.py": 0.0,
+    "test_wheat_evidence.py": 142.0,
     "test_wikidata.py": 0.0,
     "test_workflows.py": 3.3,
     "test_worldcuisines.py": 0.0
