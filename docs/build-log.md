@@ -2401,3 +2401,40 @@ re-checking dietary rules on every restore, and shipped a scrolling Swipe card a
 (AC-01-27, AC-01-28), `docs/features/05-my-taste.md` (AC-05-41 to AC-05-43), `docs/features/03-swipe.md` (AC-03-06,
 AC-03-40), `docs/features/09-account-privacy.md` (AC-09-18), commits `291a415`, `74bc305`, `5e15fb9`, `8d87827`,
 `f2c08dd`; follow-ups #368.
+
+---
+
+## 70 · 2026-12-29 · Making a failing LLM quality signal explain itself (#374)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The enrichment call (short dish descriptions and native names from the LLM) logged `invalid` on live. The coordinator
+read the live calls of 2026-12-27 to 2026-12-29: 5 uncached calls, all logged `invalid`. `tokens_out` was 219 to 482
+against a cap of 1,500, and the calls wrote 10, 8, 5, 4 and 5 cache rows, all with a description except 2
+version-note dishes.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The outcome is the worst verdict over all dishes in a call, and it includes the native-name checks, so one dropped
+name marked a whole call `invalid`. Failed model text is never stored, so the log did not say which check failed or
+how many dishes it affected. A signal that is nearly always red cannot separate a real quality problem from noise.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Store no model text. Log `items`, `items_failed` and `failed_checks` (fixed `<part>.<rule>` codes, first failing check
+per part, plus `item.missing` for a dish with no answer) on the event only, so no migration is needed. An echoed
+English name is still dropped and counted, but is not a failure. The prompt and cache keys stay unchanged, because a
+cache reset spends money and that is the owner's call.
+
+**Q: What changed? (before → after, with numbers)**
+Before: one outcome word per call; 5 of 5 live uncached calls `invalid`, with no reason recorded. After: per-check
+counts on each uncached enrich event. `src/server/ai` tests: 326 passing and 51 failing before the implementation →
+377 of 377 passing after; full unit suite 6,318 passed (8 skipped). One correctness review round, PASS with 2 minor
+findings (#378). No live "after" numbers yet: no call logged with the new fields has been read.
+
+**Q: How would I describe it in one line?**
+Turned an opaque pass/fail flag on LLM output into per-rule failure counts, without storing any model text or user
+data and without a migration.
+
+**Evidence:** `docs/features/08-ai.md` (AC-08-29), `apps/web/src/server/ai/enrich/enrich.ts`,
+`apps/web/src/server/ai/enrich/validate.ts`, commits `ed5a877`, `3dcd2fa`, `09fe3cf`, `4582566`, PR #377 (merge
+`c230657`); follow-ups #378. The live figures come from read-only count queries on `public.ai_calls` and
+`public.ai_cache` (`scripts/live/live_ro_q.py`, 2026-12-29), not a file in this repo.
