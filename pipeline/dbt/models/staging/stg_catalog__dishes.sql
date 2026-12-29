@@ -100,6 +100,7 @@ approval_matches as (
         a.dish_id,
         a.approval_kind,
         a.review_id,
+        a.draft_sha256,
         coalesce(
             r.dish_id is not null
             and nd.dish_id is not null
@@ -111,10 +112,14 @@ approval_matches as (
     left join new_drafts as nd on nd.dish_id = a.dish_id
 ),
 
+-- #334 (AC-11-67 Block (4) [safety]): an approval on a draft hash the owner marked `wrong`
+-- (raw.composition_owner_reviews) never switches its dish, also when it was loaded before the `wrong` row
 valid_approvals as (
     select m.dish_id
     from approval_matches as m
     where m.is_match
+      and not exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as w
+                      where w.verdict = 'wrong' and w.dish_id = m.dish_id and w.draft_sha256 = m.draft_sha256)
       and (m.approval_kind = 'owner_review'
            or not exists (select 1 from approval_matches as b
                           where b.approval_kind = 'sheet' and b.review_id = m.review_id and not b.is_match))

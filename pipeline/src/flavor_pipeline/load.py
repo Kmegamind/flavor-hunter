@@ -3,6 +3,9 @@
 One exception (#264, AC-11-56 [safety]): `raw.composition_draft_approvals` is append-only. Its staging rows are
 inserted by (`dish_id`, `review_id`); a row already there is never overwritten and no row is ever deleted, so a run
 without the spot-check approvals (an empty staging file) keeps the dishes switched by an earlier approval.
+`raw.composition_owner_reviews` (#334, AC-11-67) is append-only the same way and loaded before the approvals; before
+any write, `load` stops when an expected review id has no staged verdict row (AC-11-68 Load) or a staged approval is
+on a (dish, draft hash) with a `wrong` verdict (AC-11-67 Block (3)).
 
 Before touching the database every file is checked (present, header = expected columns) and its data rows are
 counted. After each COPY the table is counted again; any difference aborts the whole load, so the raw schema
@@ -81,6 +84,10 @@ TABLES: tuple[Table, ...] = (
     Table("search_name_forms", OUT["search_name_forms"], tuple(search_names.FORM_COLUMNS)),
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
     Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
+    # #334 (AC-11-67 Recording): the owner's verdicts, append-only by (dish_id, review_id) and before the approvals
+    # (a key already there keeps its row and recorded_at); the table's trigger refuses any change of a loaded row
+    Table("composition_owner_reviews", OUT["composition_owner_reviews"], tuple(composition_draft.VERDICT_COLUMNS),
+          append_key=("dish_id", "review_id")),
     # #264 (AC-11-56): append-only by (dish_id, review_id); a file with the older 5-column header is a sheet's
     # approvals (approval_kind `sheet`, review_id = its sheet_sha256, as the 20261227410000 migration backfilled)
     Table("composition_draft_approvals", OUT["composition_draft_approvals"],
@@ -198,6 +205,37 @@ def _load_native_corrections(conn: psycopg.Connection,
     return n
 
 
+def _csv_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def _check_owner_verdicts(conn: psycopg.Connection, staging_dir: Path) -> None:
+    """#334 [safety], in the load transaction before any write. Raises LoadError (nothing is written):
+    - AC-11-68 Load: the staging holds an approval or verdict row and a review id the database expects
+      (composition_draft.expected_review_ids) is not the review_id of a staged verdict row (e.g. a gate that ran
+      from drafts.csv without the database, or a hand-written staging file);
+    - AC-11-67 Block (3): a staged approval row has the (dish_id, draft_sha256) of a `wrong` row, loaded earlier or
+      staged in this run."""
+    approvals = _csv_rows(staging_dir / OUT["composition_draft_approvals"])
+    verdicts = _csv_rows(staging_dir / OUT["composition_owner_reviews"])
+    if not approvals and not verdicts:
+        return
+    staged_ids = {v["review_id"] for v in verdicts}
+    missing = sorted(rid for rid in composition_draft.expected_review_ids(conn) if rid not in staged_ids)
+    if missing:
+        raise LoadError(f"{composition_draft.REFUSED}: the staging has no verdict rows of {len(missing)} review "
+                        f"id(s) the database expects ({', '.join(missing)}); run `flavor-pipeline stage` with the "
+                        f"database and every review file in the draft folder ({composition_draft.RESTORE_MSG}). "
+                        "Nothing was loaded.")
+    wrong = composition_draft.db_wrong_hashes(conn) | {
+        (v["dish_id"], v["draft_sha256"]) for v in verdicts if v["verdict"] == "wrong"}
+    blocked = sorted({a["dish_id"] for a in approvals if (a["dish_id"], a["draft_sha256"]) in wrong})
+    if blocked:
+        raise LoadError(f"a staged approval is on a draft the owner marked `wrong` (AC-11-67): {', '.join(blocked)}. "
+                        "Nothing was loaded.")
+
+
 def count_csv_rows(path: Path) -> int:
     """Data rows (header excluded); a quoted cell may span several lines."""
     with path.open(newline="", encoding="utf-8") as f:
@@ -254,8 +292,10 @@ def load(url: str, staging_dir: Path, lexicon_path: Path = lx.LEXICON_PATH,
     lex_table = f"{SCHEMA}.{LEXICON_TABLE}"
     loaded: dict[str, int] = {}
     with psycopg.connect(url) as conn:  # one transaction: commit on success, rollback on any error
-        step = "truncate raw tables"
+        step = "owner verdict checks"
         try:
+            _check_owner_verdicts(conn, staging_dir)
+            step = "truncate raw tables"
             conn.execute(sql.SQL("truncate {}").format(
                 sql.SQL(", ").join(sql.Identifier(SCHEMA, t.table) for t in TABLES if t.append_key is None)))
             for t in TABLES:

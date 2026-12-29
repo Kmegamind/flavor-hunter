@@ -52,6 +52,8 @@ OUT = {
     "dietary_llm_labels": "dietary_llm_labels.csv",
     "dish_origins": "dish_origins.csv",
     "composition_draft_approvals": "composition_draft_approvals.csv",
+    # #334 (AC-11-67): the owner's composition verdicts, loaded before the approvals
+    "composition_owner_reviews": composition_draft.VERDICT_FILE,
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -211,9 +213,10 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     origin_rows, step = origins.stage_origins(cat_rows, origins_seed, origin_draft_rows)
     report.add(step)
 
-    # ---- draft composition of the relabel_pending dishes (#264): approvals only behind the owner's spot check
-    approval_rows, step = composition_draft.gate(cfg.external_dir / composition_draft.DRAFT_DIR,
-                                                 database_url=database_url)
+    # ---- draft composition of the relabel_pending dishes (#264): approvals only behind the owner's spot check;
+    # #334 (AC-11-67, AC-11-68): the owner's verdicts too; a refused gate stages neither (the caller exits 1)
+    approval_rows, verdict_rows, step = composition_draft.gate_with_verdicts(
+        cfg.external_dir / composition_draft.DRAFT_DIR, database_url=database_url)
     report.add(step)
 
     # ---- external matching (candidates only; never changes a catalog value)
@@ -248,6 +251,7 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["dietary_llm_labels"]: (dietary_label_rows, llm_dietary.LOAD_COLUMNS),
         OUT["dish_origins"]: (origin_rows, origins.STAGING_COLUMNS),
         OUT["composition_draft_approvals"]: (approval_rows, composition_draft.APPROVAL_COLUMNS),
+        OUT["composition_owner_reviews"]: (verdict_rows, composition_draft.VERDICT_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)
@@ -255,6 +259,15 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     report.finished_at = utc_now()
     write_report(report, s)
     return report
+
+
+def review_file_refusal(report: QualityReport) -> str | None:
+    """#334 (AC-11-68 Refusal): the composition gate's refusal message when a review file the database knows is
+    missing from the draft folder, else None."""
+    for s in report.steps:
+        if s.step == "composition_draft_gate" and s.notes.get("status") == composition_draft.REFUSED:
+            return str(s.notes.get("message") or composition_draft.REFUSED)
+    return None
 
 
 def write_report(report: QualityReport, staging_dir: Path) -> None:
