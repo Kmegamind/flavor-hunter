@@ -148,7 +148,10 @@ RESTORE_MSG = "restore the review file byte for byte into data/external/composit
 # #384 (AC-11-83): a refused review file (or refused current sheet) in the folder stops every `sheet` approval
 REVIEW_FILE_REFUSED = "review_file_refused"
 UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
-FIX_FILE_MSG = "fix this file, don't delete it; its wrong rows block dishes only while it stays here"
+# #390 (AC-11-83 Messages, rewritten for AC-11-88): a scannable refused file's `wrong` rows are recorded; an
+# unscannable one records nothing, so deleting it would drop its block
+FIX_FILE_MSG = "fix this file; its wrong rows are recorded and keep blocking (AC-11-88)"
+FIX_FILE_UNSCANNABLE_MSG = "fix this file, don't delete it: it cannot be scanned, so nothing from it is recorded"
 SHEET_WIDE_NOT_RUN_MSG = ("sheet-wide pass did not run: a review file in the draft folder is refused (AC-11-83); "
                           "no `sheet` approval row was written")
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
@@ -642,8 +645,9 @@ class ReviewFileRefused(ValueError):
 
     def __init__(self, refused: Sequence[Review]):
         self.refused = list(refused)
-        super().__init__("; ".join(f"{rv.path.name}: {rv.refused}" for rv in self.refused)
-                         + f"; nothing was written: {FIX_FILE_MSG}")
+        super().__init__("; ".join(
+            f"{rv.path.name}: {rv.refused}; {FIX_FILE_UNSCANNABLE_MSG if rv.unscannable else FIX_FILE_MSG}"
+            for rv in self.refused) + "; nothing was written")
 
 
 def refusal_message(missing: list[dict[str, str | None]]) -> str:
@@ -1026,7 +1030,7 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
         try:
             current = _sheet_review(sheet_path, read_sheet(sheet_path))
         except UnicodeDecodeError:
-            current = Review(sheet_path, refused="refused: the sheet is not UTF-8 text")
+            current = Review(sheet_path, refused="refused: the sheet is not UTF-8 text", unscannable=True)
         if current.refused:
             refused.append(current)
     if refused:
@@ -1447,7 +1451,8 @@ def refused_file_lines(notes: dict[str, Any]) -> list[str]:
             continue
         blocks = (UNSCANNABLE_MSG if per.get("unscannable")
                   else f"{per.get('wrong_blocking', 0)} wrong row(s) in it block their dishes this run")
-        lines += [f"{name}: {per.get('reason')}; {blocks}", f"{name}: {FIX_FILE_MSG}"]
+        fix = FIX_FILE_UNSCANNABLE_MSG if per.get("unscannable") else FIX_FILE_MSG
+        lines += [f"{name}: {per.get('reason')}; {blocks}", f"{name}: {fix}"]
     if lines:
         lines.append(SHEET_WIDE_NOT_RUN_MSG)
     return lines
