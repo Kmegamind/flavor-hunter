@@ -2438,3 +2438,75 @@ data and without a migration.
 `apps/web/src/server/ai/enrich/validate.ts`, commits `ed5a877`, `3dcd2fa`, `09fe3cf`, `4582566`, PR #377 (merge
 `c230657`); follow-ups #378. The live figures come from read-only count queries on `public.ai_calls` and
 `public.ai_cache` (`scripts/live/live_ro_q.py`, 2026-12-29), not a file in this repo.
+
+---
+
+## 71 · 2026-12-29 · A guard on the live scripts that could be hidden from (#366)
+Area: platform
+
+**Q: What was the situation?**
+The scripts in `scripts/live/` change the live database and run without an approval prompt, so each one first checks
+that it is the reviewed copy on `origin/main`. An earlier review (PR #363) found that the check trusted `git status`
+and `git diff`, which can be told not to look at a file.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An edited script could pass the check and then write to live data. Index flags (`skip-worktree`,
+`assume-unchanged`), a `core.fsmonitor` hook or stat settings could each hide the edit.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+All four scripts now refuse index flags and files that `origin/main` does not have, compare each file's bytes with its
+`origin/main` blob, and run git with `--no-replace-objects`, `core.fsmonitor=false` and `core.hooksPath=/dev/null`.
+Round 1 of the review found two bypasses (a replace ref, and a hook that moved `origin/main` during the fetch); both
+were fixed. Round 2 found one more, which needs writes inside `.git/`. The coordinator accepted it as a residual
+risk: anyone who can write there, or run code, can get past any check that lives in the same repository, so checking
+the object hashes would add nothing.
+
+**Q: What changed? (before → after, with numbers)**
+Live guard tests: 28 failing and 107 passing with the first new tests → 135 passing after the first fix → 167 passing
+at the end. Two review rounds. No migration, and no change to live data.
+
+**Q: How would I describe it in one line?**
+Hardened the self-check of production database scripts against local git tricks that hide edits, and documented the
+limit of what a check inside the repository can promise.
+
+**Evidence:** `scripts/live/`, `pipeline/tests/test_live_guard.py`, `docs/process/hooks.md`, commits `b9e93b4`,
+`3d05cfb`, `f427a37`, `44c945b`, `a27d127`, PR #380 (merge `e6f558f`). The test counts come from the issue's handoff
+files and the PR text.
+
+---
+
+## 72 · 2026-12-29 · Keeping the owner's "wrong" verdicts in the database (#334)
+Area: data engineering
+
+**Q: What was the situation?**
+The owner spot-checks drafted dish compositions on sheets and marks rows `ok` or `wrong`. A `wrong` verdict was kept
+only in a git-ignored review file.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The decision had no durable record. If the file was lost and a new sheet passed, a dish the owner had rejected could
+be approved without a new check. This failed safe at the time, but it had to be closed before dishes can get a
+permissive dietary label (#96).
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Every marked verdict is now appended to `raw.composition_owner_reviews` (triggers refuse update, delete and truncate;
+no grants). A `wrong` for a dish at a draft hash blocks approval in the gate, the sampling, `load` and the dbt switch,
+with a new error-severity test. A run refuses when a review file the database knows is missing. A mistaken `wrong`
+cannot be retracted in this version: the draft has to change, or a later reviewed migration removes it.
+
+**Q: What changed? (before → after, with numbers)**
+Verdict rows in the database: 0 (no table) → 103 live (2026-12-27 sheet: 77 `ok`, 6 `wrong`; 2026-12-27b: 12 `ok`,
+8 `wrong`). The 14 `wrong` rows match the AC-11-56 list, and 0 standing approvals sit on a wrong hash. Catalog 2,306
+and `relabel_pending` 162 before and after. Live migrations: 49. New tests: 37 failing and 1 passing before the code →
+all passing after. Fixture `dbt build`: 570 pass, 4 warnings, 0 errors. Live build: 566 pass, 8 warnings, 0 errors,
+after a dry run on a local copy (ICU, Postgres 17) and backups `pr381-20261229T182209Z` and `T182253Z`. One review
+round, safety and correctness both PASS. Safety review also found an older gap that this change does not close: a
+refused review file's `wrong` rows are ignored by the sheet-wide pass (#384, fix next).
+
+**Q: How would I describe it in one line?**
+Moved human review verdicts from a local file into an append-only table that blocks rejected drafts at every step of
+the pipeline, and applied it live with the published catalog unchanged.
+
+**Evidence:** `supabase/migrations/20261229100000_composition_owner_reviews.sql`,
+`pipeline/src/flavor_pipeline/composition_draft.py`, `pipeline/tests/test_composition_owner_reviews.py`,
+`docs/features/11-data-model.md` (AC-11-67 to AC-11-69), PR #381 (merge `beae359`); follow-ups #383 and #384. The
+live figures come from the coordinator's run record (2026-12-29), not a file in this repo.
