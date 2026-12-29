@@ -177,8 +177,9 @@ def test_pipeline_pytest_runs_in_parallel_workers():
 
 
 def test_pipeline_pytest_runs_as_four_shards_and_ruff_once():
-    """2026-12-26: pytest is split by file into matrix shards, four since 2026-12-29 (PIPELINE_SHARD, pipeline/tests/_sharding.py; every
-    file lands in exactly one shard, test_sharding.py). Every shard runs; ruff runs in shard 1 only."""
+    """2026-12-26: pytest is split by file into matrix shards, four since 2026-12-29 (PIPELINE_SHARD,
+    pipeline/tests/_sharding.py; every file lands in exactly one shard, test_sharding.py). Every shard runs; ruff runs
+    in shard 1 only."""
     job = _load("ci.yml")["jobs"]["pipeline-tests"]
     assert job["strategy"]["matrix"] == {"shard": [1, 2, 3, 4]}
     assert job["strategy"]["fail-fast"] is False
