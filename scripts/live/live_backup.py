@@ -61,8 +61,12 @@ def require_reviewed_copy() -> None:
     names = sorted(os.path.basename(n) for n in tree.stdout.splitlines())
     if tree.returncode != 0 or not names:
         sys.exit("REFUSED: could not list scripts/live/ on origin/main")
-    if sorted(os.listdir(os.path.join(top, "scripts", "live"))) != names:
-        sys.exit("REFUSED: scripts/live/ holds other files than origin/main; run only the reviewed version")
+    present = set(os.listdir(os.path.join(top, "scripts", "live")))
+    extra, missing = sorted(present - set(names)), sorted(set(names) - present)
+    if extra:
+        sys.exit(f"REFUSED: scripts/live/ holds files origin/main does not: {', '.join(extra)}; delete them")
+    if missing:
+        sys.exit(f"REFUSED: scripts/live/ lacks files origin/main has: {', '.join(missing)}; check out main")
     for name in names:
         ref = f"refs/remotes/origin/main:scripts/live/{name}"
         cmd = ["git", "-c", "core.fsmonitor=false", "-C", top, "cat-file", "blob", ref]
