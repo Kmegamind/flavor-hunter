@@ -1191,3 +1191,33 @@ def test_flagged_removal_dish_takes_one_row_and_counts_once_with_sorted_entries(
     out = _status_cli(clone, ext, capsys)
     assert _line_with(out, ("removal", "waiting"), 1), out
     assert _line_with(out, ("flagged", "waiting"), n_flagged - 1), out
+
+
+def test_status_counts_a_removal_dish_marked_ok_on_the_current_sheet_as_not_waiting(clone, tmp_path, capsys,
+                                                                                    monkeypatch):
+    """#388 (AC-11-77 Waiting count, "without a matching approval"): `status` counts waiting dishes with the same
+    inputs as the run report, the marked current sheet included as a review. A 20-row sheet holds the 6 lowest of the
+    9 removal dishes; every row marked `ok` on its current text. Before any load, `status` counts only the 3 left off
+    as waiting (all 3 not on the sheet), the same as the run report of the `flavor-pipeline all` run that follows."""
+    from test_composition_draft_gate import _all_with_real_publish
+
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    on_sheet = {r["dish_id"] for r in sc.split_sheet(path)[2]}
+    assert set(REMOVAL[:6]) <= on_sheet and not set(REMOVAL[6:]) & on_sheet
+    before = _status_cli(clone, ext, capsys)
+    assert _removal_counts(before) == [9, 3], before  # unmarked: all 9 wait, 3 of them not on the sheet
+    _mark(path)
+    out = _status_cli(clone, ext, capsys)
+    assert _removal_counts(out) == [3, 3], out
+    md = _all_with_real_publish(clone, tmp_path / "staging", ext, monkeypatch)
+    assert _removal_counts(md) == [3, 3], md
+
+
+def _removal_counts(text: str) -> list[int]:
+    """The numbers on the one line naming removal dishes waiting (waiting, then not on the current sheet)."""
+    lines = [ln for ln in text.splitlines() if "removal" in ln.lower() and "waiting" in ln.lower()]
+    assert len(lines) == 1, text
+    return [int(n.replace(",", "")) for n in re.findall(r"(?<![\w.])\d[\d,]*(?![\w.])", lines[0])]
