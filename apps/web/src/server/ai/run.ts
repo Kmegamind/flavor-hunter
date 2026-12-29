@@ -57,6 +57,11 @@ export type AiCallLogEntry = {
   tokensIn: number | null;
   tokensOut: number | null;
   cached: boolean;
+  /**
+   * Extra `ai_call` event props (AC-08-29: enrich check counts; fixed codes and numbers only, never model text).
+   * Never written to the `ai_calls` row.
+   */
+  eventProps?: Readonly<Record<string, unknown>>;
 };
 
 export type AiDeps = {
