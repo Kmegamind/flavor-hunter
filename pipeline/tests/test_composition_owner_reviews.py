@@ -538,7 +538,7 @@ def test_table_checks_refuse_a_bad_row(migrated, case):
     assert _table_exists(migrated), f"{TABLE} does not exist after the migrations"
     with psycopg.connect(migrated) as c:
         with pytest.raises(psycopg.Error):
-            _insert(c, _valid_row(dish_id=f"T-bad-{case}/ref", **BAD_ROWS[case]))
+            _insert(c, {**_valid_row(dish_id=f"T-bad-{case}/ref"), **BAD_ROWS[case]})
         c.rollback()
 
 
