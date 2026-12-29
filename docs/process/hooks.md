@@ -70,9 +70,10 @@ chained commands, so the permission rule matches:
   `pipeline/tests/test_live_guard.py` (no database connection). Since #366 the reviewed-copy check also refuses any
   index flag on `scripts/live/` (skip-worktree, assume-unchanged), runs git with `--no-replace-objects`,
   `core.fsmonitor=false` and `core.hooksPath=/dev/null`, refuses files that `origin/main` does not hold, and compares
-  each file's bytes with its `origin/main` blob, so neither index flags, stat settings, replace refs nor git hooks can
-  hide an edit. Out of scope: someone who can already write `.git/config` or run code on this machine (for example a
-  fake remote through `core.sshCommand`, `http.proxy` or `include.path`) can bypass any in-repo check.
+  each file's bytes with its `origin/main` blob, so an edit cannot hide behind index flags, stat settings, replace refs
+  or git hooks. The check trusts the local `.git/` directory: someone who can write files under `.git/` (config,
+  objects, index or refs, e.g. pointing `refs/remotes/origin/main` at their own commit) or run code on this machine
+  can bypass any in-repo check, so that is out of scope (review round 2 of #380; `docs/known-issues.md`).
   sha256 as merged by #366: `live_backup.py` fe059032…f79d, `live_ro_q.py`
   4f47a92b…d72e, `live_migrate_wt.py` ef4157d2…63a9, `live_run.py` 0e8f82e3…fd1e, `live_guard.py` cac699e9…aee7
   (unchanged). As merged by #353: `live_backup.py` 7962f0f1…1d4b, `live_ro_q.py` d3ca5600…a677,
