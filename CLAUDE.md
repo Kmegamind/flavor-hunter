@@ -196,11 +196,13 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   4. Every field the engine or UI reads has a data-source AC (table, loader or model) and a test that it is non-null
      after the load, or a stated allowed null rate.
 - **Speed rules** (owner decision 2026-12-27; neither loosens dietary safety):
-  1. Lean path for UI issues that don't touch diet: when the issue's ACs are already frozen on `main` and the diff
-     touches no dietary path (eligibility, diet, avoid/skip terms, `pipeline/`, `data/`, `supabase/migrations/`, RLS),
-     skip the spec-writer (the test-writer works from the frozen ACs) and use one reviewer: design + a11y if the change
-     is visual, otherwise correctness. If the diff turns out to touch a dietary path, the issue goes back to the full
-     path with reviewer-safety required.
+  1. Lean path for every change that doesn't touch diet (owner decision 2026-12-29, widened from UI-only): when the
+     diff touches no dietary path (eligibility, diet, avoid/skip terms, `pipeline/`, `data/`, `supabase/migrations/`,
+     RLS, auth, `scripts/live/`), use one reviewer and one review round: design + a11y if the change is visual,
+     otherwise correctness. Skip the spec-writer when the issue's ACs are already frozen on `main` (the test-writer
+     works from them). A finding blocks only for a user-visible bug in the PR's own feature or data loss; anything
+     else goes to the PR's follow-ups issue and the PR merges. If the diff turns out to touch a dietary path, the issue
+     goes back to the full path with reviewer-safety required; dietary-path PRs keep the full review unchanged.
   2. Repeated questions mean a spec gap: when one issue needs a second product or spec question, stop answering one at
      a time. Find the spec doc that left both open, send the coordinator one message listing the gaps, and have the
      spec-writer fix that doc in one commit, then continue. Log the doc under "spec gaps found" in the coordinator's
