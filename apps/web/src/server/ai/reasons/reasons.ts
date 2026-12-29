@@ -247,12 +247,14 @@ export async function buildReasons(userId: string, dishIds: readonly string[], d
 /**
  * Runs one AI call with its `ai_calls` row held back until the answer is judged: the row is written once, with
  * `banned_term` or `invalid` instead of `ok` when the checks discard a reason (feature 08 analytics). A failing write
- * never fails the call.
+ * never fails the call. A judge may also return `ai_call` event props (AC-08-29); a call whose reply is not judged
+ * carries `uncheckedEventProps` instead.
  */
 export async function runJudged<T>(
   run: (log: (entry: AiCallLogEntry) => Promise<void>) => Promise<AiResult<T>>,
   write: (entry: AiCallLogEntry) => Promise<void>,
-  judge: (data: T) => AiOutcome,
+  judge: (data: T) => AiOutcome | { outcome: AiOutcome; eventProps: Readonly<Record<string, unknown>> },
+  uncheckedEventProps?: Readonly<Record<string, unknown>>,
 ): Promise<AiResult<T>> {
   let held: AiCallLogEntry | null = null;
   const result = await run(async (entry) => {
@@ -260,7 +262,13 @@ export async function runJudged<T>(
   });
   const entry = held as AiCallLogEntry | null;
   if (entry) {
-    const final = result.ok && entry.outcome === "ok" ? { ...entry, outcome: judge(result.data) } : entry;
+    let final: AiCallLogEntry = entry;
+    if (result.ok && entry.outcome === "ok") {
+      const judged = judge(result.data);
+      final = typeof judged === "string" ? { ...entry, outcome: judged } : { ...entry, outcome: judged.outcome, eventProps: judged.eventProps };
+    } else if (uncheckedEventProps !== undefined) {
+      final = { ...entry, eventProps: uncheckedEventProps };
+    }
     try {
       await write(final);
     } catch {

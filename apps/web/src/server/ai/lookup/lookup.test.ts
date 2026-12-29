@@ -399,4 +399,36 @@ describe("ai_call event", () => {
       { name: "ai_call", props: { kind: "lookup", latency_ms: 812, outcome: "ok", cached: false } },
     ]);
   });
+
+  // AC-08-29 (#374): an entry's event props are added to the event only; they cannot replace the four base props.
+  it("adds an entry's event props to the event, and the row writer gets the entry as given (AC-08-29)", async () => {
+    const rows: AiCallLogEntry[] = [];
+    const log = withAiCallEvent(
+      async (e) => {
+        rows.push(e);
+      },
+      async (_userId, name, props) => {
+        events.push({ name, props });
+      },
+    );
+    const eventProps = { items: 3, items_failed: 1, failed_checks: { "item.missing": 1 }, outcome: "spoofed", cached: true };
+    await log({
+      userId: USER,
+      kind: "enrich",
+      outcome: "invalid",
+      latencyMs: 90,
+      model: "deepseek-flash",
+      tokensIn: 1,
+      tokensOut: 2,
+      cached: false,
+      eventProps,
+    });
+    expect(events).toEqual([
+      {
+        name: "ai_call",
+        props: { kind: "enrich", latency_ms: 90, outcome: "invalid", cached: false, items: 3, items_failed: 1, failed_checks: { "item.missing": 1 } },
+      },
+    ]);
+    expect(rows).toHaveLength(1);
+  });
 });

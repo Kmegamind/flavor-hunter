@@ -9,7 +9,7 @@ import { AI_CACHE_TTL_MS, AI_MODEL_ID, type AiOutcome } from "../config";
 import type { DishFacts } from "../prompt";
 import type { AiRequest, AiResult } from "../run";
 import type { OutputSchema } from "../schema";
-import { checkNativeName, validateDescription, type DescriptionVerdict } from "./validate";
+import { checkNativeName, descriptionCheck, type DescriptionVerdict } from "./validate";
 
 /**
  * AI enrichment of Swipe cards: native-script names and a one-line neutral description (issue #98;
@@ -100,8 +100,15 @@ export interface EnrichDeps {
   /** The shared AI cache (`ai_cache`), one row per dish. */
   cache: AiCacheStore;
   now(): Date;
-  /** One AI call (runAiCall in the app, a mock in tests); `judge` sets the logged outcome (ok / banned_term / invalid). */
-  ai(request: AiRequest<EnrichOutput>, judge: (data: EnrichOutput) => AiOutcome): Promise<AiResult<EnrichOutput>>;
+  /**
+   * One AI call (runAiCall in the app, a mock in tests); `judge` sets the logged outcome (ok / banned_term / invalid)
+   * and the event's check counts; `unchecked` are the counts for a call whose reply is never judged (AC-08-29).
+   */
+  ai(
+    request: AiRequest<EnrichOutput>,
+    judge: (data: EnrichOutput) => EnrichJudgement,
+    unchecked: EnrichCheckProps,
+  ): Promise<AiResult<EnrichOutput>>;
   /** Logs one cached `ai_call` when every dish came from the cache (no call made). */
   logCacheHit(userId: string, model: string): Promise<void>;
 }
@@ -154,19 +161,32 @@ function checkItem(
   dish: Dish,
   needsNativeName: boolean,
   needsDescription = true,
-): { generated: Generated | null; verdict: DescriptionVerdict } {
+): { generated: Generated | null; verdict: DescriptionVerdict; codes: string[] } {
   const description = needsDescription ? item.description.trim().replace(/\s+/g, " ") : "";
-  const verdict = needsDescription ? validateDescription(item.description) : "ok";
+  const { verdict, rule } = needsDescription ? descriptionCheck(item.description) : { verdict: "ok" as const, rule: null };
+  const codes: string[] = [];
   let nativeName: Generated["nativeName"] = null;
   let nativeVerdict: DescriptionVerdict = "ok";
   if (needsNativeName && (item.native_name !== null || item.lang !== null)) {
     const check = checkNativeName({ name: item.native_name, lang: item.lang }, englishName(dish));
     if (check.ok) nativeName = { text: check.name, lang: check.lang };
-    else nativeVerdict = "invalid";
+    else {
+      codes.push(`native_name.${check.why}`);
+      // AC-08-29: an echoed English name has the same result as no native name, so it does not mark the call invalid
+      if (check.why !== "same_as_english") nativeVerdict = "invalid";
+    }
   }
+  if (rule) codes.push(`description.${rule}`);
   const worst = verdict !== "ok" ? verdict : nativeVerdict;
-  return { generated: verdict === "ok" ? { nativeName, description } : null, verdict: worst };
+  return { generated: verdict === "ok" ? { nativeName, description } : null, verdict: worst, codes };
 }
+
+/** Counts on an uncached enrich `ai_call` event (AC-08-29): fixed check codes and numbers, never model text or ids. */
+export type EnrichCheckProps = { items: number; items_failed: number; failed_checks: Record<string, number> };
+export type EnrichJudgement = { outcome: AiOutcome; eventProps: EnrichCheckProps };
+
+/** Counted in `failed_checks` only, not in `items_failed` (AC-08-29). */
+const NOT_A_FAILURE = "native_name.same_as_english";
 
 const WORST: Record<DescriptionVerdict, number> = { ok: 0, invalid: 1, banned_term: 2 };
 
@@ -233,17 +253,31 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
   const missing = prepared.filter((p) => !generated.has(p.ref) && !nothingToAsk(p));
   const byRef = new Map(prepared.map((p) => [p.ref, p]));
   if (missing.length > 0) {
-    const judge = (data: EnrichOutput): AiOutcome => {
+    const judge = (data: EnrichOutput): EnrichJudgement => {
       let worst: DescriptionVerdict = "ok";
       const answered = new Set<string>();
+      const failedChecks: Record<string, number> = {};
+      const count = (code: string) => {
+        failedChecks[code] = (failedChecks[code] ?? 0) + 1;
+      };
+      let itemsFailed = 0;
       for (const item of data.dishes) {
         const p = byRef.get(item.ref);
         if (!p || answered.has(item.ref)) continue;
         answered.add(item.ref);
-        const { verdict } = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
+        const { verdict, codes } = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
         if (WORST[verdict] > WORST[worst]) worst = verdict;
+        // AC-08-29: counts cover only the dishes sent in this call
+        if (!missing.includes(p)) continue;
+        codes.forEach(count);
+        if (codes.some((c) => c !== NOT_A_FAILURE)) itemsFailed += 1;
       }
-      return worst;
+      for (const p of missing) {
+        if (answered.has(p.ref)) continue;
+        count("item.missing");
+        itemsFailed += 1;
+      }
+      return { outcome: worst, eventProps: { items: missing.length, items_failed: itemsFailed, failed_checks: failedChecks } };
     };
     const result = await deps.ai(
       {
@@ -254,6 +288,7 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
         fallback: { dishes: [] },
       },
       judge,
+      { items: missing.length, items_failed: 0, failed_checks: {} },
     );
     if (result.ok) {
       for (const item of result.data.dishes) {

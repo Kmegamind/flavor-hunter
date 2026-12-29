@@ -268,6 +268,58 @@ describe("runJudged", () => {
     expect(result.ok).toBe(false);
     expect(write).toHaveBeenCalledWith({ ...entry, outcome: "timeout" });
   });
+
+  // AC-08-29 (#374): a judge may also return event props for the `ai_call` event; a call whose reply is not judged
+  // gets the caller's `uncheckedEventProps`.
+  const counts = { items: 2, items_failed: 1, failed_checks: { "description.too_long": 1 } };
+  const unchecked = { items: 2, items_failed: 0, failed_checks: {} };
+
+  it("passes a judge's event props on with the judged outcome (AC-08-29)", async () => {
+    const write = vi.fn<(e: AiCallLogEntry) => Promise<void>>(async () => {});
+    await runJudged(
+      async (log) => {
+        await log(entry);
+        return { ok: true, outcome: "ok", data: 1 } as AiResult<number>;
+      },
+      write,
+      () => ({ outcome: "invalid" as const, eventProps: counts }),
+      unchecked,
+    );
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]![0]).toEqual({ ...entry, outcome: "invalid", eventProps: counts });
+  });
+
+  it.each(["timeout", "error", "rate_limited", "invalid"] as const)(
+    "a %s call is not judged and carries the unchecked event props (AC-08-29)",
+    async (outcome) => {
+      const write = vi.fn<(e: AiCallLogEntry) => Promise<void>>(async () => {});
+      const judge = vi.fn(() => ({ outcome: "banned_term" as const, eventProps: counts }));
+      await runJudged(
+        async (log) => {
+          await log({ ...entry, outcome });
+          return { ok: false, outcome, data: 0 } as AiResult<number>;
+        },
+        write,
+        judge,
+        unchecked,
+      );
+      expect(judge).not.toHaveBeenCalled();
+      expect(write.mock.calls[0]![0]).toEqual({ ...entry, outcome, eventProps: unchecked });
+    },
+  );
+
+  it("a judge returning a bare outcome adds no event props (AC-08-29)", async () => {
+    const write = vi.fn<(e: AiCallLogEntry) => Promise<void>>(async () => {});
+    await runJudged(
+      async (log) => {
+        await log(entry);
+        return { ok: true, outcome: "ok", data: 1 } as AiResult<number>;
+      },
+      write,
+      () => "ok",
+    );
+    expect(write.mock.calls[0]![0].eventProps).toBeUndefined();
+  });
 });
 
 const post = (body: unknown) =>
