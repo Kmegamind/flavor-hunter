@@ -20,6 +20,10 @@ trigger (TRIGGER_ROWS), built and published. Then:
 - Next sheet (`write_sheet` with the review file in the draft dir): `picked_as` groups `changed_draft`,
   `wrong_fixed`, `flagged`; a mixed sheet with one `wrong` switches no sheet-wide row while per-dish `ok` rows of
   group (3) still approve.
+- #335: the `removed_by_rule` column (AC-11-76) and the removal dishes (AC-11-77): the `removed_add` group, the sheet
+  size cap (`--max-rows`, SHEET_MAX_ROWS), per-dish approval only on a row that showed the current text, and the
+  waiting counts of `status` and the run report. Invented rules `quokka relish` and `wombat block` on the
+  REMOVAL_ROWS fixture dishes.
 
 Synthetic fixture data only.
 """
@@ -109,6 +113,26 @@ DUP = "T-X9/ref"  # "udon" in body and the body already names wheat: wheat is no
 DUP_GRAMMAR = _g(["dashi"], ["udon", "wheat"])
 UNTOUCHED = sc.PLAIN  # garlic and ginger / steamed vegetables 10: no trigger
 
+# #335 (AC-11-76, AC-11-77): rows for the invented rules `quokka relish` (exception `mild quokka relish`, adds
+# `quokka crumb`) and `wombat block` (adds `wombat dust`, `wombat spice`). No rule of the seed file touches them, and
+# no test before #335 inserts those rules, so they are plain unflagged pending dishes for the older tests.
+REMOVAL = tuple(f"T-RM{n:02d}/ref" for n in range(1, 10))  # the trigger only inside the exception: 9 removal dishes
+NAMES_IT = "T-RK1/ref"  # the trigger only inside the exception, but another item names the ingredient
+FIRES_TOO = "T-RK2/ref"  # the trigger inside the exception and also outside it: the rule fires
+RETIRED_DISH = "T-RW1/ref"  # names `wombat block`
+REMOVAL_ROWS = {
+    **{d: _g(["light broth"], ["mild quokka relish"]) for d in REMOVAL},
+    NAMES_IT: _g(["light broth"], ["mild quokka relish", "quokka crumb"]),
+    FIRES_TOO: _g(["light broth"], ["mild quokka relish", "quokka relish"]),
+    RETIRED_DISH: _g(["light broth"], ["wombat block"]),
+}
+# flagged (label "with shrimp", the draft has no shrimp); a removal dish only in the test that adds the `chutney` rules
+BOTH = "T-RZ1/ref"
+REMOVAL_ROWS[BOTH] = _g(["light broth"], ["mild numbat chutney"])
+LABELS = {BOTH: "with shrimp"}
+QUOKKA_TEXT = 'quokka crumb (exception "mild quokka relish" of item rule "quokka relish")'
+WOMBAT_TEXT = 'wombat dust (retired from item rule "wombat block")'
+
 
 def _edit_dishes(header, rows):
     header, rows = sc.edit_dishes(header, rows)
@@ -117,6 +141,8 @@ def _edit_dishes(header, rows):
     for d, (_, g) in TRIGGER_ROWS.items():
         extra[d] = (d.split("/")[0], "China", "", "Invented trigger fixture row.", g)
     extra[DUP] = (DUP.split("/")[0], "China", "", "Invented trigger fixture row.", DUP_GRAMMAR)
+    for d, g in REMOVAL_ROWS.items():
+        extra[d] = (d.split("/")[0], "China", LABELS.get(d, ""), "Invented removal fixture row (#335).", g)
     for dish_id, (concept, region, label, note, grammar) in extra.items():
         r = dict(template)
         r.update(dish_id=dish_id, concept_id=concept, canonical_name=f"Fixture dish {dish_id}", region=region,
@@ -129,7 +155,7 @@ def _edit_dishes(header, rows):
 def _edit_sources(header, rows):
     header, rows = sc.edit_sources(header, rows)
     template = next(r for r in rows if r["dish_id"] == sc.TEMPLATE)
-    for dish_id in [*REGRESSION, *TRIGGER_ROWS, DUP]:
+    for dish_id in [*REGRESSION, *TRIGGER_ROWS, DUP, *REMOVAL_ROWS]:
         r = dict(template)
         r["dish_id"] = dish_id
         rows.append(r)
@@ -769,3 +795,399 @@ def test_no_review_file_written_in_git():
     tracked = subprocess.run(["git", "ls-files", "data/external/composition_draft"], cwd=REPO, check=True,
                              capture_output=True, text=True).stdout
     assert re.sub(r".*SOURCE\.md\n?", "", tracked) == ""
+
+
+# ------------------------------------------------------------------------------- #335: removed_by_rule (AC-11-76)
+#
+# Interfaces assumed (named by the ACs or the spec handoff): the sheet and drafts.csv column `removed_by_rule`; the
+# `picked_as` group `removed_add`; `sheet --max-rows N` and the module constant SHEET_MAX_ROWS (20); the sheet and the
+# gate read the rules file's `retired_adds` from `composition_draft.EXPANSION_RULES_PATH` at call time (the tests
+# point it at a temporary file with monkeypatch); `status` and the run report print, per group, a line naming
+# "removal" (or "flagged"), "waiting" and the count, and a line naming the group, "not on" and the left-off count.
+
+
+def _put_rule(url: str, trigger: str, adds: list[str], exceptions: list[str] = ()) -> None:
+    """An invented item rule straight into raw.draft_expansion_rules (no seed file entry: later loads keep it,
+    AC-11-74)."""
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("insert into raw.draft_expansion_rules (trigger, scope, adds, exceptions, tier) "
+                  "values (%s, 'item', %s, %s, null) on conflict (trigger, scope) do update "
+                  "set adds = excluded.adds, exceptions = excluded.exceptions", (trigger, adds, list(exceptions)))
+
+
+def _quokka(url: str) -> None:
+    """The removal rule: its trigger occurs in the REMOVAL dishes only inside the exception, so it adds nothing to
+    them and their drafts (and draft_sha256) stay as delivered: no dbt build is needed."""
+    _put_rule(url, "quokka relish", ["quokka crumb"], ["mild quokka relish"])
+
+
+def _ext(tmp_path: Path) -> tuple[Path, Path]:
+    ext = tmp_path / "external"
+    d = ext / _cd().DRAFT_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    return ext, d
+
+
+def _next_sheet_setup(url: str, d: Path) -> None:
+    """Makes the next `sheet` a next sheet: an owner review file approving one plain dish (T-P011/ref) on its
+    current hash, so no group (3) row comes from it."""
+    _write_review(d, [{"dish_id": "T-P011/ref", "draft_sha256": _hashes(url)["T-P011/ref"], "verdict": "ok"}])
+
+
+def _sheet_cli(url: str, ext: Path, capsys, *extra: str, seed: int = SEED + 1) -> tuple[Path, str]:
+    """`python -m flavor_pipeline.composition_draft sheet` on the database; returns (sheet path, stdout)."""
+    cd = _cd()
+    capsys.readouterr()
+    assert cd.main(["sheet", "--external-dir", str(ext), "--database-url", url, "--seed", str(seed), *extra]) == 0
+    return ext / cd.DRAFT_DIR / cd.SHEET_FILE, capsys.readouterr().out
+
+
+def _status_cli(url: str, ext: Path, capsys) -> str:
+    cd = _cd()
+    capsys.readouterr()
+    cd.main(["status", "--external-dir", str(ext), "--database-url", url])
+    return capsys.readouterr().out
+
+
+def _drafts_csv(d: Path) -> dict[str, dict]:
+    with (d / _cd().DRAFTS_FILE).open(newline="", encoding="utf-8") as f:
+        return {r["dish_id"]: r for r in csv.DictReader(f)}
+
+
+def _groups(row: dict) -> set[str]:
+    return {g.strip() for g in (row.get("picked_as") or "").split(";") if g.strip()}
+
+
+def _mark(path: Path, *, drop: tuple[str, ...] = (), edit=None, verdicts: dict[str, str] | None = None) -> None:
+    """Mark every row `ok` (or per dish), optionally drop columns and edit rows; keep the opening lines."""
+    pre, header, rows = sc.split_sheet(path)
+    for r in rows:
+        r["verdict"] = (verdicts or {}).get(r["dish_id"], "ok")
+    if edit is not None:
+        edit(rows)
+    cols = [c for c in header if c not in drop]
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    path.write_text("".join(pre) + buf.getvalue(), encoding="utf-8")
+
+
+def _tok(n: int):
+    return re.compile(rf"(?<![\d,.]){n:,}(?![\d,.])")
+
+
+def _line_with(text: str, words: tuple[str, ...], n: int) -> bool:
+    return any(all(w in ln.lower() for w in words) and _tok(n).search(ln) for ln in text.splitlines())
+
+
+def test_sheet_and_drafts_file_have_the_removed_by_rule_column():
+    """AC-11-76, AC-11-77: `removed_by_rule` is a column of the sheet (after `label_warn`) and of drafts.csv."""
+    cd = _cd()
+    assert "removed_by_rule" in cd.SHEET_COLUMNS
+    assert cd.SHEET_COLUMNS.index("removed_by_rule") == cd.SHEET_COLUMNS.index("label_warn") + 1
+    assert "removed_by_rule" in cd.DRAFTS_COLUMNS
+    assert cd.SHEET_MAX_ROWS == 20
+
+
+def test_removed_by_rule_shows_an_exception_and_is_blank_otherwise(clone, tmp_path, capsys):
+    """AC-11-76: adding an exception that covers a fixture dish's trigger makes that dish's row show the removed
+    ingredient, the exception and the rule; a dish whose draft still names the ingredient (another item names it, or
+    the trigger also occurs outside the exception) shows nothing for it; a dish no rule touches is blank. drafts.csv
+    holds the same text for every pending dish (spec rule 4: the column is present on every row, blank allowed)."""
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    path, _ = _sheet_cli(clone, ext, capsys)
+    sheet = _sheet_by_id(path)
+    assert sheet[REMOVAL[0]]["removed_by_rule"] == QUOKKA_TEXT
+    drafts = _drafts_csv(d)
+    assert all("removed_by_rule" in r and r["removed_by_rule"] is not None for r in drafts.values())
+    for dish in REMOVAL:
+        assert drafts[dish]["removed_by_rule"] == QUOKKA_TEXT, dish
+    for dish in (NAMES_IT, FIRES_TOO, UNTOUCHED, RETIRED_DISH):
+        assert drafts[dish]["removed_by_rule"] == "", dish
+    for r in sheet.values():
+        assert r["removed_by_rule"] == drafts[r["dish_id"]]["removed_by_rule"], r["dish_id"]
+
+
+def test_removed_by_rule_shows_a_retired_name(clone, tmp_path, capsys, monkeypatch):
+    """AC-11-76, AC-11-73: a `retired_adds` name of a rule that fires on a fixture dish shows on its row as
+    `<ingredient> (retired from item rule "<trigger>")` once the load removed it and the drafts were rebuilt."""
+    cd = _cd()
+    _put_rule(clone, "wombat block", ["wombat dust", "wombat spice"])
+    _rebuild_and_publish(clone)
+    assert {"wombat dust", "wombat spice"} <= {i for _, i, _ in _draft_ing(clone, RETIRED_DISH)}
+    data = json.loads((REPO / "data/seed/draft_expansion_rules.json").read_text(encoding="utf-8"))
+    data["rules"].append({"trigger": "wombat block", "adds": ["wombat spice"], "retired_adds": ["wombat dust"]})
+    rules = tmp_path / "rules_retired.json"
+    rules.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(cd, "EXPANSION_RULES_PATH", rules)
+    load(clone, STAGING_FIXTURES, expansion_rules_path=rules)
+    _rebuild_and_publish(clone)
+    assert "wombat dust" not in {i for _, i, _ in _draft_ing(clone, RETIRED_DISH)}
+    ext, d = _ext(tmp_path)
+    _sheet_cli(clone, ext, capsys)
+    assert _drafts_csv(d)[RETIRED_DISH]["removed_by_rule"] == WOMBAT_TEXT
+
+
+# ------------------------------------------------------------------------------- #335: removal dishes (AC-11-77)
+
+
+def test_exception_added_to_a_firing_rule_puts_the_dish_first_on_the_next_sheet(clone, tmp_path, capsys):
+    """AC-11-77: an exception added to a rule that fires on a fixture pending dish puts that dish on the next sheet;
+    its `picked_as` contains `removed_add` and the `removed_add` rows come first, before every other row."""
+    _put_rule(clone, "quokka relish", ["quokka crumb"])
+    _rebuild_and_publish(clone)
+    assert "quokka crumb" in {i for _, i, _ in _draft_ing(clone, REMOVAL[0])}, "the rule must fire first"
+    _quokka(clone)  # the exception
+    _rebuild_and_publish(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys)
+    rows = sc.split_sheet(path)[2]
+    first = rows[0]
+    assert first["dish_id"] == REMOVAL[0] and "removed_add" in _groups(first), first
+    flags = ["removed_add" in _groups(r) for r in rows]
+    assert flags == sorted(flags, reverse=True), "removed_add rows must come before every other row"
+
+
+def test_cap_of_20_takes_the_6_lowest_removal_dishes_and_states_6_on_and_3_left(clone, tmp_path, capsys):
+    """AC-11-77 Sheet size: with `--max-rows 20`, 4 commons, 10 sample dishes and 9 waiting removal dishes, the
+    sheet has 20 rows: the 6 removal dishes with the lowest dish_id (no flagged row), 3 left for a later sheet; the
+    opening lines state 6 on the sheet and 3 left. No removal dish is ever a sample row."""
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    pre, _, rows = sc.split_sheet(path)
+    assert sum("common" in _groups(r) for r in rows) == 4
+    assert sum("sample" in _groups(r) for r in rows) == 10
+    assert len(rows) == 20
+    assert [r["dish_id"] for r in rows if "removed_add" in _groups(r)] == list(REMOVAL[:6])
+    assert [r["dish_id"] for r in rows if "flagged" in _groups(r)] == []
+    assert all("sample" not in _groups(r) for r in rows if r["dish_id"] in REMOVAL)
+    lines = [ln for ln in pre if "removed_add" in ln or "removal" in ln.lower()]
+    assert any(_tok(6).search(ln) and _tok(3).search(ln) for ln in lines), pre
+
+
+def test_capped_sheet_marked_ok_passes_and_approves_no_removal_dish_sheet_wide(clone, tmp_path, capsys):
+    """AC-11-77 Sheet-wide pass with a cap: that sheet, fully marked `ok`, passes the sheet-wide pass, writes no
+    approval for the 3 removal dishes left off and no `sheet` approval for any removal or flagged dish; each
+    removal dish on it (its row showed its current `removed_by_rule`) gets one `owner_review` row on its unchanged
+    hash and switches after `dbt build`, while a removal dish left off stays relabel_pending."""
+    cd = _cd()
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    _mark(path)
+    rows, step = _gate(d, clone)
+    assert step.notes.get("status") == "approved", step.notes
+    by_dish: dict[str, list[dict]] = {}
+    for r in rows:
+        by_dish.setdefault(r["dish_id"], []).append(r)
+    for dish in REMOVAL[6:]:
+        assert dish not in by_dish, f"{dish} was left off the sheet and must wait"
+    flagged = set(cd.state_from_db(clone).flagged)
+    assert {r["dish_id"] for r in _sheet_rows(rows)} & (set(REMOVAL) | flagged) == set()
+    h = _hashes(clone)
+    assert [(r["approval_kind"], r["draft_sha256"]) for r in by_dish[REMOVAL[0]]] == [("owner_review", h[REMOVAL[0]])]
+    _load_approvals(clone, rows, tmp_path / "stg")
+    _rebuild_and_publish(clone)
+    src = _sources(clone)
+    assert src[REMOVAL[0]] == "catalog"
+    assert src[REMOVAL[-1]] == "relabel_pending"
+
+
+def test_removal_dish_ok_on_a_row_without_the_column_or_with_other_text_approves_nothing(clone, tmp_path, capsys):
+    """AC-11-77: on a fully marked sheet with zero `wrong` rows, a removal dish marked `ok` on a row without the
+    `removed_by_rule` column gets no approval row (and no `sheet` row); a row that showed other text (blank) neither."""
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys)
+    _mark(path, drop=("removed_by_rule",))
+    rows, _ = _gate(d, clone)
+    assert {r["dish_id"] for r in rows} & set(REMOVAL) == set()
+
+    path, _ = _sheet_cli(clone, ext, capsys)
+
+    def blank(rs):
+        for r in rs:
+            if r["dish_id"] == REMOVAL[0]:
+                r["removed_by_rule"] = ""
+    _mark(path, edit=blank)
+    rows, _ = _gate(d, clone)
+    assert REMOVAL[0] not in {r["dish_id"] for r in rows}
+    assert REMOVAL[1] in {r["dish_id"] for r in _owner_rows(rows)}, "a row that showed the current text approves"
+
+
+def test_review_ok_from_before_the_removal_approves_nothing(clone, tmp_path):
+    """AC-11-77 [safety]: the owner said `ok` on a dish's hash before the rule's exception existed (her review file
+    has no `removed_by_rule` column); the exception adds nothing, so the hash is unchanged, but the dish is now a
+    removal dish: the `ok` approves nothing and the dish goes onto the next sheet as `removed_add`."""
+    cd = _cd()
+    h = _hashes(clone)
+    d = tmp_path / cd.DRAFT_DIR
+    _write_review(d, [{"dish_id": REMOVAL[1], "draft_sha256": h[REMOVAL[1]], "verdict": "ok"}])
+    _quokka(clone)
+    assert _hashes(clone)[REMOVAL[1]] == h[REMOVAL[1]]
+    rows, _ = _gate(d, clone)
+    assert REMOVAL[1] not in {r["dish_id"] for r in rows}
+    nxt = _sheet_by_id(Path(cd.write_sheet(clone, d, seed=SEED + 1)))
+    assert REMOVAL[1] in nxt and "removed_add" in _groups(nxt[REMOVAL[1]])
+
+
+def test_gate_without_a_database_knows_the_removal_dishes_from_drafts_csv(clone, tmp_path, capsys):
+    """AC-11-77: drafts.csv carries `removed_by_rule`, so the gate without a database also refuses an `ok` on a
+    row without the column and writes no `sheet` row for a removal dish left off the sheet."""
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    _mark(path, drop=("removed_by_rule",))
+    rows, _ = _cd().gate(d)
+    assert {r["dish_id"] for r in rows} & set(REMOVAL) == set()
+
+
+def test_loaded_approval_of_a_removal_dish_keeps_switching_it(clone, tmp_path, capsys):
+    """AC-11-77: an approval row already loaded (before #335) for a dish that is a removal dish now keeps switching
+    it while its label_version and draft_sha256 match; no load changes the row, and the dish is not on the next
+    sheet."""
+    _quokka(clone)
+    dish = REMOVAL[2]
+    lv, h = _rows(clone, "select label_version, draft_sha256 from intermediate.int_composition_draft "
+                         "where dish_id = %s", (dish,))[0]
+    ext, d = _ext(tmp_path)
+    # AC-11-68: the approval's review id is expected in the draft folder, so the owner review file it came from (an
+    # `ok` on this dish, written before #335 without the removed_by_rule column) stays there under its own name.
+    old = _write_review(tmp_path / "old_review", [{"dish_id": dish, "draft_sha256": h, "verdict": "ok"}])
+    review = d / REVIEW_FILE.replace("2026-12-27", "2026-12-20")
+    review.write_bytes(old.read_bytes())
+    review_id = _sha(review)
+    with psycopg.connect(clone, autocommit=True) as c:
+        c.execute("insert into raw.composition_draft_approvals (dish_id, label_version, draft_sha256, sheet_sha256, "
+                  "approved_at, approval_kind, review_id) values (%s, %s, %s, %s, now(), 'owner_review', %s)",
+                  (dish, lv, h, review_id, review_id))
+    q = "select * from raw.composition_draft_approvals where dish_id = %s"
+    before = _rows(clone, q, (dish,))
+    load(clone, STAGING_FIXTURES)
+    _rebuild_and_publish(clone)
+    assert _rows(clone, q, (dish,)) == before
+    assert _sources(clone)[dish] == "catalog"
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "40")
+    assert dish not in _sheet_by_id(path)
+
+
+def test_waiting_flagged_dishes_fill_slots_only_after_every_removal_dish(clone, tmp_path, capsys):
+    """AC-11-77 Sheet size: waiting `flagged` dishes get a slot only after every waiting removal dish has one; then
+    in ascending dish_id order. 4 commons + 10 sample + 9 removal = 23: at 23 rows no flagged row, at 24 rows
+    exactly the flagged dish with the lowest dish_id; on the sheet, removal rows, then flagged rows, then the rest."""
+    cd = _cd()
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    st = cd.state_from_db(clone)
+    waiting_flagged = sorted(i for i in st.flagged if not st.by_id[i]["is_common"])
+    assert waiting_flagged, "the scenario needs flagged pending dishes"
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "23")
+    rows = sc.split_sheet(path)[2]
+    assert [r["dish_id"] for r in rows if "removed_add" in _groups(r)] == list(REMOVAL)
+    assert [r["dish_id"] for r in rows if "flagged" in _groups(r)] == []
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "24")
+    rows = sc.split_sheet(path)[2]
+    assert len(rows) == 24
+    assert [r["dish_id"] for r in rows if "flagged" in _groups(r)] == waiting_flagged[:1]
+    order = [0 if "removed_add" in _groups(r) else 1 if "flagged" in _groups(r) else 2 for r in rows]
+    assert order == sorted(order), order
+
+
+def test_commons_and_sample_over_the_cap_keep_all_and_carry_no_capped_row(clone, tmp_path, capsys):
+    """AC-11-77 Sheet size: when the commons and the sample alone exceed N, the sheet keeps them all (never cut) and
+    carries no `removed_add` or `flagged` row; the command says the capped groups got no slot."""
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, out = _sheet_cli(clone, ext, capsys, "--max-rows", "5")
+    rows = sc.split_sheet(path)[2]
+    assert sum("common" in _groups(r) for r in rows) == 4
+    assert sum("sample" in _groups(r) for r in rows) == 10
+    assert len(rows) == 14
+    assert [r for r in rows if _groups(r) & {"removed_add", "flagged"}] == []
+    assert "slot" in out.lower(), out
+
+
+def test_status_prints_waiting_and_left_off_counts(clone, tmp_path, capsys):
+    """AC-11-77 Waiting count: `composition_draft status` prints the removal dishes waiting (9) and how many are not
+    on the current sheet (3), and the flagged dishes waiting and how many are not on it (all of them here)."""
+    cd = _cd()
+    _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    st = cd.state_from_db(clone)
+    n_flagged = sum(1 for i in st.flagged if not st.by_id[i]["is_common"])
+    out = _status_cli(clone, ext, capsys)
+    assert _line_with(out, ("removal", "waiting"), 9), out
+    assert _line_with(out, ("removal", "not on"), 3), out
+    assert _line_with(out, ("flagged", "waiting"), n_flagged), out
+    assert _line_with(out, ("flagged", "not on"), n_flagged), out
+
+
+def test_status_prints_a_zero_waiting_count(clone, tmp_path, capsys):
+    """AC-11-77 Waiting count: with no removal dish, `status` prints the removal count 0, not nothing."""
+    ext, _ = _ext(tmp_path)
+    _sheet_cli(clone, ext, capsys)
+    out = _status_cli(clone, ext, capsys)
+    assert _line_with(out, ("removal", "waiting"), 0), out
+    assert _line_with(out, ("removal", "not on"), 0), out
+
+
+@pytest.mark.parametrize("with_removals", [True, False])
+def test_run_report_prints_waiting_and_left_off_counts(clone, tmp_path, capsys, monkeypatch, with_removals):
+    """AC-11-77 Waiting count, AC-11-56 Report: the run report written with a database (`flavor-pipeline all`)
+    prints the removal and flagged dishes waiting and how many of them are not on the current sheet; 9 and 3 with
+    the removal rule and a 20-row sheet, 0 and 0 without it."""
+    from test_composition_draft_gate import _all_with_real_publish
+
+    cd = _cd()
+    if with_removals:
+        _quokka(clone)
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    _sheet_cli(clone, ext, capsys, "--max-rows", "20")
+    st = cd.state_from_db(clone)
+    n_flagged = sum(1 for i in st.flagged if not st.by_id[i]["is_common"])
+    md = _all_with_real_publish(clone, tmp_path / "staging", ext, monkeypatch)
+    waiting, left = (9, 3) if with_removals else (0, 0)
+    assert _line_with(md, ("removal", "waiting"), waiting), md
+    assert _line_with(md, ("removal", "not on"), left), md
+    assert _line_with(md, ("flagged", "waiting"), n_flagged), md
+
+
+def test_flagged_removal_dish_takes_one_row_and_counts_once_with_sorted_entries(clone, tmp_path, capsys):
+    """AC-11-77 Sheet size, Waiting count; AC-11-76 entries sorted: a pending dish that is both flagged and a removal
+    dish takes exactly one sheet row, first, whose `picked_as` names `removed_add` (and `flagged`); the waiting counts
+    count it once, as a removal dish (coordinator reading 2026-12-29). Its two removals are listed sorted by
+    ingredient then rule, separated by `; `, whatever order the rules were inserted in."""
+    cd = _cd()
+    st0 = cd.state_from_db(clone)
+    assert BOTH in st0.flagged, "the scenario needs the dish to be flagged"
+    _put_rule(clone, "numbat chutney", ["numbat seed"], ["mild numbat chutney"])
+    _put_rule(clone, "chutney", ["chutney oil"], ["mild numbat chutney"])
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys)
+    rows = sc.split_sheet(path)[2]
+    mine = [r for r in rows if r["dish_id"] == BOTH]
+    assert len(mine) == 1, mine
+    assert rows[0]["dish_id"] == BOTH
+    assert {"removed_add", "flagged"} <= _groups(mine[0])
+    assert mine[0]["removed_by_rule"] == (
+        'chutney oil (exception "mild numbat chutney" of item rule "chutney"); '
+        'numbat seed (exception "mild numbat chutney" of item rule "numbat chutney")')
+    n_flagged = sum(1 for i in st0.flagged if not st0.by_id[i]["is_common"])
+    out = _status_cli(clone, ext, capsys)
+    assert _line_with(out, ("removal", "waiting"), 1), out
+    assert _line_with(out, ("flagged", "waiting"), n_flagged - 1), out

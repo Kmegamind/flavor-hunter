@@ -13,9 +13,11 @@ always holds one complete, consistent run (or the previous one).
 
 The ingredient lexicon (data/seed/ingredient_lexicon.json) is validated first as well and loaded into
 `raw.ingredient_lexicon` in the same transaction, with the same row-count check. The draft expansion rules
-(data/seed/draft_expansion_rules.json, #264, #355, AC-11-55) are upserted into `raw.draft_expansion_rules` by
-(trigger, scope), and the relabel corrections (data/seed/relabel_corrections.json, #355, AC-11-60) into
-`raw.relabel_corrections` by dish_id, in the same transaction; both files are checked before anything is written.
+(data/seed/draft_expansion_rules.json, #264, #355, AC-11-55) are written into `raw.draft_expansion_rules` by
+(trigger, scope) with the only-grow load of #335 (AC-11-72 to AC-11-75: a rule's `adds` lose a name only through
+`retired_adds`, and no rule is deleted), and the relabel corrections (data/seed/relabel_corrections.json, #355,
+AC-11-60) into `raw.relabel_corrections` by dish_id, in the same transaction; both files are checked before
+anything is written.
 The native-name corrections (data/seed/native_name_corrections.json, #365, AC-11-63) refill
 `raw.native_name_corrections` in the same transaction, also checked first.
 """
@@ -40,6 +42,7 @@ from flavor_pipeline import lexicon as lx
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS
 from flavor_pipeline.match import native as wd_native
+from flavor_pipeline.normalize import norm
 from flavor_pipeline.run import COUNTRY_COLUMNS, LABEL_COLUMNS, OUT
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
@@ -142,26 +145,76 @@ def _append(conn: psycopg.Connection, t: Table, staging_dir: Path, expected: int
     return n
 
 
+def _grown_adds(trigger: str, scope: str, stored: list[str], rule: composition_draft.Rule,
+                notes: list[str]) -> list[str]:
+    """AC-11-72, AC-11-73 [safety]: S plus every name of F not already in S, minus the names of R (compared after
+    `norm`; S keeps its order and its spelling, the new names of F follow in file order). Appends one log message per
+    kept, retired or unknown retired name to `notes`."""
+    key = f"expansion rule {trigger!r} ({scope})"
+    file_names = {norm(a) for a in rule.adds}
+    retired = {norm(x) for x in rule.retired_adds}
+    out: list[str] = []
+    for name in stored:
+        if norm(name) in retired:
+            notes.append(f"{key}: {name!r} retired, removed from the stored adds (AC-11-73)")
+            continue
+        if norm(name) not in file_names:
+            notes.append(f"{key}: {name!r} kept: not in the file and not retired (AC-11-72)")
+        out.append(name)
+    have = {norm(name) for name in out}
+    for name in rule.adds:
+        if norm(name) not in have:
+            out.append(name)
+            have.add(norm(name))
+    stored_names = {norm(name) for name in stored}
+    for name in rule.retired_adds:
+        if norm(name) not in stored_names:
+            notes.append(f"{key}: {name!r} is a retired name not in the rule (already retired, never added or a "
+                         "typo); nothing changed (AC-11-73)")
+    return out
+
+
 def _load_expansion_rules(conn: psycopg.Connection, path: Path) -> int:
-    """#264, #355 (AC-11-55): upsert the seed file's rules into raw.draft_expansion_rules by (trigger, scope);
-    returns the rules in the file. A row whose key is not in the file is kept (rules only add ingredients, so a kept
-    rule can only make a draft stricter; removing a rule is a migration). Every rule of the file is checked to be in
-    the table as written."""
+    """#264, #355 (AC-11-55), #335 (AC-11-72 to AC-11-75) [safety]: write the seed file's rules into
+    raw.draft_expansion_rules by (trigger, scope); returns the rules in the file. A stored rule's `adds` only grow:
+    they become the stored names plus the file's new names, minus the file entry's `retired_adds` (`_grown_adds`); a
+    stored name the file drops without retiring it is kept, with a warning. `exceptions` and `tier` are set to the
+    file's values (by design: an exception is the reviewed way to narrow a rule). A file entry with no stored row is
+    inserted with its `adds`. A stored row whose key is not in the file is left as it is, with a warning (removing a
+    rule is a migration). After the writes every rule of the file is checked against the table (and every other row
+    against what it held); any difference aborts the whole load. The warnings go to the log only."""
     rules = composition_draft.load_expansion_rules(path)
     table = sql.Identifier(SCHEMA, EXPANSION_TABLE)
+    notes: list[str] = []
     with conn.cursor() as cur:
+        stored = {(t, s): (list(a), list(e), tier) for t, s, a, e, tier in cur.execute(
+            sql.SQL("select trigger, scope, adds, exceptions, tier from {}").format(table)).fetchall()}
+        expected: dict[tuple[str, str], tuple[list[str], list[str], str | None]] = {}
+        for r in rules:
+            key = (r.trigger, r.scope)
+            if key in stored:
+                adds = _grown_adds(r.trigger, r.scope, stored[key][0], r, notes)
+            else:
+                adds = list(r.adds)
+                notes += [f"expansion rule {r.trigger!r} ({r.scope}): {x!r} is a retired name not in the rule "
+                          "(a new rule); nothing changed (AC-11-73)" for x in r.retired_adds]
+            expected[key] = (adds, list(r.exceptions), r.tier)
+        for t, s in sorted(set(stored) - set(expected)):
+            notes.append(f"expansion rule {t!r} ({s}) kept: rule not in the file (AC-11-74)")
         cur.executemany(sql.SQL(
             "insert into {} (trigger, scope, adds, exceptions, tier) values (%s, %s, %s, %s, %s) "
             "on conflict (trigger, scope) do update set adds = excluded.adds, exceptions = excluded.exceptions, "
             "tier = excluded.tier, _loaded_at = now()").format(table),
-            [(r.trigger, r.scope, list(r.adds), list(r.exceptions), r.tier) for r in rules])
+            [(t, s, adds, exc, tier) for (t, s), (adds, exc, tier) in expected.items()])
         got = {(t, s): (a, e, tier) for t, s, a, e, tier in cur.execute(
             sql.SQL("select trigger, scope, adds, exceptions, tier from {}").format(table)).fetchall()}
-    missing = [r for r in rules
-               if got.get((r.trigger, r.scope)) != (list(r.adds), list(r.exceptions), r.tier)]
-    if missing:
-        raise LoadError(f"{SCHEMA}.{EXPANSION_TABLE} does not hold {len(missing)} rule(s) of {path.name} after the "
-                        "load. Nothing was loaded.")
+    missing = [k for k, v in expected.items() if got.get(k) != v]
+    changed = [k for k, v in stored.items() if k not in expected and got.get(k) != v]
+    if missing or changed or set(got) != set(stored) | set(expected):
+        raise LoadError(f"{SCHEMA}.{EXPANSION_TABLE} does not hold {len(missing)} rule(s) of {path.name} as the "
+                        f"only-grow load expects (AC-11-72), {len(changed)} kept rule(s) changed. Nothing was loaded.")
+    for msg in notes:
+        log.warning(msg)
     return len(rules)
 
 
