@@ -12,7 +12,9 @@ import type { Dish } from "../../../engine/types";
 import { placeIndex } from "../../places/places";
 import type { AiCacheStore, CacheRef, CachedOutput } from "../cache";
 import type { AiOutcome } from "../config";
-import type { AiRequest, AiResult } from "../run";
+import { withAiCallEvent } from "../lookup/lookup";
+import { runJudged } from "../reasons/reasons";
+import type { AiCallLogEntry, AiRequest, AiResult } from "../run";
 import { matchesSchema } from "../schema";
 import {
   CATALOG_NATIVE_SOURCES,
@@ -20,8 +22,11 @@ import {
   MAX_ENRICH_DISHES,
   buildEnrichment,
   enrichResponse,
+  ENRICH_INSTRUCTIONS,
   type CatalogNativeName,
+  type EnrichCheckProps,
   type EnrichDeps,
+  type EnrichJudgement,
   type EnrichOutput,
 } from "./enrich";
 
@@ -63,7 +68,9 @@ function memoryCache() {
   return { store, rows, reads, writes };
 }
 
-type AiMock = ReturnType<typeof vi.fn<(r: AiRequest<EnrichOutput>, j: (d: EnrichOutput) => AiOutcome) => Promise<AiResult<EnrichOutput>>>>;
+type AiMock = ReturnType<
+  typeof vi.fn<(r: AiRequest<EnrichOutput>, j: (d: EnrichOutput) => EnrichJudgement, unchecked: EnrichCheckProps) => Promise<AiResult<EnrichOutput>>>
+>;
 
 function setup(opts: {
   dishes: Dish[];
@@ -185,11 +192,11 @@ describe("buildEnrichment", () => {
     const out = await buildEnrichment(USER, ["T-1/ref", "T-2/ref"], deps);
     expect(out[0].description).toBeNull();
     expect(out[1].description?.text).toBe(GOOD_DESCRIPTION);
-    // the judged outcome the ai_calls row records
+    // the judged outcome the ai_calls row records (AC-08-29: the judge also returns the event's check counts)
     const judge = ai.mock.calls[0][1];
-    expect(judge({ dishes: [{ ref: "1", native_name: null, lang: null, description: "An exotic noodle dish." }] })).toBe("banned_term");
-    expect(judge({ dishes: [{ ref: "1", native_name: BIBIMBAP, lang: "ja", description: GOOD_DESCRIPTION }] })).toBe("invalid");
-    expect(judge({ dishes: [{ ref: "1", native_name: null, lang: null, description: GOOD_DESCRIPTION }] })).toBe("ok");
+    expect(judge({ dishes: [{ ref: "1", native_name: null, lang: null, description: "An exotic noodle dish." }] }).outcome).toBe("banned_term");
+    expect(judge({ dishes: [{ ref: "1", native_name: BIBIMBAP, lang: "ja", description: GOOD_DESCRIPTION }] }).outcome).toBe("invalid");
+    expect(judge({ dishes: [{ ref: "1", native_name: null, lang: null, description: GOOD_DESCRIPTION }] }).outcome).toBe("ok");
   });
 
   it("a failed call leaves catalog text only, and still returns catalog native names", async () => {
@@ -485,5 +492,423 @@ describe("which catalog native name a dish shows (AC-08-27, #365)", () => {
     for (const [k] of after.cache.rows) after.cache.rows.set(k, { model: "m", output: { native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION } });
     const [again] = await buildEnrichment(USER, ["T-1/ref"], after.deps);
     expect(again.nativeName).toBeNull();
+  });
+});
+
+// Issue #374 (docs/features/08-ai.md AC-08-29): which enrichment checks fail, counted on the `ai_call` event.
+// Interface these tests fix (the rest of buildEnrichment is unchanged):
+//   EnrichCheckProps = { items: number; items_failed: number; failed_checks: Record<string, number> }
+//   EnrichJudgement  = { outcome: AiOutcome; eventProps: EnrichCheckProps }
+//   EnrichDeps.ai(request, judge: (data) => EnrichJudgement, unchecked: EnrichCheckProps)
+//     `unchecked` = the props for a call whose reply is never checked (timeout, error, rate_limited, schema fail).
+//   AiCallLogEntry.eventProps?: extra `ai_call` event props; never written to the `ai_calls` row.
+//   runJudged(run, write, judge, uncheckedEventProps?): judge may return an outcome or { outcome, eventProps }; the
+//     row it writes carries the judged eventProps, or `uncheckedEventProps` when the reply was not judged.
+//   withAiCallEvent: the event props are { kind, latency_ms, outcome, cached, ...entry.eventProps }.
+// The `ai` dep below wires these exactly as apps/web/src/server/ai/enrich/supabase-deps.ts does, with a fake run in
+// place of runAiCall and a recording event logger.
+describe("check counts on the ai_call event (AC-08-29, #374)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  type Reply = (refs: string[]) => EnrichOutput["dishes"];
+  type Event = { name: string; props: Record<string, unknown> };
+  const ITEM = (ref: string, over: Partial<EnrichOutput["dishes"][number]> = {}) => ({
+    ref,
+    native_name: null,
+    lang: null,
+    description: GOOD_DESCRIPTION,
+    ...over,
+  });
+  const CHECK_KEYS = ["items", "items_failed", "failed_checks"];
+
+  /**
+   * Enrichment with a fake run: `reply` answers the refs sent to the model, or `failure` makes the run fail the way
+   * runAiCall does (it still logs one uncached row with that outcome).
+   */
+  function eventSetup(opts: {
+    dishes: Dish[];
+    native?: Record<string, CatalogNativeName[]>;
+    reply?: Reply;
+    failure?: "timeout" | "error" | "rate_limited" | "invalid";
+  }) {
+    const base = setup({ dishes: opts.dishes, native: opts.native });
+    const rows: AiCallLogEntry[] = [];
+    const events: Event[] = [];
+    const logRow = withAiCallEvent(
+      async (entry) => {
+        rows.push(entry);
+      },
+      async (_userId, name, props) => {
+        events.push({ name, props: props as Record<string, unknown> });
+      },
+    );
+    base.deps.ai = (request, judge, unchecked) =>
+      runJudged<EnrichOutput>(
+        async (log) => {
+          const outcome: AiOutcome = opts.failure ?? "ok";
+          await log({ userId: USER, kind: "enrich", outcome, latencyMs: 40, model: "deepseek-flash", tokensIn: 10, tokensOut: 20, cached: false });
+          if (opts.failure) return { ok: false, outcome: opts.failure, data: request.fallback };
+          const refs = (request.context.dishes ?? []).map((f) => String(f.ref));
+          return { ok: true, outcome: "ok", data: { dishes: opts.reply ? opts.reply(refs) : refs.map((r) => ITEM(r)) } };
+        },
+        logRow,
+        judge,
+        unchecked,
+      );
+    base.deps.logCacheHit = (userId, model) =>
+      logRow({ userId, kind: "enrich", outcome: "ok", latencyMs: 0, model, tokensIn: null, tokensOut: null, cached: true });
+    return { ...base, rows, events };
+  }
+
+  /** Runs one batch and returns its single ai_call event (and row), checking the props carry no model text or ids. */
+  async function run(opts: Parameters<typeof eventSetup>[0]) {
+    const s = eventSetup(opts);
+    await buildEnrichment(USER, opts.dishes.map((d) => d.dishId), s.deps);
+    expect(s.events).toHaveLength(1);
+    expect(s.rows).toHaveLength(1);
+    const [event] = s.events;
+    expect(event.name).toBe("ai_call");
+    // the row and the event log the same outcome; the row never carries the new props (no migration)
+    expect(s.rows[0].outcome).toBe(event.props.outcome);
+    return { ...s, event, props: event.props };
+  }
+
+  /** The serialised props hold no dish id, English or native name, description text or user id from the batch. */
+  function expectNoText(props: Record<string, unknown>, dishes: Dish[], texts: string[] = []) {
+    const serialised = JSON.stringify(props);
+    for (const d of dishes) {
+      expect(serialised).not.toContain(d.dishId);
+      expect(serialised).not.toContain(d.conceptId);
+      expect(serialised).not.toContain(d.canonicalName);
+    }
+    for (const t of [USER, GOOD_DESCRIPTION, ...texts]) expect(serialised).not.toContain(t);
+  }
+
+  const three = () => [dish(1, { canonicalName: "Pot-au-feu" }), dish(2), dish(3)];
+
+  it("an echoed English native name alone logs ok, items 3, items_failed 0 and one same_as_english", async () => {
+    const dishes = three();
+    const { props, rows } = await run({
+      dishes,
+      reply: (refs) => refs.map((r) => (r === "1" ? ITEM(r, { native_name: "Pot au feu", lang: "fr" }) : ITEM(r))),
+    });
+    expect(props).toEqual({
+      kind: "enrich",
+      latency_ms: 40,
+      outcome: "ok",
+      cached: false,
+      items: 3,
+      items_failed: 0,
+      failed_checks: { "native_name.same_as_english": 1 },
+    });
+    expect(rows[0].outcome).toBe("ok");
+    expectNoText(props, dishes, ["Pot au feu"]);
+  });
+
+  it("the judge itself returns ok for a batch whose only failure is same_as_english", async () => {
+    const dishes = [dish(1, { canonicalName: "Pot-au-feu" })];
+    const s = eventSetup({ dishes });
+    const ai = vi.fn(s.deps.ai);
+    s.deps.ai = ai;
+    await buildEnrichment(USER, ["T-1/ref"], s.deps);
+    const judge = ai.mock.calls[0]![1];
+    expect(judge({ dishes: [ITEM("1", { native_name: "Pot au feu", lang: "fr" })] })).toEqual({
+      outcome: "ok",
+      eventProps: { items: 1, items_failed: 0, failed_checks: { "native_name.same_as_english": 1 } },
+    });
+  });
+
+  // One failing check on dish 1 of a 3-dish batch; dishes 2 and 3 pass.
+  const longText = `${Array.from({ length: 31 }, () => "rice").join(" ")}.`;
+  it.each([
+    ["native_name.missing", { native_name: PAD_THAI, lang: null }, "invalid", [PAD_THAI]],
+    ["native_name.missing", { native_name: null, lang: "th" }, "invalid", []],
+    ["native_name.script_mismatch", { native_name: BIBIMBAP, lang: "ja" }, "invalid", [BIBIMBAP]],
+    ["description.empty", { description: "   " }, "invalid", []],
+    ["description.multi_line", { description: "Rice noodles.\nWith peanuts." }, "invalid", ["Rice noodles."]],
+    ["description.banned_term", { description: "An exotic noodle dish." }, "banned_term", ["An exotic noodle dish."]],
+    ["description.sentences", { description: "Noodles. Broth. Pork on top." }, "invalid", ["Noodles. Broth."]],
+    ["description.sentences", { description: "..." }, "invalid", []],
+    ["description.too_long", { description: longText }, "invalid", [longText]],
+    ["description.not_neutral", { description: "Noodles you eat with chopsticks." }, "invalid", ["Noodles you eat"]],
+  ] as const)("%s on one dish: items_failed 1, that code once, outcome %s (%j)", async (code, over, outcome, texts) => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: (refs) => refs.map((r) => (r === "1" ? ITEM(r, over) : ITEM(r))) });
+    expect(props).toEqual({
+      kind: "enrich",
+      latency_ms: 40,
+      outcome,
+      cached: false,
+      items: 3,
+      items_failed: 1,
+      failed_checks: { [code]: 1 },
+    });
+    expectNoText(props, dishes, [...texts]);
+  });
+
+  it("banned_term on one dish and too_long on another: outcome banned_term, items_failed 2, both codes", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) =>
+        refs.map((r) =>
+          r === "1" ? ITEM(r, { description: "A weird soup." }) : r === "2" ? ITEM(r, { description: longText }) : ITEM(r),
+        ),
+    });
+    expect(props).toMatchObject({
+      outcome: "banned_term",
+      items: 3,
+      items_failed: 2,
+      failed_checks: { "description.banned_term": 1, "description.too_long": 1 },
+    });
+    expect(Object.keys(props.failed_checks as object).sort()).toEqual(["description.banned_term", "description.too_long"]);
+  });
+
+  it("a dish failing both parts counts once in items_failed and adds one code per part", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) =>
+        refs.map((r) => (r === "2" ? ITEM(r, { native_name: BIBIMBAP, lang: "ja", description: "Noodles you eat with chopsticks." }) : ITEM(r))),
+    });
+    expect(props).toMatchObject({
+      outcome: "invalid",
+      items: 3,
+      items_failed: 1,
+      failed_checks: { "native_name.script_mismatch": 1, "description.not_neutral": 1 },
+    });
+    expect(Object.keys(props.failed_checks as object)).toHaveLength(2);
+  });
+
+  it("counts codes across dishes and only the first failing check of each part", async () => {
+    const dishes = [dish(1), dish(2), dish(3), dish(4)];
+    const { props } = await run({
+      dishes,
+      reply: (refs) =>
+        refs.map((r) =>
+          // dish 1: multi_line also says "you" -> multi_line only; dishes 2 and 3: too_long also says "you" -> too_long
+          r === "1"
+            ? ITEM(r, { description: "You eat it hot.\nWith bread." })
+            : r === "4"
+              ? ITEM(r)
+              : ITEM(r, { description: `${Array.from({ length: 31 }, () => "you").join(" ")}.` }),
+        ),
+    });
+    expect(props).toMatchObject({
+      outcome: "invalid",
+      items: 4,
+      items_failed: 3,
+      failed_checks: { "description.multi_line": 1, "description.too_long": 2 },
+    });
+    expect(Object.keys(props.failed_checks as object)).toHaveLength(2);
+  });
+
+  it("same_as_english next to another failure: the other sets the outcome; same_as_english is not counted as failed", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) =>
+        refs.map((r) =>
+          r === "1" ? ITEM(r, { native_name: "Pot au feu", lang: "fr" }) : r === "2" ? ITEM(r, { description: "An exotic stew." }) : ITEM(r),
+        ),
+    });
+    expect(props).toMatchObject({
+      outcome: "banned_term",
+      items: 3,
+      items_failed: 1,
+      failed_checks: { "native_name.same_as_english": 1, "description.banned_term": 1 },
+    });
+  });
+
+  it("a same_as_english dish whose description fails counts in items_failed once, with both codes", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) => refs.map((r) => (r === "1" ? ITEM(r, { native_name: "Pot au feu", lang: "fr", description: longText }) : ITEM(r))),
+    });
+    expect(props).toMatchObject({
+      outcome: "invalid",
+      items: 3,
+      items_failed: 1,
+      failed_checks: { "native_name.same_as_english": 1, "description.too_long": 1 },
+    });
+  });
+
+  it("a part that is not checked adds no code", async () => {
+    // dish 1: the catalog has its native name, so a bad generated one is not checked; dish 2: neither name nor tag;
+    // dish 3: its version note is its description (AC-03-06), so a bad description is not judged
+    const sentenceNote = "Yellow noodles and rice vermicelli in a coconut curry broth with prawns, cockles and tofu puffs.";
+    const dishes = [
+      dish(1, { canonicalName: "Bibimbap" }),
+      dish(2),
+      dish(3, { conceptVersionCount: 3, variantLabel: "curry version", versionNote: sentenceNote }),
+    ];
+    const { props } = await run({
+      dishes,
+      native: { "T-1/ref": [{ name: BIBIMBAP, lang: "ko", source: "wikidata" }] },
+      reply: (refs) =>
+        refs.map((r) =>
+          r === "1" ? ITEM(r, { native_name: RAMEN_KATA, lang: "ko" }) : r === "3" ? ITEM(r, { description: "An exotic curry you love." }) : ITEM(r),
+        ),
+    });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 0, failed_checks: {} });
+  });
+
+  it("only the first answer for a ref is checked; answers for refs not sent add nothing", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) => [
+        ...refs.map((r) => ITEM(r)),
+        ITEM("2", { description: "An exotic soup." }),
+        ITEM("9", { description: "A weird soup." }),
+        ITEM("10", { native_name: BIBIMBAP, lang: "ja" }),
+      ],
+    });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 0, failed_checks: {} });
+  });
+
+  it("a sent dish the reply leaves out counts as item.missing; the outcome stays ok", async () => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: (refs) => refs.filter((r) => r !== "3").map((r) => ITEM(r)) });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 1, failed_checks: { "item.missing": 1 } });
+    expect(Object.keys(props.failed_checks as object)).toEqual(["item.missing"]);
+  });
+
+  it("an extra item repeating an answered ref does not answer the left-out dish", async () => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: () => [ITEM("1"), ITEM("2"), ITEM("1")] });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 1, failed_checks: { "item.missing": 1 } });
+  });
+
+  it("an item for a ref not sent does not answer the left-out dish", async () => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: () => [ITEM("1"), ITEM("2"), ITEM("7")] });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 1, failed_checks: { "item.missing": 1 } });
+  });
+
+  it("a reply answering none of the sent dishes logs ok with items_failed 3 and item.missing 3", async () => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: () => [] });
+    expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 3, failed_checks: { "item.missing": 3 } });
+  });
+
+  it("item.missing does not change the outcome of the answered items", async () => {
+    const dishes = three();
+    const { props } = await run({ dishes, reply: () => [ITEM("1", { description: "A weird soup." }), ITEM("2")] });
+    expect(props).toMatchObject({
+      outcome: "banned_term",
+      items: 3,
+      items_failed: 2,
+      failed_checks: { "description.banned_term": 1, "item.missing": 1 },
+    });
+  });
+
+  it("items counts only the dishes sent to the model, not cached ones", async () => {
+    const first = eventSetup({ dishes: [dish(1)] });
+    await buildEnrichment(USER, ["T-1/ref"], first.deps);
+    const second = eventSetup({ dishes: [dish(1), dish(2), dish(3)] });
+    for (const [k, v] of first.cache.rows) second.cache.rows.set(k, v);
+    await buildEnrichment(USER, ["T-1/ref", "T-2/ref", "T-3/ref"], second.deps);
+    expect(second.events).toHaveLength(1);
+    expect(second.events[0].props).toMatchObject({ cached: false, items: 2, items_failed: 0, failed_checks: {} });
+  });
+
+  it.each(["timeout", "error", "rate_limited", "invalid"] as const)(
+    "a call with no checked reply (%s) logs items, items_failed 0 and failed_checks {}",
+    async (failure) => {
+      const dishes = three();
+      const { props } = await run({ dishes, failure });
+      expect(props).toEqual({
+        kind: "enrich",
+        latency_ms: 40,
+        outcome: failure,
+        cached: false,
+        items: 3,
+        items_failed: 0,
+        failed_checks: {},
+      });
+      expectNoText(props, dishes);
+    },
+  );
+
+  it("passes the unchecked props to the ai dep: items sent, items_failed 0, failed_checks {}", async () => {
+    const { deps, ai } = setup({ dishes: three() });
+    await buildEnrichment(USER, ["T-1/ref", "T-2/ref", "T-3/ref"], deps);
+    expect(ai.mock.calls[0]![2]).toEqual({ items: 3, items_failed: 0, failed_checks: {} });
+  });
+
+  it("a cache-hit event carries none of the three props", async () => {
+    const first = eventSetup({ dishes: [dish(1), dish(2)] });
+    await buildEnrichment(USER, ["T-1/ref", "T-2/ref"], first.deps);
+    expect(first.events[0].props).toMatchObject({ cached: false, items: 2 });
+
+    const second = eventSetup({ dishes: [dish(1), dish(2)] });
+    for (const [k, v] of first.cache.rows) second.cache.rows.set(k, v);
+    await buildEnrichment(USER, ["T-1/ref", "T-2/ref"], second.deps);
+    expect(second.events).toHaveLength(1);
+    expect(second.events[0].props).toEqual({ kind: "enrich", latency_ms: 0, outcome: "ok", cached: true });
+    for (const k of CHECK_KEYS) expect(second.events[0].props).not.toHaveProperty(k);
+  });
+
+  it("the ai_calls row carries no event props; ai_call events of other kinds carry none of the three", async () => {
+    const s = await run({ dishes: three(), reply: () => [ITEM("1", { description: "A weird soup." })] });
+    expect(s.rows[0]).not.toHaveProperty("items");
+    expect(s.rows[0]).not.toHaveProperty("items_failed");
+    expect(s.rows[0]).not.toHaveProperty("failed_checks");
+
+    const events: Event[] = [];
+    const log = withAiCallEvent(async () => {}, async (_u, name, props) => {
+      events.push({ name, props: props as Record<string, unknown> });
+    });
+    for (const kind of ["lookup", "reasons", "recipe", "recipe_revise"] as const) {
+      await log({ userId: USER, kind, outcome: "ok", latencyMs: 5, model: "m", tokensIn: null, tokensOut: null, cached: false });
+    }
+    for (const e of events) for (const k of CHECK_KEYS) expect(e.props).not.toHaveProperty(k);
+  });
+
+  it("failed_checks uses only the fixed codes", async () => {
+    const CODES = new Set([
+      "native_name.missing",
+      "native_name.script_mismatch",
+      "native_name.same_as_english",
+      "description.empty",
+      "description.multi_line",
+      "description.banned_term",
+      "description.sentences",
+      "description.too_long",
+      "description.not_neutral",
+      "item.missing",
+    ]);
+    const dishes = [dish(1, { canonicalName: "Pot-au-feu" }), dish(2), dish(3), dish(4), dish(5)];
+    const { props } = await run({
+      dishes,
+      reply: () => [
+        ITEM("1", { native_name: "Pot au feu", lang: "fr", description: "" }),
+        ITEM("2", { native_name: BIBIMBAP, lang: "ja", description: "A weird soup." }),
+        ITEM("3", { native_name: PAD_THAI, lang: null, description: "Noodles you eat." }),
+        ITEM("4", { description: "Rice.\nBeans." }),
+      ],
+    });
+    const codes = Object.keys(props.failed_checks as object);
+    expect(codes.length).toBeGreaterThan(0);
+    for (const c of codes) expect(CODES.has(c)).toBe(true);
+    for (const v of Object.values(props.failed_checks as object)) expect(v).toBeGreaterThan(0);
+    expect(props).toMatchObject({ outcome: "banned_term", items: 5, items_failed: 5 });
+  });
+});
+
+// AC-08-29 "Unchanged": the instructions and the per-dish cache keys (AC-08-06). Pinned here so the check-count
+// change cannot reset the shared cache (owner: spend).
+describe("instructions and cache keys unchanged (AC-08-29)", () => {
+  it("ENRICH_INSTRUCTIONS keeps its text", async () => {
+    const { createHash } = await import("node:crypto");
+    expect(createHash("sha256").update(ENRICH_INSTRUCTIONS).digest("hex")).toBe("0eabab91e2a6bdcce4631de2288a470a51f451cd02d0314a4e657c40aa1f6393");
+  });
+
+  it("a dish's cache key is unchanged", async () => {
+    const { deps, cache } = setup({ dishes: [dish(1, { canonicalName: "Pad thai" })], answer: answering(() => ({ native_name: PAD_THAI, lang: "th", description: GOOD_DESCRIPTION })) });
+    await buildEnrichment(USER, ["T-1/ref"], deps);
+    expect(cache.writes.map((w) => w.keyHash)).toEqual(["22ed41c2f266685e9c1972bf80d1365a92b235bf8cd4291d1ba33a40fb77637e"]);
   });
 });
