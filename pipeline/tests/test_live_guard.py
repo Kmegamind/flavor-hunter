@@ -419,3 +419,263 @@ def test_no_database_url_or_password_is_committed_in_the_scripts():
         src = f.read_text()
         assert "postgres://" not in src and "postgresql://" not in src, f.name
         assert '".env.live"' in src or f.name == "live_guard.py", f.name
+
+
+# --- #366: edits hidden from git status / git diff in the main checkout ---------------------------------------------
+# The reviewed-copy check must not trust the index: (1) any `git ls-files -v -- scripts/live` tag other than "H"
+# refuses; (2) every git command of the check runs with core.fsmonitor off, so a configured hook never runs;
+# (3) every scripts/live file's sha256 is compared with its blob at refs/remotes/origin/main.
+
+FLAG_REASON = "skip-worktree or assume-unchanged"
+BLOB_REASON = "does not match origin/main"
+# A hidden edit may be caught by whichever layer runs first; each reason names scripts/live/.
+HIDDEN_EDIT_REASONS = (FLAG_REASON, BLOB_REASON, "scripts/live/ differs")
+
+
+def refused_for_scripts_live(p: subprocess.CompletedProcess, reasons: tuple = HIDDEN_EDIT_REASONS) -> str:
+    """Refused by the reviewed-copy check (not by a later check), before .env.live is read or a connection opens."""
+    assert p.returncode != 0
+    line = next((ln for ln in p.stderr.splitlines() if ln.startswith("REFUSED: ")), "")
+    assert any(r in line for r in reasons), p.stderr
+    assert "FileNotFoundError" not in p.stderr and "BACKUP" not in p.stdout
+    return line
+
+
+def passed_reviewed_copy_check(p: subprocess.CompletedProcess) -> None:
+    """The check passed: the script went on to the backup flag check or to reading the (absent) .env.live."""
+    refusals = [ln for ln in p.stderr.splitlines() if ln.startswith("REFUSED: ")]
+    assert not any("scripts/live" in ln or FLAG_REASON in ln or BLOB_REASON in ln for ln in refusals), p.stderr
+    assert "no backup 'pr9-*.dump'" in p.stderr or ".env.live" in p.stderr, p.stderr
+
+
+def same_size_edit(f: Path) -> None:
+    """Changes one letter of the opening docstring: same size, so only a content check can see it."""
+    data = bytearray(f.read_bytes())
+    assert data[:3] == b'"""'
+    data[3] = ord("X") if data[3] != ord("X") else ord("Y")
+    f.write_bytes(bytes(data))
+
+
+def hidden_by_git(main_repo: Path) -> bool:
+    status = git(main_repo, "status", "--porcelain", "--untracked-files=all", "--", "scripts/live")
+    diff = subprocess.run(
+        ["git", "-C", str(main_repo), "diff", "--quiet", "refs/remotes/origin/main", "--", "scripts/live"]
+    )
+    return status == "" and diff.returncode == 0
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_edit_hidden_by_an_index_flag(main_repo: Path, name: str, flag: str):
+    target = main_repo / "scripts" / "live" / name
+    git(main_repo, "update-index", flag, f"scripts/live/{name}")
+    target.write_text(target.read_text() + "\n# hidden edit\n")
+    assert hidden_by_git(main_repo)  # precondition: today's status/diff checks see nothing
+    refused_for_scripts_live(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)))
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_index_flag_even_when_the_bytes_match_origin_main(main_repo: Path, name: str, flag: str):
+    # Flags alone refuse: no file differs, so only the ls-files -v check can say why.
+    git(main_repo, "update-index", flag, "scripts/live/live_guard.py")
+    assert git(main_repo, "ls-files", "-v", "--", "scripts/live/live_guard.py")[0] in "Sh"
+    refused_for_scripts_live(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), (FLAG_REASON,))
+
+
+def install_fsmonitor_hook(main_repo: Path) -> Path:
+    """A core.fsmonitor hook that always answers "nothing changed" and records each call in a marker file."""
+    marker = main_repo.parent / "fsmonitor-ran"
+    hook = main_repo.parent / "fsmonitor-hook"
+    hook.write_text(f"#!/bin/sh\necho ran >> '{marker}'\nprintf 'token\\0'\n")
+    hook.chmod(0o755)
+    git(main_repo, "config", "core.fsmonitor", str(hook))
+    git(main_repo, "config", "core.fsmonitorHookVersion", "2")
+    git(main_repo, "status", "--porcelain")  # writes the fsmonitor extension: every entry is now "valid"
+    git(main_repo, "update-index", "--fsmonitor")
+    return marker
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_edit_hidden_by_an_fsmonitor_hook(main_repo: Path, name: str):
+    install_fsmonitor_hook(main_repo)
+    target = main_repo / "scripts" / "live" / name
+    target.write_text(target.read_text() + "\n# hidden edit\n")
+    assert hidden_by_git(main_repo)
+    refused_for_scripts_live(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)))
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_never_run_a_configured_fsmonitor_hook(main_repo: Path, name: str):
+    # Clean checkout with a hook configured: the check passes and every git command it runs has fsmonitor off.
+    marker = install_fsmonitor_hook(main_repo)
+    marker.unlink(missing_ok=True)
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    passed_reviewed_copy_check(p)
+    assert not marker.exists(), "the fsmonitor hook ran during the reviewed-copy check"
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_same_size_edit_hidden_by_stat_settings(main_repo: Path, name: str):
+    # No index flag and no fsmonitor: core.checkStat=minimal and core.trustctime=false make git trust an mtime and
+    # size that were put back by hand. Only the sha256 comparison with the origin/main blob sees the edit.
+    git(main_repo, "config", "core.checkStat", "minimal")
+    git(main_repo, "config", "core.trustctime", "false")
+    target = main_repo / "scripts" / "live" / name
+    old = time.time() - 3 * 24 * 3600
+    os.utime(target, (old, old))
+    git(main_repo, "update-index", "--refresh")
+    same_size_edit(target)
+    os.utime(target, (old, old))
+    assert hidden_by_git(main_repo)
+    assert git(main_repo, "ls-files", "-v", "--", f"scripts/live/{name}").startswith("H ")
+    line = refused_for_scripts_live(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)), (BLOB_REASON,))
+    assert name in line
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_still_refuse_an_edit_visible_to_git_status(main_repo: Path, name: str):
+    target = main_repo / "scripts" / "live" / name
+    target.write_text(target.read_text() + "\n# visible edit\n")
+    assert not hidden_by_git(main_repo)
+    refused_for_scripts_live(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)))
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_pass_the_hardened_check_on_a_clean_checkout(main_repo: Path, name: str):
+    passed_reviewed_copy_check(run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo)))
+
+
+# --- #366 follow-up: extra and missing files in scripts/live/ are named; a run leaves no file behind ----------------
+
+EXTRA_REASON = "scripts/live/ holds files origin/main does not"
+MISSING_REASON = "scripts/live/ lacks files origin/main has"
+# An untracked or ignored extra file may be refused by the git status check or by the file-list check; either way the
+# refusal line must name the file.
+EXTRA_FILE_REASONS = (EXTRA_REASON, "scripts/live/ has uncommitted, untracked or ignored files")
+
+
+def no_traceback(p: subprocess.CompletedProcess) -> None:
+    assert "Traceback" not in p.stderr, p.stderr
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_planted_live_guard_pyc_and_name_pycache(main_repo: Path, name: str):
+    pyc = main_repo / "scripts" / "live" / "__pycache__" / f"live_guard.{sys.implementation.cache_tag}.pyc"
+    pyc.parent.mkdir()
+    pyc.write_bytes(b"not reviewed")
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, EXTRA_FILE_REASONS)
+    assert "__pycache__" in line
+    no_traceback(p)
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_ds_store_and_name_it(main_repo: Path, name: str):
+    (main_repo / "scripts" / "live" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, EXTRA_FILE_REASONS)
+    assert ".DS_Store" in line
+    no_traceback(p)
+
+
+def live_files(main_repo: Path) -> list:
+    return sorted(str(f.relative_to(main_repo)) for f in (main_repo / "scripts" / "live").rglob("*"))
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_two_runs_on_a_clean_checkout_both_pass_and_leave_no_file_in_scripts_live(
+    main_repo: Path, name: str, monkeypatch
+):
+    # Bytecode writing on, as on the owner's machine: the scripts themselves must not leave a .pyc behind.
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    # A backup exists, so live_migrate_wt and live_run go on to exec live_guard.py (and stop at the missing worktree).
+    dump(main_repo, "pr9-a.dump", age_s=60)
+    before = live_files(main_repo)
+    for _ in range(2):
+        p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+        refusals = [ln for ln in p.stderr.splitlines() if ln.startswith("REFUSED: ")]
+        assert not any("scripts/live" in ln or "origin/main" in ln for ln in refusals), p.stderr
+        if name in ("live_migrate_wt.py", "live_run.py"):
+            assert "backup ok: pr9-a.dump" in p.stdout and "does not exist" in p.stderr, p.stderr
+        else:
+            assert "FileNotFoundError" in p.stderr and ".env.live" in p.stderr, p.stderr
+        assert live_files(main_repo) == before
+    assert not (main_repo / "scripts" / "live" / "__pycache__").exists()
+
+
+@pytest.mark.parametrize("hide", [None, "--skip-worktree"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_a_deleted_tracked_script_cleanly(main_repo: Path, name: str, hide):
+    # Delete a script other than the one that runs; with skip-worktree, git status hides the deletion.
+    gone = "live_ro_q.py" if name != "live_ro_q.py" else "live_backup.py"
+    if hide:
+        git(main_repo, "update-index", hide, f"scripts/live/{gone}")
+    (main_repo / "scripts" / "live" / gone).unlink()
+    if hide:
+        assert hidden_by_git(main_repo)
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    line = refused_for_scripts_live(p, (*HIDDEN_EDIT_REASONS, MISSING_REASON))
+    no_traceback(p)
+    if hide is None:
+        # Visible deletion: today's diff check may refuse first; the missing-file check is the fallback.
+        assert "scripts/live/ differs" in line or (MISSING_REASON in line and gone in line), line
+
+
+# --- #366 review round 1: replace refs and hooks must not change what the check sees ---------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_refuse_an_edit_hidden_by_a_replace_ref(main_repo: Path, name: str):
+    # `git replace <reviewed scripts/live tree> <edited tree>`: with replace refs honoured, origin/main, HEAD and the
+    # index all show the edited live_ro_q.py, so status, diff and the blob comparison see nothing.
+    target = main_repo / "scripts" / "live" / "live_ro_q.py"
+    target.write_text(target.read_text() + "\n# edit hidden by a replace ref\n")
+    git(main_repo, "add", "scripts/live/live_ro_q.py")
+    new_tree = git(main_repo, "write-tree", "--prefix=scripts/live/")
+    git(main_repo, "replace", git(main_repo, "rev-parse", "HEAD:scripts/live"), new_tree)
+    assert hidden_by_git(main_repo)  # precondition: plain git status and diff see nothing
+    assert git(main_repo, "cat-file", "blob", "refs/remotes/origin/main:scripts/live/live_ro_q.py") == (
+        target.read_text().strip()
+    )
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    refused_for_scripts_live(p, (*HIDDEN_EDIT_REASONS, "has uncommitted"))
+    no_traceback(p)
+
+
+def install_ref_hook(main_repo: Path, where: str, evil: str) -> Path:
+    """A reference-transaction hook that moves refs/remotes/origin/main back to `evil` after any update of it."""
+    marker = main_repo.parent / "ref-hook-ran"
+    hooks = main_repo.parent / "hooks" if where == "core.hooksPath" else main_repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    hook = hooks / "reference-transaction"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"echo \"$1\" >> '{marker}'\n"
+        'refs=$(cat)\n[ "$1" = committed ] || exit 0\n[ -n "$FH_NESTED" ] && exit 0\n'
+        'case "$refs" in *refs/remotes/origin/main*)\n'
+        f"  FH_NESTED=1 git update-ref refs/remotes/origin/main {evil} ;;\nesac\nexit 0\n"
+    )
+    hook.chmod(0o755)
+    if where == "core.hooksPath":
+        git(main_repo, "config", "core.hooksPath", str(hooks))
+    return marker
+
+
+@pytest.mark.parametrize("where", ["core.hooksPath", ".git/hooks"])
+@pytest.mark.parametrize("name", sorted(SCRIPT_ARGS))
+def test_scripts_never_run_a_reference_transaction_hook_during_the_fetch(main_repo: Path, name: str, where: str):
+    # A local commit edits live_guard.py; the hook repoints origin/main to it whenever the fetch updates that ref.
+    local_commit(main_repo)
+    evil = git(main_repo, "rev-parse", "HEAD")
+    git(main_repo, "update-ref", "refs/remotes/origin/main", evil)  # so the fetch has a ref to update
+    marker = install_ref_hook(main_repo, where, evil)
+    # Precondition: with the hook honoured, the same fetch the check runs leaves origin/main on the local commit.
+    git(main_repo, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    assert git(main_repo, "rev-parse", "refs/remotes/origin/main") == evil and marker.exists()
+    assert hidden_by_git(main_repo)
+    marker.unlink()
+    p = run_script(main_repo, name, *SCRIPT_ARGS[name](main_repo))
+    assert not marker.exists(), "a reference-transaction hook ran during the reviewed-copy check"
+    refused_for_scripts_live(p)
+    no_traceback(p)

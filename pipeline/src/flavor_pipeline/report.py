@@ -260,6 +260,20 @@ def retired_popularity_ids(database_url: str) -> list[str] | None:
         return [r[0] for r in conn.execute("select dish_id from staging.stg_popularity__retired order by dish_id")]
 
 
+def _composition_waiting(database_url: str, cfg: "Config") -> dict[str, int] | None:
+    """#335 (AC-11-77): the removal and flagged dishes waiting for a per-dish review and how many are not on the
+    current sheet (counts only); None before the draft models exist or when the models cannot be read."""
+    import psycopg
+
+    from flavor_pipeline import composition_draft
+
+    try:
+        with psycopg.connect(database_url) as conn:
+            return composition_draft.waiting_counts(conn, cfg.external_dir / composition_draft.DRAFT_DIR)
+    except psycopg.Error:
+        return None
+
+
 def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None = None,
                      dbt_build_exit_code: int | None = None,
                      published: dict[str, int] | None = None,
@@ -268,7 +282,8 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
     staging CSVs) plus the database results passed in (None when the run stopped before the database). After a
     publish (`published` and `database_url` given) it adds the AC-11-56 switch counts of the published catalog
     (#264): dishes switched to catalog, dishes still relabel_pending, per rule the switched dishes visible. With
-    `database_url` it also lists the popularity rows dropped for retired dish ids (#355, `retired_popularity`)."""
+    `database_url` it also lists the popularity rows dropped for retired dish ids (#355, `retired_popularity`) and
+    the per-dish reviews waiting of AC-11-77 (#335, `composition_waiting`)."""
     from flavor_pipeline.run import OUT
 
     composition_switch = None
@@ -277,6 +292,7 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
 
         composition_switch = switch_summary(database_url)
     retired_popularity = retired_popularity_ids(database_url) if database_url else None
+    composition_waiting = _composition_waiting(database_url, cfg) if database_url else None
 
     dq_path = cfg.staging_dir / "dq_report.json"
     if not dq_path.exists():
@@ -297,6 +313,7 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
         "dbt_build_exit_code": dbt_build_exit_code,
         "published": published,
         "composition_switch": composition_switch,
+        "composition_waiting": composition_waiting,
         "retired_popularity": retired_popularity,
         "outputs_sha256": outputs_fingerprint(staging, marts),
     }
@@ -366,6 +383,12 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
                 "Switched dishes visible to a user with only this rule:", "",
                 "| Rule | Visible |", "|---|---:|"]
         out += [f"| {r} | {n:,} |" for r, n in sw["visible"].items()]
+    cw = rep.get("composition_waiting")
+    if cw is not None:  # #335 (AC-11-77, AC-11-56 Report): counts only, never dish rows
+        from flavor_pipeline.composition_draft import waiting_lines
+
+        out += ["", "## Draft composition: per-dish reviews waiting (AC-11-77)", "",
+                *(f"- {line}" for line in waiting_lines(cw))]
     return "\n".join(out) + "\n"
 
 

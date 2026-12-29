@@ -20,9 +20,15 @@ pass, approved only by a per-dish owner `ok` on its current draft.
      Next sheet (any owner review file REVIEW_GLOB is in the folder): only dishes without a matching approval:
      (1) the commons; (2) the sample, drawn as above and also leaving out approved dishes and group (3); (3)
      `changed_draft` (a reviewed dish whose draft changed since), `wrong_fixed` (a dish of a `wrong` row, whatever its
-     hash) and `flagged` (a flagged pending dish). Preamble lines (counts, then the hidden forms per rule) come first.
-   - `drafts.csv`: every pending dish's current draft and its flags, so the gate can run without a database.
-   The command prints counts only.
+     hash) and `flagged` (a flagged pending dish). On every sheet also `removed_add` (#335, AC-11-77): a pending dish
+     whose `removed_by_rule` (AC-11-76: an ingredient an exception or a `retired_adds` name kept out of its draft) is
+     not blank. The sheet holds the uncapped groups (commons, `changed_draft`, `wrong_fixed`) and the sample, never
+     cut, then the capped groups in the free slots up to `--max-rows` (SHEET_MAX_ROWS): `removed_add`, then
+     `flagged`, each by dish_id. Rows: `removed_add`, then `flagged`, then the rest. Preamble lines (counts, then the
+     hidden forms per rule) come first.
+   - `drafts.csv`: every pending dish's current draft, its flags and its `removed_by_rule`, so the gate can run
+     without a database.
+   The command prints counts only. `status` prints the gate's counts and the waiting counts of AC-11-77.
 2. `gate(draft_dir, database_url=None)`, called by `flavor-pipeline run` / `stage`; with a database it re-runs the
    label-composition check on the current drafts. It writes approval rows (APPROVAL_COLUMNS) of two kinds:
    - `owner_review`, per dish (the one per-dish rule, #355): every owner review file (git-ignored path, `#` comment
@@ -30,19 +36,28 @@ pass, approved only by a per-dish owner `ok` on its current draft.
      file is refused) and the marked current sheet: an `ok` row whose hash equals the dish's current draft_sha256
      exactly, and that no file marks `wrong` on that hash, approves that dish if it is pending with a known structure
      and a country, whatever its group and whether or not the sheet-wide pass passes. review_id = the file's sha256.
-   - `sheet`: when the sheet is complete (every row ok or wrong), holds every required row and at least
-     min(SAMPLE_SIZE, pool) sampled rows, every row's draft_sha256 still equals the draft and zero rows are `wrong`:
-     every unflagged pending dish not on the sheet with a known structure and a country (an `owner_review` row wins
-     under the same key).
+     A removal dish (AC-11-77) is approved only when the marked row showed its current `removed_by_rule` exactly.
+   - `sheet`: when the sheet is complete (every row ok or wrong), holds every row of the uncapped groups and at
+     least min(SAMPLE_SIZE, pool) sampled rows, every row's draft_sha256 still equals the draft and zero rows are
+     `wrong`: every pending dish not on the sheet that is neither flagged nor a removal dish, with a known structure
+     and a country (an `owner_review` row wins under the same key).
    The rows go to the staging file `composition_draft_approvals.csv` -> raw.composition_draft_approvals (append-only,
    key dish_id + review_id); dbt switches a dish only while its approval still matches its current draft
    (stg_catalog__dishes).
+3. The owner's verdicts in the database (#334, AC-11-67, AC-11-68): the gate also stages every marked row (`ok` or
+   `wrong`) of every readable review file and of the marked current sheet to `composition_owner_reviews.csv`
+   (VERDICT_COLUMNS) -> raw.composition_owner_reviews (append-only, key dish_id + review_id, loaded before the
+   approvals). A `wrong` row there blocks the gate, the sheet's sampling, `load` and the dbt switch for that dish at
+   that draft hash, whether or not its review file is still in the folder. With a database and something to gate,
+   a review id the database expects (`expected_review_ids`) that no file in the folder has stops the gate and the
+   `sheet` command (status REFUSED, RESTORE_MSG); with nothing to gate the run reports how many it did not check.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import fnmatch
 import hashlib
 import io
 import json
@@ -74,6 +89,7 @@ REVIEW_GLOB = "spot_check_composition_owner_reviewed_*.csv"
 REVIEW_FILE = "spot_check_composition_owner_reviewed_2026-12-27.csv"
 EXPANSION_RULES_PATH = REPO_ROOT / "data" / "seed" / "draft_expansion_rules.json"
 SAMPLE_SIZE = 10  # owner decision 2026-12-26; the owner may ask for a larger sheet
+SHEET_MAX_ROWS = 20  # AC-11-77 (#335): `sheet --max-rows` default; the capped groups fill the slots up to it
 DEFAULT_SEED = 264
 ASIAN_SHARE = 0.6  # at least 6 of every 10 sampled rows come from ASIAN_REGIONS, at least half of those from China
 CHINA = "China"
@@ -87,11 +103,20 @@ KIND_SHEET, KIND_OWNER = "sheet", "owner_review"
 APPROVAL_COLUMNS_V1 = ["dish_id", "label_version", "draft_sha256", "sheet_sha256", "approved_at"]
 APPROVAL_COLUMNS = [*APPROVAL_COLUMNS_V1, "approval_kind", "review_id"]
 REVIEW_COLUMNS = ("dish_id", "draft_sha256", "verdict", "note")
+# #334 (AC-11-67): the owner's verdicts, staged by the gate and appended to raw.composition_owner_reviews by `load`
+VERDICT_FILE = "composition_owner_reviews.csv"
+VERDICT_COLUMNS = ["dish_id", "draft_sha256", "verdict", "review_id", "review_file", "recorded_at", "source"]
+VERDICT_TABLE = "raw.composition_owner_reviews"
+# #334 (AC-11-68 Refusal): a review id the database expects is missing from the draft folder
+REFUSED = "refused_review_file_missing"
+RESTORE_MSG = "restore the review file byte for byte into data/external/composition_draft/"
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
 GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED = "changed_draft", "wrong_fixed", "flagged"
-PER_DISH_GROUPS = (GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED)
+GROUP_REMOVED = "removed_add"  # #335 (AC-11-77): a pending dish with a non-blank removed_by_rule
+PER_DISH_GROUPS = (GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED, GROUP_REMOVED)
+REMOVED_COLUMN = "removed_by_rule"
 DRAFTS_COLUMNS = ["dish_id", "label_version", "draft_sha256", "is_structure_known", "country_code", "country_source",
-                  "is_common", "flagged", "owner_approved", "required"]
+                  "is_common", "flagged", REMOVED_COLUMN, "owner_approved", "required"]
 HEX64 = re.compile(r"[0-9a-f]{64}")
 # dbt rule name -> ingredient lexicon rule key (same order as the catalog's *_status columns)
 RULES: dict[str, str] = {
@@ -102,8 +127,8 @@ RULES: dict[str, str] = {
 # rules whose every term (not only hidden forms and may-contain terms) is flagged in hidden_found (AC-11-56)
 ALL_TERMS_FLAGGED = ("peanut", "treenut", "sesame")
 SHEET_COLUMNS = ["dish_id", "picked_as", "canonical_name", "variant_label", "version_note", "country_code", "region",
-                 "meal_role", "draft_ingredients", "hidden_found", "label_warn", *RULES, "draft_sha256", "verdict",
-                 "note"]
+                 "meal_role", "draft_ingredients", "hidden_found", "label_warn", REMOVED_COLUMN, *RULES, "draft_sha256",
+                 "verdict", "note"]
 
 SCOPE_ITEM, SCOPE_DESCRIPTION = "item", "description"
 TIERS = ("base", "body", "accent")
@@ -112,12 +137,14 @@ TIERS = ("base", "body", "accent")
 @dataclass(frozen=True)
 class Rule:
     """One expansion rule (AC-11-55): `item` rules expand a draft grammar item (and, in the label-composition check,
-    the description texts); `description` rules add to `tier` from the description texts (dbt only)."""
+    the description texts); `description` rules add to `tier` from the description texts (dbt only).
+    `retired_adds` (#335, AC-11-73): names the load removes from the stored `adds` (rules-file entries only)."""
     trigger: str
     adds: tuple[str, ...]
     scope: str = SCOPE_ITEM
     exceptions: tuple[str, ...] = ()
     tier: str | None = None
+    retired_adds: tuple[str, ...] = ()
 
 
 ExpansionRules = tuple[Rule, ...]
@@ -125,12 +152,13 @@ ExpansionRules = tuple[Rule, ...]
 
 # ---------------------------------------------------------------- expansion rules (AC-11-55)
 
-def load_expansion_rules(path: Path = EXPANSION_RULES_PATH) -> ExpansionRules:
-    """The rules of `data/seed/draft_expansion_rules.json`. Raises ValueError unless every entry has a non-blank
-    `trigger`, a non-empty `adds` list of non-blank names, a `scope` of `item` (the default) or `description`, an
-    `exceptions` list of non-blank phrases (default none), a `tier` (base, body or accent) exactly on `description`
-    rules, no other key, and one entry per (trigger, scope)."""
-    return _load_rules(Path(path))
+def load_expansion_rules(path: Path | None = None) -> ExpansionRules:
+    """The rules of `data/seed/draft_expansion_rules.json` (default: EXPANSION_RULES_PATH, read at call time). Raises
+    ValueError unless every entry has a non-blank `trigger`, a non-empty `adds` list of non-blank names, a `scope` of
+    `item` (the default) or `description`, an `exceptions` list of non-blank phrases (default none), a `tier` (base,
+    body or accent) exactly on `description` rules, a `retired_adds` list of non-blank names (default none) that
+    shares no name with `adds` after `norm` (AC-11-73), no other key, and one entry per (trigger, scope)."""
+    return _load_rules(Path(EXPANSION_RULES_PATH if path is None else path))
 
 
 def _names(v: Any) -> bool:
@@ -152,9 +180,10 @@ def _load_rules(path: Path) -> ExpansionRules:
             raise ValueError(f"{path.name}: rule {i} is not an object")
         trigger, adds = e.get("trigger"), e.get("adds")
         scope, exceptions, tier = e.get("scope", SCOPE_ITEM), e.get("exceptions", []), e.get("tier")
+        retired = e.get("retired_adds", [])
         if not isinstance(trigger, str) or not norm(trigger):
             raise ValueError(f"{path.name}: rule {i} has no trigger")
-        extra = sorted(set(e) - {"trigger", "adds", "scope", "exceptions", "tier"})
+        extra = sorted(set(e) - {"trigger", "adds", "scope", "exceptions", "tier", "retired_adds"})
         if extra:
             raise ValueError(f"{path.name}: rule {trigger!r} has unknown key(s) {', '.join(extra)}")
         if not _names(adds) or not adds:
@@ -163,6 +192,12 @@ def _load_rules(path: Path) -> ExpansionRules:
             raise ValueError(f"{path.name}: rule {trigger!r} has scope {scope!r} (item or description)")
         if not _names(exceptions):
             raise ValueError(f"{path.name}: rule {trigger!r} needs an `exceptions` list of phrases")
+        if not _names(retired):
+            raise ValueError(f"{path.name}: rule {trigger!r} needs a `retired_adds` list of ingredient names")
+        both = sorted({norm(a) for a in adds} & {norm(x) for x in retired})
+        if both:
+            raise ValueError(f"{path.name}: rule {trigger!r} lists {', '.join(both)} in both `adds` and "
+                             "`retired_adds` (AC-11-73)")
         if scope == SCOPE_ITEM and tier is not None:
             raise ValueError(f"{path.name}: item rule {trigger!r} has a tier (only description rules have one)")
         if scope == SCOPE_DESCRIPTION and tier not in TIERS:
@@ -170,7 +205,7 @@ def _load_rules(path: Path) -> ExpansionRules:
         if (norm(trigger), scope) in seen:
             raise ValueError(f"{path.name}: trigger {trigger!r} appears twice as a {scope} rule")
         seen.add((norm(trigger), scope))
-        out.append(Rule(trigger, tuple(adds), scope, tuple(exceptions), tier))
+        out.append(Rule(trigger, tuple(adds), scope, tuple(exceptions), tier, tuple(retired)))
     return tuple(out)
 
 
@@ -275,6 +310,62 @@ def hidden_found(ingredients: Sequence[str], lex: dict) -> list[str]:
     return sorted(out)
 
 
+def _occurs(texts: Sequence[str], phrase: str, exceptions: Sequence[str]) -> bool:
+    """The normalised phrase occurs in one of the normalised texts outside every exception occurrence."""
+    return bool(phrase) and any(lx._found(t, (phrase,), exceptions) for t in texts)
+
+
+def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[str | None],
+                    draft_items: Sequence[str | None], rules: ExpansionRules,
+                    file_rules: ExpansionRules = ()) -> str:
+    """AC-11-76 (#335) [safety]: each ingredient a rule did not add to this dish because of an exception or a retired
+    name, for the reviewer only (it sets no status, flag or group by itself; a non-blank value makes the dish a
+    removal dish, AC-11-77). `rules` are the loaded rules (raw.draft_expansion_rules, as dbt expands the drafts),
+    `file_rules` the rules file's entries (their `retired_adds`). The texts a rule's scope reads: an `item` rule the
+    relabel grammar items, a `description` rule the description texts (canonical name, variant_label, `<variant>`
+    id part, version_note). Matching is the lexicon matching (whole words, plurals).
+
+    - an ingredient of a rule's `adds` that no expanded draft item names, where the trigger occurs in those texts
+      only inside an occurrence of one of its exceptions: `<ingredient> (exception "<phrase>" of <scope> rule
+      "<trigger>")`;
+    - a `retired_adds` name of a rule that fires on the dish (its trigger occurs outside its exceptions) that no
+      expanded draft item names: `<ingredient> (retired from <scope> rule "<trigger>")`.
+
+    Entries sorted (by ingredient, then rule) and joined by `; `; blank when there are none."""
+    items_n = [t for t in (norm(x or "") for x in grammar_items) if t]
+    desc_n = [t for t in (norm(x or "") for x in descriptions) if t]
+    draft_n = [t for t in (norm(x or "") for x in draft_items) if t]
+
+    def named(ingredient: str) -> bool:
+        return _occurs(draft_n, norm(ingredient), ())
+
+    entries: set[tuple[str, str, str, str]] = set()
+    for r in rules:
+        trig, exc = norm(r.trigger), [norm(x) for x in r.exceptions]
+        texts = items_n if r.scope == SCOPE_ITEM else desc_n
+        if not exc or not _occurs(texts, trig, ()) or _occurs(texts, trig, exc):
+            continue
+        shields = [x for x, xn in zip(r.exceptions, exc, strict=True)
+                   if xn and lx._found(xn, (trig,), ()) and _occurs(texts, xn, ())]
+        for a in r.adds:
+            if not named(a):
+                for x in shields or list(r.exceptions):
+                    entries.add((a, r.trigger, r.scope,
+                                 f'{a} (exception "{x}" of {r.scope} rule "{r.trigger}")'))
+    loaded = {(norm(r.trigger), r.scope): r for r in rules}
+    for f in file_rules:
+        if not f.retired_adds:
+            continue
+        r = loaded.get((norm(f.trigger), f.scope), f)  # fires as dbt fires it: the loaded exceptions
+        texts = items_n if f.scope == SCOPE_ITEM else desc_n
+        if not _occurs(texts, norm(r.trigger), [norm(x) for x in r.exceptions]):
+            continue
+        for a in f.retired_adds:
+            if not named(a):
+                entries.add((a, f.trigger, f.scope, f'{a} (retired from {f.scope} rule "{f.trigger}")'))
+    return "; ".join(text for *_, text in sorted(entries))
+
+
 # ---------------------------------------------------------------- the state of the pending drafts
 
 @dataclass
@@ -286,6 +377,14 @@ class State:
     ingredients: dict[str, list[tuple]] = field(default_factory=dict)
     statuses: dict[str, dict[str, str]] = field(default_factory=dict)
     from_database: bool = False
+    # #335 (AC-11-76, AC-11-77): dish_id -> its non-blank removed_by_rule text (removal dishes only)
+    removed: dict[str, str] = field(default_factory=dict)
+    # a drafts.csv without the removed_by_rule column: the removal dishes are unknown, so the gate approves nothing
+    removed_unknown: bool = False
+    # #334 (AC-11-67 Block): (dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews
+    wrong_db: set[tuple[str, str]] = field(default_factory=set)
+    # #334 (AC-11-68): review id -> recorded review_file of every review id the database expects in the draft folder
+    expected_ids: dict[str, str | None] = field(default_factory=dict)
 
     @property
     def by_id(self) -> dict[str, dict[str, Any]]:
@@ -310,11 +409,13 @@ def _db_rules(conn) -> ExpansionRules:
 
 
 def state_from_connection(conn, lex: dict | None = None) -> State:
-    """The pending dishes, their drafts and the label-composition check on them (AC-11-56)."""
+    """The pending dishes, their drafts, the label-composition check on them (AC-11-56) and their removed_by_rule
+    (AC-11-76: the loaded rules and the `retired_adds` of the rules file at EXPANSION_RULES_PATH)."""
     lex = lex or lx.load_lexicon()
     cur = conn.execute(
         """select d.dish_id, d.concept_id, d.canonical_name, d.variant_label, d.version_note, d.country_code,
                   d.country_source, d.region, d.meal_role, d.pop_global, d.is_common_version,
+                  d.flavour_grammar_relabel,
                   exists (select 1 from marts.dim_dish c
                           where c.concept_id = d.concept_id and c.source = 'catalog') as concept_has_catalog,
                   x.label_version, x.draft_sha256, x.is_structure_known
@@ -334,11 +435,15 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
             "select dish_id, rule, status::text from intermediate.int_dietary_derived_draft"):
         statuses.setdefault(dish_id, {})[rule] = status
     rules = _db_rules(conn)
+    file_rules = load_expansion_rules()
     current = {d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
+    wrong_db = db_wrong_hashes(conn)
+    # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
     owner_approved = {dish_id for dish_id, lv, h in conn.execute(
         "select dish_id, label_version, draft_sha256 from raw.composition_draft_approvals "
-        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h)}
+        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
     flagged: dict[str, list[str]] = {}
+    removed: dict[str, str] = {}
     for d in dishes:
         d["is_common"] = bool(d["is_common_version"] and d["concept_has_catalog"])
         d["country_ok"] = _country_ok(d)
@@ -348,7 +453,27 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
                           canonical_name=d["canonical_name"])
         if warn:
             flagged[d["dish_id"]] = warn
-    return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True)
+        descriptions = (d["canonical_name"], d["variant_label"],
+                        d["dish_id"].split("/", 1)[1] if "/" in d["dish_id"] else "", d["version_note"])
+        text = removed_by_rule(_grammar_items(d.pop("flavour_grammar_relabel", None)), descriptions, names, rules,
+                               file_rules)
+        if text:
+            removed[d["dish_id"]] = text
+    return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, removed=removed,
+                 wrong_db=wrong_db, expected_ids=expected_review_ids(conn))
+
+
+def _grammar_items(grammar: Any) -> list[str]:
+    """The ingredient texts of a relabel grammar ({tier: [{ingredient, ...}]}, jsonb or its text)."""
+    if isinstance(grammar, str):
+        try:
+            grammar = json.loads(grammar)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(grammar, dict):
+        return []
+    return [i["ingredient"] for items in grammar.values() if isinstance(items, list)
+            for i in items if isinstance(i, dict) and isinstance(i.get("ingredient"), str)]
 
 
 def state_from_db(url: str) -> State:
@@ -358,17 +483,100 @@ def state_from_db(url: str) -> State:
         return state_from_connection(conn)
 
 
+# ---------------------------------------------------------------- the owner's verdicts in the database (#334)
+
+def _has_table(conn, name: str) -> bool:
+    return conn.execute("select to_regclass(%s)", (name,)).fetchone()[0] is not None
+
+
+def db_wrong_hashes(conn) -> set[tuple[str, str]]:
+    """(dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews (AC-11-67 Block); empty before
+    the table exists."""
+    if not _has_table(conn, VERDICT_TABLE):
+        return set()
+    return {(d, h) for d, h in conn.execute(
+        "select dish_id, draft_sha256 from raw.composition_owner_reviews where verdict = 'wrong'")}
+
+
+def expected_review_ids(conn) -> dict[str, str | None]:
+    """AC-11-68 Expected review ids: review_id -> its recorded review_file. Every review id of
+    raw.composition_owner_reviews whose review_file is named like REVIEW_GLOB (the current sheet's verdicts are not
+    expected: `sheet` overwrites that file by design), and every review id of an `owner_review` approval that has no
+    verdict row (approvals written before the table; review_file None)."""
+    out: dict[str, str | None] = {}
+    has_verdicts = _has_table(conn, VERDICT_TABLE)
+    if has_verdicts:
+        for review_id, review_file in conn.execute(
+                "select review_id, min(review_file) from raw.composition_owner_reviews group by review_id "
+                "order by review_id"):
+            if fnmatch.fnmatchcase(review_file, REVIEW_GLOB):
+                out[review_id] = review_file
+    if _has_table(conn, "raw.composition_draft_approvals"):
+        ids = [r for (r,) in conn.execute(
+            "select distinct review_id from raw.composition_draft_approvals where approval_kind = %s "
+            "order by review_id", (KIND_OWNER,))]
+        known: set[str] = set()
+        if has_verdicts:
+            known = {r for (r,) in conn.execute("select distinct review_id from raw.composition_owner_reviews")}
+        for review_id in ids:
+            if review_id not in known:
+                out.setdefault(review_id, None)
+    return out
+
+
+def standing_approvals_on_wrong(conn) -> int:
+    """AC-11-68 Status, AC-11-69 Pre-check: approval rows whose (dish_id, draft_sha256) has a `wrong` row."""
+    if not (_has_table(conn, VERDICT_TABLE) and _has_table(conn, "raw.composition_draft_approvals")):
+        return 0
+    return conn.execute(
+        "select count(*) from raw.composition_draft_approvals a where exists (select 1 from "
+        "raw.composition_owner_reviews v where v.verdict = 'wrong' and v.dish_id = a.dish_id "
+        "and v.draft_sha256 = a.draft_sha256)").fetchone()[0]
+
+
+def folder_review_ids(draft_dir: Path) -> dict[str, str]:
+    """sha256 -> file name of every file in the draft folder that can hold an expected review id: the files named
+    like REVIEW_GLOB and the current sheet (AC-11-68: found by its bytes, not its name)."""
+    d = Path(draft_dir)
+    paths = [*review_files(d), *([d / SHEET_FILE] if (d / SHEET_FILE).is_file() else [])]
+    return {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in paths}
+
+
+def missing_review_files(expected: dict[str, str | None], draft_dir: Path) -> list[dict[str, str | None]]:
+    """The expected review ids no file in the folder has, with their recorded review_file."""
+    found = folder_review_ids(draft_dir)
+    return [{"review_id": rid, "review_file": name} for rid, name in sorted(expected.items()) if rid not in found]
+
+
+class ReviewFileMissing(ValueError):
+    """AC-11-68 Refusal: a review file the database knows is missing from the draft folder."""
+
+    def __init__(self, missing: list[dict[str, str | None]]):
+        self.missing = missing
+        super().__init__(refusal_message(missing))
+
+
+def refusal_message(missing: list[dict[str, str | None]]) -> str:
+    listed = "; ".join(f"{m['review_id']} ({m['review_file'] or 'an owner_review approval without verdict rows'})"
+                       for m in missing)
+    return (f"{REFUSED}: {len(missing)} review file(s) the database knows are not in the draft folder: {listed}. "
+            f"Nothing was written: {RESTORE_MSG}")
+
+
 def _state_from_drafts_file(path: Path) -> State | None:
     if not path.exists():
         return None
     with path.open(newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        rows = list(reader)
+        has_removed = REMOVED_COLUMN in (reader.fieldnames or [])
     dishes = [{"dish_id": r["dish_id"], "label_version": r["label_version"], "draft_sha256": r["draft_sha256"],
                "is_structure_known": r.get("is_structure_known") == "True", "country_ok": _country_ok(r),
                "is_common": r.get("is_common") == "True"} for r in rows]
     flagged = {r["dish_id"]: ["(flagged when the sheet was written)"] for r in rows if r.get("flagged") == "True"}
     approved = {r["dish_id"] for r in rows if r.get("owner_approved") == "True"}
-    return State(dishes, flagged, approved)
+    removed = {r["dish_id"]: r[REMOVED_COLUMN] for r in rows if has_removed and r.get(REMOVED_COLUMN)}
+    return State(dishes, flagged, approved, removed=removed, removed_unknown=not has_removed)
 
 
 def _snapshot_hashes(path: Path) -> dict[str, tuple[str, str]]:
@@ -397,6 +605,8 @@ class Review:
     # dish ids whose row showed the owner no label-composition flag: a `picked_as` that does not name `flagged` and,
     # when the file has a `label_warn` column, a blank value there (no `label_warn` column: every such row)
     shown_unflagged: set[str] = field(default_factory=set)
+    # #335 (AC-11-77): dish_id -> the removed_by_rule text its row showed; None when the file has no such column
+    shown_removed: dict[str, str] | None = None
 
 
 def _shown_unflagged(r: dict[str, Any], has_label_warn: bool) -> bool:
@@ -451,12 +661,16 @@ def read_review(path: Path, *, check_git: bool = True) -> Review:
         return rv
     rows: dict[str, tuple[str, str]] = {}
     has_label_warn = "label_warn" in (reader.fieldnames or [])
+    if REMOVED_COLUMN in (reader.fieldnames or []):
+        rv.shown_removed = {}
     for r in reader:
         dish_id = (r.get("dish_id") or "").strip()
         h = r.get("draft_sha256") or ""
         verdict = (r.get("verdict") or "").strip()
         if _shown_unflagged(r, has_label_warn):
             rv.shown_unflagged.add(dish_id)
+        if rv.shown_removed is not None:
+            rv.shown_removed[dish_id] = r.get(REMOVED_COLUMN) or ""
         if not dish_id or dish_id in rows:
             rv.refused = "refused: the review file needs exactly one row per dish_id"
             return rv
@@ -492,6 +706,8 @@ def _sheet_review(path: Path, sheet: list[dict[str, str]]) -> Review:
     rv = Review(Path(path), sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
     seen: set[str] = set()
     has_label_warn = bool(sheet) and "label_warn" in sheet[0]
+    if sheet and REMOVED_COLUMN in sheet[0]:
+        rv.shown_removed = {}
     for r in sheet:
         dish_id = (r.get("dish_id") or "").strip()
         if not dish_id or dish_id in seen:
@@ -501,6 +717,8 @@ def _sheet_review(path: Path, sheet: list[dict[str, str]]) -> Review:
         seen.add(dish_id)
         if _shown_unflagged(r, has_label_warn):
             rv.shown_unflagged.add(dish_id)
+        if rv.shown_removed is not None:
+            rv.shown_removed[dish_id] = r.get(REMOVED_COLUMN) or ""
         verdict = (r.get("verdict") or "").strip().lower()
         if verdict not in VERDICTS:
             continue
@@ -533,11 +751,22 @@ def _flagged_since_review(st: State, rv: Review, dish_id: str) -> bool:
     return dish_id in st.flagged and dish_id in rv.shown_unflagged
 
 
+def _removed_since_review(st: State, rv: Review, dish_id: str) -> bool:
+    """[safety] #335 (AC-11-77): the dish is a removal dish now, but the row the owner marked did not show its current
+    removed_by_rule text exactly (a file without the column, or other text, e.g. an `ok` given before an exception or
+    a retired name kept an ingredient out without changing the draft_sha256): the `ok` approves nothing and the dish
+    goes onto the next sheet as `removed_add`."""
+    if dish_id not in st.removed:
+        return False
+    return rv.shown_removed is None or rv.shown_removed.get(dish_id) != st.removed[dish_id]
+
+
 def _approves(st: State, rv: Review, wrong_h: set[tuple[str, str]], dish_id: str, h: str, verdict: str) -> bool:
     """The Owner review rule (AC-11-56, #355): an `ok` on the current hash of an eligible pending dish, that no review
-    file marks `wrong` on that hash, and whose row did not hide a flag the dish has now."""
+    file marks `wrong` on that hash, and whose row did not hide a flag the dish has now nor a removal other than the
+    one it has now (AC-11-77)."""
     return ((dish_id, h) not in wrong_h and not _flagged_since_review(st, rv, dish_id)
-            and _owner_ok(st, dish_id, h, verdict))
+            and not _removed_since_review(st, rv, dish_id) and _owner_ok(st, dish_id, h, verdict))
 
 
 # ---------------------------------------------------------------- groups of a sheet
@@ -550,26 +779,38 @@ class Groups:
     wrong: set[str]
     flagged: set[str]  # group (3) flagged: flagged pending dishes, not commons, without an approval
     approved: set[str]  # approved per dish: a loaded owner_review row or an `ok` in the review file on this draft
+    # #335 (AC-11-77): removal dishes (non-blank removed_by_rule) without an approval, commons included, any sheet
+    removed: set[str] = field(default_factory=set)
 
     @property
     def per_dish(self) -> set[str]:
-        return self.changed | self.wrong | self.flagged
+        return self.changed | self.wrong | self.flagged | self.removed
 
     def required(self) -> set[str]:
-        return self.commons | self.per_dish
+        """The uncapped groups (AC-11-77): the commons, `changed_draft` and `wrong_fixed`. The capped groups
+        (`removed_add`, `flagged`) are not required rows."""
+        return self.commons | self.changed | self.wrong
+
+    def capped_waiting(self) -> tuple[set[str], set[str]]:
+        """(removal dishes, flagged dishes that are not removal dishes) waiting for a per-dish review, not commons: a
+        dish in both groups counts once, as a removal dish (AC-11-77)."""
+        removal = self.removed - self.commons
+        return removal, self.flagged - removal
 
 
 def groups(st: State, reviews: Sequence[Review]) -> Groups:
     """The groups of AC-11-56 (#355): sheet 1 without a review file, the next sheet with any. Approved: a loaded
     `owner_review` row on the current draft, or an `ok` on the current hash in any review file that no file marks
     `wrong`. `wrong_fixed`: every dish of a `wrong` row, whatever its hash, unless approved since. `changed_draft`: a
-    reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged non-common pending dishes."""
+    reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged non-common pending dishes.
+    `removed` (#335, AC-11-77): removal dishes without an approval, on sheet 1 too; never in the sample pool."""
     by_id = st.by_id
     readable = [rv for rv in reviews if rv.refused is None]
-    wrong_h = _wrong_hashes(readable)
-    approved = set(st.owner_approved)
+    # #334 (AC-11-67 Block (1), (2)): a `wrong` row in the database counts as one in a review file
+    wrong_h = _wrong_hashes(readable) | st.wrong_db
+    approved = {i for i in st.owner_approved if i in by_id and (i, by_id[i]["draft_sha256"]) not in wrong_h}
     changed: set[str] = set()
-    wrong: set[str] = set()
+    wrong: set[str] = {dish_id for dish_id, _ in st.wrong_db if dish_id in by_id}
     for rv in readable:
         for dish_id, (h, verdict) in rv.rows.items():
             if dish_id not in by_id:
@@ -584,24 +825,34 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     flagged = set()
     if reviews:
         flagged = {i for i in st.flagged if i in by_id and not by_id[i]["is_common"]} - approved
+    removed = {i for i in st.removed if i in by_id} - approved  # on every sheet (AC-11-77)
     wrong -= approved
     changed -= approved | wrong
-    leave_out = commons | approved | changed | wrong | flagged | set(st.flagged)
+    leave_out = commons | approved | changed | wrong | flagged | set(st.flagged) | set(st.removed)
     pool = [d["dish_id"] for d in st.dishes if d["dish_id"] not in leave_out and not d["is_common"]]
-    return Groups(commons, pool, changed, wrong, flagged, approved)
+    return Groups(commons, pool, changed, wrong, flagged, approved, removed)
 
 
 # ---------------------------------------------------------------- the sheet
 
-def write_sheet(url: str, draft_dir: Path, seed: int = DEFAULT_SEED) -> Path:
+def write_sheet(url: str, draft_dir: Path, seed: int = DEFAULT_SEED, max_rows: int = SHEET_MAX_ROWS) -> Path:
     """Write the spot-check sheet and the drafts file into draft_dir; return the sheet path."""
-    path, _ = _write_sheet(url, Path(draft_dir), seed)
+    path, _ = _write_sheet(url, Path(draft_dir), seed, max_rows)
     return path
 
 
-def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, Any]]:
+def _write_sheet(url: str, draft_dir: Path, seed: int,
+                 max_rows: int = SHEET_MAX_ROWS) -> tuple[Path, dict[str, Any]]:
+    if max_rows < 1:
+        raise ValueError(f"--max-rows must be at least 1 (got {max_rows})")
     lex = lx.load_lexicon()
     st = state_from_db(url)
+    # AC-11-68 Refusal: with a sheet or a review file in the folder, an expected review id no file has stops the
+    # command before anything is written
+    if has_reviews_or_sheet(draft_dir):
+        missing = missing_review_files(st.expected_ids, draft_dir)
+        if missing:
+            raise ReviewFileMissing(missing)
     reviews = _reviews_in(draft_dir)
     refused = [rv for rv in reviews if rv.refused]
     if refused:
@@ -611,13 +862,26 @@ def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, 
     pool = [{"dish_id": i, "region": by_id[i]["region"], "pop_global": by_id[i]["pop_global"]} for i in g.pool]
     sampled = {c["dish_id"] for c in sample_rows(pool, SAMPLE_SIZE, seed)}
     asian_in_pool = sum(1 for c in pool if c["region"] in ASIAN_REGIONS)
+    # AC-11-77 sheet size: the uncapped groups and the sample are never cut; the capped groups fill the free slots up
+    # to max_rows, removal dishes first, then flagged dishes, each by dish_id (a dish in both counts once)
+    base = g.required() | sampled
+    free = max(0, max_rows - len(base))
+    removal, flagged_only = g.capped_waiting()
+    capped = [*sorted(removal - base), *sorted(flagged_only - base)][:free]
+    on_sheet = base | set(capped)
+    removal_on, flagged_on = removal & on_sheet, flagged_only & on_sheet
 
     def picked_as(dish_id: str) -> str:
-        return "; ".join(k for k, ok in ((GROUP_COMMON, dish_id in g.commons), (GROUP_SAMPLE, dish_id in sampled),
+        return "; ".join(k for k, ok in ((GROUP_REMOVED, dish_id in g.removed),
+                                         (GROUP_COMMON, dish_id in g.commons), (GROUP_SAMPLE, dish_id in sampled),
                                          (GROUP_CHANGED, dish_id in g.changed), (GROUP_WRONG, dish_id in g.wrong),
                                          (GROUP_FLAGGED, dish_id in g.flagged)) if ok)
 
-    chosen = [d for d in st.dishes if d["dish_id"] in g.required() | sampled]
+    def order(d: dict[str, Any]) -> tuple[int, str]:
+        i = d["dish_id"]
+        return (0 if i in g.removed else 1 if i in g.flagged else 2, i)
+
+    chosen = sorted((d for d in st.dishes if d["dish_id"] in on_sheet), key=order)
     rows = []
     for d in chosen:
         ing = st.ingredients.get(d["dish_id"], [])
@@ -628,6 +892,7 @@ def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, 
             "draft_ingredients": " | ".join(f"{t}: {i}" + (" (optional)" if o else "") for t, i, o in ing),
             "hidden_found": "; ".join(hidden_found([i[1] for i in ing], lex)),
             "label_warn": "; ".join(st.flagged.get(d["dish_id"], [])),
+            REMOVED_COLUMN: st.removed.get(d["dish_id"], ""),
             **{rule: st.statuses.get(d["dish_id"], {}).get(rule, "") for rule in RULES},
             "draft_sha256": d["draft_sha256"], "verdict": "", "note": "",
         })
@@ -651,9 +916,19 @@ def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, 
             "that dish); the sheet-wide pass (zero wrong) also approves the unflagged pending dishes not on the sheet.",
             f"# Approved by the owner review files ({len(reviews)}): {len(g.approved)}; flagged pending dishes: "
             f"{n_flagged} (excluded from the sheet-wide switch).",
-            f"# Groups: common {len(g.commons)}, sample {len(sampled)}, changed_draft {len(g.changed)}, "
-            f"wrong_fixed {len(g.wrong)}, flagged {len(g.flagged)}; seed {seed}; {len(st.dishes)} pending dishes.",
+            f"# Groups on this sheet: common {len(g.commons)}, sample {len(sampled)}, changed_draft {len(g.changed)}, "
+            f"wrong_fixed {len(g.wrong)}, removed_add {len(g.removed & on_sheet)}, "
+            f"flagged {len(g.flagged & on_sheet)}; seed {seed}; {len(st.dishes)} pending dishes.",
         ]
+    pre += [
+        f"# Sheet size (AC-11-77): up to {max_rows} rows; the commons, changed_draft, wrong_fixed and sample rows are "
+        "never cut; the removal and flagged dishes fill the free slots and each needs its own ok.",
+        f"# Removal dishes (removed_add: removed_by_rule names an ingredient a rule kept out): {len(removal_on)} on "
+        f"this sheet, {len(removal - on_sheet)} left for a later sheet.",
+    ]
+    if reviews:
+        pre.append(f"# Flagged dishes waiting (flagged): {len(flagged_on)} on this sheet, "
+                   f"{len(flagged_only - on_sheet)} left for a later sheet.")
     pre += ["# Hidden forms to ask about for every row, per rule:",
             *(f"# {rule}: " + ", ".join(lex["rules"][key]["hidden_forms"]) for rule, key in RULES.items())]
     if asian_in_pool < _asian_target(SAMPLE_SIZE):
@@ -675,11 +950,14 @@ def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, 
                          "draft_sha256": d["draft_sha256"], "is_structure_known": str(d["is_structure_known"]),
                          "country_code": d["country_code"] or "", "country_source": d["country_source"] or "",
                          "is_common": str(d["is_common"]), "flagged": str(d["dish_id"] in st.flagged),
+                         REMOVED_COLUMN: st.removed.get(d["dish_id"], ""),
                          "owner_approved": str(d["dish_id"] in st.owner_approved),
                          "required": str(d["dish_id"] in required)})
     counts = {"pending": len(st.dishes), "sheet_rows": len(rows), "commons": len(g.commons), "flagged": n_flagged,
               "sampled": len(sampled), "changed_draft": len(g.changed), "wrong_fixed": len(g.wrong),
-              "flagged_rows": len(g.flagged), "owner_approved": len(g.approved), "next_sheet": bool(reviews),
+              "flagged_rows": len(g.flagged & on_sheet), "flagged_left": len(flagged_only - on_sheet),
+              "removed_rows": len(g.removed & on_sheet), "removed_left": len(removal - on_sheet),
+              "max_rows": max_rows, "free_slots": free, "owner_approved": len(g.approved), "next_sheet": bool(reviews),
               "structure_unknown": sum(1 for d in st.dishes if not d["is_structure_known"]),
               "without_country": sum(1 for d in st.dishes if not d["country_ok"])}
     return sheet, counts
@@ -694,6 +972,41 @@ def read_sheet(path: Path) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO("".join(lines[idx:]))))
 
 
+# ---------------------------------------------------------------- waiting counts (AC-11-77)
+
+def _waiting(st: State, reviews: Sequence[Review], sheet_ids: set[str]) -> dict[str, int]:
+    """Counts only: the removal dishes and the flagged dishes (not commons) waiting for a per-dish review (no loaded
+    `owner_review` row and no `ok` in a review file on the current draft), and how many of each are not on the current
+    sheet. A dish in both groups counts once, as a removal dish."""
+    g = groups(st, reviews)
+    removal, _ = g.capped_waiting()
+    by_id = st.by_id
+    # every flagged pending dish counts, on sheet 1 too (where the flagged group is not drawn)
+    flagged = {i for i in st.flagged if i in by_id and not by_id[i]["is_common"]} - g.approved - removal
+    return {"removal_waiting": len(removal), "removal_not_on_sheet": len(removal - sheet_ids),
+            "flagged_waiting": len(flagged), "flagged_not_on_sheet": len(flagged - sheet_ids)}
+
+
+def waiting_lines(w: dict[str, int]) -> list[str]:
+    """The waiting counts of AC-11-77 as two lines (status and the run report); 0 is printed."""
+    return [f"removal dishes waiting for a per-dish review: {w['removal_waiting']:,}; not on the current sheet: "
+            f"{w['removal_not_on_sheet']:,}",
+            f"flagged dishes waiting for a per-dish review: {w['flagged_waiting']:,}; not on the current sheet: "
+            f"{w['flagged_not_on_sheet']:,}"]
+
+
+def waiting_counts(conn, draft_dir: Path) -> dict[str, int] | None:
+    """AC-11-77 waiting counts for the run report, from the current database and the draft folder (its review files
+    and current sheet); None before the draft models exist."""
+    if conn.execute("select to_regclass('intermediate.int_composition_draft')").fetchone()[0] is None:
+        return None
+    st = state_from_connection(conn)
+    draft_dir = Path(draft_dir)
+    sheet_path = draft_dir / SHEET_FILE
+    sheet_ids = {r.get("dish_id", "") for r in read_sheet(sheet_path)} if sheet_path.exists() else set()
+    return _waiting(st, _reviews_in(draft_dir), sheet_ids)
+
+
 # ---------------------------------------------------------------- the gate
 
 def _row(d: dict[str, Any], kind: str, review_id: str, approved_at: str) -> dict[str, Any]:
@@ -701,35 +1014,88 @@ def _row(d: dict[str, Any], kind: str, review_id: str, approved_at: str) -> dict
             "sheet_sha256": review_id, "approved_at": approved_at, "approval_kind": kind, "review_id": review_id}
 
 
+def _verdict_rows(decided: Sequence[Review], recorded_at: str) -> list[dict[str, Any]]:
+    """AC-11-67 Recording: one row per row marked `ok` or `wrong` of every readable review file and of the marked
+    current sheet (verdicts lower case), whatever its group, hash or dish."""
+    return [{"dish_id": dish_id, "draft_sha256": h, "verdict": verdict, "review_id": rv.sha256,
+             "review_file": rv.path.name, "recorded_at": recorded_at, "source": SOURCE}
+            for rv in decided if rv.refused is None for dish_id, (h, verdict) in sorted(rv.rows.items())]
+
+
 def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[str, Any]], Step]:
-    """Approval rows for raw.composition_draft_approvals (AC-11-56, #355).
+    """Approval rows for raw.composition_draft_approvals (AC-11-56, #355); see gate_with_verdicts."""
+    approvals, _, step = gate_with_verdicts(draft_dir, database_url)
+    return approvals, step
+
+
+def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
+                       ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
+    """(approval rows, verdict rows, step). Verdict rows (VERDICT_COLUMNS, AC-11-67 Recording) go to
+    raw.composition_owner_reviews; a `wrong` row there blocks like one in a review file.
+
+    #334 (AC-11-68): with `database_url`, a sheet or review file in the folder and a readable database, an expected
+    review id no file in the folder has refuses the whole gate: no approval and no verdict row, status REFUSED and
+    the missing ids in `notes["missing_review_files"]`. With nothing to gate, `notes` counts the expected ids not
+    checked.
+
+    Approval rows (AC-11-56, #355):
 
     `owner_review` rows, per dish (the Owner review rule): every `ok` row of every owner review file (REVIEW_GLOB) and
     of the marked current sheet whose draft_sha256 equals the dish's current draft, of a pending dish with a known
     structure and a country, and whose hash no review file (nor the sheet) marks `wrong` for that dish; whatever the
-    row's group, whether or not the dish is flagged, and whether or not the sheet-wide pass passes. Counts per file
-    in `notes["review_files"]`. `sheet` rows: after a complete, unchanged sheet with zero `wrong` (the sheet-wide
-    pass), every unflagged pending dish not on the sheet whose draft is the one the sheet was written for, with a
-    known structure and a country, and no `wrong` on its current hash. Under one key (dish_id, review_id) an
+    row's group, whether or not the dish is flagged, and whether or not the sheet-wide pass passes; a removal dish
+    (#335, AC-11-77) only when the row showed its current removed_by_rule exactly. Counts per file in
+    `notes["review_files"]`, the waiting counts of AC-11-77 in `notes["waiting"]`. `sheet` rows: after a complete,
+    unchanged sheet with every row of the uncapped groups and zero `wrong` (the sheet-wide pass), every pending dish
+    not on the sheet that is neither flagged nor a removal dish, whose draft is the one the sheet was written for,
+    with a known structure and a country, and no `wrong` on its current hash. A drafts.csv without the
+    removed_by_rule column approves nothing. Under one key (dish_id, review_id) an
     `owner_review` row wins over a `sheet` row. With `database_url` the drafts and the label-composition check are
     read and run on the current database; without it, from drafts.csv of the last `sheet` command."""
     draft_dir = Path(draft_dir)
     sheet_path = draft_dir / SHEET_FILE
     paths = review_files(draft_dir)
+    to_gate = sheet_path.exists() or bool(paths)
     notes: dict[str, Any] = {}
     st: State | None = None
-    if database_url and (sheet_path.exists() or paths):
+    if database_url:
         import psycopg
 
-        try:
-            st = state_from_db(database_url)
-        except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
-            notes["database_unavailable"] = type(e).__name__
+        expected: dict[str, str | None] | None = None
+        if to_gate:
+            try:
+                st = state_from_db(database_url)
+                expected = st.expected_ids
+            except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
+                notes["database_unavailable"] = type(e).__name__
+        if expected is None:
+            try:
+                with psycopg.connect(database_url) as conn:
+                    expected = expected_review_ids(conn)
+            except psycopg.Error as e:  # no database: `load` repeats the check (AC-11-68 Load)
+                notes["database_unavailable"] = type(e).__name__
+        if expected is not None and not to_gate:  # AC-11-68 Nothing to gate (the weekly run): no check, no refusal
+            notes["expected_review_ids_not_checked"] = len(expected)
+        elif expected is not None:
+            missing = missing_review_files(expected, draft_dir)
+            if missing:
+                notes.update(status=REFUSED, missing_review_files=missing, message=refusal_message(missing))
+                return [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
+            notes["expected_review_ids_found"] = len(expected)
     if st is None:
         st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
     rows: list[dict[str, Any]] = []
+    approved_at = datetime.now(UTC).isoformat(timespec="seconds")
 
-    def result(status: str) -> tuple[list[dict[str, Any]], Step]:
+    # ---- every owner review file, then the marked current sheet (a review file once marked)
+    reviews = [read_review(p) for p in paths]
+    sheet = read_sheet(sheet_path) if sheet_path.exists() else []
+    sheet_review = _sheet_review(sheet_path, sheet) if sheet_path.exists() else None
+    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
+    verdict_rows = _verdict_rows(decided, approved_at)
+    notes["verdict_rows"] = len(verdict_rows)
+
+    def result(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
         notes["status"] = status
         # one row per key (dish_id, review_id); an `owner_review` row wins (coordinator default 2026-12-27, #355)
         unique: dict[tuple[str, str], dict[str, Any]] = {}
@@ -738,27 +1104,29 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
             if key not in unique or (r["approval_kind"] == KIND_OWNER and unique[key]["approval_kind"] != KIND_OWNER):
                 unique[key] = r
         out = list(unique.values())
-        return out, Step(SOURCE, "composition_draft_gate", len(st.dishes) if st else 0, len(out), notes=notes)
+        return out, verdict_rows, Step(SOURCE, "composition_draft_gate", len(st.dishes) if st else 0, len(out),
+                                   notes=notes)
 
     if st is None:
         return result("no_drafts")
+    if st.removed_unknown:
+        # [safety] #335 (AC-11-77): a drafts.csv written before the removed_by_rule column cannot tell the removal
+        # dishes apart, so nothing is approved from it; write a new sheet (`sheet`) or run with a database
+        return result("drafts_file_without_removed_by_rule")
     notes["not_approved_flagged"] = len(st.flagged)
-    approved_at = datetime.now(UTC).isoformat(timespec="seconds")
+    notes["not_approved_removal"] = len(st.removed)
+    notes["waiting"] = _waiting(st, reviews, {r.get("dish_id", "") for r in sheet})
     by_id = st.by_id
 
-    # ---- per-dish approvals: every owner review file, then the marked current sheet (a review file once marked)
-    reviews = [read_review(p) for p in paths]
-    sheet = read_sheet(sheet_path) if sheet_path.exists() else []
-    sheet_review = _sheet_review(sheet_path, sheet) if sheet_path.exists() else None
-    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
-    wrong_h = _wrong_hashes(decided)
+    # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
+    wrong_h = _wrong_hashes(decided) | st.wrong_db
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
             per_file[rv.path.name] = {"status": "refused", "reason": rv.refused, "review_id": rv.sha256}
             continue
         counts = {"approved": 0, "changed_since_review": 0, "wrong": 0, "blocked_by_wrong": 0,
-                  "flagged_since_review": 0, "not_eligible": 0, "refused": 0}
+                  "flagged_since_review": 0, "removed_since_review": 0, "not_eligible": 0, "refused": 0}
         for dish_id, (h, verdict) in sorted(rv.rows.items()):
             d = by_id.get(dish_id)
             if verdict == "wrong":
@@ -769,6 +1137,8 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
                 counts["blocked_by_wrong"] += 1
             elif _flagged_since_review(st, rv, dish_id):
                 counts["flagged_since_review"] += 1
+            elif verdict == "ok" and _removed_since_review(st, rv, dish_id):
+                counts["removed_since_review"] += 1
             elif _approves(st, rv, wrong_h, dish_id, h, verdict):
                 counts["approved"] += 1
                 rows.append(_row(d, KIND_OWNER, rv.sha256, approved_at))  # type: ignore[arg-type]
@@ -787,7 +1157,7 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
     # rows of group (3) and flagged rows: never counted as sampled rows of the unflagged group
     per_dish = {r.get("dish_id", "") for r in sheet
                 if any(k in (r.get("picked_as") or "") for k in PER_DISH_GROUPS)} | g.per_dish
-    per_dish |= {i for i in verdicts if i in st.flagged}
+    per_dish |= {i for i in verdicts if i in st.flagged or i in st.removed}
 
     # ---- the sheet-wide pass (the unflagged group not on the sheet)
     ids = [r.get("dish_id", "") for r in sheet]
@@ -820,7 +1190,9 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
     structure_unknown = no_country = changed_since_sheet = marked_wrong = 0
     on_sheet = set(ids)
     for d in st.dishes:
-        if d["dish_id"] in st.flagged or d["dish_id"] in per_dish or d["dish_id"] in on_sheet:
+        # [safety] a flagged or a removal dish (AC-11-77) never gets a `sheet` row, on the sheet or not
+        if (d["dish_id"] in st.flagged or d["dish_id"] in st.removed or d["dish_id"] in per_dish
+                or d["dish_id"] in on_sheet):
             continue
         if (d["dish_id"], d["draft_sha256"]) in wrong_h:
             marked_wrong += 1
@@ -842,6 +1214,48 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
 
 # ---------------------------------------------------------------- command line
 
+def _at_least_one(v: str) -> int:
+    n = int(v)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def _status(d: Path, database_url: str | None) -> int:
+    """`status`: the gate's counts per review file; with a database also (AC-11-68 Status) every file's review id,
+    each expected review id `found` or `missing` and the standing approvals on a `wrong` hash. Writes nothing."""
+    _, _, step = gate_with_verdicts(d, database_url=database_url)
+    print(f"gate: {step.notes.get('status')}; pending drafts {step.rows_in}; approvals {step.rows_out}; "
+          f"flagged {step.notes.get('not_approved_flagged', 0)}")
+    if step.notes.get("waiting") is not None:
+        for line in waiting_lines(step.notes["waiting"]):
+            print(line)
+    bad = step.notes.get("status") == REFUSED
+    for name, counts in (step.notes.get("review_files") or {}).items():
+        if counts.get("status") == "refused":
+            bad = True
+            print(f"{name}: {counts.get('reason')}", file=sys.stderr)
+            continue
+        print(f"{name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k not in ("review_id", "status")))
+    if not database_url:
+        return 1 if bad else 0
+    import psycopg
+
+    with psycopg.connect(database_url) as conn:
+        expected = expected_review_ids(conn)
+        standing = standing_approvals_on_wrong(conn)
+    found = folder_review_ids(d)
+    for rid, name in sorted(found.items(), key=lambda kv: kv[1]):
+        print(f"file {name}: review id {rid}")
+    for rid, name in sorted(expected.items()):
+        state = "found" if rid in found else "missing"
+        bad = bad or state == "missing"
+        print(f"expected review id {rid} ({name or 'owner_review approvals without verdict rows'}): {state}")
+    print(f"expected review ids: {len(expected)}, missing {sum(1 for r in expected if r not in found)}")
+    print(f"standing approval rows on a wrong (dish, draft hash): {standing}")
+    return 1 if bad else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m flavor_pipeline.composition_draft",
                                 description=__doc__.split("\n")[0])
@@ -849,32 +1263,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--external-dir", type=Path, default=None, help="default: the pipeline config's external dir")
     p.add_argument("--database-url", default=None, help="default: DATABASE_URL")
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="sample seed; use a new one for a fresh sheet")
+    p.add_argument("--max-rows", type=_at_least_one, default=SHEET_MAX_ROWS,
+                   help=f"sheet size (default {SHEET_MAX_ROWS}): the removal and flagged dishes fill the slots left "
+                        "after the commons, changed drafts, fixed wrong rows and the sample (AC-11-77)")
     args = p.parse_args(argv)
     if args.external_dir is None:
         from flavor_pipeline.config import load_config
         args.external_dir = load_config().external_dir
     d = Path(args.external_dir) / DRAFT_DIR
     if args.cmd == "status":
-        _, step = gate(d, database_url=args.database_url)
-        print(f"gate: {step.notes.get('status')}; pending drafts {step.rows_in}; approvals {step.rows_out}; "
-              f"flagged {step.notes.get('not_approved_flagged', 0)}")
-        refused = False
-        for name, counts in (step.notes.get("review_files") or {}).items():
-            if counts.get("status") == "refused":
-                refused = True
-                print(f"{name}: {counts.get('reason')}", file=sys.stderr)
-                continue
-            print(f"{name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k not in ("review_id", "status")))
-        return 1 if refused else 0
+        return _status(d, args.database_url)
     from flavor_pipeline.database import resolve_database_url
 
-    _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed)
+    try:
+        _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed, args.max_rows)
+    except ReviewFileMissing as e:  # AC-11-68 Refusal: neither the sheet nor drafts.csv is written
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     kind = "next sheet" if c["next_sheet"] else "sheet 1"
     print(f"{kind} written to {DRAFT_DIR}/{SHEET_FILE} under the external dir: {c['sheet_rows']} rows "
           f"({c['commons']} pending commons, {c['sampled']} sampled, {c['changed_draft']} changed drafts, "
-          f"{c['wrong_fixed']} wrong rows fixed, {c['flagged_rows']} flagged) of {c['pending']} relabel_pending "
-          f"dishes; {c['flagged']} flagged by the label-composition check; {c['owner_approved']} approved by the "
-          "owner review")
+          f"{c['wrong_fixed']} wrong rows fixed, {c['removed_rows']} removal, {c['flagged_rows']} flagged) of "
+          f"{c['pending']} relabel_pending dishes; {c['flagged']} flagged by the label-composition check; "
+          f"{c['owner_approved']} approved by the owner review")
+    print(f"left for a later sheet: {c['removed_left']} removal dishes, {c['flagged_left']} flagged dishes "
+          f"(--max-rows {c['max_rows']})")
+    if c["free_slots"] == 0:
+        print(f"the capped groups (removal and flagged dishes) got no slot: the commons, changed drafts, fixed wrong "
+              f"rows and the sample fill {c['sheet_rows']} rows, --max-rows is {c['max_rows']}")
     print(f"never switch: {c['structure_unknown']} with no known structure, {c['without_country']} without "
           "a country; mark every row ok or wrong, then run `flavor-pipeline run` (or `stage`) and `load`")
     return 0

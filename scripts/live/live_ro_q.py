@@ -22,8 +22,11 @@ def require_reviewed_copy() -> None:
     sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != here]
     import subprocess as _sp
 
+    # #366: no replace refs, no fsmonitor and no hooks during the check, so none of them can change what git reports.
+    GIT = ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+
     def git(cwd: str, *a: str) -> _sp.CompletedProcess:
-        return _sp.run(["git", "-C", cwd, *a], capture_output=True, text=True)
+        return _sp.run([*GIT, "-C", cwd, *a], capture_output=True, text=True)
 
     dirs = git(here, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
     lines = dirs.stdout.splitlines()
@@ -48,7 +51,34 @@ def require_reviewed_copy() -> None:
         sys.exit("REFUSED: scripts/live/ differs from origin/main; run only the reviewed version on an up-to-date main")
     status = git(top, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", "scripts/live")
     if status.returncode != 0 or status.stdout.strip():
-        sys.exit("REFUSED: scripts/live/ has uncommitted, untracked or ignored files; run only the reviewed version")
+        paths = ", ".join(ln[3:] for ln in status.stdout.splitlines()) or "git status failed"
+        msg = f"has uncommitted, untracked or ignored files ({paths}); delete or restore them"
+        sys.exit(f"REFUSED: scripts/live/ {msg}")
+    # #366: index flags (skip-worktree, assume-unchanged) and stat settings can hide an edit from status and diff, so
+    # refuse any flag and compare every file's bytes with the origin/main blob, independent of the index.
+    flags = git(top, "ls-files", "-v", "--", "scripts/live")
+    if flags.returncode != 0 or any(not ln.startswith("H ") for ln in flags.stdout.splitlines()):
+        sys.exit(
+            "REFUSED: scripts/live/ has files marked skip-worktree or assume-unchanged; run only the reviewed version"
+        )
+    tree = git(top, "ls-tree", "--name-only", "refs/remotes/origin/main", "scripts/live/")
+    names = sorted(os.path.basename(n) for n in tree.stdout.splitlines())
+    if tree.returncode != 0 or not names:
+        sys.exit("REFUSED: could not list scripts/live/ on origin/main")
+    present = set(os.listdir(os.path.join(top, "scripts", "live")))
+    extra, missing = sorted(present - set(names)), sorted(set(names) - present)
+    if extra:
+        sys.exit(f"REFUSED: scripts/live/ holds files origin/main does not: {', '.join(extra)}; delete them")
+    if missing:
+        sys.exit(f"REFUSED: scripts/live/ lacks files origin/main has: {', '.join(missing)}; check out main")
+    for name in names:
+        ref = f"refs/remotes/origin/main:scripts/live/{name}"
+        cmd = [*GIT, "-C", top, "cat-file", "blob", ref]
+        blob = _sp.run(cmd, capture_output=True, check=False)
+        with open(os.path.join(top, "scripts", "live", name), "rb") as fh:
+            same = blob.returncode == 0 and blob.stdout == fh.read()
+        if not same:
+            sys.exit(f"REFUSED: scripts/live/{name} does not match origin/main; run only the reviewed version")
 
 
 require_reviewed_copy()

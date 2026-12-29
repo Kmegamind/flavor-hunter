@@ -113,15 +113,11 @@ def _fetch_ok(failures: list[dict]) -> bool:
 
 
 def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
-    """#264 (AC-11-56 Switch): the database the composition-draft gate re-runs its label-composition check on, when
-    there is a sheet or an owner review to gate and a database URL is configured; else None (the gate then reads the
-    drafts file of the last `sheet` command)."""
-    from flavor_pipeline import composition_draft as cd
+    """#264 (AC-11-56 Switch): the database the composition-draft gate re-runs its label-composition check on, when a
+    database URL is configured; else None (the gate then reads the drafts file of the last `sheet` command).
+    #334 (AC-11-68): with nothing to gate the gate only reads it to count the expected review ids it did not check."""
     from flavor_pipeline.database import resolve_database_url
 
-    d = cfg.external_dir / cd.DRAFT_DIR
-    if not cd.has_reviews_or_sheet(d):
-        return None
     try:
         return resolve_database_url(getattr(args, "database_url", None))
     except LookupError:
@@ -129,15 +125,20 @@ def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
 
 
 def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
-    """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback."""
+    """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback, or when
+    the composition gate refused because a review file the database knows is missing (#334, AC-11-68)."""
     from flavor_pipeline.report import write_run_report
-    from flavor_pipeline.run import run
+    from flavor_pipeline.run import review_file_refusal, run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch, database_url=_gate_database_url(cfg, args))
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
     print(f"run report written to {write_run_report(cfg)}")
+    refusal = review_file_refusal(rep)
+    if refusal:
+        print(f"error: {refusal}", file=sys.stderr)
+        return False
     if not _fetch_ok(rep.fetch_failures):
         print(f"error: staging is incomplete for {rep.incomplete_sources}; re-run to retry the failed groups",
               file=sys.stderr)
@@ -320,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
             _require_no_pending_migrations(url)
         print("== 1/6 fetch + stage")
         if not _stage(cfg, args, skip_fetch=args.skip_fetch):
-            print("stopped before the database: staging is incomplete (see the errors above)")
+            print("stopped before the database: staging is incomplete or refused (see the errors above)")
             return 1
         if args.no_migrate:
             print("== 2/6 migrate: skipped (--no-migrate; every migration is already applied)")
