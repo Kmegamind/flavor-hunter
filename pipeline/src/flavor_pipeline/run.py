@@ -270,6 +270,14 @@ def review_file_refusal(report: QualityReport) -> str | None:
     return None
 
 
+def refused_review_lines(report: QualityReport) -> list[str]:
+    """#384 (AC-11-83 Messages): the composition gate's lines for each refused review file (empty when none)."""
+    for s in report.steps:
+        if s.step == "composition_draft_gate":
+            return composition_draft.refused_file_lines(s.notes)
+    return []
+
+
 def write_report(report: QualityReport, staging_dir: Path) -> None:
     d = report.to_dict()
     md = report.to_markdown()
