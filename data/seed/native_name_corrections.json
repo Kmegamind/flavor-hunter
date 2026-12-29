@@ -1,0 +1,507 @@
+{
+  "version": "1.1.0",
+  "source": "flavor_hunter_native_name_corrections",
+  "description": "Hand corrections of native dish names (issue #365, AC-11-63). One entry per dish_id: native_name in the dish's own language with its BCP 47 lang, or null when the dish has no native name. Loaded by `flavor-pipeline load` into raw.native_name_corrections; a correction ranks above every Wikidata label. `pinned: true` marks a hand-reviewed name kept although its language fails the native-language rule for the dish's place (exempt for that name only). Names are written in their own script (CLAUDE.md exception); every other field is English. Bump version on every change.",
+  "corrections": [
+    {
+      "dish_id": "EA-JP-001/tonkotsu",
+      "english_name": "Ramen",
+      "native_name": "ラーメン",
+      "lang": "ja",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 1; replaces 2 name(s) tagged zh, zh-HK)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-JP-004/ref",
+      "english_name": "Soba",
+      "native_name": "蕎麦",
+      "lang": "ja",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 2; replaces 1 name(s) tagged pt)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-JP-028/ref",
+      "english_name": "Miso soup",
+      "native_name": "味噌汁",
+      "lang": "ja",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 3; replaces 4 name(s) tagged zh, zh-CN)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-JP-039/ref",
+      "english_name": "Hamburg steak",
+      "native_name": "ハンバーグ",
+      "lang": "ja",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 4; replaces 2 name(s) tagged de, es)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-JP-065/ref",
+      "english_name": "Takikomi gohan",
+      "native_name": "炊き込みご飯",
+      "lang": "ja",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 5; replaces 1 name(s) tagged zh)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-KR-029/ref",
+      "english_name": "Mandu",
+      "native_name": "만두",
+      "lang": "ko",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 6; replaces 2 name(s) tagged zh)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "EA-KR-035/ref",
+      "english_name": "Sundae",
+      "native_name": "순대",
+      "lang": "ko",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 7; replaces 1 name(s) tagged es)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-001/ref",
+      "english_name": "Plov",
+      "native_name": "palov",
+      "lang": "uz",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 8; replaces 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-002/ref",
+      "english_name": "Kabuli pulao",
+      "native_name": "کابلی پلو",
+      "lang": "fa",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 9; replaces 1 name(s) tagged uz)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-004/ref",
+      "english_name": "Beshbarmak",
+      "native_name": "бешбармақ",
+      "lang": "kk",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 10; replaces 5 name(s) tagged ky, uz)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-009/ref",
+      "english_name": "Mastava",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 11; demotes to search aliases 2 name(s) tagged tg)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-021/ref",
+      "english_name": "Khash",
+      "native_name": "խաշ",
+      "lang": "hy",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 12; replaces 10 name(s) tagged ar, az, fa, ka, ku, ku-Arab)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-023/ref",
+      "english_name": "Dushbara",
+      "native_name": "düşbərə",
+      "lang": "az",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 13; replaces 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-032/ref",
+      "english_name": "Baursak",
+      "native_name": "бауырсақ",
+      "lang": "kk",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 14; replaces 4 name(s) tagged kaa, ky, tr, uz)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-CA-033/ref",
+      "english_name": "Bolani",
+      "native_name": "بولانی",
+      "lang": "fa",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 15; replaces 1 name(s) tagged uz)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-GULF-022/ref",
+      "english_name": "Luqaimat",
+      "native_name": "لقيمات",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 16; replaces 4 name(s) tagged el, ku, tr)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-GULF-027/ref",
+      "english_name": "Malawah",
+      "native_name": null,
+      "lang": null,
+      "reason": "Hebrew label on a Yemeni dish; no sure native name (handoff list row 17; demotes to search aliases 1 name(s) tagged he)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-007/ref",
+      "english_name": "Mujaddara",
+      "native_name": "مجدرة",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 18; replaces 3 name(s) tagged el, tr)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-013/ref",
+      "english_name": "Shish barak",
+      "native_name": "شيش برك",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 19; replaces 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-017/ref",
+      "english_name": "Kousa mahshi",
+      "native_name": "كوسا محشي",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 20; replaces 4 name(s) tagged he, it, tr)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-039/ref",
+      "english_name": "Sumagiyyeh",
+      "native_name": "السماقية",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 21; replaces 1 name(s) tagged tr)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-042/ref",
+      "english_name": "Hummus",
+      "native_name": "حمص",
+      "lang": "ar",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 22; replaces 2 name(s) tagged he)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-LEV-045/ref",
+      "english_name": "Baba ghanoush",
+      "native_name": "بابا غنوج",
+      "lang": "ar",
+      "pinned": true,
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Arabic name kept; pinned because the dish has no country yet, so no language is allowed for it",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-TR-008/ref",
+      "english_name": "İmam bayıldı",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 23; demotes to search aliases 5 name(s) tagged bg, el, hy)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-TR-016/ref",
+      "english_name": "Köfte",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 24; demotes to search aliases 1 name(s) tagged ar)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "ME-TR-050/ref",
+      "english_name": "Simit",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 25; demotes to search aliases 2 name(s) tagged ar)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-004/ref",
+      "english_name": "Cabbage rolls",
+      "native_name": "gołąbki",
+      "lang": "pl",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 26; replaces 10 name(s) tagged ar, be, bg, el, fa, he, hy, ru, sr-Cyrl, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-017/ref",
+      "english_name": "Borscht",
+      "native_name": "борщ",
+      "lang": "uk",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 27; replaces 6 name(s) tagged be, lt, pl, ru)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-018/ref",
+      "english_name": "Chicken Kyiv",
+      "native_name": "котлета по-київськи",
+      "lang": "uk",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 28; replaces 5 name(s) tagged fi, pl, ru)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-019/ref",
+      "english_name": "Beef Stroganoff",
+      "native_name": "бефстроганов",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 29; replaces 8 name(s) tagged fi, fr, pl, sv)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-020/ref",
+      "english_name": "Pelmeni",
+      "native_name": "пельмени",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 30; replaces 3 name(s) tagged be, be-tarask, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-021/ref",
+      "english_name": "Shchi",
+      "native_name": "щи",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 31; replaces 2 name(s) tagged pl, sv)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-022/ref",
+      "english_name": "Solyanka",
+      "native_name": "солянка",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 32; replaces 5 name(s) tagged be, de, fi, pl)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-027/ref",
+      "english_name": "Šaltibarščiai",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 33; demotes to search aliases 4 name(s) tagged be, ru, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-046/ref",
+      "english_name": "Kapama",
+      "native_name": "капама",
+      "lang": "bg",
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Bulgarian name added (only a Turkish label existed)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-053/ref",
+      "english_name": "Rakott krumpli",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 34; demotes to search aliases 1 name(s) tagged uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-063/ref",
+      "english_name": "Pirozhki",
+      "native_name": "пирожки",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 35; replaces 2 name(s) tagged hy)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-064/ref",
+      "english_name": "Blini",
+      "native_name": "блины",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 36; replaces 8 name(s) tagged de, fr, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-065/ref",
+      "english_name": "Syrniki",
+      "native_name": "сырники",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 37; replaces 3 name(s) tagged be, be-tarask, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-066/ref",
+      "english_name": "Kholodets",
+      "native_name": "холодец",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 38; replaces 16 name(s) tagged be, be-tarask, et, lt, lv, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-070/ref",
+      "english_name": "Tarator",
+      "native_name": "таратор",
+      "lang": "bg",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 39; replaces 1 name(s) tagged mk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-075/ref",
+      "english_name": "Olivier salad",
+      "native_name": "салат Оливье",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 40; replaces 17 name(s) tagged be, be-tarask, fi, pl, sv, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-CEE-076/ref",
+      "english_name": "Vinegret",
+      "native_name": "винегрет",
+      "lang": "ru",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 41; replaces 2 name(s) tagged be, uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "NEU-UK-001/ref",
+      "english_name": "Fish and chips",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 42; demotes to search aliases 1 name(s) tagged hi)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "OD-DI-002/ref",
+      "english_name": "Chicken tikka masala",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 43; demotes to search aliases 1 name(s) tagged hi)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "OD-DI-006/ref",
+      "english_name": "General Tso's chicken",
+      "native_name": "左宗棠鸡",
+      "lang": "zh-Hans",
+      "reason": "Chinese-diaspora dish: the name with the general's full name, replacing the shortened label (coordinator chat 2026-12-28) (handoff list row 44; replaces 4 name(s) tagged zh, zh-Hans)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "OD-DI-011/ref",
+      "english_name": "Egg foo young",
+      "native_name": "芙蓉蛋",
+      "lang": "zh-Hans",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 45; replaces 1 name(s) tagged zh); pinned: hand-reviewed Chinese name of a Chinese-diaspora dish",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "OD-DI-012/ref",
+      "english_name": "Mongolian beef",
+      "native_name": "蒙古牛肉",
+      "lang": "zh-Hans",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (handoff list row 46; replaces 1 name(s) tagged zh); pinned: hand-reviewed Chinese name of a Chinese-diaspora dish",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "OD-DI-013/ref",
+      "english_name": "Lemon chicken",
+      "native_name": "西柠鸡",
+      "lang": "zh-Hans",
+      "pinned": true,
+      "reason": "Chinese-diaspora dish: current Chinese name pinned (one of four labels) (handoff list row 47; replaces 4 name(s) tagged zh, zh-Hans); pinned: hand-reviewed Chinese name; the reviewed origin stays shared (AU, CA, GB), so zh fails the language rule (coordinator 2026-12-28)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SA-IN-014/ref",
+      "english_name": "Rogan josh",
+      "native_name": "रोगन जोश",
+      "lang": "hi",
+      "reason": "Persian label replaced by the Hindi name (coordinator chat 2026-12-28) (handoff list row 48; replaces 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SA-IN-092/ref",
+      "english_name": "Akuri",
+      "native_name": null,
+      "lang": null,
+      "reason": "Persian label on an Indian dish; no sure native name (handoff list row 49; demotes to search aliases 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SA-IN-146/ref",
+      "english_name": "Jalebi",
+      "native_name": "जलेबी",
+      "lang": "hi",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 50; replaces 2 name(s) tagged ar)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SA-IN-151/ref",
+      "english_name": "Kulfi",
+      "native_name": "कुल्फ़ी",
+      "lang": "hi",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 51; replaces 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-MSI-002/ref",
+      "english_name": "Laksa",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 52; demotes to search aliases 1 name(s) tagged fa)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-MSI-006/ref",
+      "english_name": "Hainanese chicken rice",
+      "native_name": "海南鸡饭",
+      "lang": "zh-Hans",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 53; replaces 1 name(s) tagged th)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-MSI-009/ref",
+      "english_name": "Nasi kandar",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 54; demotes to search aliases 1 name(s) tagged hi)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-MSI-010/ref",
+      "english_name": "Roti canai",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 55; demotes to search aliases 1 name(s) tagged hi)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-MSI-014/ref",
+      "english_name": "Nasi kerabu",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 56; demotes to search aliases 1 name(s) tagged th)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEA-TH-044/ref",
+      "english_name": "Yen ta fo",
+      "native_name": "เย็นตาโฟ",
+      "lang": "th",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 57; replaces 5 name(s) tagged zh, zh-HK)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEU-FR-031/ref",
+      "english_name": "Steak tartare",
+      "native_name": null,
+      "lang": null,
+      "reason": "native name equals the English name; scan sure drop (handoff list row 58; demotes to search aliases 1 name(s) tagged uk)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEU-GR-038/ref",
+      "english_name": "Galaktoboureko",
+      "native_name": "γαλακτομπούρεκο",
+      "lang": "el",
+      "reason": "wrong-language Wikidata label(s); scan sure replacement (handoff list row 59; replaces 1 name(s) tagged ar)",
+      "issue": "#365"
+    },
+    {
+      "dish_id": "SEU-GR-040/ref",
+      "english_name": "Kokoretsi",
+      "native_name": "κοκορέτσι",
+      "lang": "el",
+      "reason": "coordinator review of the dishes that lose every native name (2026-12-28): Greek name added (only a Latin label existed)",
+      "issue": "#365"
+    }
+  ]
+}

@@ -33,6 +33,7 @@
     "test_match.py": 0.0,
     "test_migrate.py": 1.6,
     "test_native_draft.py": 0.0,
+    "test_native_names.py": 98.5,
     "test_no_migrate.py": 0.4,
     "test_normalize.py": 0.0,
     "test_origin_draft.py": 0.0,

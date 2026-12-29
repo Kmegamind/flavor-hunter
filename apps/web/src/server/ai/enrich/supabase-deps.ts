@@ -41,7 +41,7 @@ export function supabaseEnrichDeps(
     async catalogNativeNames(dishIds) {
       const { data, error } = await client
         .from("dish_search_names")
-        .select("dish_id, name, lang, source")
+        .select("dish_id, name, lang, source, native_rank")
         .eq("kind", "native")
         .in("dish_id", [...dishIds]);
       // Native names are an extra: without them the card shows the English name (and a generated one may fill in).
@@ -54,7 +54,14 @@ export function supabaseEnrichDeps(
         const source = r.source as string;
         if (!(CATALOG_NATIVE_SOURCES as readonly string[]).includes(source)) continue;
         const list = out.get(r.dish_id as string) ?? [];
-        list.push({ name: r.name as string, lang: (r.lang as string | null) ?? null, source: source as CatalogNativeSource });
+        const rank = r.native_rank as number | null | undefined;
+        list.push({
+          name: r.name as string,
+          lang: (r.lang as string | null) ?? null,
+          source: source as CatalogNativeSource,
+          // AC-08-27: the published display order (null on rows published before issue 365)
+          nativeRank: typeof rank === "number" ? rank : null,
+        });
         out.set(r.dish_id as string, list);
       }
       return out;

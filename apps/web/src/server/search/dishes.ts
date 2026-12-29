@@ -24,6 +24,7 @@ import "server-only";
  * not filtered by dietary rules (a favourite that breaks a rule is kept as a taste signal, AC-01-16; it is never
  * recommended back, 07).
  */
+import { chooseCatalogNative } from "../catalog/native-name";
 import { fuzzyScore, isLatin, key, norm, startsAtWord, stripParens, variantsOf } from "./text";
 
 export const MIN_QUERY_LENGTH = 2;
@@ -63,6 +64,10 @@ export interface DishSearchNameRow {
   name: string;
   lang: string | null;
   kind: "english" | "native" | "alias" | "variant";
+  /** Where the name comes from (`catalog`, `wikidata`, ...): the fallback order without `native_rank` (AC-08-27). */
+  source?: string | null;
+  /** The published display order of native names (1 = show this one, AC-11-63); null on other kinds. */
+  native_rank?: number | null;
 }
 
 /** A dish's native name, shown next to the English name when the typed text matched a native name or variant. */
@@ -123,7 +128,7 @@ function groupByDish<T extends { dish_id: string }>(rows: readonly T[]): Map<str
 
 /**
  * The native name a search name shows: a native name shows itself, a variant in another script (simplified
- * Chinese) shows itself, a romanised variant (pinyin) shows the dish's first native name; others show none.
+ * Chinese) shows itself, a romanised variant (pinyin) shows the dish's chosen native name (AC-08-27); others none.
  */
 function shownNative(n: DishSearchNameRow, firstNative: NativeName | null): NativeName | null {
   if (n.kind === "native") return { name: n.name, lang: n.lang };
@@ -159,7 +164,11 @@ export function buildDishIndex(
       names.push({ text: norm(a.alias), native: null });
     }
     const searchNamesOfDish = namesOf.get(row.dish_id) ?? [];
-    const first = searchNamesOfDish.find((n) => n.kind === "native" && key(n.name) !== nameKey);
+    // AC-08-27: the same native name the card shows (lowest native_rank, shared chooser), never the row order
+    const first = chooseCatalogNative(
+      row.canonical_name,
+      searchNamesOfDish.filter((n) => n.kind === "native").map((n) => ({ ...n, nativeRank: n.native_rank })),
+    );
     const firstNative = first ? { name: first.name, lang: first.lang } : null;
     for (const n of searchNamesOfDish) {
       const text = norm(n.name);

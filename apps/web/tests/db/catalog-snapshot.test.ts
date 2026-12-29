@@ -35,6 +35,8 @@ const DISH_KEYS: (keyof Dish)[] = [
   "origin", "regionTileHue",
   // AC-11-59: version_note read once per load; AC-02-14: version count over `source = catalog` rows only.
   "versionNote", "conceptVersionCount",
+  // AC-08-27 (#365): native_name_none read once per load
+  "nativeNameNone",
 ];
 
 /** Insert `n` dishes as the owner, with ids PREFIX + 4 digits from `first`; `rules` dietary rows each. */
@@ -128,6 +130,7 @@ describe("catalog snapshot on the local stack", () => {
       expect(safe).toMatchObject({
         source: "catalog",
         mealRole: "main",
+        nativeNameNone: false, // the column default (AC-11-63)
         countryCode: null,
         numbingLevel: 1,
         makeTimeMin: 20,

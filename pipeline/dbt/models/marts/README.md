@@ -84,6 +84,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `shown_common_version` | boolean | no | #284 (AC-11-53): derived on every build; true on the concept's delivered `is_common_version` row when it is a catalog row, else on the concept's catalog `<concept>/ref` row; false elsewhere and for a concept with no catalog row. The version Today and Swipe show without a `version_choice` (AC-12-24) and the `version_id` fill (AC-11-48); `is_common_version` stays as delivered |
 | `country_source` | text | yes | #264 (AC-11-56): how `country_code` was set: the catalog staging rule, `dish_origins`, `concept`, `region`, or the side file's `concept`, `version`, `curated`, `subregion`, `shared` (`shared`: no single country, code null); null when the dish has neither a code nor a side-file row |
 | `region_tile_hue` | smallint | no | #235 (AC-11-41): tile hue (degrees 0-359) of the dish's cuisine `region`, from the seed `region_hues` (`data/seed/places/region_hues.csv`); every region has a seed row (error test). Display only: the app tints the dish tile with it |
+| `native_name_none` | boolean | no | #365 (AC-11-63): true when `data/seed/native_name_corrections.json` has a `null` entry for the dish (it has no native name); its labels and drafts are published as aliases and no surface shows a native name (AC-08-27). Null rate 0 and "no native row on such a dish" are error tests |
 
 ## `dish_dietary`
 
@@ -143,12 +144,21 @@ Primary key: (`dish_id`, `alias_norm`).
 Every name a dish is found by in search (#175, AC-11-07, AC-01-10): its English name, its native names in their
 own script, its aliases, and generated spellings of the native names. Wikidata and WorldCuisines names come only
 through the dish's **best counted** match per source. When several names share a key, the stronger kind wins:
-`english` (catalog) > `native` (Wikidata label > Wikidata alt label > approved LLM draft) > `alias` (Wikidata
-label and English aliases > WorldCuisines name and aliases) > `variant`.
+hand correction (`native`, source `catalog`, #365) > `english` (catalog) > `native` (Wikidata label > Wikidata alt
+label > approved LLM draft) > `alias` (Wikidata label and English aliases > WorldCuisines name and aliases) >
+`variant` > failing native names (`alias`, see below).
 
 - **Native names**: Wikidata labels and alt labels in the language family of an official language of the dish's
   country (CC0), kept only when the script matches the language tag and the name differs from the English one
   (AC-08-22, `flavor_pipeline/scripts.py`; checked again by `tests/marts/assert_search_names_script_matches_lang.sql`).
+  #365 (AC-11-62): a label, alt label or draft counts as `native` only when its primary language subtag is an
+  allowed language of the dish (seed `country_languages` for its `country_code`, plus every `region_countries`
+  country of its region, plus `zh` for a Chinese-diaspora dish; `intermediate.int_dish_native_names`); a failing
+  name stays searchable as kind `alias` (source unchanged, after every other name on a shared key) and generates no
+  variants. Hand corrections (`data/seed/native_name_corrections.json`, AC-11-63) are kind `native`, source
+  `catalog`, ahead of every other name; a `null` entry turns every native name of the dish into an alias and sets
+  `dishes.native_name_none`. A correction marked `pinned` is native even when its language fails the rule (that name
+  only; an error test checks every such row comes from a pinned entry).
   Dishes with none get a one-time LLM draft (`python -m flavor_pipeline.native_draft draft`), loaded only after a
   person marks every row of a 100-row spot-check sample (stratified by region, seeded) and none is wrong.
 - **Variants** (`flavor_pipeline/variants.py`, source `generated`): simplified <-> traditional Chinese (OpenCC),
@@ -163,6 +173,7 @@ label and English aliases > WorldCuisines name and aliases) > `variant`.
 | `lang` | text | yes | BCP 47 tag (`en`, `zh-Hant`, `ja`, `zh-Latn-pinyin`, `ko-Latn` ...); null when unknown |
 | `kind` | text | no | `english`, `native`, `alias`, `variant` |
 | `source` | text | no | `catalog`, `wikidata`, `worldcuisines`, `generated` (exactly the variants), `llm_draft` |
+| `native_rank` | smallint | yes | #365 (AC-11-63, AC-08-27): 1, 2, ... on the kind `native` rows of a dish in display order (the correction; then names in the main language of the dish's country; then the other allowed languages; within each group labels, alt labels, drafts; then language tag and name by code point); null on every other kind. The app shows the lowest rank. Set exactly on native rows, unique per dish, 1..n (error tests) |
 
 Primary key: (`dish_id`, `name_norm`).
 

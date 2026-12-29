@@ -152,6 +152,12 @@ export interface Dish {
    */
   readonly regionTileHue?: number | null;
   /**
+   * The catalog marks this dish as having no native name (`dishes.native_name_none`, 11 AC-11-63): no surface shows
+   * one and enrichment asks for none (08 AC-08-27). The snapshot maps a missing column to false; absent on a dish
+   * built elsewhere means false.
+   */
+  readonly nativeNameNone?: boolean;
+  /**
    * The taste-model fields (12; layer 3 from issue 258, popularity from issue 259, `meal_eligible` from issue 281). Absent when the
    * row lacks any field the model needs: such a dish is hidden on Swipe and Today (issue 266, owner answer 3).
    */
