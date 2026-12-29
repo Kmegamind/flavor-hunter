@@ -410,7 +410,21 @@ gluten_exceptions as (
     ) as e
 ),
 
-gluten_items as (
+-- A speed-up only: an occurrence of a term or sauce term starts with its first word, written exactly or (for a
+-- one-word phrase) with its plural ending, so an item holding none of these words cannot match and is skipped.
+gluten_first_words as (
+    select coalesce(array_agg(distinct f.word), '{}'::text[]) as words
+    from gluten_seed as t
+    cross join lateral (
+        select split_part(t.phrase, ' ', 1) as word
+        union all
+        select v from unnest(array[t.phrase || 's', t.phrase || 'es', left(t.phrase, -1) || 'ies']) as v
+        where t.phrase not like '% %'
+    ) as f
+    where t.kind in ('term', 'sauce_term')
+),
+
+gluten_item_texts as (
     select
         d.dish_id,
         e.item ->> 'ingredient' as ingredient,
@@ -422,6 +436,13 @@ gluten_items as (
         case when jsonb_typeof(gp.value) = 'array' then gp.value else '[]'::jsonb end) as e (item)
     where jsonb_typeof(e.item -> 'ingredient') = 'string'
       and not coalesce(e.item -> 'optional' = 'true'::jsonb, false)
+),
+
+gluten_items as materialized (
+    select i.*
+    from gluten_item_texts as i
+    cross join gluten_first_words as f
+    where i.w && f.words
 ),
 
 gluten as (
