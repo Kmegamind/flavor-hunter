@@ -126,6 +126,10 @@ REMOVAL_ROWS = {
     FIRES_TOO: _g(["light broth"], ["mild quokka relish", "quokka relish"]),
     RETIRED_DISH: _g(["light broth"], ["wombat block"]),
 }
+# flagged (label "with shrimp", the draft has no shrimp); a removal dish only in the test that adds the `chutney` rules
+BOTH = "T-RZ1/ref"
+REMOVAL_ROWS[BOTH] = _g(["light broth"], ["mild numbat chutney"])
+LABELS = {BOTH: "with shrimp"}
 QUOKKA_TEXT = 'quokka crumb (exception "mild quokka relish" of item rule "quokka relish")'
 WOMBAT_TEXT = 'wombat dust (retired from item rule "wombat block")'
 
@@ -138,7 +142,7 @@ def _edit_dishes(header, rows):
         extra[d] = (d.split("/")[0], "China", "", "Invented trigger fixture row.", g)
     extra[DUP] = (DUP.split("/")[0], "China", "", "Invented trigger fixture row.", DUP_GRAMMAR)
     for d, g in REMOVAL_ROWS.items():
-        extra[d] = (d.split("/")[0], "China", "", "Invented removal fixture row (#335).", g)
+        extra[d] = (d.split("/")[0], "China", LABELS.get(d, ""), "Invented removal fixture row (#335).", g)
     for dish_id, (concept, region, label, note, grammar) in extra.items():
         r = dict(template)
         r.update(dish_id=dish_id, concept_id=concept, canonical_name=f"Fixture dish {dish_id}", region=region,
@@ -1145,3 +1149,30 @@ def test_run_report_prints_waiting_and_left_off_counts(clone, tmp_path, capsys, 
     assert _line_with(md, ("removal", "waiting"), waiting), md
     assert _line_with(md, ("removal", "not on"), left), md
     assert _line_with(md, ("flagged", "waiting"), n_flagged), md
+
+
+def test_flagged_removal_dish_takes_one_row_and_counts_once_with_sorted_entries(clone, tmp_path, capsys):
+    """AC-11-77 Sheet size, Waiting count; AC-11-76 entries sorted: a pending dish that is both flagged and a removal
+    dish takes exactly one sheet row, first, whose `picked_as` names `removed_add` (and `flagged`); the waiting counts
+    count it once, as a removal dish (coordinator reading 2026-12-29). Its two removals are listed sorted by
+    ingredient then rule, separated by `; `, whatever order the rules were inserted in."""
+    cd = _cd()
+    st0 = cd.state_from_db(clone)
+    assert BOTH in st0.flagged, "the scenario needs the dish to be flagged"
+    _put_rule(clone, "numbat chutney", ["numbat seed"], ["mild numbat chutney"])
+    _put_rule(clone, "chutney", ["chutney oil"], ["mild numbat chutney"])
+    ext, d = _ext(tmp_path)
+    _next_sheet_setup(clone, d)
+    path, _ = _sheet_cli(clone, ext, capsys)
+    rows = sc.split_sheet(path)[2]
+    mine = [r for r in rows if r["dish_id"] == BOTH]
+    assert len(mine) == 1, mine
+    assert rows[0]["dish_id"] == BOTH
+    assert {"removed_add", "flagged"} <= _groups(mine[0])
+    assert mine[0]["removed_by_rule"] == (
+        'chutney oil (exception "mild numbat chutney" of item rule "chutney"); '
+        'numbat seed (exception "mild numbat chutney" of item rule "numbat chutney")')
+    n_flagged = sum(1 for i in st0.flagged if not st0.by_id[i]["is_common"])
+    out = _status_cli(clone, ext, capsys)
+    assert _line_with(out, ("removal", "waiting"), 1), out
+    assert _line_with(out, ("flagged", "waiting"), n_flagged - 1), out
