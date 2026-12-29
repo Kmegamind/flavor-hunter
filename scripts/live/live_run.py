@@ -43,7 +43,9 @@ def require_reviewed_copy() -> None:
         sys.exit("REFUSED: scripts/live/ differs from origin/main; run only the reviewed version on an up-to-date main")
     status = git(top, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", "scripts/live")
     if status.returncode != 0 or status.stdout.strip():
-        sys.exit("REFUSED: scripts/live/ has uncommitted, untracked or ignored files; run only the reviewed version")
+        paths = ", ".join(ln[3:] for ln in status.stdout.splitlines()) or "git status failed"
+        msg = f"has uncommitted, untracked or ignored files ({paths}); delete or restore them"
+        sys.exit(f"REFUSED: scripts/live/ {msg}")
     # #366: index flags (skip-worktree, assume-unchanged) and stat settings can hide an edit from status and diff, so
     # refuse any flag and compare every file's bytes with the origin/main blob, independent of the index.
     flags = git(top, "ls-files", "-v", "--", "scripts/live")

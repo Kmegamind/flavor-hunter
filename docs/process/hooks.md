@@ -70,8 +70,8 @@ chained commands, so the permission rule matches:
   `pipeline/tests/test_live_guard.py` (no database connection). Since #366 the reviewed-copy check also refuses any
   index flag on `scripts/live/` (skip-worktree, assume-unchanged), runs git with `core.fsmonitor=false`, refuses
   files that `origin/main` does not hold, and compares each file's bytes with its `origin/main` blob, so neither index
-  flags nor stat settings can hide an edit. sha256 as merged by #366: `live_backup.py` e7ca1de6…167a, `live_ro_q.py`
-  2478527e…a43f, `live_migrate_wt.py` 2c643917…29c4, `live_run.py` 7774fbdc…5376, `live_guard.py` cac699e9…aee7
+  flags nor stat settings can hide an edit. sha256 as merged by #366: `live_backup.py` eec86eca…d334, `live_ro_q.py`
+  69437c81…c38b, `live_migrate_wt.py` 8ed96f0a…77d6, `live_run.py` 2e2297db…bf46, `live_guard.py` cac699e9…aee7
   (unchanged). As merged by #353: `live_backup.py` 7962f0f1…1d4b, `live_ro_q.py` d3ca5600…a677,
   `live_migrate_wt.py` bf6aa341…7177, `live_run.py` 92f80e23…139e. Before #353 added the main-checkout check they were the versions reviewed
   on 2026-12-27: `live_backup.py` 2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py` c1aa9587…5364,
