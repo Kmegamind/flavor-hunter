@@ -346,6 +346,7 @@ export function withAiCallEvent(
     await writeRow(entry);
     try {
       await logEvent(entry.userId, "ai_call", {
+        ...entry.eventProps,
         kind: entry.kind,
         latency_ms: entry.latencyMs,
         outcome: entry.outcome,

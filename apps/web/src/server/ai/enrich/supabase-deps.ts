@@ -69,7 +69,7 @@ export function supabaseEnrichDeps(
     places: () => getPlaces(client),
     cache: ai.cache,
     now: () => new Date(),
-    ai: (request, judge) => runJudged((log) => runAiCall(request, { ...ai, log }), logRow, judge),
+    ai: (request, judge, unchecked) => runJudged((log) => runAiCall(request, { ...ai, log }), logRow, judge, unchecked),
     async logCacheHit(userId, model) {
       await logRow({ userId, kind: "enrich", outcome: "ok", latencyMs: 0, model, tokensIn: null, tokensOut: null, cached: true });
     },

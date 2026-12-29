@@ -48,14 +48,23 @@ const sentencesOf = (text: string) =>
 
 const wordCount = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
-export function validateDescription(raw: string): DescriptionVerdict {
-  if (/[\r\n]/.test(raw.trim())) return "invalid";
+/** The description rule that failed, in the order the checks run (AC-08-29 `description.<rule>` codes). */
+export type DescriptionRule = "multi_line" | "empty" | "banned_term" | "sentences" | "too_long" | "not_neutral";
+
+/** The verdict and the first rule that failed (null when the verdict is ok). */
+export function descriptionCheck(raw: string): { verdict: DescriptionVerdict; rule: DescriptionRule | null } {
+  const fail = (rule: DescriptionRule) => ({ verdict: rule === "banned_term" ? ("banned_term" as const) : ("invalid" as const), rule });
+  if (/[\r\n]/.test(raw.trim())) return fail("multi_line");
   const text = raw.trim().replace(/\s+/g, " ");
-  if (!text) return "invalid";
-  if (BANNED_TERMS.some((term) => term.test(text.toLowerCase()))) return "banned_term";
+  if (!text) return fail("empty");
+  if (BANNED_TERMS.some((term) => term.test(text.toLowerCase()))) return fail("banned_term");
   const sentences = sentencesOf(text);
-  if (sentences.length < 1 || sentences.length > MAX_DESCRIPTION_SENTENCES) return "invalid";
-  if (wordCount(text) > MAX_DESCRIPTION_WORDS) return "invalid";
-  if (NOT_NEUTRAL.test(text)) return "invalid";
-  return "ok";
+  if (sentences.length < 1 || sentences.length > MAX_DESCRIPTION_SENTENCES) return fail("sentences");
+  if (wordCount(text) > MAX_DESCRIPTION_WORDS) return fail("too_long");
+  if (NOT_NEUTRAL.test(text)) return fail("not_neutral");
+  return { verdict: "ok", rule: null };
+}
+
+export function validateDescription(raw: string): DescriptionVerdict {
+  return descriptionCheck(raw).verdict;
 }
