@@ -86,9 +86,9 @@ scratch database's name. If either check fails, stop and do not run the command.
 
 ## Limits
 
-- Never restore `raw.composition_owner_reviews` on live from an older backup. The restore command that
-  `live_backup.py` prints uses `pg_restore --clean`, which drops the table, and its append-only trigger does not stop
-  a drop; the owner's recorded verdicts would be lost (#381 safety review).
+- Never restore `raw.composition_owner_reviews` or `raw.composition_refused_wrongs` (AC-11-88) on live from an older
+  backup. The restore command that `live_backup.py` prints uses `pg_restore --clean`, which drops the table, and its
+  append-only trigger does not stop a drop; the owner's recorded verdicts would be lost (#381 safety review).
 
 - Time-sensitive data, such as rows written by users between the backup and the real step, can still differ. The
   live step's own pre-check and post-check remain mandatory.
