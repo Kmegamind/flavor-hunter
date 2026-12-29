@@ -51,6 +51,11 @@ pass, approved only by a per-dish owner `ok` on its current draft.
    that draft hash, whether or not its review file is still in the folder. With a database and something to gate,
    a review id the database expects (`expected_review_ids`) that no file in the folder has stops the gate and the
    `sheet` command (status REFUSED, RESTORE_MSG); with nothing to gate the run reports how many it did not check.
+4. Refused review files (#384, AC-11-83): a refused REVIEW_GLOB file or a refused current sheet records nothing and
+   approves nothing, but its rows whose verdict trims and lower-cases to `wrong` still block (that hash when the hash
+   cell is 64 hex, else the dish at every hash); with any refused file the gate writes no `sheet` row (status
+   REVIEW_FILE_REFUSED), and one that cannot be scanned stops every approval of the run. `sheet` refuses (exit 1) on a
+   refused review file or a refused current sheet; `run` / `stage` / `status` print `refused_file_lines`.
 """
 
 from __future__ import annotations
@@ -110,6 +115,12 @@ VERDICT_TABLE = "raw.composition_owner_reviews"
 # #334 (AC-11-68 Refusal): a review id the database expects is missing from the draft folder
 REFUSED = "refused_review_file_missing"
 RESTORE_MSG = "restore the review file byte for byte into data/external/composition_draft/"
+# #384 (AC-11-83): a refused review file (or refused current sheet) in the folder stops every `sheet` approval
+REVIEW_FILE_REFUSED = "review_file_refused"
+UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
+FIX_FILE_MSG = "fix this file, don't delete it; its wrong rows block dishes only while it stays here"
+SHEET_WIDE_NOT_RUN_MSG = ("sheet-wide pass did not run: a review file in the draft folder is refused (AC-11-83); "
+                          "no `sheet` approval row was written")
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
 GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED = "changed_draft", "wrong_fixed", "flagged"
 GROUP_REMOVED = "removed_add"  # #335 (AC-11-77): a pending dish with a non-blank removed_by_rule
@@ -556,6 +567,15 @@ class ReviewFileMissing(ValueError):
         super().__init__(refusal_message(missing))
 
 
+class ReviewFileRefused(ValueError):
+    """AC-11-83 Sheet command: a refused review file or a refused current sheet; `sheet` writes nothing."""
+
+    def __init__(self, refused: Sequence[Review]):
+        self.refused = list(refused)
+        super().__init__("; ".join(f"{rv.path.name}: {rv.refused}" for rv in self.refused)
+                         + f"; nothing was written: {FIX_FILE_MSG}")
+
+
 def refusal_message(missing: list[dict[str, str | None]]) -> str:
     listed = "; ".join(f"{m['review_id']} ({m['review_file'] or 'an owner_review approval without verdict rows'})"
                        for m in missing)
@@ -607,6 +627,48 @@ class Review:
     shown_unflagged: set[str] = field(default_factory=set)
     # #335 (AC-11-77): dish_id -> the removed_by_rule text its row showed; None when the file has no such column
     shown_removed: dict[str, str] | None = None
+    # #384 (AC-11-83 Wrong rows still block): what a refused file still blocks, from a lenient scan of its rows whose
+    # verdict trims and lower-cases to `wrong`: (dish_id, hash) when the hash cell trims and lower-cases to 64 hex,
+    # else the dish at every hash; `unscannable` when the scan cannot tell which dishes the file marks `wrong`
+    blocking_wrong: set[tuple[str, str]] = field(default_factory=set)
+    blocking_any_hash: set[str] = field(default_factory=set)
+    wrong_blocking: int = 0
+    unscannable: bool = False
+
+
+def _scan_refused(rv: Review, fieldnames: Sequence[str] | None, rows: Sequence[dict[str, Any]]) -> None:
+    """AC-11-83: fill what the refused file `rv` still blocks. Its rows never approve; they only block. Cannot scan
+    (fail closed: the gate then writes no approval at all): a header without `dish_id` or `verdict`, or a `wrong` row
+    with a blank dish_id."""
+    if "dish_id" not in (fieldnames or []) or "verdict" not in (fieldnames or []):
+        rv.unscannable = True
+        return
+    for r in rows:
+        if (r.get("verdict") or "").strip().lower() != "wrong":
+            continue
+        dish_id = (r.get("dish_id") or "").strip()
+        if not dish_id:
+            rv.unscannable = True
+            continue
+        rv.wrong_blocking += 1
+        h = (r.get("draft_sha256") or "").strip().lower()
+        if HEX64.fullmatch(h):
+            rv.blocking_wrong.add((dish_id, h))
+        else:
+            rv.blocking_any_hash.add(dish_id)
+
+
+def _scan_refused_bytes(rv: Review, data: bytes) -> None:
+    """AC-11-83: the lenient scan of a refused REVIEW_GLOB file; not UTF-8 = cannot scan."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        rv.unscannable = True
+        return
+    lines = [ln for ln in text.splitlines(keepends=True) if not ln.lstrip().startswith("#")]
+    reader = csv.DictReader(io.StringIO("".join(lines)))
+    rows = list(reader)
+    _scan_refused(rv, reader.fieldnames, rows)
 
 
 def _shown_unflagged(r: dict[str, Any], has_label_warn: bool) -> bool:
@@ -635,30 +697,40 @@ def _git_would_track(path: Path) -> bool:
 def read_review(path: Path, *, check_git: bool = True) -> Review:
     """The owner's review file (AC-11-56 Owner review). Refused (no row used) unless git ignores its path, lines
     starting with `#` aside its header has dish_id, draft_sha256, verdict and note, one row per dish_id, every hash
-    64 lowercase hex and every verdict ok or wrong. review id = the file's sha256."""
+    64 lowercase hex and every verdict ok or wrong. review id = the file's sha256. A refused file keeps no row; what
+    it still blocks comes from a lenient scan (#384, AC-11-83)."""
     rv = Review(Path(path))
     data = rv.path.read_bytes()
     rv.sha256 = hashlib.sha256(data).hexdigest()
+    _read_review_strict(rv, data, check_git)
+    if rv.refused:
+        rv.rows = {}  # [safety] a refused file's row never approves and is never recorded (AC-11-83)
+        _scan_refused_bytes(rv, data)
+    return rv
+
+
+def _read_review_strict(rv: Review, data: bytes, check_git: bool) -> None:
+    """The strict reading of AC-11-56 Owner review; sets `rv.refused` on the first refusal reason."""
     if check_git:
         try:
             tracked = _git_would_track(rv.path)
         except OSError:  # no git binary: cannot tell whether git ignores the path, so fail closed
             rv.refused = "refused: git is not available to check that the review file's path is git-ignored"
-            return rv
+            return
         if tracked:
             rv.refused = "refused: the review file is at a path git does not ignore (it would be committed)"
-            return rv
+            return
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         rv.refused = "refused: the review file is not UTF-8 text (save it as UTF-8 CSV)"
-        return rv
+        return
     lines = [ln for ln in text.splitlines(keepends=True) if not ln.lstrip().startswith("#")]
     reader = csv.DictReader(io.StringIO("".join(lines)))
     missing = [c for c in REVIEW_COLUMNS if c not in (reader.fieldnames or [])]
     if missing:
         rv.refused = f"refused: the review file lacks the column(s) {', '.join(missing)}"
-        return rv
+        return
     rows: dict[str, tuple[str, str]] = {}
     has_label_warn = "label_warn" in (reader.fieldnames or [])
     if REMOVED_COLUMN in (reader.fieldnames or []):
@@ -673,16 +745,15 @@ def read_review(path: Path, *, check_git: bool = True) -> Review:
             rv.shown_removed[dish_id] = r.get(REMOVED_COLUMN) or ""
         if not dish_id or dish_id in rows:
             rv.refused = "refused: the review file needs exactly one row per dish_id"
-            return rv
+            return
         if not HEX64.fullmatch(h):
             rv.refused = "refused: a draft_sha256 is not 64 lowercase hex characters"
-            return rv
+            return
         if verdict not in VERDICTS:
             rv.refused = "refused: a verdict is not `ok` or `wrong`"
-            return rv
+            return
         rows[dish_id] = (h, verdict)
     rv.rows = rows
-    return rv
 
 
 def review_files(draft_dir: Path) -> list[Path]:
@@ -702,7 +773,16 @@ def _reviews_in(draft_dir: Path) -> list[Review]:
 def _sheet_review(path: Path, sheet: list[dict[str, str]]) -> Review:
     """The marked current sheet as a review file (AC-11-56 Next sheet: this sheet is a review file once marked): its
     rows marked `ok` or `wrong` (case-insensitive); an unmarked row decides nothing. Refused (no per-dish decision
-    from it) when a dish_id is blank or appears twice, or a marked row's draft_sha256 is not 64 lowercase hex."""
+    from it) when a dish_id is blank or appears twice, or a marked row's draft_sha256 is not 64 lowercase hex; a
+    refused sheet's `wrong` rows still block (#384, AC-11-83)."""
+    rv = _sheet_review_strict(path, sheet)
+    if rv.refused:
+        rv.rows = {}  # [safety] a refused sheet's row never approves and is never recorded (AC-11-83)
+        _scan_refused(rv, list(sheet[0].keys()) if sheet else [], sheet)
+    return rv
+
+
+def _sheet_review_strict(path: Path, sheet: list[dict[str, str]]) -> Review:
     rv = Review(Path(path), sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
     seen: set[str] = set()
     has_label_warn = bool(sheet) and "label_warn" in sheet[0]
@@ -731,11 +811,19 @@ def _sheet_review(path: Path, sheet: list[dict[str, str]]) -> Review:
     return rv
 
 
-def _wrong_hashes(reviews: Sequence[Review]) -> set[tuple[str, str]]:
+def _wrong_hashes(reviews: Sequence[Review], st: State) -> set[tuple[str, str]]:
     """(dish_id, draft_sha256) of every `wrong` row of the readable review files: an `ok` on the same dish and hash in
-    any file approves nothing (AC-11-56 Owner review)."""
-    return {(dish_id, h) for rv in reviews if rv.refused is None
-            for dish_id, (h, verdict) in rv.rows.items() if verdict == "wrong"}
+    any file approves nothing (AC-11-56 Owner review). #384 (AC-11-83): plus what each refused file still blocks: its
+    scanned `wrong` (dish, hash) pairs, and a dish whose `wrong` row had a blank or malformed hash at its current hash
+    (so at every hash this run: approvals are only ever on the current hash)."""
+    out = {(dish_id, h) for rv in reviews if rv.refused is None
+           for dish_id, (h, verdict) in rv.rows.items() if verdict == "wrong"}
+    by_id = st.by_id
+    for rv in reviews:
+        if rv.refused:
+            out |= rv.blocking_wrong
+            out |= {(i, by_id[i]["draft_sha256"]) for i in rv.blocking_any_hash if i in by_id}
+    return out
 
 
 def _owner_ok(st: State, dish_id: str, h: str, verdict: str) -> bool:
@@ -807,7 +895,8 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     by_id = st.by_id
     readable = [rv for rv in reviews if rv.refused is None]
     # #334 (AC-11-67 Block (1), (2)): a `wrong` row in the database counts as one in a review file
-    wrong_h = _wrong_hashes(readable) | st.wrong_db
+    # #384 (AC-11-83): a refused file's `wrong` rows count too
+    wrong_h = _wrong_hashes(reviews, st) | st.wrong_db
     approved = {i for i in st.owner_approved if i in by_id and (i, by_id[i]["draft_sha256"]) not in wrong_h}
     changed: set[str] = set()
     wrong: set[str] = {dish_id for dish_id, _ in st.wrong_db if dish_id in by_id}
@@ -855,8 +944,18 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
             raise ReviewFileMissing(missing)
     reviews = _reviews_in(draft_dir)
     refused = [rv for rv in reviews if rv.refused]
+    # #384 (AC-11-83 Sheet command): a refused current sheet is not overwritten either (its verdicts were never
+    # recorded); a sheet that is not UTF-8 cannot be checked, so it is refused too (fail closed)
+    sheet_path = draft_dir / SHEET_FILE
+    if sheet_path.is_file():
+        try:
+            current = _sheet_review(sheet_path, read_sheet(sheet_path))
+        except UnicodeDecodeError:
+            current = Review(sheet_path, refused="refused: the sheet is not UTF-8 text")
+        if current.refused:
+            refused.append(current)
     if refused:
-        raise ValueError("; ".join(f"{rv.path.name}: {rv.refused}" for rv in refused))
+        raise ReviewFileRefused(refused)
     g = groups(st, reviews)
     by_id = st.by_id
     pool = [{"dish_id": i, "region": by_id[i]["region"], "pop_global": by_id[i]["pop_global"]} for i in g.pool]
@@ -1119,11 +1218,13 @@ def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
     by_id = st.by_id
 
     # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
-    wrong_h = _wrong_hashes(decided) | st.wrong_db
+    # #384 (AC-11-83 Wrong rows still block): a refused file's or refused sheet's `wrong` rows block too
+    wrong_h = _wrong_hashes(decided, st) | st.wrong_db
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
-            per_file[rv.path.name] = {"status": "refused", "reason": rv.refused, "review_id": rv.sha256}
+            per_file[rv.path.name] = {"status": "refused", "reason": rv.refused, "review_id": rv.sha256,
+                                      "wrong_blocking": rv.wrong_blocking, "unscannable": rv.unscannable}
             continue
         counts = {"approved": 0, "changed_since_review": 0, "wrong": 0, "blocked_by_wrong": 0,
                   "flagged_since_review": 0, "removed_since_review": 0, "not_eligible": 0, "refused": 0}
@@ -1147,6 +1248,16 @@ def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
         per_file[rv.path.name] = {"status": "read", "review_id": rv.sha256, **counts}
     if per_file:
         notes["review_files"] = per_file
+
+    # ---- #384 (AC-11-83): a refused file in the folder stops the sheet-wide pass; one that cannot be scanned stops
+    # every approval of this run (it is unknown which dishes it marks `wrong`)
+    refused = [rv for rv in decided if rv.refused]
+    if refused:
+        notes["sheet_wide"] = SHEET_WIDE_NOT_RUN_MSG
+        if any(rv.unscannable for rv in refused):
+            notes["approvals_withheld_unscannable"] = len(rows)
+            rows.clear()
+        return result(REVIEW_FILE_REFUSED)
 
     # ---- the sheet
     if not sheet_path.exists():
@@ -1221,6 +1332,22 @@ def _at_least_one(v: str) -> int:
     return n
 
 
+def refused_file_lines(notes: dict[str, Any]) -> list[str]:
+    """#384 (AC-11-83 Messages): per refused file its name, reason and the number of `wrong` rows that block (or that
+    it cannot be scanned), the fix-this-file line, then one line that the sheet-wide pass did not run. Empty when no
+    file is refused."""
+    lines: list[str] = []
+    for name, per in (notes.get("review_files") or {}).items():
+        if per.get("status") != "refused":
+            continue
+        blocks = (UNSCANNABLE_MSG if per.get("unscannable")
+                  else f"{per.get('wrong_blocking', 0)} wrong row(s) in it block their dishes this run")
+        lines += [f"{name}: {per.get('reason')}; {blocks}", f"{name}: {FIX_FILE_MSG}"]
+    if lines:
+        lines.append(SHEET_WIDE_NOT_RUN_MSG)
+    return lines
+
+
 def _status(d: Path, database_url: str | None) -> int:
     """`status`: the gate's counts per review file; with a database also (AC-11-68 Status) every file's review id,
     each expected review id `found` or `missing` and the standing approvals on a `wrong` hash. Writes nothing."""
@@ -1234,9 +1361,10 @@ def _status(d: Path, database_url: str | None) -> int:
     for name, counts in (step.notes.get("review_files") or {}).items():
         if counts.get("status") == "refused":
             bad = True
-            print(f"{name}: {counts.get('reason')}", file=sys.stderr)
             continue
         print(f"{name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k not in ("review_id", "status")))
+    for line in refused_file_lines(step.notes):  # #384 (AC-11-83 Messages); status then exits 1
+        print(line, file=sys.stderr)
     if not database_url:
         return 1 if bad else 0
     import psycopg
@@ -1277,7 +1405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed, args.max_rows)
-    except ReviewFileMissing as e:  # AC-11-68 Refusal: neither the sheet nor drafts.csv is written
+    except (ReviewFileMissing, ReviewFileRefused) as e:  # AC-11-68, AC-11-83: neither the sheet nor drafts.csv
         print(f"error: {e}", file=sys.stderr)
         return 1
     kind = "next sheet" if c["next_sheet"] else "sheet 1"
