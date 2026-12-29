@@ -23,8 +23,11 @@ def require_reviewed_copy() -> None:
     sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != here]
     import subprocess as _sp
 
+    # #366: no replace refs, no fsmonitor and no hooks during the check, so none of them can change what git reports.
+    GIT = ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+
     def git(cwd: str, *a: str) -> _sp.CompletedProcess:
-        return _sp.run(["git", "-c", "core.fsmonitor=false", "-C", cwd, *a], capture_output=True, text=True)
+        return _sp.run([*GIT, "-C", cwd, *a], capture_output=True, text=True)
 
     dirs = git(here, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
     lines = dirs.stdout.splitlines()
@@ -71,7 +74,7 @@ def require_reviewed_copy() -> None:
         sys.exit(f"REFUSED: scripts/live/ lacks files origin/main has: {', '.join(missing)}; check out main")
     for name in names:
         ref = f"refs/remotes/origin/main:scripts/live/{name}"
-        cmd = ["git", "-c", "core.fsmonitor=false", "-C", top, "cat-file", "blob", ref]
+        cmd = [*GIT, "-C", top, "cat-file", "blob", ref]
         blob = _sp.run(cmd, capture_output=True, check=False)
         with open(os.path.join(top, "scripts", "live", name), "rb") as fh:
             same = blob.returncode == 0 and blob.stdout == fh.read()
