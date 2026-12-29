@@ -10,6 +10,7 @@
     "test_composition_draft_per_dish.py": 0.1,
     "test_composition_draft_review.py": 322.5,
     "test_composition_draft_rules.py": 232.8,
+    "test_composition_owner_reviews.py": 647.7,
     "test_countries.py": 0.1,
     "test_country_codes.py": 42.9,
     "test_dagster_defs.py": 31.8,

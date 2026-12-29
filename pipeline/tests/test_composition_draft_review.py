@@ -285,13 +285,18 @@ def _sheet_rows(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r.get("approval_kind", "sheet") == "sheet"]
 
 
-def _load_approvals(url: str, rows: list[dict], staging: Path) -> None:
+def _load_approvals(url: str, rows: list[dict], staging: Path, verdicts: list[dict] | None = None) -> None:
     cd = _cd()
     staging = Path(shutil.copytree(STAGING_FIXTURES, staging))
     with (staging / "composition_draft_approvals.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(cd.APPROVAL_COLUMNS), extrasaction="ignore", lineterminator="\r\n")
         w.writeheader()
         w.writerows(rows)
+    if verdicts is not None:  # #334 (AC-11-67 Recording): the gate's verdict rows, staged with its approvals
+        with (staging / "composition_owner_reviews.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(cd.VERDICT_COLUMNS), extrasaction="ignore", lineterminator="\r\n")
+            w.writeheader()
+            w.writerows(verdicts)
     load(url, staging)
 
 
@@ -652,19 +657,23 @@ def test_review_row_for_an_ineligible_dish_writes_no_row(clone, tmp_path):
 
 def test_owner_approvals_are_append_only_under_their_review_id(clone, tmp_path):
     """AC-11-56 Switch (case 6): a second review adds rows under its own review_id and leaves the earlier rows
-    unchanged; a run with no review file keeps them; the same dish can be approved under two reviews."""
+    unchanged; a run with no review file keeps them; the same dish can be approved under two reviews. (#334,
+    AC-11-68: once review a is loaded its id is expected, so the folder keeps it next to review b, and each load
+    stages the gate's verdict rows with its approvals.)"""
+    cd = _cd()
     h = _hashes(clone)
     a = _write_review(tmp_path / "a", [{"dish_id": UNTOUCHED, "draft_sha256": h[UNTOUCHED], "verdict": "ok"}])
-    rows_a, _ = _gate(a.parent, clone)
-    _load_approvals(clone, rows_a, tmp_path / "stg_a")
+    rows_a, verdicts_a, _ = cd.gate_with_verdicts(a.parent, database_url=clone)
+    _load_approvals(clone, rows_a, tmp_path / "stg_a", verdicts=verdicts_a)
     q = "select dish_id, approval_kind, review_id, draft_sha256 from raw.composition_draft_approvals"
     first = set(_rows(clone, q))
     assert first == {(UNTOUCHED, "owner_review", _sha(a), h[UNTOUCHED])}
     b = _write_review(tmp_path / "b", [{"dish_id": d, "draft_sha256": h[d], "verdict": "ok", "note": "second"}
                                        for d in (UNTOUCHED, "T-P011/ref")])
     assert _sha(a) != _sha(b)
-    rows_b, _ = _gate(b.parent, clone)
-    _load_approvals(clone, rows_b, tmp_path / "stg_b")
+    shutil.copy(a, b.parent / "spot_check_composition_owner_reviewed_2026-12-26.csv")
+    rows_b, verdicts_b, _ = cd.gate_with_verdicts(b.parent, database_url=clone)
+    _load_approvals(clone, rows_b, tmp_path / "stg_b", verdicts=verdicts_b)
     second = set(_rows(clone, q))
     assert first <= second
     assert {r for r in second if r[2] == _sha(b)} == {(UNTOUCHED, "owner_review", _sha(b), h[UNTOUCHED]),

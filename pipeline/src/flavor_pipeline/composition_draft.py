@@ -37,12 +37,20 @@ pass, approved only by a per-dish owner `ok` on its current draft.
    The rows go to the staging file `composition_draft_approvals.csv` -> raw.composition_draft_approvals (append-only,
    key dish_id + review_id); dbt switches a dish only while its approval still matches its current draft
    (stg_catalog__dishes).
+3. The owner's verdicts in the database (#334, AC-11-67, AC-11-68): the gate also stages every marked row (`ok` or
+   `wrong`) of every readable review file and of the marked current sheet to `composition_owner_reviews.csv`
+   (VERDICT_COLUMNS) -> raw.composition_owner_reviews (append-only, key dish_id + review_id, loaded before the
+   approvals). A `wrong` row there blocks the gate, the sheet's sampling, `load` and the dbt switch for that dish at
+   that draft hash, whether or not its review file is still in the folder. With a database and something to gate,
+   a review id the database expects (`expected_review_ids`) that no file in the folder has stops the gate and the
+   `sheet` command (status REFUSED, RESTORE_MSG); with nothing to gate the run reports how many it did not check.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import fnmatch
 import hashlib
 import io
 import json
@@ -87,6 +95,13 @@ KIND_SHEET, KIND_OWNER = "sheet", "owner_review"
 APPROVAL_COLUMNS_V1 = ["dish_id", "label_version", "draft_sha256", "sheet_sha256", "approved_at"]
 APPROVAL_COLUMNS = [*APPROVAL_COLUMNS_V1, "approval_kind", "review_id"]
 REVIEW_COLUMNS = ("dish_id", "draft_sha256", "verdict", "note")
+# #334 (AC-11-67): the owner's verdicts, staged by the gate and appended to raw.composition_owner_reviews by `load`
+VERDICT_FILE = "composition_owner_reviews.csv"
+VERDICT_COLUMNS = ["dish_id", "draft_sha256", "verdict", "review_id", "review_file", "recorded_at", "source"]
+VERDICT_TABLE = "raw.composition_owner_reviews"
+# #334 (AC-11-68 Refusal): a review id the database expects is missing from the draft folder
+REFUSED = "refused_review_file_missing"
+RESTORE_MSG = "restore the review file byte for byte into data/external/composition_draft/"
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
 GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED = "changed_draft", "wrong_fixed", "flagged"
 PER_DISH_GROUPS = (GROUP_CHANGED, GROUP_WRONG, GROUP_FLAGGED)
@@ -286,6 +301,10 @@ class State:
     ingredients: dict[str, list[tuple]] = field(default_factory=dict)
     statuses: dict[str, dict[str, str]] = field(default_factory=dict)
     from_database: bool = False
+    # #334 (AC-11-67 Block): (dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews
+    wrong_db: set[tuple[str, str]] = field(default_factory=set)
+    # #334 (AC-11-68): review id -> recorded review_file of every review id the database expects in the draft folder
+    expected_ids: dict[str, str | None] = field(default_factory=dict)
 
     @property
     def by_id(self) -> dict[str, dict[str, Any]]:
@@ -335,9 +354,11 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
         statuses.setdefault(dish_id, {})[rule] = status
     rules = _db_rules(conn)
     current = {d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
+    wrong_db = db_wrong_hashes(conn)
+    # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
     owner_approved = {dish_id for dish_id, lv, h in conn.execute(
         "select dish_id, label_version, draft_sha256 from raw.composition_draft_approvals "
-        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h)}
+        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
     flagged: dict[str, list[str]] = {}
     for d in dishes:
         d["is_common"] = bool(d["is_common_version"] and d["concept_has_catalog"])
@@ -348,7 +369,8 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
                           canonical_name=d["canonical_name"])
         if warn:
             flagged[d["dish_id"]] = warn
-    return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True)
+    return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, wrong_db=wrong_db,
+                 expected_ids=expected_review_ids(conn))
 
 
 def state_from_db(url: str) -> State:
@@ -356,6 +378,86 @@ def state_from_db(url: str) -> State:
 
     with psycopg.connect(url) as conn:
         return state_from_connection(conn)
+
+
+# ---------------------------------------------------------------- the owner's verdicts in the database (#334)
+
+def _has_table(conn, name: str) -> bool:
+    return conn.execute("select to_regclass(%s)", (name,)).fetchone()[0] is not None
+
+
+def db_wrong_hashes(conn) -> set[tuple[str, str]]:
+    """(dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews (AC-11-67 Block); empty before
+    the table exists."""
+    if not _has_table(conn, VERDICT_TABLE):
+        return set()
+    return {(d, h) for d, h in conn.execute(
+        "select dish_id, draft_sha256 from raw.composition_owner_reviews where verdict = 'wrong'")}
+
+
+def expected_review_ids(conn) -> dict[str, str | None]:
+    """AC-11-68 Expected review ids: review_id -> its recorded review_file. Every review id of
+    raw.composition_owner_reviews whose review_file is named like REVIEW_GLOB (the current sheet's verdicts are not
+    expected: `sheet` overwrites that file by design), and every review id of an `owner_review` approval that has no
+    verdict row (approvals written before the table; review_file None)."""
+    out: dict[str, str | None] = {}
+    has_verdicts = _has_table(conn, VERDICT_TABLE)
+    if has_verdicts:
+        for review_id, review_file in conn.execute(
+                "select review_id, min(review_file) from raw.composition_owner_reviews group by review_id "
+                "order by review_id"):
+            if fnmatch.fnmatchcase(review_file, REVIEW_GLOB):
+                out[review_id] = review_file
+    if _has_table(conn, "raw.composition_draft_approvals"):
+        ids = [r for (r,) in conn.execute(
+            "select distinct review_id from raw.composition_draft_approvals where approval_kind = %s "
+            "order by review_id", (KIND_OWNER,))]
+        known: set[str] = set()
+        if has_verdicts:
+            known = {r for (r,) in conn.execute("select distinct review_id from raw.composition_owner_reviews")}
+        for review_id in ids:
+            if review_id not in known:
+                out.setdefault(review_id, None)
+    return out
+
+
+def standing_approvals_on_wrong(conn) -> int:
+    """AC-11-68 Status, AC-11-69 Pre-check: approval rows whose (dish_id, draft_sha256) has a `wrong` row."""
+    if not (_has_table(conn, VERDICT_TABLE) and _has_table(conn, "raw.composition_draft_approvals")):
+        return 0
+    return conn.execute(
+        "select count(*) from raw.composition_draft_approvals a where exists (select 1 from "
+        "raw.composition_owner_reviews v where v.verdict = 'wrong' and v.dish_id = a.dish_id "
+        "and v.draft_sha256 = a.draft_sha256)").fetchone()[0]
+
+
+def folder_review_ids(draft_dir: Path) -> dict[str, str]:
+    """sha256 -> file name of every file in the draft folder that can hold an expected review id: the files named
+    like REVIEW_GLOB and the current sheet (AC-11-68: found by its bytes, not its name)."""
+    d = Path(draft_dir)
+    paths = [*review_files(d), *([d / SHEET_FILE] if (d / SHEET_FILE).is_file() else [])]
+    return {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in paths}
+
+
+def missing_review_files(expected: dict[str, str | None], draft_dir: Path) -> list[dict[str, str | None]]:
+    """The expected review ids no file in the folder has, with their recorded review_file."""
+    found = folder_review_ids(draft_dir)
+    return [{"review_id": rid, "review_file": name} for rid, name in sorted(expected.items()) if rid not in found]
+
+
+class ReviewFileMissing(ValueError):
+    """AC-11-68 Refusal: a review file the database knows is missing from the draft folder."""
+
+    def __init__(self, missing: list[dict[str, str | None]]):
+        self.missing = missing
+        super().__init__(refusal_message(missing))
+
+
+def refusal_message(missing: list[dict[str, str | None]]) -> str:
+    listed = "; ".join(f"{m['review_id']} ({m['review_file'] or 'an owner_review approval without verdict rows'})"
+                       for m in missing)
+    return (f"{REFUSED}: {len(missing)} review file(s) the database knows are not in the draft folder: {listed}. "
+            f"Nothing was written: {RESTORE_MSG}")
 
 
 def _state_from_drafts_file(path: Path) -> State | None:
@@ -566,10 +668,11 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged non-common pending dishes."""
     by_id = st.by_id
     readable = [rv for rv in reviews if rv.refused is None]
-    wrong_h = _wrong_hashes(readable)
-    approved = set(st.owner_approved)
+    # #334 (AC-11-67 Block (1), (2)): a `wrong` row in the database counts as one in a review file
+    wrong_h = _wrong_hashes(readable) | st.wrong_db
+    approved = {i for i in st.owner_approved if i in by_id and (i, by_id[i]["draft_sha256"]) not in wrong_h}
     changed: set[str] = set()
-    wrong: set[str] = set()
+    wrong: set[str] = {dish_id for dish_id, _ in st.wrong_db if dish_id in by_id}
     for rv in readable:
         for dish_id, (h, verdict) in rv.rows.items():
             if dish_id not in by_id:
@@ -602,6 +705,12 @@ def write_sheet(url: str, draft_dir: Path, seed: int = DEFAULT_SEED) -> Path:
 def _write_sheet(url: str, draft_dir: Path, seed: int) -> tuple[Path, dict[str, Any]]:
     lex = lx.load_lexicon()
     st = state_from_db(url)
+    # AC-11-68 Refusal: with a sheet or a review file in the folder, an expected review id no file has stops the
+    # command before anything is written
+    if has_reviews_or_sheet(draft_dir):
+        missing = missing_review_files(st.expected_ids, draft_dir)
+        if missing:
+            raise ReviewFileMissing(missing)
     reviews = _reviews_in(draft_dir)
     refused = [rv for rv in reviews if rv.refused]
     if refused:
@@ -701,8 +810,31 @@ def _row(d: dict[str, Any], kind: str, review_id: str, approved_at: str) -> dict
             "sheet_sha256": review_id, "approved_at": approved_at, "approval_kind": kind, "review_id": review_id}
 
 
+def _verdict_rows(decided: Sequence[Review], recorded_at: str) -> list[dict[str, Any]]:
+    """AC-11-67 Recording: one row per row marked `ok` or `wrong` of every readable review file and of the marked
+    current sheet (verdicts lower case), whatever its group, hash or dish."""
+    return [{"dish_id": dish_id, "draft_sha256": h, "verdict": verdict, "review_id": rv.sha256,
+             "review_file": rv.path.name, "recorded_at": recorded_at, "source": SOURCE}
+            for rv in decided if rv.refused is None for dish_id, (h, verdict) in sorted(rv.rows.items())]
+
+
 def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[str, Any]], Step]:
-    """Approval rows for raw.composition_draft_approvals (AC-11-56, #355).
+    """Approval rows for raw.composition_draft_approvals (AC-11-56, #355); see gate_with_verdicts."""
+    approvals, _, step = gate_with_verdicts(draft_dir, database_url)
+    return approvals, step
+
+
+def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
+                       ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
+    """(approval rows, verdict rows, step). Verdict rows (VERDICT_COLUMNS, AC-11-67 Recording) go to
+    raw.composition_owner_reviews; a `wrong` row there blocks like one in a review file.
+
+    #334 (AC-11-68): with `database_url`, a sheet or review file in the folder and a readable database, an expected
+    review id no file in the folder has refuses the whole gate: no approval and no verdict row, status REFUSED and
+    the missing ids in `notes["missing_review_files"]`. With nothing to gate, `notes` counts the expected ids not
+    checked.
+
+    Approval rows (AC-11-56, #355):
 
     `owner_review` rows, per dish (the Owner review rule): every `ok` row of every owner review file (REVIEW_GLOB) and
     of the marked current sheet whose draft_sha256 equals the dish's current draft, of a pending dish with a known
@@ -716,20 +848,47 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
     draft_dir = Path(draft_dir)
     sheet_path = draft_dir / SHEET_FILE
     paths = review_files(draft_dir)
+    to_gate = sheet_path.exists() or bool(paths)
     notes: dict[str, Any] = {}
     st: State | None = None
-    if database_url and (sheet_path.exists() or paths):
+    if database_url:
         import psycopg
 
-        try:
-            st = state_from_db(database_url)
-        except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
-            notes["database_unavailable"] = type(e).__name__
+        expected: dict[str, str | None] | None = None
+        if to_gate:
+            try:
+                st = state_from_db(database_url)
+                expected = st.expected_ids
+            except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
+                notes["database_unavailable"] = type(e).__name__
+        if expected is None:
+            try:
+                with psycopg.connect(database_url) as conn:
+                    expected = expected_review_ids(conn)
+            except psycopg.Error as e:  # no database: `load` repeats the check (AC-11-68 Load)
+                notes["database_unavailable"] = type(e).__name__
+        if expected is not None and not to_gate:  # AC-11-68 Nothing to gate (the weekly run): no check, no refusal
+            notes["expected_review_ids_not_checked"] = len(expected)
+        elif expected is not None:
+            missing = missing_review_files(expected, draft_dir)
+            if missing:
+                notes.update(status=REFUSED, missing_review_files=missing, message=refusal_message(missing))
+                return [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
+            notes["expected_review_ids_found"] = len(expected)
     if st is None:
         st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
     rows: list[dict[str, Any]] = []
+    approved_at = datetime.now(UTC).isoformat(timespec="seconds")
 
-    def result(status: str) -> tuple[list[dict[str, Any]], Step]:
+    # ---- every owner review file, then the marked current sheet (a review file once marked)
+    reviews = [read_review(p) for p in paths]
+    sheet = read_sheet(sheet_path) if sheet_path.exists() else []
+    sheet_review = _sheet_review(sheet_path, sheet) if sheet_path.exists() else None
+    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
+    verdict_rows = _verdict_rows(decided, approved_at)
+    notes["verdict_rows"] = len(verdict_rows)
+
+    def result(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
         notes["status"] = status
         # one row per key (dish_id, review_id); an `owner_review` row wins (coordinator default 2026-12-27, #355)
         unique: dict[tuple[str, str], dict[str, Any]] = {}
@@ -738,20 +897,16 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
             if key not in unique or (r["approval_kind"] == KIND_OWNER and unique[key]["approval_kind"] != KIND_OWNER):
                 unique[key] = r
         out = list(unique.values())
-        return out, Step(SOURCE, "composition_draft_gate", len(st.dishes) if st else 0, len(out), notes=notes)
+        return out, verdict_rows, Step(SOURCE, "composition_draft_gate", len(st.dishes) if st else 0, len(out),
+                                   notes=notes)
 
     if st is None:
         return result("no_drafts")
     notes["not_approved_flagged"] = len(st.flagged)
-    approved_at = datetime.now(UTC).isoformat(timespec="seconds")
     by_id = st.by_id
 
-    # ---- per-dish approvals: every owner review file, then the marked current sheet (a review file once marked)
-    reviews = [read_review(p) for p in paths]
-    sheet = read_sheet(sheet_path) if sheet_path.exists() else []
-    sheet_review = _sheet_review(sheet_path, sheet) if sheet_path.exists() else None
-    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
-    wrong_h = _wrong_hashes(decided)
+    # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
+    wrong_h = _wrong_hashes(decided) | st.wrong_db
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
@@ -842,6 +997,38 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
 
 # ---------------------------------------------------------------- command line
 
+def _status(d: Path, database_url: str | None) -> int:
+    """`status`: the gate's counts per review file; with a database also (AC-11-68 Status) every file's review id,
+    each expected review id `found` or `missing` and the standing approvals on a `wrong` hash. Writes nothing."""
+    _, _, step = gate_with_verdicts(d, database_url=database_url)
+    print(f"gate: {step.notes.get('status')}; pending drafts {step.rows_in}; approvals {step.rows_out}; "
+          f"flagged {step.notes.get('not_approved_flagged', 0)}")
+    bad = step.notes.get("status") == REFUSED
+    for name, counts in (step.notes.get("review_files") or {}).items():
+        if counts.get("status") == "refused":
+            bad = True
+            print(f"{name}: {counts.get('reason')}", file=sys.stderr)
+            continue
+        print(f"{name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k not in ("review_id", "status")))
+    if not database_url:
+        return 1 if bad else 0
+    import psycopg
+
+    with psycopg.connect(database_url) as conn:
+        expected = expected_review_ids(conn)
+        standing = standing_approvals_on_wrong(conn)
+    found = folder_review_ids(d)
+    for rid, name in sorted(found.items(), key=lambda kv: kv[1]):
+        print(f"file {name}: review id {rid}")
+    for rid, name in sorted(expected.items()):
+        state = "found" if rid in found else "missing"
+        bad = bad or state == "missing"
+        print(f"expected review id {rid} ({name or 'owner_review approvals without verdict rows'}): {state}")
+    print(f"expected review ids: {len(expected)}, missing {sum(1 for r in expected if r not in found)}")
+    print(f"standing approval rows on a wrong (dish, draft hash): {standing}")
+    return 1 if bad else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m flavor_pipeline.composition_draft",
                                 description=__doc__.split("\n")[0])
@@ -855,20 +1042,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.external_dir = load_config().external_dir
     d = Path(args.external_dir) / DRAFT_DIR
     if args.cmd == "status":
-        _, step = gate(d, database_url=args.database_url)
-        print(f"gate: {step.notes.get('status')}; pending drafts {step.rows_in}; approvals {step.rows_out}; "
-              f"flagged {step.notes.get('not_approved_flagged', 0)}")
-        refused = False
-        for name, counts in (step.notes.get("review_files") or {}).items():
-            if counts.get("status") == "refused":
-                refused = True
-                print(f"{name}: {counts.get('reason')}", file=sys.stderr)
-                continue
-            print(f"{name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if k not in ("review_id", "status")))
-        return 1 if refused else 0
+        return _status(d, args.database_url)
     from flavor_pipeline.database import resolve_database_url
 
-    _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed)
+    try:
+        _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed)
+    except ReviewFileMissing as e:  # AC-11-68 Refusal: neither the sheet nor drafts.csv is written
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     kind = "next sheet" if c["next_sheet"] else "sheet 1"
     print(f"{kind} written to {DRAFT_DIR}/{SHEET_FILE} under the external dir: {c['sheet_rows']} rows "
           f"({c['commons']} pending commons, {c['sampled']} sampled, {c['changed_draft']} changed drafts, "

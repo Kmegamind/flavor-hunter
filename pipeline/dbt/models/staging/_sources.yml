@@ -32,6 +32,13 @@ sources:
           dish_id + review_id); written by the spot-check gate in `run` / `stage`, inserted by `flavor-pipeline
           load` (append-only: a load never deletes or overwrites a row, so a run without the approvals file keeps
           the earlier approvals). Empty until a sheet passes or the owner approves a dish.
+      - name: composition_owner_reviews
+        description: >
+          #334 (AC-11-67): the owner's composition verdicts (`ok` or `wrong`) per review file or marked sheet
+          (dish_id, draft_sha256, verdict, review_id, review_file, recorded_at, source; key dish_id + review_id);
+          staged by the spot-check gate, appended by `flavor-pipeline load` before the approvals; a trigger refuses
+          every update, delete and truncate. A `wrong` row blocks every approval of that dish at that draft hash
+          (stg_catalog__dishes valid_approvals; tests/draft/assert_no_switch_on_wrong_verdict.sql).
       - name: ingredient_lexicon
         description: >
           Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
