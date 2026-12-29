@@ -382,8 +382,10 @@ def _seed_entries() -> list[dict]:
 
 
 def test_rules_file_is_version_1_1_0():
-    """AC-11-55: `data/seed/draft_expansion_rules.json` version 1.1.0."""
-    assert json.loads(RULES_FILE.read_text(encoding="utf-8"))["version"] == "1.1.0"
+    """AC-11-55: `data/seed/draft_expansion_rules.json` version 1.1.0 or later (#335 bumps the version for the
+    description text and `retired_adds`; the rule table stays the 1.1.0 table, checked below)."""
+    version = json.loads(RULES_FILE.read_text(encoding="utf-8"))["version"]
+    assert tuple(int(x) for x in version.split(".")) >= (1, 1, 0)
 
 
 def test_rules_file_holds_exactly_the_1_1_0_rule_table():
