@@ -2549,3 +2549,49 @@ kept an ingredient out of to individual human review.
 `pipeline/tests/test_expansion_rules_load.py`, `docs/features/11-data-model.md` (AC-11-72 to AC-11-77), PR #386 (merge
 `e6d4e20`); follow-ups #388. The live figures and the 40-row sheet come from the coordinator's run record
 (2026-12-29), not a file in this repo.
+
+---
+
+## 74 · 2026-12-29 · Named wheat now says "not gluten-free", and a live run blocked by its own orphaned session (#327)
+Area: data engineering, product
+
+**Q: What was the situation?**
+Draft compositions name wheat (noodles, wrappers, breading), but only shellfish, egg and soy turned a named ingredient
+into `not_compatible`. A dish listing wheat noodles kept `gluten_free = unknown`.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The data said "we don't know" where it did know. Nobody was at risk, because `unknown` already hides a dish from
+gluten-free users, but the status was imprecise. The fix touches the eligibility core, so it had to move rows only in
+the strict direction and leave every draft hash (and so every owner approval) unchanged. On the live step, a dropped
+connection then left a session on the server holding a table lock.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The wheat phrase list could go in the ingredient lexicon, in SQL, or in a dbt seed. A lexicon exception would also
+have suppressed gluten lexicon matches, which loosens safety, and SQL would split the data across code. We chose a
+seed, `wheat_evidence.csv`: one term and six exceptions (such as buckwheat and gluten-free wheat starch), no
+migration. Only the word `wheat` counts; other gluten grains are a follow-up (#376).
+
+**Q: What changed? (before → after, with numbers)**
+- Dry run on a local copy of live (ICU, Postgres 17): 566 pass and 8 warnings on `main`'s build → 569 pass, 8
+  warnings, 0 errors. The only changes were `gluten_free` `unknown` → `not_compatible`: 8 catalog rows and 62 draft
+  rows. 0 rows more permissive, 0 changes outside `gluten_free`, the set of gluten-only visible dishes unchanged
+  (1,168 → 1,168, set difference 0), 0 changed `draft_sha256`. 14 of the 20 sampled flipped dishes are Asian. A first
+  attempt failed because the comparison snapshot used a `draft_sha256` column, which a dbt leak check flags.
+- Live, run 1 (backup `pr385-20261229T193449Z`): dbt passed, then the connection dropped (SSL EOF) at step 5, before
+  publish; public tables unchanged.
+- Run 2: `marts.dim_dish` hit the 2-minute statement timeout (122 s against 2.5 s normally). Run 1's orphaned session
+  (idle in transaction, through Supavisor) still held a lock on the table, and live had
+  `idle_in_transaction_session_timeout = 0`. The session had closed by the time the owner ran the terminate query
+  (no row matched); a read-only check found no locks.
+- Run 3 (fresh backup `pr385-20261229T204127Z`): 569 pass, 8 warnings, 0 errors. `gluten_free` `not_compatible`
+  900 → 908, `unknown` 353 → 345, `compatible` 1,168 unchanged; the dish sets of every other rule and status are
+  identical (md5). The new seed table has 1 term and 6 exceptions.
+
+**Q: How would I describe it in one line?**
+Tightened a food-safety data rule with proofs that no dish became more visible, and traced a failed production rerun
+to a lock held by an orphaned database session.
+
+**Evidence:** `data/seed/dietary/wheat_evidence.csv`, `pipeline/dbt/macros/composition.sql`,
+`pipeline/tests/test_wheat_evidence.py`, `docs/features/11-data-model.md` (AC-11-13, AC-11-80 to AC-11-82), PR #385
+(merge `379d5e5`); follow-ups #387, #389, #393. The dry-run and live figures come from the coordinator's run record
+(2026-12-29), not a file in this repo.
