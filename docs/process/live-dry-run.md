@@ -14,6 +14,23 @@ before live is touched. It does not replace the backup, pre-check, migration-ord
 - Not needed for a migration-only step (`live_migrate_wt.py`). The migrate tests and the pre-check cover those.
 - A step that is rerun after a fix gets a new dry run, made from a new backup.
 
+## Before starting: estimate and pre-flight (owner decision 2026-12-29)
+
+Every check is run once, not retried until it passes. Before starting a dry run, a live step or a CI push, the main
+session writes down, in the coordinator's HANDOFF file:
+
+1. **Time estimate against the limit.** CI pytest shards: the projected seconds per shard from
+   `pipeline/tests/_sharding.assign` over `pipeline/tests/shards.json` (4 shards of about 1,240 local seconds on
+   2026-12-29, about 11 min each in CI, against the 30-minute job limit). A PR that adds or grows a test file
+   re-measures it and recomputes before pushing; if any shard would pass 20 min in CI, add a shard or split the file
+   first. Dry run and live run: about 2 min for the build each (`flavor-pipeline all`, 577 dbt nodes on 2026-12-29);
+   a run that takes three times its estimate is stopped and investigated, not restarted.
+2. **Pre-flight, so a run does not fail on setup.** The PR worktree contains `origin/main` (step 5); it holds the
+   git-ignored inputs (`data/external/wikidata/`, `worldcuisines/`, `composition_draft/` equal to the main checkout's);
+   any snapshot made on the scratch database for comparison lives in a schema and with column names that no dbt test
+   scans (no `draft_sha256`, no table named like `%composition_draft%` or `%ingredients_draft%`: the AC-11-55 check
+   `int_draft_relations_outside_intermediate` fails on them, as it did in #385's first dry run).
+
 ## Steps
 
 All local, with no secret on the command line. Use a scratch database that is created for this run and deleted
