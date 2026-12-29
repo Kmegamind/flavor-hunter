@@ -1058,17 +1058,23 @@ def test_loaded_approval_of_a_removal_dish_keeps_switching_it(clone, tmp_path, c
     dish = REMOVAL[2]
     lv, h = _rows(clone, "select label_version, draft_sha256 from intermediate.int_composition_draft "
                          "where dish_id = %s", (dish,))[0]
+    ext, d = _ext(tmp_path)
+    # AC-11-68: the approval's review id is expected in the draft folder, so the owner review file it came from (an
+    # `ok` on this dish, written before #335 without the removed_by_rule column) stays there under its own name.
+    old = _write_review(tmp_path / "old_review", [{"dish_id": dish, "draft_sha256": h, "verdict": "ok"}])
+    review = d / REVIEW_FILE.replace("2026-12-27", "2026-12-20")
+    review.write_bytes(old.read_bytes())
+    review_id = _sha(review)
     with psycopg.connect(clone, autocommit=True) as c:
         c.execute("insert into raw.composition_draft_approvals (dish_id, label_version, draft_sha256, sheet_sha256, "
                   "approved_at, approval_kind, review_id) values (%s, %s, %s, %s, now(), 'owner_review', %s)",
-                  (dish, lv, h, "f" * 64, "f" * 64))
+                  (dish, lv, h, review_id, review_id))
     q = "select * from raw.composition_draft_approvals where dish_id = %s"
     before = _rows(clone, q, (dish,))
     load(clone, STAGING_FIXTURES)
     _rebuild_and_publish(clone)
     assert _rows(clone, q, (dish,)) == before
     assert _sources(clone)[dish] == "catalog"
-    ext, d = _ext(tmp_path)
     _next_sheet_setup(clone, d)
     path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "40")
     assert dish not in _sheet_by_id(path)
