@@ -112,6 +112,36 @@ REVIEW_COLUMNS = ("dish_id", "draft_sha256", "verdict", "note")
 VERDICT_FILE = "composition_owner_reviews.csv"
 VERDICT_COLUMNS = ["dish_id", "draft_sha256", "verdict", "review_id", "review_file", "recorded_at", "source"]
 VERDICT_TABLE = "raw.composition_owner_reviews"
+# #390 (AC-11-88): the `wrong` rows of a refused review file that the gate can scan, loaded before the verdicts
+REFUSED_WRONGS_FILE = "composition_refused_wrongs.csv"
+REFUSED_WRONGS_COLUMNS = ["dish_id", "marked_sha256", "refused_file_sha256", "review_file", "refusal_reason",
+                          "recorded_at", "source"]
+REFUSED_WRONGS_TABLE = "raw.composition_refused_wrongs"
+# a null-hash ("any hash") row blocks until raw.composition_owner_reviews holds a row for the dish recorded later
+_REFUSED_BLOCKING_SQL = """
+    select r.dish_id, r.marked_sha256
+      from raw.composition_refused_wrongs as r
+     where r.marked_sha256 is not null
+        or not exists (select 1 from raw.composition_owner_reviews as o
+                        where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at)"""
+_REFUSED_PENDING_SQL = """
+    select count(*)
+      from raw.composition_refused_wrongs as r
+      join intermediate.int_composition_draft as x on x.dish_id = r.dish_id
+     where r.marked_sha256 = x.draft_sha256
+        or (r.marked_sha256 is null
+            and not exists (select 1 from raw.composition_owner_reviews as o
+                             where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at))"""
+_REFUSED_APPROVALS_SQL = """
+    select count(*)
+      from raw.composition_draft_approvals as a
+     where exists (
+           select 1 from raw.composition_refused_wrongs as r
+            where r.dish_id = a.dish_id
+              and (r.marked_sha256 = a.draft_sha256
+                   or (r.marked_sha256 is null
+                       and not exists (select 1 from raw.composition_owner_reviews as o
+                                        where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at))))"""
 # #334 (AC-11-68 Refusal): a review id the database expects is missing from the draft folder
 REFUSED = "refused_review_file_missing"
 RESTORE_MSG = "restore the review file byte for byte into data/external/composition_draft/"
@@ -448,7 +478,9 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
     rules = _db_rules(conn)
     file_rules = load_expansion_rules()
     current = {d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
-    wrong_db = db_wrong_hashes(conn)
+    # #390 (AC-11-88 Block (1), (2)): a blocking row of raw.composition_refused_wrongs counts as a `wrong` row; an
+    # unreleased any-hash row blocks the dish at its current hash
+    wrong_db = db_wrong_hashes(conn) | refused_blocked_hashes(conn, {i: h for i, (_, h) in current.items()})
     # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
     owner_approved = {dish_id for dish_id, lv, h in conn.execute(
         "select dish_id, label_version, draft_sha256 from raw.composition_draft_approvals "
@@ -507,6 +539,44 @@ def db_wrong_hashes(conn) -> set[tuple[str, str]]:
         return set()
     return {(d, h) for d, h in conn.execute(
         "select dish_id, draft_sha256 from raw.composition_owner_reviews where verdict = 'wrong'")}
+
+
+def db_refused_blocks(conn) -> tuple[set[tuple[str, str]], set[str]]:
+    """#390 (AC-11-88 Blocking rows): ((dish_id, marked hash) of every hash row, dish ids of every unreleased any-hash
+    row) of raw.composition_refused_wrongs; both empty before the table exists. A hash row is never released; an
+    any-hash row is released once raw.composition_owner_reviews holds a row for the dish recorded later."""
+    if not (_has_table(conn, REFUSED_WRONGS_TABLE) and _has_table(conn, VERDICT_TABLE)):
+        return set(), set()
+    hashed: set[tuple[str, str]] = set()
+    any_hash: set[str] = set()
+    for dish_id, h in conn.execute(_REFUSED_BLOCKING_SQL):
+        if h is None:
+            any_hash.add(dish_id)
+        else:
+            hashed.add((dish_id, h))
+    return hashed, any_hash
+
+
+def refused_blocked_hashes(conn, current: dict[str, str]) -> set[tuple[str, str]]:
+    """#390 (AC-11-88 Block): the (dish_id, draft hash) pairs raw.composition_refused_wrongs blocks, an unreleased
+    any-hash row giving its dish's current hash (`current`: dish_id -> current draft hash)."""
+    hashed, any_hash = db_refused_blocks(conn)
+    return hashed | {(i, current[i]) for i in any_hash if i in current}
+
+
+def refused_wrong_counts(conn) -> dict[str, int] | None:
+    """#390 (AC-11-88 Status): rows of raw.composition_refused_wrongs, how many block a pending dish at its current
+    draft hash now, and how many standing approval rows they block. None before the table exists. Reads only."""
+    if not (_has_table(conn, REFUSED_WRONGS_TABLE) and _has_table(conn, VERDICT_TABLE)):
+        return None
+    n = conn.execute("select count(*) from raw.composition_refused_wrongs").fetchone()[0]
+    pending = 0
+    if _has_table(conn, "intermediate.int_composition_draft"):
+        pending = conn.execute(_REFUSED_PENDING_SQL).fetchone()[0]
+    approvals = 0
+    if _has_table(conn, "raw.composition_draft_approvals"):
+        approvals = conn.execute(_REFUSED_APPROVALS_SQL).fetchone()[0]
+    return {"rows": n, "blocking_pending": pending, "blocked_approvals": approvals}
 
 
 def expected_review_ids(conn) -> dict[str, str | None]:
@@ -634,6 +704,9 @@ class Review:
     blocking_any_hash: set[str] = field(default_factory=set)
     wrong_blocking: int = 0
     unscannable: bool = False
+    # #390 (AC-11-88 Recording): (dish_id, marked hash or None for "any hash") of each scanned `wrong` row, in file
+    # order; recorded in raw.composition_refused_wrongs only when the file can be scanned
+    wrong_rows: list[tuple[str, str | None]] = field(default_factory=list)
 
 
 def _scan_refused(rv: Review, fieldnames: Sequence[str] | None, rows: Sequence[dict[str, Any]]) -> None:
@@ -654,8 +727,10 @@ def _scan_refused(rv: Review, fieldnames: Sequence[str] | None, rows: Sequence[d
         h = (r.get("draft_sha256") or "").strip().lower()
         if HEX64.fullmatch(h):
             rv.blocking_wrong.add((dish_id, h))
+            rv.wrong_rows.append((dish_id, h))
         else:
             rv.blocking_any_hash.add(dish_id)
+            rv.wrong_rows.append((dish_id, None))
 
 
 def _scan_refused_bytes(rv: Review, data: bytes) -> None:
@@ -1121,6 +1196,25 @@ def _verdict_rows(decided: Sequence[Review], recorded_at: str) -> list[dict[str,
             for rv in decided if rv.refused is None for dish_id, (h, verdict) in sorted(rv.rows.items())]
 
 
+def _refused_wrong_rows(decided: Sequence[Review], recorded_at: str) -> list[dict[str, Any]]:
+    """#390 (AC-11-88 Recording): one row per `wrong` row (trimmed, lower-cased) of every refused file that the gate
+    can scan, with its marked hash (blank = "any hash"); a file that cannot be scanned records nothing. One row per
+    key (dish_id, refused file, marked hash)."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str | None]] = set()
+    for rv in decided:
+        if not rv.refused or rv.unscannable:
+            continue
+        for dish_id, h in rv.wrong_rows:
+            if (dish_id, rv.sha256, h) in seen:
+                continue
+            seen.add((dish_id, rv.sha256, h))
+            out.append({"dish_id": dish_id, "marked_sha256": h, "refused_file_sha256": rv.sha256,
+                        "review_file": rv.path.name, "refusal_reason": rv.refused, "recorded_at": recorded_at,
+                        "source": SOURCE})
+    return out
+
+
 def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[str, Any]], Step]:
     """Approval rows for raw.composition_draft_approvals (AC-11-56, #355); see gate_with_verdicts."""
     approvals, _, step = gate_with_verdicts(draft_dir, database_url)
@@ -1129,8 +1223,17 @@ def gate(draft_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
 
 def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
                        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
-    """(approval rows, verdict rows, step). Verdict rows (VERDICT_COLUMNS, AC-11-67 Recording) go to
-    raw.composition_owner_reviews; a `wrong` row there blocks like one in a review file.
+    """(approval rows, verdict rows, step); see gate_all."""
+    approvals, verdicts, _, step = gate_all(draft_dir, database_url)
+    return approvals, verdicts, step
+
+
+def gate_all(draft_dir: Path, database_url: str | None = None
+             ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Step]:
+    """(approval rows, verdict rows, refused wrong rows, step). Refused wrong rows (REFUSED_WRONGS_COLUMNS, #390,
+    AC-11-88 Recording) go to raw.composition_refused_wrongs; a blocking row there blocks like a `wrong` verdict.
+    Verdict rows (VERDICT_COLUMNS, AC-11-67 Recording) go to raw.composition_owner_reviews; a `wrong` row
+    there blocks like one in a review file.
 
     #334 (AC-11-68): with `database_url`, a sheet or review file in the folder and a readable database, an expected
     review id no file in the folder has refuses the whole gate: no approval and no verdict row, status REFUSED and
@@ -1179,7 +1282,7 @@ def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
             missing = missing_review_files(expected, draft_dir)
             if missing:
                 notes.update(status=REFUSED, missing_review_files=missing, message=refusal_message(missing))
-                return [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
+                return [], [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
             notes["expected_review_ids_found"] = len(expected)
     if st is None:
         st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
@@ -1193,8 +1296,10 @@ def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
     decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
     verdict_rows = _verdict_rows(decided, approved_at)
     notes["verdict_rows"] = len(verdict_rows)
+    refused_rows = _refused_wrong_rows(decided, approved_at)
+    notes["refused_wrong_rows"] = len(refused_rows)
 
-    def result(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Step]:
+    def result(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Step]:
         notes["status"] = status
         # one row per key (dish_id, review_id); an `owner_review` row wins (coordinator default 2026-12-27, #355)
         unique: dict[tuple[str, str], dict[str, Any]] = {}
@@ -1203,8 +1308,8 @@ def gate_with_verdicts(draft_dir: Path, database_url: str | None = None
             if key not in unique or (r["approval_kind"] == KIND_OWNER and unique[key]["approval_kind"] != KIND_OWNER):
                 unique[key] = r
         out = list(unique.values())
-        return out, verdict_rows, Step(SOURCE, "composition_draft_gate", len(st.dishes) if st else 0, len(out),
-                                   notes=notes)
+        n_in = len(st.dishes) if st else 0
+        return out, verdict_rows, refused_rows, Step(SOURCE, "composition_draft_gate", n_in, len(out), notes=notes)
 
     if st is None:
         return result("no_drafts")
@@ -1372,6 +1477,7 @@ def _status(d: Path, database_url: str | None) -> int:
     with psycopg.connect(database_url) as conn:
         expected = expected_review_ids(conn)
         standing = standing_approvals_on_wrong(conn)
+        refused_counts = refused_wrong_counts(conn)
     found = folder_review_ids(d)
     for rid, name in sorted(found.items(), key=lambda kv: kv[1]):
         print(f"file {name}: review id {rid}")
@@ -1381,6 +1487,10 @@ def _status(d: Path, database_url: str | None) -> int:
         print(f"expected review id {rid} ({name or 'owner_review approvals without verdict rows'}): {state}")
     print(f"expected review ids: {len(expected)}, missing {sum(1 for r in expected if r not in found)}")
     print(f"standing approval rows on a wrong (dish, draft hash): {standing}")
+    if refused_counts is not None:  # #390 (AC-11-88 Status): counts only
+        print(f"refused wrong rows recorded: {refused_counts['rows']}")
+        print(f"refused wrong rows blocking a pending dish now: {refused_counts['blocking_pending']}")
+        print(f"standing approval rows blocked by refused wrong rows: {refused_counts['blocked_approvals']}")
     return 1 if bad else 0
 
 
