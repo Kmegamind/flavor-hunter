@@ -1690,3 +1690,199 @@ def test_384_status_prints_each_refused_file_and_exits_1(monkeypatch, tmp_path, 
     out = capsys.readouterr()
     assert code == 1
     _assert_messages(out.out + "\n" + out.err, case)
+
+
+# ------------------------------------------------------------------------------- PR #392 minor findings (fu PR)
+#
+# (1) The gate's early returns `no_drafts` and `drafts_file_without_removed_by_rule` must still report each refused
+#     file (AC-11-83 Messages) with the gate status `review_file_refused` (AC-11-83 No sheet-wide approval), and
+#     `status` must exit 1. (2) After a refused file is fixed, the sheet-wide pass runs again on a sheet that has the
+#     required `wrong_fixed` row. (3) A current sheet that is not UTF-8 is a refused file that cannot be scanned
+#     (AC-11-83 Refused file, Cannot scan), not a traceback.
+
+FU_EARLY = ("no_drafts", "drafts_file_without_removed_by_rule")
+
+
+def _fu_drafts_without_removed_column(d: Path, ids: list[str]) -> None:
+    """A drafts.csv written before the removed_by_rule column (#335): the gate approves nothing from it."""
+    cd = _cd()
+    d.mkdir(parents=True, exist_ok=True)
+    cols = [c for c in cd.DRAFTS_COLUMNS if c != cd.REMOVED_COLUMN]
+    with (d / cd.DRAFTS_FILE).open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
+        w.writeheader()
+        for i in ids:
+            w.writerow({"dish_id": i, "label_version": "lv", "draft_sha256": PD_OLD, "is_structure_known": "True",
+                        "country_code": "CN", "country_source": "", "is_common": "False", "flagged": "False",
+                        "owner_approved": "False", "required": "False"})
+
+
+def _fu_early_folder(tmp_path: Path, name: str, path: str) -> Path:
+    """A draft folder that reaches the gate's early return `path` without a database (no refused file yet)."""
+    d = tmp_path / name / _cd().DRAFT_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    if path == "drafts_file_without_removed_by_rule":
+        _fu_drafts_without_removed_column(d, _pd_ids())
+    return d
+
+
+@pytest.mark.parametrize("case", ["unmarked_row", "not_utf8"])
+@pytest.mark.parametrize("path", FU_EARLY)
+def test_fu392_early_return_reports_each_refused_file(monkeypatch, tmp_path, path, case):
+    """AC-11-83 Messages, No sheet-wide approval [safety] (#392 minor finding 1): on the gate's early returns
+    (`no_drafts`: no database and no drafts.csv; `drafts_file_without_removed_by_rule`) a refused review file is still
+    reported in the gate notes (`status` refused, `reason`, `review_id`, `wrong_blocking`, `unscannable`), the gate's
+    status is `review_file_refused`, the refused-file lines name it, and nothing is approved or recorded from it."""
+    cd = _cd()
+    control = _fu_early_folder(tmp_path, "control", path)
+    _, _, cstep = cd.gate_with_verdicts(control)
+    assert cstep.notes.get("status") == path, f"control: the folder must reach the early return {path} ({cstep.notes})"
+    d = _fu_early_folder(tmp_path, case, path)
+    a = _refused83(d, case, monkeypatch)
+    rows, verdicts, step = cd.gate_with_verdicts(d)
+    assert rows == []
+    assert not [v for v in verdicts if v["review_file"] == R83_A], verdicts
+    per = (step.notes.get("review_files") or {}).get(R83_A)
+    assert per is not None, f"{path}: the refused file is not reported in the gate notes ({step.notes})"
+    assert per["status"] == "refused" and "refus" in per["reason"].lower(), per
+    assert per["review_id"] == _sha(a), per
+    assert per.get("unscannable") is (case == "not_utf8") and "wrong_blocking" in per, per
+    assert step.notes.get("status") == R83_STATUS, step.notes
+    lines = cd.refused_file_lines(step.notes)
+    assert any(R83_A in ln and "refus" in ln.lower() for ln in lines), lines
+    assert any(R83_FIX_MSG in ln for ln in lines), lines
+
+
+@pytest.mark.parametrize("path", FU_EARLY)
+def test_fu392_status_exits_1_on_a_refused_file_at_an_early_return(monkeypatch, tmp_path, capsys, path):
+    """AC-11-83 Messages (#392 minor finding 1): `python -m flavor_pipeline.composition_draft status` with no
+    database, a refused review file and no drafts.csv (or one without the removed_by_rule column) prints the refused
+    file's name and reason, the fix line and the sheet-wide line, and exits 1 (today it exits 0)."""
+    cd = _cd()
+    ext = tmp_path / "external"
+    d = ext / cd.DRAFT_DIR
+    d.mkdir(parents=True)
+    if path == "drafts_file_without_removed_by_rule":
+        _fu_drafts_without_removed_column(d, _pd_ids())
+    _refused83(d, "unmarked_row", monkeypatch)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    capsys.readouterr()
+    code = cd.main(["status", "--external-dir", str(ext)])
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code == 1, f"{path}: status must exit 1 with a refused file in the folder (got {code})\n{text}"
+    assert any(R83_A in ln and "refus" in ln.lower() for ln in text.splitlines()), text
+    assert R83_FIX_MSG in text, text
+    assert any("sheet-wide" in ln.lower() and "did not run" in ln.lower() for ln in text.splitlines()), text
+
+
+def _fu_sheet_not_utf8(sheet: Path, dish_id: str) -> None:
+    """Make the current sheet not UTF-8: one Latin-1 byte in the canonical name of `dish_id`'s row."""
+    raw = sheet.read_bytes()
+    needle = f"Fixture {dish_id}".encode()
+    assert needle in raw
+    sheet.write_bytes(raw.replace(needle, needle + b" caf\xe9", 1))
+    with pytest.raises(UnicodeDecodeError):
+        sheet.read_bytes().decode("utf-8")
+
+
+@pytest.mark.parametrize("with_db", [True, False])
+def test_fu392_current_sheet_not_utf8_is_refused_and_unscannable(monkeypatch, tmp_path, with_db):
+    """AC-11-83 Refused file, Cannot scan [safety] (#392 safety minor): a current sheet that is not UTF-8 does not
+    crash the gate; it is a refused file that cannot be scanned: its notes say `refused` and `unscannable`, the status
+    is `review_file_refused`, no approval row of either kind is written (an accepted review file's `ok` neither), and
+    no verdict row comes from the sheet. With the drafts from the database or from drafts.csv."""
+    cd = _cd()
+    ids = _pd_ids()
+    d = tmp_path / cd.DRAFT_DIR
+    sheet = _passing83(d, ids)
+    b = _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
+    st = _pd_state([_pd_dish(i) for i in ids])
+    control, _, _ = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
+    assert _owner83(control).get(ids[25]) == {_sha(b)} and _sheet_rows(control), "control: sheet and file approve"
+    _fu_sheet_not_utf8(sheet, ids[3])
+    rows, verdicts, step = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
+    per = (step.notes.get("review_files") or {}).get(cd.SHEET_FILE)
+    assert per is not None, f"the non-UTF-8 sheet is not reported as refused ({step.notes})"
+    assert per["status"] == "refused" and per.get("unscannable") is True, per
+    assert per["review_id"] == _sha(sheet), per
+    assert rows == [], f"an unscannable refused sheet must stop every approval ({len(rows)} rows)"
+    assert step.notes.get("status") == R83_STATUS, step.notes
+    assert not [v for v in verdicts if v["review_file"] == cd.SHEET_FILE], "a refused sheet records nothing"
+
+
+def test_fu392_stage_and_status_report_a_non_utf8_current_sheet(monkeypatch, tmp_path, capsys):
+    """AC-11-83 Messages, Cannot scan (#392 safety minor): with a non-UTF-8 current sheet, `flavor-pipeline stage`
+    finishes with its exit code unchanged (0), prints the sheet's name with "cannot be scanned: no approval written
+    this run" and the fix line, and stages no approval row; `status` prints the same and exits 1."""
+    from test_composition_owner_reviews import _ext as _stage_ext
+
+    from flavor_pipeline import cli
+
+    cd = _cd()
+    ids = _pd_ids()
+    ext = _stage_ext(tmp_path)
+    d = ext / cd.DRAFT_DIR
+    sheet = _passing83(d, ids)
+    _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
+    _fu_sheet_not_utf8(sheet, ids[3])
+    monkeypatch.setattr(cd, "state_from_db", lambda url: _pd_state([_pd_dish(i) for i in ids]))
+    monkeypatch.setattr(cli, "_gate_database_url", lambda cfg, args: PD_URL)
+    staging = tmp_path / "staging"
+    capsys.readouterr()
+    code = cli.main(["stage", "--external-dir", str(ext), "--staging-dir", str(staging)])
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code == 0, f"the exit code of stage is unchanged by a refused file (got {code})\n{text[-3000:]}"
+    assert any(cd.SHEET_FILE in ln and R83_UNSCANNABLE_MSG in ln for ln in text.splitlines()), text[-3000:]
+    assert R83_FIX_MSG in text
+    with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
+        assert list(csv.DictReader(fh)) == []
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    capsys.readouterr()
+    code = cd.main(["status", "--external-dir", str(ext)])
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code == 1, text
+    assert any(cd.SHEET_FILE in ln and R83_UNSCANNABLE_MSG in ln for ln in text.splitlines()), text
+
+
+def test_fu392_after_the_fix_a_sheet_with_the_wrong_fixed_row_passes_the_sheet_wide_pass(clone, tmp_path):
+    """AC-11-83 Not recorded (Tests 7, the end: "a sheet that passes writes `sheet` rows again") (#392 minor finding
+    2): a refused file stops the sheet-wide pass; after the owner fixes it, the gate no longer notes `sheet_wide`, and
+    once its verdicts are loaded a next sheet (which carries the fixed file's `wrong` dish dd as `wrong_fixed`, the
+    required row of AC-11-56 Next sheet (3)) marked all `ok` passes the sheet-wide pass: `sheet` rows are written
+    again, status `approved`, and dd (its `wrong` recorded at its current hash) still gets no approval."""
+    cd = _cd()
+    d = tmp_path / cd.DRAFT_DIR
+    path = Path(cd.write_sheet(clone, d, seed=SEED))
+    sc.write_marked(path)
+    control, _ = _gate(d, clone)
+    unseen = sorted(r["dish_id"] for r in _sheet_rows(control))
+    assert len(unseen) >= 2, "control: the marked sheet must pass on its own"
+    h = _hashes(clone)
+    dd, f = unseen[0], unseen[1]
+    x = sorted(set(h) - set(unseen) - set(_sheet_by_id(path)))[0]
+    rows_ = [{"dish_id": dd, "draft_sha256": h[dd], "verdict": "wrong"},
+             {"dish_id": f, "draft_sha256": h[f], "verdict": "ok"},
+             {"dish_id": x, "draft_sha256": h[x], "verdict": ""}]
+    _review_named(d, R83_A, rows_)
+    rows1, verdicts1, step1 = cd.gate_with_verdicts(d, database_url=clone)
+    assert step1.notes.get("status") == R83_STATUS and "sheet_wide" in step1.notes, step1.notes
+    assert _sheet_rows(rows1) == []
+    _load_approvals(clone, rows1, tmp_path / "stg1", verdicts=verdicts1)
+    rows_[2]["verdict"] = "ok"
+    _review_named(d, R83_A, rows_)
+    rows2, verdicts2, step2 = cd.gate_with_verdicts(d, database_url=clone)
+    assert step2.notes["review_files"][R83_A]["status"] == "read", step2.notes
+    assert "sheet_wide" not in step2.notes, f"no file is refused: the sheet-wide pass must run ({step2.notes})"
+    _load_approvals(clone, rows2, tmp_path / "stg2", verdicts=verdicts2)
+    nxt_path = Path(cd.write_sheet(clone, d, seed=SEED + 1))
+    nxt = _sheet_by_id(nxt_path)
+    assert dd in nxt and "wrong_fixed" in nxt[dd]["picked_as"], "the fixed file's wrong dish is a required row"
+    sc.write_marked(nxt_path)
+    rows3, _, step3 = cd.gate_with_verdicts(d, database_url=clone)
+    assert "sheet_wide" not in step3.notes, step3.notes
+    assert step3.notes.get("status") == "approved", step3.notes
+    assert _sheet_rows(rows3), "a passing sheet must write `sheet` rows again once no file is refused"
+    assert dd not in {r["dish_id"] for r in rows3}, "dd is marked wrong at its current hash: no approval of any kind"

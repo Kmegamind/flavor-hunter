@@ -262,3 +262,56 @@ def test_raw_ingredient_lexicon_rejects_unknown_kind(test_db):
     with psycopg.connect(test_db) as c, pytest.raises(psycopg.errors.CheckViolation):
         c.execute("insert into raw.ingredient_lexicon (lexicon_version, kind, key, term, source) "
                   "values ('1.0.0', 'maybe', 'fish', 'tuna', 'test')")
+
+
+# ---------------------------------------------------------------- AC-11-84 (#387): no gluten exception shields wheat
+#
+# Lexicon matching rule 3 ignores a gluten term inside a gluten `exception`, so an exception that contains the word
+# `wheat` would hide a required wheat ingredient from the compatible-label check of AC-11-09. This file test reads
+# only the lexicon file (it cannot read the dbt seed table); the dbt test `assert_gluten_lexicon_exception_no_wheat`
+# reads the `term` rows of the wheat evidence seed. If the seed gains a second `term`, update AC84_WHEAT_TERMS in the
+# same PR (test_ac84_word_list_equals_the_wheat_seed_terms fails until then).
+
+AC84_WHEAT_TERMS = ("wheat",)
+AC84_SEED = lx.REPO_ROOT / "data" / "seed" / "dietary" / "wheat_evidence.csv"
+
+
+def _ac84_offending(data: dict) -> list[str]:
+    """The gluten exceptions of a lexicon (parsed JSON) that contain a wheat term as whole words with the plural
+    endings (matching rules 1 and 2)."""
+    return sorted(exc for exc in data["rules"]["gluten"].get("exceptions", [])
+                  if lx._found(norm(exc), AC84_WHEAT_TERMS, []))
+
+
+def test_ac84_no_gluten_exception_in_the_lexicon_file_contains_wheat():
+    """AC-11-84 [safety]: today's lexicon passes: none of its gluten exceptions contains the word `wheat`."""
+    data = _raw()
+    assert data["rules"]["gluten"].get("exceptions"), "the gluten rule has exceptions to check"
+    assert _ac84_offending(data) == []
+
+
+@pytest.mark.parametrize(("exception", "refused"), [
+    ("wheat free noodle", True),
+    ("wheat starch noodle", True),
+    ("puffed wheats", True),  # plural ending (matching rule 2)
+    ("Wheat-Free Noodle", True),  # normalised before matching (rule 1)
+    ("buckwheat flour", False),  # `wheat` inside a longer word is not the word
+    ("wheatgrass", False),
+])
+def test_ac84_file_check_refuses_a_wheat_exception_on_a_copy(exception, refused):
+    """AC-11-84 Tests: on a copy of the lexicon file with one added gluten exception, the check refuses
+    `wheat free noodle` and `wheat starch noodle` and allows `buckwheat flour` and `wheatgrass`."""
+    data = copy.deepcopy(_raw())
+    excs = data["rules"]["gluten"].setdefault("exceptions", [])
+    if exception not in excs:
+        excs.append(exception)
+    assert (_ac84_offending(data) == [exception]) is refused, _ac84_offending(data)
+
+
+def test_ac84_word_list_equals_the_wheat_seed_terms():
+    """AC-11-84: the file test's word list is the `term` rows of the wheat evidence seed (AC-11-80)."""
+    import csv
+
+    with AC84_SEED.open(newline="", encoding="utf-8") as f:
+        terms = sorted(r["phrase"] for r in csv.DictReader(f) if r["kind"] == "term")
+    assert terms == sorted(AC84_WHEAT_TERMS)
