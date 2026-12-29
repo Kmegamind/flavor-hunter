@@ -278,9 +278,11 @@ def _check_owner_verdicts(conn: psycopg.Connection, staging_dir: Path) -> None:
     missing = sorted(rid for rid in composition_draft.expected_review_ids(conn) if rid not in staged_ids)
     if missing:
         raise LoadError(f"{composition_draft.REFUSED}: the staging has no verdict rows of {len(missing)} review "
-                        f"id(s) the database expects ({', '.join(missing)}); run `flavor-pipeline stage` with the "
-                        f"database and every review file in the draft folder ({composition_draft.RESTORE_MSG}). "
-                        "Nothing was loaded.")
+                        f"id(s) the database expects ({', '.join(missing)}): each file is missing from the draft "
+                        "folder or present but refused by the gate (AC-11-68). Read the gate's lines in the run "
+                        "report of `flavor-pipeline stage` (run with the database and every review file in the draft "
+                        f"folder), {composition_draft.RESTORE_MSG} if it is missing, and fix a refused one (keep it "
+                        "in the folder). Nothing was loaded.")
     wrong = composition_draft.db_wrong_hashes(conn) | {
         (v["dish_id"], v["draft_sha256"]) for v in verdicts if v["verdict"] == "wrong"}
     blocked = sorted({a["dish_id"] for a in approvals if (a["dish_id"], a["draft_sha256"]) in wrong})

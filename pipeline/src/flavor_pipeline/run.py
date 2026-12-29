@@ -263,9 +263,10 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
 
 def review_file_refusal(report: QualityReport) -> str | None:
     """#334 (AC-11-68 Refusal): the composition gate's refusal message when a review file the database knows is
-    missing from the draft folder, else None."""
+    missing from the draft folder or (#383, Present but refused) present but refused by the gate, else None."""
     for s in report.steps:
-        if s.step == "composition_draft_gate" and s.notes.get("status") == composition_draft.REFUSED:
+        if s.step == "composition_draft_gate" and s.notes.get("status") in (composition_draft.REFUSED,
+                                                                            composition_draft.UNREADABLE):
             return str(s.notes.get("message") or composition_draft.REFUSED)
     return None
 
