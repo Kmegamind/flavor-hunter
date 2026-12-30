@@ -3,7 +3,8 @@
 A live step runs without an approval prompt only when:
 - a backup <label>-*.dump of this PR, not empty, less than 2 hours old, is in ../live-backups (require_recent_backup);
 - the PR worktree is clean under supabase/, pipeline/ and data/ (no uncommitted or untracked files), its HEAD is
-  pushed, and it is the head commit of an open pull request whose required checks are all green (require_reviewed_head).
+  pushed, contains current origin/main (#389), and is the head commit of an open pull request whose required checks
+  are all green (require_reviewed_head).
 Any failure exits with "REFUSED: ..." before the live database is touched.
 """
 import glob
@@ -57,6 +58,16 @@ def require_reviewed_head(worktree: str) -> None:
         refuse(f"branch {branch} is not on origin; push it and open a pull request first")
     if _git(worktree, "rev-parse", f"origin/{branch}") != head:
         refuse(f"HEAD {head[:7]} of {branch} is not what origin/{branch} points to; push it first")
+    # #389: a branch cut before another pipeline PR merged would run older pipeline code on live.
+    main = subprocess.run(["git", "-C", worktree, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+                          capture_output=True, text=True)
+    if main.returncode != 0:
+        refuse("could not fetch origin main to check that the PR contains it")
+    inside = subprocess.run(["git", "-C", worktree, "merge-base", "--is-ancestor", "refs/remotes/origin/main", head],
+                            capture_output=True, text=True)
+    if inside.returncode != 0:
+        refuse(f"{branch} at {head[:7]} does not contain origin/main; merge main, push, wait for green CI and redo the "
+               "dry run (docs/process/live-dry-run.md)")
     out = subprocess.run(["gh", "pr", "list", "--state", "open", "--head", branch, "--json",
                           "number,headRefOid,statusCheckRollup"], cwd=worktree, capture_output=True, text=True)
     if out.returncode != 0:
