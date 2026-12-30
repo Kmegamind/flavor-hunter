@@ -356,9 +356,8 @@ texts as (
 ),
 
 words as (
-    select t.text_id, x.w, {{ list_item_ids('t.ingredient', 'x.w') }} as iw
+    select t.text_id, string_to_array({{ lexicon_norm('t.ingredient') }}, ' ') as w
     from texts as t
-    cross join lateral (select string_to_array({{ lexicon_norm('t.ingredient') }}, ' ') as w) as x
 ),
 
 lexicon as (
@@ -369,13 +368,11 @@ lexicon as (
     where kind in ('term', 'hidden_form', 'may_contain', 'exception')
 ),
 
--- every run of n consecutive words (1 <= n <= longest term), as [first, last] word positions; one_item: its words lie
--- in one list item (AC-11-103 list items of the original text)
+-- every run of n consecutive words (1 <= n <= longest term), as [first, last] word positions
 ngrams as (
     select w.text_id, s.first_word, s.first_word + n.n - 1 as last_word,
            array_to_string(w.w[s.first_word:s.first_word + n.n - 2], ' ') as head,  -- words before the last
-           w.w[s.first_word + n.n - 1] as last,
-           w.iw[s.first_word] = w.iw[s.first_word + n.n - 1] as one_item
+           w.w[s.first_word + n.n - 1] as last
     from words as w
     cross join generate_series(1, (select max(n_words) from lexicon)) as n (n)
     cross join lateral generate_series(1, coalesce(array_length(w.w, 1), 0) - n.n + 1) as s (first_word)
@@ -384,20 +381,20 @@ ngrams as (
 
 -- what the run would be without a plural ending on its last word
 forms as (
-    select text_id, first_word, last_word, one_item, head, last as base, '' as ending from ngrams
+    select text_id, first_word, last_word, head, last as base, '' as ending from ngrams
     union all
-    select text_id, first_word, last_word, one_item, head, left(last, -1), 's' from ngrams
+    select text_id, first_word, last_word, head, left(last, -1), 's' from ngrams
     where last like '_%s'
     union all
-    select text_id, first_word, last_word, one_item, head, left(last, -2), 'es' from ngrams
+    select text_id, first_word, last_word, head, left(last, -2), 'es' from ngrams
     where last like '_%es'
     union all
-    select text_id, first_word, last_word, one_item, head, left(last, -3) || 'y', 'ies' from ngrams
+    select text_id, first_word, last_word, head, left(last, -3) || 'y', 'ies' from ngrams
     where last like '_%ies'
 ),
 
 occurrences as (
-    select distinct f.text_id, f.first_word, f.last_word, f.one_item, l.kind, l.rule_key, l.term
+    select distinct f.text_id, f.first_word, f.last_word, l.kind, l.rule_key, l.term
     from forms as f
     join lexicon as l
       on l.term = case when f.head = '' then f.base else f.head || ' ' || f.base end
@@ -406,16 +403,30 @@ occurrences as (
           or (not l.is_y_plural and f.ending in ('s', 'es')))
 ),
 
+-- AC-11-105 (#412): the list items (macro list_item_ids, AC-11-103, on the original text) of the texts where an
+-- exception of several words occurs, computed once per such text; a one-word exception occurrence always lies in one
+-- list item, so the other texts need none (speed only: the same rows as computing them for every text)
+exception_items as materialized (
+    select t.text_id, {{ list_item_ids('t.ingredient', 'w.w') }} as iw
+    from texts as t
+    join words as w on w.text_id = t.text_id
+    where t.text_id in (
+        select x.text_id from occurrences as x where x.kind = 'exception' and x.last_word > x.first_word)
+),
+
 -- lexicon matching rule 3 with AC-11-105 (#412) [safety]: an exception occurrence shields a term only when its words
--- lie in one list item of the original text (macro list_item_ids, AC-11-103); one that spans a separator shields nothing
+-- lie in one list item of the original text; one that spans a separator shields nothing
 hits as (
     select o.*
     from occurrences as o
     where o.kind in ('term', 'hidden_form', 'may_contain')
       and not exists (
-          select 1 from occurrences as x
-          where x.kind = 'exception' and x.one_item and x.text_id = o.text_id and x.rule_key = o.rule_key
-            and x.first_word <= o.first_word and o.last_word <= x.last_word)
+          select 1
+          from occurrences as x
+          left join exception_items as ei on ei.text_id = x.text_id
+          where x.kind = 'exception' and x.text_id = o.text_id and x.rule_key = o.rule_key
+            and x.first_word <= o.first_word and o.last_word <= x.last_word
+            and (x.first_word = x.last_word or ei.iw[x.first_word] = ei.iw[x.last_word]))
 )
 
 select
@@ -443,24 +454,27 @@ group by t.text_id, t.dish_id, t.origin, t.grammar_part, t.position, t.ingredien
 {% macro definite_match_not_stopped(words, items, rule_key, free_from) -%}
 exists (
     select 1
-    from {{ source('raw', 'ingredient_lexicon') }} as dm_l
-    cross join lateral {{ phrase_spans(words, 'dm_l.term') }} as dm_o
+    -- `offset 0` keeps the words and list items one value per call (an inlined expression would be computed again
+    -- for every candidate occurrence; speed only)
+    from (select ({{ words }})::text[] as w, ({{ items }})::int[] as iw offset 0) as dm_t
+    cross join {{ source('raw', 'ingredient_lexicon') }} as dm_l
+    cross join lateral {{ phrase_spans('dm_t.w', 'dm_l.term') }} as dm_o
     where dm_l.key = {{ rule_key }} and dm_l.kind in ('term', 'hidden_form')
       and not exists (
           select 1
           from {{ source('raw', 'ingredient_lexicon') }} as dm_x
-          cross join lateral {{ phrase_spans(words, 'dm_x.term') }} as dm_xo
+          cross join lateral {{ phrase_spans('dm_t.w', 'dm_x.term') }} as dm_xo
           where dm_x.key = {{ rule_key }} and dm_x.kind = 'exception'
             and dm_xo.first_word <= dm_o.first_word and dm_o.last_word <= dm_xo.last_word
-            and ({{ items }})[dm_xo.first_word] = ({{ items }})[dm_xo.last_word])
+            and dm_t.iw[dm_xo.first_word] = dm_t.iw[dm_xo.last_word])
       and not exists (
           select 1
           from {{ free_from }} as dm_f
-          cross join lateral {{ phrase_spans(words, 'dm_f.phrase') }} as dm_fo
+          cross join lateral {{ phrase_spans('dm_t.w', 'dm_f.phrase') }} as dm_fo
           where dm_f.rule_key = {{ rule_key }}
-            and ({{ items }})[dm_fo.first_word] = ({{ items }})[dm_fo.last_word]
-            and ({{ items }})[dm_o.first_word] = ({{ items }})[dm_fo.first_word]
-            and ({{ items }})[dm_o.last_word] = ({{ items }})[dm_fo.first_word]))
+            and dm_t.iw[dm_fo.first_word] = dm_t.iw[dm_fo.last_word]
+            and dm_t.iw[dm_o.first_word] = dm_t.iw[dm_fo.first_word]
+            and dm_t.iw[dm_o.last_word] = dm_t.iw[dm_fo.first_word]))
 {%- endmacro %}
 
 {#- Final dietary status per dish and rule: the steps of int_dietary_derived (documented there). Reads `labels`
@@ -508,14 +522,19 @@ nut_sesame_free_from as (
       and coalesce(trim(phrase), '') <> ''
 ),
 
-nut_sesame as (
-    select h.dish_id, h.rule_key, string_agg(distinct h.ingredient, '; ' order by h.ingredient) as nut_sesame_hits
+-- the required definite hits of the three rules with their words and list items, computed once per row
+nut_sesame_texts as materialized (
+    select h.dish_id, h.rule_key, h.ingredient, x.w, {{ list_item_ids('h.ingredient', 'x.w') }} as iw
     from {{ hits }} as h
     cross join lateral (select string_to_array({{ lexicon_norm('h.ingredient') }}, ' ') as w) as x
-    cross join lateral (select {{ list_item_ids('h.ingredient', 'x.w') }} as iw) as y
     where h.rule_key in ('peanut', 'treenut', 'sesame')
       and h.origin = 'grammar' and h.match_class = 'definite' and not h.is_optional
-      and {{ definite_match_not_stopped('x.w', 'y.iw', 'h.rule_key', 'nut_sesame_free_from') }}
+),
+
+nut_sesame as (
+    select h.dish_id, h.rule_key, string_agg(distinct h.ingredient, '; ' order by h.ingredient) as nut_sesame_hits
+    from nut_sesame_texts as h
+    where {{ definite_match_not_stopped('h.w', 'h.iw', 'h.rule_key', 'nut_sesame_free_from') }}
     group by h.dish_id, h.rule_key
 ),
 
