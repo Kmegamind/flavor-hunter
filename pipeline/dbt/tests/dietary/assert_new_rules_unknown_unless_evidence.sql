@@ -9,7 +9,10 @@
 -- whose text holds none of that rule's free-from phrases (the dbt seed nut_sesame_evidence, AC-11-91; lexicon
 -- matching rules 1 and 2: macros lexicon_norm and phrase_spans). Lists:
 --   1. a row labelled `unknown` with a required definite match that is not `not_compatible` from `ingredients`;
---   2. a row from `ingredients` without a required definite match, or whose labelled status is not `unknown`;
+--   1b. a row labelled `omit_on_request` with a required definite match that is not `not_compatible` from
+--      `ingredients` (AC-11-94, #399);
+--   2. a row from `ingredients` without a required definite match, or whose labelled status is neither `unknown`
+--      nor `omit_on_request` (AC-11-87, AC-11-90 rewritten for #399);
 --   3. a row labelled `unknown` without a required definite match whose status is not one of: `unknown` (label),
 --      `compatible` implied by a definition, or a gated LLM label (#96; checked in detail by
 --      assert_llm_labels_applied_safely.sql).
@@ -90,9 +93,18 @@ where label = 'unknown' and has_required_hit
 union all
 
 select model, dish_id, rule, status, source, label, has_required_hit,
+       'omit_on_request label with a required definite lexicon match is not not_compatible from ingredients'
+from checked
+where label = 'omit_on_request' and has_required_hit
+  and not (status = 'not_compatible' and source = 'ingredients')
+
+union all
+
+select model, dish_id, rule, status, source, label, has_required_hit,
        'status from ingredients without a required definite lexicon match on an unknown label'
 from checked
-where source = 'ingredients' and (not has_required_hit or label is distinct from 'unknown')
+where source = 'ingredients'
+  and (not has_required_hit or label is null or label not in ('unknown', 'omit_on_request'))
 
 union all
 

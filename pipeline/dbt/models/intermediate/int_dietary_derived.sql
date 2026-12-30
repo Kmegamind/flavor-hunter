@@ -1,8 +1,11 @@
 {{ config(schema='intermediate', materialized='table') }}
 -- Final dietary status per dish and rule (#16, #96; AC-11-13, AC-11-14, AC-11-15, AC-07-08, AC-07-09).
--- Safety stance: derivation only fills `unknown`, and only when the evidence is clear.
---   1. A catalog status other than `unknown` is kept as is (source `label`). Conflicts with ingredients or with a
---      definition are listed in int_dietary_contradictions for the owner, never corrected here.
+-- Safety stance: derivation only fills `unknown`, and only when the evidence is clear; the one exception is a
+-- labelled `omit_on_request`, which step 2's evidence turns into `not_compatible` (AC-11-94, #399: the strict
+-- direction only, since a required item cannot be left out on request).
+--   1. A catalog status other than `unknown` or `omit_on_request` is kept as is (source `label`); a labelled
+--      `omit_on_request` without step 2's evidence is kept too, and never reaches steps 3 and 4. Conflicts with
+--      ingredients or with a definition are listed in int_dietary_contradictions for the owner, never corrected here.
 --   2. shellfish / egg / soy / pork / halal / fish / dairy / vegetarian / vegan (AC-11-13, AC-11-87): a required
 --      (not optional) grammar ingredient that matches the rule's terms or hidden forms outside its exceptions sets
 --      `not_compatible` (source `ingredients`, Q10). Ingredient evidence never sets `compatible`.
@@ -12,7 +15,8 @@
 --      evidence.
 --      peanut / tree nut / sesame (AC-11-90, AC-11-91, #394): a required grammar ingredient with a definite match of
 --      the rule's lexicon sets `not_compatible` (source `ingredients`), unless that item's own text holds one of the
---      rule's free-from phrases (the dbt seed `nut_sesame_evidence`). Only `unknown` changes.
+--      rule's free-from phrases (the dbt seed `nut_sesame_evidence`). Only `unknown` and labelled `omit_on_request`
+--      change (AC-11-94); every rule's evidence keeps its own limits (optional items, exceptions, free-from phrases).
 --   3. `compatible` implied by a definition (source `implied`, Q26): vegan compatible => dairy, egg, shellfish;
 --      vegetarian compatible => shellfish; legacy fish compatible (no fish and no shellfish) => shellfish.
 --      Applied only when the dish's ingredient structure is fully known and nothing in it or in its hidden-risk

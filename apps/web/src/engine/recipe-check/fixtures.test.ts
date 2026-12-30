@@ -39,6 +39,14 @@ const FIXTURES: readonly Fixture[] = [
     rules: ["pork_free", "halal"],
   },
   {
+    // AC-11-93 (#399): `wheaten corn flour` is wheat starch (Australia, New Zealand); the lexicon exception
+    // `corn flour` hides its `flour`, so only the gluten term `wheaten` (lexicon 1.2.0) flags it (07 AC-07-19)
+    name: "vanilla custard thickened with wheaten corn flour",
+    ingredients: ["whole milk", "caster sugar", "wheaten corn flour", "vanilla pod"],
+    culprit: "wheaten corn flour",
+    rules: ["gluten_free"],
+  },
+  {
     name: "wok-fried vegetables in peanut oil",
     ingredients: ["broccoli", "carrot", "peanut oil", "ginger"],
     culprit: "peanut oil",

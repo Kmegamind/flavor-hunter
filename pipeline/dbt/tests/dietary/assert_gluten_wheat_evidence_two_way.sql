@@ -12,8 +12,10 @@
 -- note never counts. Lists:
 --   1. a `gluten_free` row labelled `unknown` with a non-optional gluten evidence match that is not
 --      `not_compatible` from `ingredients`;
+--   1b. the same for a row labelled `omit_on_request` (AC-11-94, #399: a required item that gives the evidence
+--      turns a labelled `omit_on_request` into `not_compatible`);
 --   2. a `gluten_free` row from `ingredients` without a non-optional gluten evidence match, or whose labelled status
---      is not `unknown`.
+--      is neither `unknown` nor `omit_on_request` (AC-11-81 rewritten for #399).
 -- Select only; Postgres 15 compatible.
 with seed as (
     select kind, phrase
@@ -104,8 +106,18 @@ where d.labelled_status = 'unknown'
 union all
 
 select d.model, d.dish_id, d.status, d.source, d.labelled_status,
+       'omit_on_request gluten label with a required gluten evidence match is not not_compatible from ingredients'
+from derived as d
+join evidence as w on w.model = d.model and w.dish_id = d.dish_id
+where d.labelled_status = 'omit_on_request'
+  and not (d.status = 'not_compatible' and d.source = 'ingredients')
+
+union all
+
+select d.model, d.dish_id, d.status, d.source, d.labelled_status,
        'gluten status from ingredients without a required gluten evidence match on an unknown label'
 from derived as d
 left join evidence as w on w.model = d.model and w.dish_id = d.dish_id
 where d.source = 'ingredients'
-  and (w.dish_id is null or d.labelled_status is distinct from 'unknown')
+  and (w.dish_id is null or d.labelled_status is null
+       or d.labelled_status not in ('unknown', 'omit_on_request'))
