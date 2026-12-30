@@ -17,6 +17,8 @@ models:
       the flavour grammar, derived attributes (numbing, practicality) and native-name candidates. The app loads it
       as `dishes`. Dietary statuses are in dish_dietary, ingredients one per row in dish_ingredients.
     columns:
+      - name: hidden_ingredient_risks
+        data_tests: [norm_guard_free]  # AC-11-103 guard (#418)
       - name: dish_id
         data_tests:
           - unique
@@ -363,7 +365,7 @@ models:
       - name: position
         data_tests: [not_null]
       - name: ingredient
-        data_tests: [not_null]
+        data_tests: [not_null, norm_guard_free]  # AC-11-103 guard (#418)
       - name: ingredient_norm
         data_tests: [not_null]
       - name: prominence

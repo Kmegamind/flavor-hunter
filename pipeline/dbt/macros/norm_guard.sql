@@ -1,0 +1,10 @@
+{#- AC-11-103 SQL = Python (c), guard (#418, coordinator decision 2026-12-30) [safety]: the rows whose `column_name`
+    holds a character of NORM_GUARD (macro norm_guard_class, generated from flavor_pipeline.unicode_classes, the one
+    list of them): characters around which Python `norm` joins the words while SQL `lexicon_norm` splits them, so the
+    Python lexicon checks would be looser on that text. Error severity (the default), so `publish` refuses. Used on
+    the published and draft ingredient texts and the hidden-risk text. -#}
+{% test norm_guard_free(model, column_name) %}
+select {{ column_name }} as offending_text
+from {{ model }}
+where {{ column_name }} ~ {{ norm_guard_class() }}
+{% endtest %}

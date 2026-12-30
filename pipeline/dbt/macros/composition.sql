@@ -57,37 +57,43 @@ exists (
         {%- endif %}))
 {%- endmacro %}
 
-{#- AC-11-103 (#410) [safety]: the list item of each word of a text, for `folded` = lexicon_fold(text): an int[] as
-    long as string_to_array(lexicon_words(folded), ' '), non-decreasing, equal for two words exactly when they lie
-    in one list item. Items end at every separator character (not alphanumeric, a space or tab, a hyphen `-`
-    U+2010 U+2011, or a combining mark; apostrophes are already dropped by the fold) and around each separator word
-    `and`, `or`, `with`, `plus` (an `&` is already `and`). Separators are non-alphanumeric, so the words are those of
-    lexicon_norm. A text with no separator is one item (the common case, computed without splitting). The Python
-    twin is composition_draft.list_items. -#}
-{% macro list_item_ids(folded) -%}
-case
-    when ({{ folded }}) !~ {{ list_separator_class() }}
-     and not (string_to_array({{ lexicon_words(folded) }}, ' ') && array['and', 'or', 'with', 'plus'])
-        then array_fill(1, array[cardinality(string_to_array({{ lexicon_words(folded) }}, ' '))])
-    else (
-        select coalesce(array_agg(
-                   li.k * 100000 + 2 * li.c - case when li.sep then 1 else 0 end order by li.k, li.j),
-                   '{}'::int[])
-        from (
-            select pc.k::int as k, wd.j, wd.w in ('and', 'or', 'with', 'plus') as sep,
-                   (count(*) filter (where wd.w in ('and', 'or', 'with', 'plus'))
-                        over (partition by pc.k order by wd.j))::int as c
-            from regexp_split_to_table(({{ folded }}), {{ list_separator_class() }}) with ordinality as pc (piece, k)
-            cross join lateral unnest(string_to_array({{ lexicon_words('pc.piece') }}, ' '))
-                with ordinality as wd (w, j)
-        ) as li)
-end
-{%- endmacro %}
-
-{#- The separator characters of AC-11-103 as a regex bracket (Postgres ARE): not alphanumeric, space, tab, hyphen
-    (`-`, U+2010, U+2011), apostrophe (`'`, U+2018, U+2019) or a combining mark (the combining blocks). -#}
-{% macro list_separator_class() -%}
-'[^[:alnum:] \t''\u2018\u2019\u2010\u2011\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f-]'
+{#- AC-11-103 (#410, #418) [safety]: the list item of each word of a text, for `text` = the ORIGINAL text (item 1
+    reads its characters before the fold): an int[] as long as string_to_array(lexicon_norm(text), ' ') (`words`, when
+    given, is that array, already computed by the caller), non-decreasing, equal for two words exactly when they lie
+    in one list item. Items end at every separator character (macro list_separator_class, generated from Python's
+    unicodedata: no dependence on the database locale) and around each separator word `and`, `or`, `with`, `plus`
+    (an `&` becomes `and` in the fold). Fail closed (every word its own item, so no exception of several words applies)
+    when the text holds a character SQL lexicon_norm and Python norm may normalise differently (macro norm_gap_class,
+    SQL = Python (c)) or when the words of the pieces are not the words of the whole text. A text with neither a
+    separator character, such a character nor a separator word is one item (the common case, without splitting).
+    The Python twin is composition_draft.list_items. -#}
+{% macro list_item_ids(text, words=none) -%}
+(
+    select case
+        when t.x !~ {{ list_split_class() }} and not (t.w && array['and', 'or', 'with', 'plus'])
+            then array_fill(1, array[cardinality(t.w)])
+        when t.x ~ {{ norm_gap_class() }}
+            then array(select generate_series(1, cardinality(t.w)))
+        else (
+            select case when coalesce(array_agg(li.w order by li.k, li.j), '{}'::text[]) = t.w
+                        then coalesce(array_agg(
+                                 li.k * 100000 + 2 * li.c - case when li.sep then 1 else 0 end order by li.k, li.j),
+                                 '{}'::int[])
+                        else array(select generate_series(1, cardinality(t.w))) end
+            from (
+                select pc.k::int as k, wd.j, wd.w, wd.w in ('and', 'or', 'with', 'plus') as sep,
+                       (count(*) filter (where wd.w in ('and', 'or', 'with', 'plus'))
+                            over (partition by pc.k order by wd.j))::int as c
+                from regexp_split_to_table(t.x, {{ list_separator_class() }}) with ordinality as pc (piece, k)
+                cross join lateral unnest(string_to_array({{ lexicon_norm('pc.piece') }}, ' '))
+                    with ordinality as wd (w, j)
+            ) as li)
+    end
+    from (
+        select l0.x, {{ words if words is not none else "string_to_array(" ~ lexicon_norm('l0.x') ~ ", ' ')" }} as w
+        from (select ({{ text }})::text as x) as l0
+    ) as t
+)
 {%- endmacro %}
 
 {#- AC-11-55 (rewritten 2026-12-27, owner decisions, #264 and #355): the draft grammar of a pending dish, from its
@@ -115,10 +121,11 @@ end
         select ({{ grammar }})::jsonb as g
     ),
 
-    -- w: the lexicon_norm words of each text; iw: their list items (AC-11-103), so that an exception of a rule
-    -- shields its trigger only within one list item
+    -- w: the lexicon_norm words of each text; iw: their list items (AC-11-103, read on the original text), so that
+    -- an exception of a rule shields its trigger only within one list item
     items as (
-        select p.key as tier, e.pos, x.txt, string_to_array(x.txt, ' ') as w, {{ list_item_ids('f.f') }} as iw
+        select p.key as tier, e.pos, x.txt, string_to_array(x.txt, ' ') as w,
+               {{ list_item_ids("e.item ->> 'ingredient'", "string_to_array(x.txt, ' ')") }} as iw
         from src
         cross join lateral jsonb_each(case when jsonb_typeof(src.g) = 'object' then src.g else '{}'::jsonb end)
             as p
@@ -131,14 +138,14 @@ end
     ),
 
     descs as (
-        select d.kind, string_to_array({{ lexicon_words('f.f') }}, ' ') as w, {{ list_item_ids('f.f') }} as iw
+        select d.kind, f.w, {{ list_item_ids('d.txt', 'f.w') }} as iw
         from (values
             ('name', ({{ name }})::text),
             ('label', ({{ label }})::text),
             ('variant', case when strpos(({{ dish_id }})::text, '/') > 0
                              then substr(({{ dish_id }})::text, strpos(({{ dish_id }})::text, '/') + 1) end),
             ('note', ({{ note }})::text)) as d (kind, txt)
-        cross join lateral (select {{ lexicon_fold('d.txt') }} as f) as f
+        cross join lateral (select string_to_array({{ lexicon_norm('d.txt') }}, ' ') as w) as f
         where d.txt is not null
     ),
 
@@ -163,12 +170,12 @@ end
         group by i.tier, a.ingredient
     ),
 
+    -- the draft items after step 1: no list items, the Description-rule check of AC-11-103 (#418) matches
+    -- exceptions as before #410
     after_items as (
-        select w, iw from items
+        select w from items
         union all
-        select string_to_array({{ lexicon_words('f.f') }}, ' '), {{ list_item_ids('f.f') }}
-        from item_added as ia
-        cross join lateral (select {{ lexicon_fold('ia.ingredient') }} as f) as f
+        select string_to_array({{ lexicon_norm('ia.ingredient') }}, ' ') from item_added as ia
     ),
 
     desc_added as (
@@ -180,7 +187,7 @@ end
           and exists (select 1 from descs as d where {{ phrase_hit('d.w', 'r.t', 'r.exc', 'd.iw') }})
           and not exists (
               select 1 from after_items as x
-              where {{ phrase_hit('x.w', 'r.t', 'r.exc', 'x.iw') }}
+              where {{ phrase_hit('x.w', 'r.t', 'r.exc') }}
                  or exists (
                      select 1 from unnest(r.adds) as b (ingredient)
                      where {{ phrase_hit('x.w', lexicon_norm('b.ingredient'), "'{}'::text[]") }}))
