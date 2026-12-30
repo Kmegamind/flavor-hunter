@@ -1833,8 +1833,14 @@ def test_fu392_current_sheet_not_utf8_is_refused_and_unscannable(monkeypatch, tm
     sheet = _passing83(d, ids)
     b = _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
     st = _pd_state([_pd_dish(i) for i in ids])
-    control, _, _ = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
-    assert _owner83(control).get(ids[25]) == {_sha(b)} and _sheet_rows(control), "control: sheet and file approve"
+    control, _, cstep = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
+    assert _owner83(control).get(ids[25]) == {_sha(b)}, "control: the review file approves"
+    if with_db:
+        assert _sheet_rows(control), "control: the sheet approves"
+    else:
+        # AC-11-104 (a): without the database state the sheet-wide pass does not run: no `sheet` row at all.
+        assert not _sheet_rows(control), "control without the database: no sheet row (AC-11-104)"
+        assert cstep.notes.get("status") == "sheet_wide_needs_database", cstep.notes
     _fu_sheet_not_utf8(sheet, ids[3])
     rows, verdicts, step = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
     per = (step.notes.get("review_files") or {}).get(cd.SHEET_FILE)
