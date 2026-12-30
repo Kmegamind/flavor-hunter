@@ -15,7 +15,8 @@
 --      nor `omit_on_request` (AC-11-87, AC-11-90 rewritten for #399);
 --   3. a row labelled `unknown` without a required definite match whose status is not one of: `unknown` (label),
 --      `compatible` implied by a definition, or a gated LLM label (#96; checked in detail by
---      assert_llm_labels_applied_safely.sql).
+--      assert_llm_labels_applied_safely.sql) or a gated Claude label (#431, AC-11-107; checked in detail by
+--      assert_claude_label_input_current, assert_claude_label_batch_approved and assert_claude_label_prerequisites).
 -- Select only; Postgres 15 compatible.
 with rule_keys (rule, rule_key) as (
     values ('shellfish_free', 'shellfish'), ('egg_free', 'egg'), ('soy_free', 'soy'), ('pork_free', 'pork'),
@@ -115,5 +116,6 @@ where label = 'unknown' and not has_required_hit
   and not (
         (status = 'compatible' and source = 'implied')
      or (status in ('compatible', 'not_compatible') and source = 'llm_draft')
+     or (status in ('compatible', 'not_compatible') and source = 'claude_label')
      or (status = 'unknown' and source = 'label')
   )

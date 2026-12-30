@@ -421,7 +421,9 @@ def test_input_sha256_changes_when_the_grammar_changes(base):
         g["accent"] = [*g.get("accent", []), {"ingredient": "pickled radish", "prominence": 0.2, "drives": ["sour"]}]
         cs.execute(url, "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
                    (json.dumps(g), PEND))
-        assert run_dbt(["build", "--select", "+int_dietary_label_inputs", "--exclude", *cs.RUN_ALONE], url) == 0
+        # cautious: rebuilding stg_catalog__dishes drops its dependent views, whose tests eager selection would run
+        assert run_dbt(["build", "--select", "+int_dietary_label_inputs", "--indirect-selection", "cautious",
+                        "--exclude", *cs.RUN_ALONE], url) == 0
         after = _inputs_model(url)[PEND]["input_sha256"]
         assert after != before
         assert after == cs.expected_input_sha(url)[PEND]
@@ -664,7 +666,8 @@ def test_a_switched_dish_returned_to_pending_loses_its_labels(base, labelled):
     approval, AC-11-67) loses its labels in the same build."""
     name, url = _clone({"admin": base["admin"], "name": labelled["name"]}, "clpend")
     try:
-        h = cs.rows(url, "select draft_sha256 from intermediate.int_composition_draft where dish_id = %s", (A,))[0][0]
+        # the hash its approval was given for (int_composition_draft holds pending dishes only)
+        h = cs.rows(url, "select draft_sha256 from raw.composition_draft_approvals where dish_id = %s", (A,))[0][0]
         cs.execute(url, "insert into raw.composition_owner_reviews (dish_id, draft_sha256, verdict, review_id, "
                         "review_file, recorded_at, source) values (%s, %s, 'wrong', %s, 'invented_review.csv', now(), "
                         "'composition_draft')", (A, h, "e" * 64))
