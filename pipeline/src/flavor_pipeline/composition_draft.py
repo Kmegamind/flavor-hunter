@@ -530,6 +530,15 @@ class State:
     wrong_db: set[tuple[str, str]] = field(default_factory=set)
     # #334 (AC-11-68): review id -> recorded review_file of every review id the database expects in the draft folder
     expected_ids: dict[str, str | None] = field(default_factory=dict)
+    # #409 (AC-11-102 [safety]): (dish_id, label_version, draft_sha256) of every loaded `owner_review` approval of a
+    # pending dish's current draft that AC-11-67 Later wrong voids (and no standing approval of the same draft); empty
+    # without a database
+    voided_approvals: set[tuple[str, str, str]] = field(default_factory=set)
+
+    def voided(self, dish_id: str) -> bool:
+        """AC-11-102: the dish's loaded approval of its current draft is voided by AC-11-67 Later wrong."""
+        d = self.by_id.get(dish_id)
+        return d is not None and (dish_id, d["label_version"], d["draft_sha256"]) in self.voided_approvals
 
     @property
     def by_id(self) -> dict[str, dict[str, Any]]:
@@ -590,8 +599,14 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
     wrong_db = db_wrong_hashes(conn) | refused_blocked_hashes(conn, {i: h for i, (_, h) in current.items()})
     # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
     # #373 (AC-11-67 Later wrong): an approval with a `wrong` of its dish (any hash) recorded later is no approval
-    owner_approved = {dish_id for dish_id, lv, h in conn.execute(_owner_approvals_query(conn), (KIND_OWNER,))
-                      if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
+    standing = {(dish_id, lv, h) for dish_id, lv, h in conn.execute(_owner_approvals_query(conn), (KIND_OWNER,))
+                if current.get(dish_id) == (lv, h)}
+    owner_approved = {dish_id for dish_id, lv, h in standing if (dish_id, h) not in wrong_db}
+    # #409 (AC-11-102 [safety]): the current-draft approvals AC-11-67 Later wrong voids, with no standing approval of
+    # the same (dish, version, hash): a review-file `ok` on that hash is the voided approval and does not count
+    voided = {(dish_id, lv, h) for dish_id, lv, h in conn.execute(_owner_approvals_query(conn, voided=True),
+                                                                  (KIND_OWNER,))
+              if current.get(dish_id) == (lv, h)} - standing
     flagged: dict[str, list[str]] = {}
     removed: dict[str, str] = {}
     for d in dishes:
@@ -612,7 +627,7 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
     model_missing = model_missing and _has_name_correction(conn, [d["dish_id"] for d in dishes])
     return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, removed=removed,
                  removed_unknown=model_missing, delivered_model_missing=model_missing,
-                 wrong_db=wrong_db, expected_ids=expected_review_ids(conn))
+                 wrong_db=wrong_db, expected_ids=expected_review_ids(conn), voided_approvals=voided)
 
 
 def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]] | None:
@@ -674,20 +689,22 @@ _LATER_WRONG_REFUSED = ("exists (select 1 from raw.composition_refused_wrongs as
                         "and lw_r.recorded_at > a.approved_at)")
 
 
-def _owner_approvals_query(conn):
+def _owner_approvals_query(conn, voided: bool = False):
     """The loaded `owner_review` approvals (dish_id, label_version, draft_sha256) that #373 (AC-11-67 Later wrong
     [safety]) does not void: no `wrong` of the dish, at any hash, recorded strictly later than `a.approved_at` (a
     `wrong` row of raw.composition_owner_reviews or any row of raw.composition_refused_wrongs); equal times: the
     approval counts. The Python twin of the dbt macro approval_voided_by_later_wrong; a table that does not exist yet
-    holds no `wrong`. Parameter: the approval kind."""
+    holds no `wrong`. Parameter: the approval kind. #409 (AC-11-102): `voided=True` returns the voided approvals
+    instead (the same rule, negated)."""
     from psycopg import sql
 
     voids = [sql.SQL(_LATER_WRONG_OWNER)] if _has_table(conn, VERDICT_TABLE) else []
     if _has_table(conn, REFUSED_WRONGS_TABLE):
         voids.append(sql.SQL(_LATER_WRONG_REFUSED))
-    voided = sql.SQL(" or ").join(voids) if voids else sql.SQL("false")
+    rule = sql.SQL(" or ").join(voids) if voids else sql.SQL("false")
+    test = sql.SQL("({})" if voided else "not ({})").format(rule)
     return sql.SQL("select a.dish_id, a.label_version, a.draft_sha256 from raw.composition_draft_approvals as a "
-                   "where a.approval_kind = %s and not ({})").format(voided)
+                   "where a.approval_kind = %s and {}").format(test)
 
 
 def db_wrong_hashes(conn) -> set[tuple[str, str]]:
@@ -1195,9 +1212,11 @@ class Groups:
 def groups(st: State, reviews: Sequence[Review]) -> Groups:
     """The groups of AC-11-56 (#355): sheet 1 without a review file, the next sheet with any. Approved: a loaded
     `owner_review` row on the current draft, or an `ok` on the current hash in any review file that no file marks
-    `wrong`. `wrong_fixed`: every dish of a `wrong` row, whatever its hash, unless approved since. `changed_draft`: a
-    reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged non-common pending dishes.
-    `removed` (#335, AC-11-77): removal dishes without an approval, on sheet 1 too; never in the sample pool."""
+    `wrong` and whose loaded approval of that draft, if any, AC-11-67 Later wrong does not void (#409, AC-11-102).
+    `wrong_fixed`: every dish of a `wrong` row, whatever its hash, or of a voided approval, unless approved since.
+    `changed_draft`: a reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged
+    non-common pending dishes. `removed` (#335, AC-11-77): removal dishes without an approval, on sheet 1 too; never
+    in the sample pool."""
     by_id = st.by_id
     readable = [rv for rv in reviews if rv.refused is None]
     # #334 (AC-11-67 Block (1), (2)): a `wrong` row in the database counts as one in a review file
@@ -1206,13 +1225,16 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     approved = {i for i in st.owner_approved if i in by_id and (i, by_id[i]["draft_sha256"]) not in wrong_h}
     changed: set[str] = set()
     wrong: set[str] = {dish_id for dish_id, _ in st.wrong_db if dish_id in by_id}
+    # #409 (AC-11-102 [safety]): a voided approval means a later `wrong` of the dish exists: it goes on as wrong_fixed
+    wrong |= {i for i in by_id if st.voided(i)}
     for rv in readable:
         for dish_id, (h, verdict) in rv.rows.items():
             if dish_id not in by_id:
                 continue
             if verdict == "wrong":
                 wrong.add(dish_id)
-            elif _approves(st, rv, wrong_h, dish_id, h, verdict):
+            elif _approves(st, rv, wrong_h, dish_id, h, verdict) and not st.voided(dish_id):
+                # AC-11-102: an `ok` on the hash of a voided loaded approval is that approval: not approved
                 approved.add(dish_id)
             elif h != by_id[dish_id]["draft_sha256"]:
                 changed.add(dish_id)

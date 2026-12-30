@@ -11,7 +11,7 @@
     "test_composition_draft_gate.py": 871.5,
     "test_composition_draft_gate_snapshot.py": 0.1,
     "test_composition_draft_per_dish.py": 0.3,
-    "test_composition_draft_review.py": 661.2,
+    "test_composition_draft_review.py": 709.0,
     "test_composition_draft_rules.py": 338.8,
     "test_composition_owner_reviews.py": 277.3,
     "test_composition_refused_wrongs.py": 263.7,
