@@ -1,6 +1,6 @@
 {
  "about": "AC-11-105 (#412) shared fixture list for Python, SQL and TypeScript: written by the spec reference pipeline/tests/list_item_reference.py (FH_WRITE_412_CASES=1 uv run --project pipeline pytest pipeline/tests/test_lexicon_list_items_412.py -k cases_file). hits: lexicon rule key -> definite (terms and hidden forms) and may_contain terms found; an exception or free-from phrase applies only within one list item. Synthetic texts; non-ASCII as JSON escapes.",
- "lexicon_version": "1.2.0",
+ "lexicon_version": "1.3.0",
  "cases": [
   {
    "text": "ground beef, chorizo and fried egg",
@@ -2701,6 +2701,56 @@
   {
    "text": "kelp noodles",
    "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "oyster\ud800mushroom",
+   "hits": {
+    "veg": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "oyster\udc00mushroom",
+   "hits": {
+    "veg": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    }
+   },
    "gluten_evidence": false,
    "nut_sesame_evidence": []
   }

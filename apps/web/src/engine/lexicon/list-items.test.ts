@@ -99,6 +99,18 @@ describe("findTerms with exceptions (AC-11-105 Rule)", () => {
     expect(findTerms("turkey bacon \u1c89", porkTerms, pork.exceptions)).toEqual(["bacon"]);
   });
 
+  it("a lone surrogate is a separator and norm_gap, as in Python (safety review round 1, #412)", () => {
+    // Python reads U+D800..U+DFFF as category Cs: every word its own list item, so `oyster mushroom` shields nothing
+    const shellfish = LEXICON.rules.shellfish;
+    const terms = [...shellfish.terms, ...shellfish.hidden_forms];
+    expect(findTerms("oyster\uD800mushroom", terms, shellfish.exceptions)).toEqual(["oyster"]);
+    expect(findTerms("oyster\uDC00mushroom", terms, shellfish.exceptions)).toEqual(["oyster"]);
+    expect(findTerms("oyster mushroom", terms, shellfish.exceptions)).toEqual([]);
+    for (const ingredient of ["oyster\uD800mushroom", "oyster\uDC00mushroom"]) {
+      expect(checkRecipe([ingredient], { dietary: ["shellfish_free"], skipTerms: [] }).ok).toBe(false);
+    }
+  });
+
   it("butter and peanut butter still gives butter (matching rule 3)", () => {
     const dairy = LEXICON.rules.dairy;
     expect(findTerms("butter and peanut butter", [...dairy.terms, ...dairy.hidden_forms], dairy.exceptions)).toContain(

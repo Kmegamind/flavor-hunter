@@ -149,10 +149,17 @@ NO_SEPARATOR = ("smoked pork belly", "fish sauce", "shrimp paste", "garlic ginge
                 "toasted sesame seeds", "wheat noodles", "light soy sauce", "chicken thigh", "tahini dressing",
                 "crushed walnuts", "salted butter", "beef chorizo sausage", "dry sherry", "kelp noodles")
 
+# Lone surrogates (safety review round 1, #412): Python 3.12 calls U+D800..U+DFFF category Cs, so a lone surrogate is a
+# separator and a norm_gap character (every word its own list item) and the `oyster mushroom` exception does not apply.
+# A JavaScript string can hold one too, so the TypeScript split must agree. Postgres text cannot hold a lone surrogate
+# (invalid UTF-8), so these cases are Python and TypeScript only (SQL_TEXTS leaves them out).
+SURROGATES = ("oyster\ud800mushroom", "oyster\udc00mushroom")
+
 ALL_TEXTS: tuple[str, ...] = tuple(dict.fromkeys([
     *MEASURED, *SEP_TEXTS, *STILL_SHIELDED, BUTTER, *GLUTEN_YES, *GLUTEN_NO, *FREE_FROM, FAIL_CLOSED_BACON,
-    FAIL_CLOSED_NUT, PLAIN_BACON, PLAIN_NUT, NAME_SPANS, NAME_ONE_ITEM, *DRIFT, *NO_SEPARATOR,
+    FAIL_CLOSED_NUT, PLAIN_BACON, PLAIN_NUT, NAME_SPANS, NAME_ONE_ITEM, *DRIFT, *NO_SEPARATOR, *SURROGATES,
 ]))
+SQL_TEXTS: tuple[str, ...] = tuple(t for t in ALL_TEXTS if t not in SURROGATES)
 
 
 def _id(text: str) -> str:
@@ -337,7 +344,7 @@ NAME_CASES = {"T-412-N1/ref": NAME_SPANS, "T-412-N2/ref": NAME_ONE_ITEM,
 
 
 def _dish_ids() -> dict[str, str]:
-    return {t: f"T-412-{i:03d}/ref" for i, t in enumerate(ALL_TEXTS)}
+    return {t: f"T-412-{i:03d}/ref" for i, t in enumerate(SQL_TEXTS)}
 
 
 @pytest.fixture(scope="module")
@@ -432,7 +439,7 @@ def _want_hits(case: dict) -> dict[str, tuple[str, list[str]]]:
             for k, v in case["hits"].items()}
 
 
-@pytest.mark.parametrize("text", ALL_TEXTS, ids=_id)
+@pytest.mark.parametrize("text", SQL_TEXTS, ids=_id)
 def test_sql_ingredient_hits_equal_the_shared_cases(db412, text):
     """Tests 1, 2, 3, 6, 8 [safety]: the macro `dietary_ingredient_hits` (catalog `int_dietary_ingredient_hits` and the
     draft model) gives, per rule, the match class and terms of the shared fixture list."""
@@ -451,7 +458,7 @@ def _want_status(case: dict, rule: str, text: str) -> tuple[str, str, str]:
     return (NC, "ingredients", text) if ev else ("unknown", "label", STATUS_COLUMNS[rule])
 
 
-@pytest.mark.parametrize("text", ALL_TEXTS, ids=_id)
+@pytest.mark.parametrize("text", SQL_TEXTS, ids=_id)
 def test_sql_derived_statuses_equal_the_shared_cases(db412, text):
     """Tests 1, 4, 5, 6, 8 [safety]: the macro `dietary_derived` (catalog `int_dietary_derived` and the draft model):
     each case's statuses, with every rule labelled `unknown`, are `not_compatible` from `ingredients` with the item in
@@ -501,11 +508,18 @@ def test_sql_hidden_forms_in_names_step_reads_list_items(db412):
 # ------------------------------------------------------------------------------- TypeScript table (Tests 9)
 
 
+SURROGATE_BLOCK = range(0xD800, 0xE000)
+
+
 def _expected_bits() -> tuple[str, str, list[int]]:
-    """Per code point (0..U+10FFFF, no surrogates): class letter s / j / w and norm_gap 1 / 0, from unicode_classes."""
-    cps = [g for g in range(uc.MAX_CP + 1) if not 0xD800 <= g <= 0xDFFF]
+    """Per code point 0..U+10FFFF, the surrogates U+D800..U+DFFF included (a lone surrogate can occur in a JavaScript
+    string and in a Python str; safety review round 1, #412): class letter s / j / w and norm_gap 1 / 0, from
+    unicode_classes (`ranges` skips the surrogates, so they are classified one by one)."""
+    cps = list(range(uc.MAX_CP + 1))
     sep = {g for a, b in uc.ranges(uc.is_separator) for g in range(a, b + 1)}
     gap = {g for a, b in uc.ranges(uc.norm_gap) for g in range(a, b + 1)}
+    sep |= {g for g in SURROGATE_BLOCK if uc.is_separator(chr(g))}
+    gap |= {g for g in SURROGATE_BLOCK if uc.norm_gap(chr(g))}
     joiners = {ord(c) for c in uc.JOINERS}
     cls = "".join("s" if g in sep else "j" if g in joiners else "w" for g in cps)
     return cls, "".join("1" if g in gap else "0" for g in cps), cps
@@ -529,9 +543,9 @@ NODE_DUMP = """
 import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.argv[1]).href);
 const letter = { separator: "s", joiner: "j", word: "w" };
+const first = Number(process.argv[2] ?? 0), last = Number(process.argv[3] ?? 0x10ffff);
 let cls = "", gap = "";
-for (let g = 0; g <= 0x10ffff; g++) {
-  if (g >= 0xd800 && g <= 0xdfff) continue;
+for (let g = first; g <= last; g++) {
   cls += letter[m.charClass(g)] ?? "?";
   gap += m.isNormGap(g) ? "1" : "0";
 }
@@ -539,9 +553,9 @@ process.stdout.write(cls + "\\n" + gap + "\\n");
 """
 
 
-def _ts_bits(path: Path) -> tuple[str, str]:
-    r = subprocess.run([_node(), "--input-type=module", "-e", NODE_DUMP, str(path)], capture_output=True, text=True,
-                       check=False, timeout=300)
+def _ts_bits(path: Path, first: int = 0, last: int = uc.MAX_CP) -> tuple[str, str]:
+    r = subprocess.run([_node(), "--input-type=module", "-e", NODE_DUMP, str(path), str(first), str(last)],
+                       capture_output=True, text=True, check=False, timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
     cls, gap = r.stdout.split("\n")[:2]
     return cls, gap
@@ -557,8 +571,9 @@ def test_ts_table_file_exists():
 
 
 def test_ts_table_classifies_every_code_point_as_python(expected_bits):
-    """Tests 9 [safety]: every code point 0..U+10FFFF (no surrogates) has the same separator / joiner / word class and
-    the same `norm_gap` answer in the generated TypeScript table as in `flavor_pipeline.unicode_classes`."""
+    """Tests 9 [safety]: every code point 0..U+10FFFF (the surrogates U+D800..U+DFFF included since safety review round
+    1) has the same separator / joiner / word class and the same `norm_gap` answer in the generated TypeScript table
+    as in `flavor_pipeline.unicode_classes`."""
     assert TS_TABLE.is_file(), "the generated TypeScript table is missing"
     want_cls, want_gap, cps = expected_bits
     cls, gap = _ts_bits(TS_TABLE)
@@ -577,6 +592,27 @@ def test_ts_table_check_fails_on_a_table_keeping_nbsp_or_u20f1_as_joiner(expecte
         i = index[g]
         mutant = want_cls[:i] + "j" + want_cls[i + 1:]
         assert _mismatches(mutant, want_cls, cps) == [f"U+{g:04X}"]
+
+
+def test_python_classes_every_surrogate_as_separator_and_norm_gap():
+    """Safety review round 1 (#412): Python's split, which the TypeScript table must equal, reads every lone surrogate
+    (category Cs) as a separator and a norm_gap character."""
+    for g in SURROGATE_BLOCK:
+        assert uc.is_separator(chr(g)) and uc.norm_gap(chr(g)), f"U+{g:04X}"
+
+
+def test_render_ts_classes_the_surrogates_as_separator_and_norm_gap(tmp_path):
+    """Safety review round 1 (#412) [safety]: the output of `unicode_classes.render_ts()` (not only the committed file)
+    classes every code point of U+D800..U+DFFF as a separator and as norm_gap, as Python does, so a lone surrogate in
+    a JavaScript string never joins two words into one list item (a looser shield than Python's)."""
+    rendered = tmp_path / "unicode-classes.generated.ts"
+    rendered.write_text(uc.render_ts(), encoding="utf-8")
+    cls, gap = _ts_bits(rendered, SURROGATE_BLOCK.start, SURROGATE_BLOCK.stop - 1)
+    assert len(cls) == len(gap) == len(SURROGATE_BLOCK)
+    bad_cls = [f"U+{g:04X}" for g, c in zip(SURROGATE_BLOCK, cls, strict=True) if c != "s"][:10]
+    bad_gap = [f"U+{g:04X}" for g, c in zip(SURROGATE_BLOCK, gap, strict=True) if c != "1"][:10]
+    assert bad_cls == [], f"surrogates not classed as separator by render_ts(): {bad_cls}"
+    assert bad_gap == [], f"surrogates not classed as norm_gap by render_ts(): {bad_gap}"
 
 
 def test_ts_table_is_not_stale():
