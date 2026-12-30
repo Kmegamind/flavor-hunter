@@ -2762,3 +2762,49 @@ Made every exception that could hide gluten evidence an explicit, tested seed ro
 `pipeline/tests/test_ac84_exception_union_unchanged.py`, `docs/features/11-data-model.md` (AC-11-84),
 `docs/process/live-dry-run.md`, PR #398 (merge `ee3d78f`). The suite, CI and estimate figures come from the handoff
 files, the CI run and the coordinator, not a file in this repo.
+
+---
+
+## 79 · 2026-12-29 · Dishes that name a nut or sesame now say so, and CI gets a fifth shard (#394, PR #402, PR #401)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+After Batch B (PR #397), ten dietary rules could turn `unknown` into `not_compatible` from an ingredient, but peanut,
+tree nut and sesame could not. A dish listing peanuts was already hidden from those users as `unknown`, so the label
+did not say why. The new tests also made the pipeline suite too long for four CI shards.
+
+**Q: What problems did it raise?**
+- *False evidence:* `peanut-free` or `no peanuts` must not count as peanuts, and `til` (sesame) must not fire inside
+  `lentil` or `tortilla`.
+- *Safety of the change:* no dish may become visible to anyone, and no labelled status or draft hash may change.
+- *CI headroom:* with #394 the four-shard projection was about 23 min per shard, over the 20 min pre-flight line.
+- *Estimating live time:* the dry-run rule assumed live is about 2x slower than the scratch copy.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Free-from phrases could have been lexicon exceptions or their own list. They went into an evidence-only seed, so the
+compatible-label check and the recipe checker are not loosened. The change only moves `unknown` to `not_compatible`.
+For CI, the coordinator added a fifth shard before merging the new tests.
+
+**Q: What changed? (before → after, with numbers)**
+- Live `not_compatible` dishes: peanut 43 → 45, sesame 79 → 91, tree nut 53 → 62: 23 rows, all from `unknown` (for
+  example kung pao chicken through peanuts, honey walnut shrimp through walnuts, laksa through candlenut).
+- Dishes visible under each of the 13 rules: identical before and after. `dish_dietary` 32,084 rows; 51 migrations
+  (none added).
+- Free-from seed: 18 phrases (8 peanut, 6 tree nut, 4 sesame), each at least two words.
+- Dry run on a copy of live (PG 17.12, jit off, `statement_timeout` 2 min): `flavor-pipeline all` 1 min 17 s,
+  574 pass, 8 warnings, 0 errors, slowest node 18.6 s. The coordinator approved it.
+- Live run (2026-12-30 03:16-03:24 UTC, from `33a9fee`, backup `pr394-20261230T024116Z`): 574 pass, 8 warnings,
+  0 errors; post-check equal to the dry run. dbt took 7 min 12 s; `int_dietary_ingredient_hits` 23.0 s against 6.4 s
+  on scratch (about 3.6x), and the live total was about 5.6x scratch, not 2x.
+- CI: 4 → 5 shards. The measured estimate is about 0.78 x local seconds / 60. Shard times: 12.8 / 15.7 / 11.1 /
+  10.0 / 13.7 min on PR #401 and 15.0 / 14.9 / 11.5 / 8.5 / 9.1 min on PR #402.
+- Review of #402: safety and correctness both PASS in one round, with no blocking finding.
+
+**Q: How would I describe it in one line?**
+Added allergen evidence for peanut, tree nut and sesame to a live food catalog (23 rows made explicit, 0 change in
+what any user can see), with free-from phrases handled as tested data.
+
+**Evidence:** `data/seed/dietary/nut_sesame_evidence.csv`, `pipeline/dbt/macros/composition.sql`,
+`pipeline/tests/test_nut_sesame_evidence.py`, `docs/features/11-data-model.md` (AC-11-90 to AC-11-92),
+`.github/workflows/ci.yml`, PR #401 (merge `fbe54dd`), PR #402 (merge `7880377`). Live, dry-run and CI timing figures
+come from the coordinator's run record and the PR text, not a file in this repo.
