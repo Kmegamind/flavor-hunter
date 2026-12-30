@@ -1,7 +1,7 @@
 """Command line: `uv run --project pipeline flavor-pipeline <command>`.
 
 Phase 1 (files): run, fetch, stage, config. Phase 2 (database): migrate, load, load-relabel, load-popularity,
-load-country-codes, dbt, publish, all,
+load-country-codes, load-claude-labels, dbt, publish, all,
 export-catalog, export-study, export-regression-catalog.
 """
 
@@ -58,6 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_cc.add_argument("--manifest", required=True,
                       help="its sha256 manifest (`<sha256>  full_v24/<file>`, paths relative to the manifest "
                            "folder's parent)")
+    p_claude = sub.add_parser(
+        "load-claude-labels",
+        help="check a Claude dietary label delivery (#431, AC-11-108: git-ignored paths, sha256 against its "
+             "manifest, two different passes, one row per pair of inputs.json, dishes in scope) and upsert it into "
+             "raw.dietary_claude_labels (one transaction)")
+    p_claude.add_argument("--labels", required=True, help="labels.csv of the delivery")
+    p_claude.add_argument("--manifest", required=True, help="manifest.json of the delivery")
+    p_claude.add_argument("--inputs", required=True, help="the inputs.json the labeller read")
     p_dbt = sub.add_parser("dbt", help="run dbt in pipeline/dbt against DATABASE_URL, e.g. `dbt build`")
     p_pub = sub.add_parser("publish", help="run the error-severity dbt tests, then copy the marts into the app "
                                            "catalog tables (one transaction; nothing written if a test fails)")
@@ -94,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--source", choices=["worldcuisines", "wikidata", "all"], default="all")
     for p in (p_run, p_fetch, p_stage, p_cfg, p_load, p_all):
         _common(p)
-    for p in (p_mig, p_load, p_relabel, p_pop, p_cc, p_dbt, p_pub, p_all, p_exp, p_study, p_reg):
+    for p in (p_mig, p_load, p_relabel, p_pop, p_cc, p_claude, p_dbt, p_pub, p_all, p_exp, p_study, p_reg):
         _db(p)
     p_dbt.add_argument("dbt_args", nargs=argparse.REMAINDER, help="arguments for dbt (default: build)")
     return ap
@@ -289,6 +297,17 @@ def main(argv: list[str] | None = None) -> int:
             for table, n in counts.items():
                 print(f"  {table:<28} {n:>8,}")
             print("next: `flavor-pipeline dbt build` (country check), then `flavor-pipeline publish`")
+            return 0
+        if args.cmd == "load-claude-labels":
+            from flavor_pipeline.label import claude
+
+            c = claude.load_claude_labels(url, args.labels, args.manifest, args.inputs)
+            print(f"load-claude-labels: files match the manifest; {c['rows']:,} rows, {c['written']:,} written, "
+                  f"{c['unchanged']:,} unchanged in raw.dietary_claude_labels")
+            print(f"pairs whose status is no longer unknown in the database (loaded; the derivation ignores them, "
+                  f"AC-11-107 (c)): {c['no_longer_unknown']:,}")
+            print("next: `flavor-pipeline dbt build`, then `python -m flavor_pipeline.label claude-sheet` for the "
+                  "owner's spot check (no `compatible` applies before its batch is approved)")
             return 0
         if args.cmd == "export-catalog":
             from flavor_pipeline.export_catalog import export_catalog

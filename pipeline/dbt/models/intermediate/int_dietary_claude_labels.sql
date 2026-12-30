@@ -1,0 +1,130 @@
+{{ config(schema='intermediate', materialized='view') }}
+-- #431 (AC-11-109 [safety]): one row per stored Claude label row (raw.dietary_claude_labels, AC-11-108), with its
+-- combined status. The one place the combined status is computed:
+--   combined_status `compatible` (combined_why `agreed`) when both passes say `compatible` and both reasons pass the
+--   evidence check; `not_compatible` (`agreed`) when both say `not_compatible`; otherwise `unknown`, with
+--   combined_why `doubt` (either pass says `unknown`), else `disagree` (the passes differ), else `evidence_missing`
+--   (both `compatible`, a reason fails the check).
+-- Evidence check (mechanical only): on the lexicon-normalised reason (macro lexicon_norm), matched as whole words with
+-- plural s / es (macro phrase_spans, lexicon matching rules 1 and 2), the reason (1) names one of the rule's subject
+-- words, (2) an absence word, (3) a source word, and (4) no doubt or model word. The word lists come only from the
+-- dbt seed `claude_label_evidence` (data/seed/dietary/claude_label_evidence.csv), the same file
+-- flavor_pipeline/label/claude.py reads.
+-- The gate columns int_dietary_derived reads (AC-11-107 Application): is_switched (a), is_input_current (b; the
+-- current input_sha256 is macro claude_input_sha256 on the grammar the derivation reads), is_batch_approved (an
+-- approval row of the batch whose reviewed rows all still carry the stored label hash, AC-11-110 Gate) and
+-- is_batch_blocked (a recorded `wrong` on the batch, AC-11-110 Block). A view: it always reads the raw tables as
+-- they are now (the dbt tests assert_claude_label_* read it too).
+with words as (
+    select e.list, nullif(btrim(e.rule), '') as rule, {{ lexicon_norm('e.word') }} as w
+    from {{ ref('claude_label_evidence') }} as e
+    where coalesce(btrim(e.word), '') <> ''
+),
+
+stored as (
+    select
+        l.*,
+        string_to_array({{ lexicon_norm('l.reason_a') }}, ' ') as words_a,
+        string_to_array({{ lexicon_norm('l.reason_b') }}, ' ') as words_b
+    from {{ source('raw_dietary', 'dietary_claude_labels') }} as l
+),
+
+checked as (
+    select
+        lab.*,
+        (select coalesce(bool_or(x.list = 'subject' and x.rule = lab.rule), false)
+                and coalesce(bool_or(x.list = 'absence'), false)
+                and coalesce(bool_or(x.list = 'source'), false)
+                and not coalesce(bool_or(x.list = 'doubt'), false)
+         from words as x
+         where exists (select 1 from (select x.w as phrase) as q
+                       cross join lateral {{ phrase_spans('lab.words_a', 'q.phrase') }} as o)) as is_evidence_a,
+        (select coalesce(bool_or(x.list = 'subject' and x.rule = lab.rule), false)
+                and coalesce(bool_or(x.list = 'absence'), false)
+                and coalesce(bool_or(x.list = 'source'), false)
+                and not coalesce(bool_or(x.list = 'doubt'), false)
+         from words as x
+         where exists (select 1 from (select x.w as phrase) as q
+                       cross join lateral {{ phrase_spans('lab.words_b', 'q.phrase') }} as o)) as is_evidence_b
+    from stored as lab
+),
+
+relabel_era as (
+    select
+        d.dish_id,
+        coalesce(d.is_draft_approved, false) as is_switched,
+        case
+            when d.is_draft_approved
+                then {{ claude_input_sha256('d.flavour_grammar', 'd.hidden_ingredient_risks') }}
+            when x.dish_id is not null
+                then {{ claude_input_sha256('x.flavour_grammar_draft', 'd.hidden_ingredient_risks') }}
+        end as current_input_sha256
+    from {{ ref('stg_catalog__dishes') }} as d
+    left join {{ ref('int_composition_draft') }} as x on x.dish_id = d.dish_id
+    where d.source = 'flavor_hunter_relabel'
+),
+
+reviews as (
+    select * from {{ source('raw', 'dietary_label_reviews') }}
+),
+
+approvals as (
+    select * from {{ source('raw', 'dietary_label_batch_approvals') }}
+)
+
+select
+    c.dish_id,
+    c.rule,
+    c.status_a,
+    c.reason_a,
+    c.status_b,
+    c.reason_b,
+    c.input_sha256,
+    c.label_version,
+    c.label_sha256,
+    case
+        when c.status_a = 'compatible' and c.status_b = 'compatible' and c.is_evidence_a and c.is_evidence_b
+            then 'compatible'
+        when c.status_a = 'not_compatible' and c.status_b = 'not_compatible' then 'not_compatible'
+        else 'unknown'
+    end::public.dietary_status as combined_status,
+    case
+        when c.status_a = 'compatible' and c.status_b = 'compatible' and c.is_evidence_a and c.is_evidence_b
+            then 'agreed'
+        when c.status_a = 'not_compatible' and c.status_b = 'not_compatible' then 'agreed'
+        when c.status_a = 'unknown' or c.status_b = 'unknown' then 'doubt'
+        when c.status_a <> c.status_b then 'disagree'
+        else 'evidence_missing'
+    end::text as combined_why,
+    c.is_evidence_a,
+    c.is_evidence_b,
+    coalesce(r.is_switched, false) as is_switched,
+    r.current_input_sha256,
+    coalesce(c.input_sha256 = r.current_input_sha256, false) as is_input_current,
+    exists (
+        select 1
+        from approvals as a
+        where a.label_version = c.label_version
+          and a.rule = c.rule
+          -- an `ok` counts only while the label hash is unchanged (AC-11-110 Gate, AC-11-67)
+          and not exists (
+              select 1
+              from reviews as v
+              where v.review_id = a.review_id
+                and v.rule = a.rule
+                and v.label_version = a.label_version
+                and not exists (
+                    select 1
+                    from stored as s
+                    where s.dish_id = v.dish_id
+                      and s.rule = v.rule
+                      and s.label_version = v.label_version
+                      and s.label_sha256 = v.label_sha256))) as is_batch_approved,
+    exists (
+        select 1
+        from reviews as v
+        where v.label_version = c.label_version
+          and v.rule = c.rule
+          and v.verdict = 'wrong') as is_batch_blocked
+from checked as c
+left join relabel_era as r on r.dish_id = c.dish_id

@@ -47,6 +47,10 @@ seeds:
     # Checked by tests/dietary/assert_nut_sesame_evidence_seed_valid.sql; read by macro dietary_derived.
     nut_sesame_evidence:
       +column_types: {rule: text, kind: text, phrase: text, note: text}
+    # #431 (AC-11-109): the evidence-check word lists of the Claude dietary labels; all text, no migration. The one
+    # place of the lists: flavor_pipeline/label/claude.py reads the same file; read by int_dietary_claude_labels.
+    claude_label_evidence:
+      +column_types: {list: text, rule: text, word: text, note: text}
 
 data_tests:
   flavor_hunter:

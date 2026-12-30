@@ -26,10 +26,15 @@
 --      grammar or risk note matches the rule's lexicon at all. Never where a rule whose definition covers this one
 --      (the implications below) is `omit_on_request` or `compatible`: the definition decides there, and an LLM
 --      `not_compatible` would contradict it (prerequisite gate, AC-11-09).
+--   4b. #431 (AC-11-107 [safety]): any of the 13 rules still `unknown` on a relabel-era dish switched to `catalog`:
+--      a gated Claude label (int_dietary_claude_labels, source `claude_label`, derived_from = its label_version),
+--      only with the dish's current input_sha256, a combined status of `not_compatible`, or `compatible` with its
+--      batch approved and no recorded `wrong`, no lexicon hit at all, no covering definition, and every
+--      prerequisite of AC-11-09 `compatible` in the final statuses (dependency order). The draft model applies none.
 --   5. Everything else stays `unknown` (hidden from users with that rule).
 -- The fish rule keeps the legacy fish status, which covered fish and shellfish (Q11), except that a legacy `unknown`
 -- becomes `not_compatible` through fish evidence (step 2, AC-11-87, newer than AC-07-09).
 -- #264 (AC-11-55): the steps are the macro dietary_derived (macros/composition.sql), shared with the draft model
 -- int_dietary_derived_draft.
 {{ dietary_derived(ref('stg_catalog__dietary'), ref('stg_catalog__dishes'), ref('int_dietary_ingredient_hits'),
-                   ref('int_dietary_labels')) }}
+                   ref('int_dietary_labels'), ref('int_dietary_claude_labels')) }}
