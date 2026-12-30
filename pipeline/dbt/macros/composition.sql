@@ -530,7 +530,10 @@ decided as (
         ll.status as llm_status,
         ll.label_version as llm_label_version,
         case
-            when l.status <> 'unknown' then 'label'
+            -- AC-11-94 (#399) [safety]: a labelled `omit_on_request` still meets the evidence steps below (a required
+            -- item cannot be left out on request, so evidence makes it not_compatible: the strict direction only);
+            -- without evidence it stays as labelled (the branch after the gluten step). Every other label is kept.
+            when l.status not in ('unknown', 'omit_on_request') then 'label'
             -- AC-11-13, AC-11-87 (#391): the nine rules whose evidence is a required definite lexicon match
             when l.rule in ('shellfish_free', 'egg_free', 'soy_free', 'pork_free', 'halal', 'fish_free',
                             'dairy_free', 'vegetarian', 'vegan')
@@ -540,6 +543,9 @@ decided as (
             when l.rule in ('peanut_free', 'tree_nut_free', 'sesame_free') and ns.nut_sesame_hits is not null
                 then 'ingredients'
             when l.rule = 'gluten_free' and gl.gluten_hits is not null then 'ingredients'
+            -- AC-11-94: a labelled `omit_on_request` without evidence is kept; the implied and LLM steps fill only
+            -- `unknown`
+            when l.status <> 'unknown' then 'label'
             when im.implied_from is not null and s.is_structure_known and e.any_hit is null then 'implied'
             when df.dish_id is null and ll.status = 'not_compatible' then 'llm_draft'
             when df.dish_id is null and ll.status = 'compatible' and e.any_hit is null then 'llm_draft'
