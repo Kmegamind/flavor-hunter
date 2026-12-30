@@ -2960,3 +2960,72 @@ live that exactly one record changed.
 **Evidence:** `docs/features/11-data-model.md` (AC-11-103), `pipeline/tests/test_composition_draft_410.py`,
 `pipeline/dbt/macros/composition.sql`, PR #415 (merge `17a0e25`), follow-up #418. Dry-run, live and measurement
 figures come from the coordinator's run record and the handoff files, not a file in this repo.
+
+## 84 · 2026-12-30 · The approval gate no longer trusts a file when the database is out of reach (#417, PR #419)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+Without a database URL, or when the draft read failed, the composition gate decided from `drafts.csv`. That file
+does not know which approvals are voided or which `wrong` verdicts are recorded in the database (the gap the PR #413
+safety review reported).
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A fallback data source held less state than the primary one, so it failed open: a passing sheet could write a fresh
+sheet-wide approval for a dish whose approval had been voided.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Coordinator default (fail closed, the narrower option): without the database state, write no sheet-wide approval and
+no per-dish approval for a dish with a `wrong` on any draft hash; keep the other per-dish `ok` rows and record the
+verdicts. Refusing to run without a database at all was left out. The safety review then noted that the other per-dish
+`ok` rows could still be stale on flags and removals; that became #420 (entry 85), which replaced this rule.
+
+**Q: What changed? (before → after, with numbers)**
+- Without the database state: sheet-wide approvals written → none; per-dish approval of a dish with an older `wrong`
+  → blocked.
+- Tests: 16 new, 12 of them failed before the fix (the other 4 guard against over-blocking and the database path);
+  all pass after. One older control test was updated to the new rule.
+- Review: safety PASS and correctness PASS in one round.
+- Merged 2026-12-30 18:54Z. No migration, no live step.
+
+**Q: How would I describe it in one line?**
+Made an approval gate fail closed when its source of truth is unreachable, test first.
+
+**Evidence:** `pipeline/tests/test_composition_draft_417.py` (as of merge `2c14708`; rewritten by #420), PR #419,
+issues #417 and #420. Test and review results come from the handoff files, not a file in this repo.
+
+## 85 · 2026-12-30 · Without the database state the gate now approves nothing (#420, PR #423)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+After PR #419 the gate could still write per-dish approvals from `drafts.csv`. That file can be out of date on flags
+and removals while a dish's draft hash stays the same.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+Blocking the known stale cases one at a time leaves the class open: any approval from a cached snapshot can be stale.
+A run that had a database URL but lost the connection also went on quietly. And stopping on every failed read would
+block a fresh database, or a PR that adds a column which only its own `dbt build` creates.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Close the whole class: without the database state, write no approval row of either kind, status `database_required`;
+verdict and refused-wrong rows are still staged (AC-11-104). Having dbt re-check flags at switch time was the
+alternative and was not taken. With a database URL, a failed draft read stops the run before publish. The one
+exception is a draft model or draft-model column that is not built yet: status `draft_not_built`, nothing approved,
+the run goes on, and the line naming the relation is reported. Dry runs now build `main`'s models with `dbt build`
+first, so the PR's gate sees the real state.
+
+**Q: What changed? (before → after, with numbers)**
+- Approval rows without the database state: sheet-wide none but per-dish still written → none of either kind.
+- Rewritten test file: 31 of 34 tests failed before the fix (3 were guards), 34 of 34 pass after.
+- Round 2 (`status` now reads `DATABASE_URL` and `.env`; the `draft_not_built` case): 7 round-2 tests failed before
+  the second fix and pass after it.
+- Local results after round 2: review file 141 passed, gate file 68 passed, five other test files 208 passed.
+- Review: correctness CHANGES then PASS; safety PASS in both rounds.
+- Merged 2026-12-30 20:32Z. No migration, no live step; the change takes effect on the next live run.
+
+**Q: How would I describe it in one line?**
+Replaced a patched file fallback in a safety gate with one rule (no database state, no approvals), with a narrow and
+reported exception for not-yet-built models.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-104), `pipeline/tests/test_composition_draft_417.py`,
+`pipeline/tests/test_composition_draft_gate.py`, `docs/process/live-dry-run.md`, PR #423 (merge `30aac0e`),
+follow-ups #425. Test and review results come from the handoff files and the PR text, not a file in this repo.
