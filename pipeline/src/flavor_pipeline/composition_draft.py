@@ -145,6 +145,11 @@ _REFUSED_APPROVALS_SQL = """
 # #334 (AC-11-68 Refusal): a review id the database expects is missing from the draft folder
 REFUSED = "refused_review_file_missing"
 RESTORE_MSG = "restore the review file byte for byte into data/external/composition_draft/"
+# #383 (AC-11-68 Present but refused): an expected review id whose every file in the folder the gate refuses
+UNREADABLE = "refused_review_file_unreadable"
+KEEP_MSG = "keep it in data/external/composition_draft/, fix the reason and run again; do not delete or replace it"
+# #383 (AC-11-68 Database connection): every gate connection fails within about 10 s instead of hanging
+CONNECT_TIMEOUT = 10
 # #384 (AC-11-83): a refused review file (or refused current sheet) in the folder stops every `sheet` approval
 REVIEW_FILE_REFUSED = "review_file_refused"
 UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
@@ -525,7 +530,7 @@ def _grammar_items(grammar: Any) -> list[str]:
 def state_from_db(url: str) -> State:
     import psycopg
 
-    with psycopg.connect(url) as conn:
+    with psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT) as conn:
         return state_from_connection(conn)
 
 
@@ -632,12 +637,44 @@ def missing_review_files(expected: dict[str, str | None], draft_dir: Path) -> li
     return [{"review_id": rid, "review_file": name} for rid, name in sorted(expected.items()) if rid not in found]
 
 
-class ReviewFileMissing(ValueError):
-    """AC-11-68 Refusal: a review file the database knows is missing from the draft folder."""
+def review_id_states(expected: dict[str, str | None], reviews: Sequence[Review]
+                     ) -> tuple[list[dict[str, str | None]], list[dict[str, str | None]]]:
+    """#383 (AC-11-68 Expected review ids, Present but refused): (missing, present but refused). An expected id is
+    missing when no file in `reviews` (the folder's REVIEW_GLOB files and current sheet, as the gate reads them) has
+    that sha256, and present but refused when every file with that sha256 is refused (one entry per such file, with
+    its name and reason)."""
+    by_sha: dict[str, list[Review]] = {}
+    for rv in reviews:
+        by_sha.setdefault(rv.sha256, []).append(rv)
+    missing: list[dict[str, str | None]] = []
+    unreadable: list[dict[str, str | None]] = []
+    for rid, name in sorted(expected.items()):
+        files = by_sha.get(rid)
+        if not files:
+            missing.append({"review_id": rid, "review_file": name})
+        elif all(rv.refused for rv in files):
+            unreadable += [{"review_id": rid, "review_file": rv.path.name, "reason": _reason(rv)} for rv in files]
+    return missing, unreadable
 
-    def __init__(self, missing: list[dict[str, str | None]]):
+
+def _reason(rv: Review) -> str:
+    r = rv.refused or ""
+    return r.removeprefix("refused: ")
+
+
+def unreadable_lines(unreadable: Sequence[dict[str, str | None]]) -> list[str]:
+    """AC-11-68 Present but refused: one line per file, never with the restore text."""
+    return [f"{u['review_file']} is present but the gate refuses it ({u['reason']}): {KEEP_MSG}" for u in unreadable]
+
+
+class ReviewFileMissing(ValueError):
+    """AC-11-68 Refusal: a review file the database knows is missing from the draft folder, or (#383) present but
+    refused by the gate."""
+
+    def __init__(self, missing: list[dict[str, str | None]], unreadable: Sequence[dict[str, str | None]] = ()):
         self.missing = missing
-        super().__init__(refusal_message(missing))
+        self.unreadable = list(unreadable)
+        super().__init__(refusal_message(missing, self.unreadable))
 
 
 class ReviewFileRefused(ValueError):
@@ -650,11 +687,21 @@ class ReviewFileRefused(ValueError):
             for rv in self.refused) + "; nothing was written")
 
 
-def refusal_message(missing: list[dict[str, str | None]]) -> str:
-    listed = "; ".join(f"{m['review_id']} ({m['review_file'] or 'an owner_review approval without verdict rows'})"
-                       for m in missing)
-    return (f"{REFUSED}: {len(missing)} review file(s) the database knows are not in the draft folder: {listed}. "
-            f"Nothing was written: {RESTORE_MSG}")
+def refusal_message(missing: list[dict[str, str | None]], unreadable: Sequence[dict[str, str | None]] = ()) -> str:
+    """AC-11-68 Refusal and Present but refused: the restore line for the missing ids (if any), then one line per
+    present-but-refused file; one line each, so the restore text never shares a line with a refused file."""
+    lines: list[str] = []
+    if missing:
+        listed = "; ".join(f"{m['review_id']} ({m['review_file'] or 'an owner_review approval without verdict rows'})"
+                           for m in missing)
+        lines.append(f"{REFUSED}: {len(missing)} review file(s) the database knows are not in the draft folder: "
+                     f"{listed}. Nothing was written: {RESTORE_MSG}")
+    if unreadable:
+        ids = ", ".join(sorted({str(u["review_id"]) for u in unreadable}))
+        lines.append(f"{UNREADABLE}: review file(s) the database knows are in the draft folder but refused by the "
+                     f"gate (review id(s) {ids}). Nothing was written.")
+        lines += unreadable_lines(unreadable)
+    return "\n".join(lines)
 
 
 def _state_from_drafts_file(path: Path) -> State | None:
@@ -861,6 +908,31 @@ def _sheet_review(path: Path, sheet: list[dict[str, str]]) -> Review:
     return rv
 
 
+def read_current_sheet(path: Path) -> tuple[list[dict[str, str]], Review]:
+    """(rows, review) of the current sheet. #392 (AC-11-83 Refused file, Cannot scan): a sheet that is not UTF-8 is a
+    refused file that cannot be scanned (no rows), not a traceback."""
+    path = Path(path)
+    try:
+        sheet = read_sheet(path)
+    except UnicodeDecodeError:
+        return [], Review(path, sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                          refused="refused: the sheet is not UTF-8 text (save it as UTF-8 CSV)", unscannable=True)
+    return sheet, _sheet_review(path, sheet)
+
+
+def folder_reviews(draft_dir: Path) -> list[Review]:
+    """Every REVIEW_GLOB file and the current sheet of the draft folder, read as the gate reads them (AC-11-68)."""
+    d = Path(draft_dir)
+    sheet_path = d / SHEET_FILE
+    return [*_reviews_in(d), *([read_current_sheet(sheet_path)[1]] if sheet_path.is_file() else [])]
+
+
+def _refused_entry(rv: Review) -> dict[str, Any]:
+    """AC-11-83 Messages: the run report's fields of a refused file."""
+    return {"status": "refused", "reason": rv.refused, "review_id": rv.sha256, "wrong_blocking": rv.wrong_blocking,
+            "unscannable": rv.unscannable}
+
+
 def _sheet_review_strict(path: Path, sheet: list[dict[str, str]]) -> Review:
     rv = Review(Path(path), sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
     seen: set[str] = set()
@@ -1016,11 +1088,11 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
     lex = lx.load_lexicon()
     st = state_from_db(url)
     # AC-11-68 Refusal: with a sheet or a review file in the folder, an expected review id no file has stops the
-    # command before anything is written
+    # command before anything is written; so does one whose every file the gate refuses (#383, Present but refused)
     if has_reviews_or_sheet(draft_dir):
-        missing = missing_review_files(st.expected_ids, draft_dir)
-        if missing:
-            raise ReviewFileMissing(missing)
+        missing, unreadable = review_id_states(st.expected_ids, folder_reviews(draft_dir))
+        if missing or unreadable:
+            raise ReviewFileMissing(missing, unreadable)
     reviews = _reviews_in(draft_dir)
     refused = [rv for rv in reviews if rv.refused]
     # #384 (AC-11-83 Sheet command): a refused current sheet is not overwritten either (its verdicts were never
@@ -1181,8 +1253,10 @@ def waiting_counts(conn, draft_dir: Path) -> dict[str, int] | None:
     st = state_from_connection(conn)
     draft_dir = Path(draft_dir)
     sheet_path = draft_dir / SHEET_FILE
-    sheet_ids = {r.get("dish_id", "") for r in read_sheet(sheet_path)} if sheet_path.exists() else set()
-    return _waiting(st, _reviews_in(draft_dir), sheet_ids)
+    sheet, sheet_review = read_current_sheet(sheet_path) if sheet_path.exists() else ([], None)
+    # #388: the marked current sheet counts as a review, as in the gate (and so in `status`)
+    reviews = [*_reviews_in(draft_dir), *([sheet_review] if sheet_review is not None else [])]
+    return _waiting(st, reviews, {r.get("dish_id", "") for r in sheet})
 
 
 # ---------------------------------------------------------------- the gate
@@ -1264,6 +1338,11 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     to_gate = sheet_path.exists() or bool(paths)
     notes: dict[str, Any] = {}
     st: State | None = None
+    # ---- every owner review file, then the marked current sheet (a review file once marked); read before the
+    # expected-id check, which needs to know which files the gate refuses (#383, AC-11-68 Present but refused)
+    reviews = [read_review(p) for p in paths]
+    sheet, sheet_review = read_current_sheet(sheet_path) if sheet_path.exists() else ([], None)
+    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
     if database_url:
         import psycopg
 
@@ -1276,28 +1355,27 @@ def gate_all(draft_dir: Path, database_url: str | None = None
                 notes["database_unavailable"] = type(e).__name__
         if expected is None:
             try:
-                with psycopg.connect(database_url) as conn:
+                with psycopg.connect(database_url, connect_timeout=CONNECT_TIMEOUT) as conn:
                     expected = expected_review_ids(conn)
             except psycopg.Error as e:  # no database: `load` repeats the check (AC-11-68 Load)
                 notes["database_unavailable"] = type(e).__name__
         if expected is not None and not to_gate:  # AC-11-68 Nothing to gate (the weekly run): no check, no refusal
             notes["expected_review_ids_not_checked"] = len(expected)
         elif expected is not None:
-            missing = missing_review_files(expected, draft_dir)
-            if missing:
-                notes.update(status=REFUSED, missing_review_files=missing, message=refusal_message(missing))
+            missing, unreadable = review_id_states(expected, decided)
+            if missing or unreadable:
+                # [safety] AC-11-68 Refusal / Present but refused: missing wins the status; both kinds are listed
+                notes.update(status=REFUSED if missing else UNREADABLE, message=refusal_message(missing, unreadable))
+                if missing:
+                    notes["missing_review_files"] = missing
+                if unreadable:
+                    notes["unreadable_review_files"] = unreadable
                 return [], [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
             notes["expected_review_ids_found"] = len(expected)
     if st is None:
         st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
     rows: list[dict[str, Any]] = []
     approved_at = datetime.now(UTC).isoformat(timespec="seconds")
-
-    # ---- every owner review file, then the marked current sheet (a review file once marked)
-    reviews = [read_review(p) for p in paths]
-    sheet = read_sheet(sheet_path) if sheet_path.exists() else []
-    sheet_review = _sheet_review(sheet_path, sheet) if sheet_path.exists() else None
-    decided = [*reviews, *([sheet_review] if sheet_review is not None else [])]
     verdict_rows = _verdict_rows(decided, approved_at)
     notes["verdict_rows"] = len(verdict_rows)
     refused_rows = _refused_wrong_rows(decided, approved_at)
@@ -1315,15 +1393,27 @@ def gate_all(draft_dir: Path, database_url: str | None = None
         n_in = len(st.dishes) if st else 0
         return out, verdict_rows, refused_rows, Step(SOURCE, "composition_draft_gate", n_in, len(out), notes=notes)
 
+    def early(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Step]:
+        # #392 finding 1 (AC-11-83 Messages, No sheet-wide approval): an early return (no approval row) still reports
+        # each refused file, and the gate's status is then `review_file_refused`
+        refused_early = [rv for rv in decided if rv.refused]
+        if not refused_early:
+            return result(status)
+        notes["review_files"] = {rv.path.name: _refused_entry(rv) for rv in refused_early}
+        notes["sheet_wide"] = SHEET_WIDE_NOT_RUN_MSG
+        notes["drafts"] = status
+        return result(REVIEW_FILE_REFUSED)
+
     if st is None:
-        return result("no_drafts")
+        return early("no_drafts")
     if st.removed_unknown:
         # [safety] #335 (AC-11-77): a drafts.csv written before the removed_by_rule column cannot tell the removal
         # dishes apart, so nothing is approved from it; write a new sheet (`sheet`) or run with a database
-        return result("drafts_file_without_removed_by_rule")
+        return early("drafts_file_without_removed_by_rule")
     notes["not_approved_flagged"] = len(st.flagged)
     notes["not_approved_removal"] = len(st.removed)
-    notes["waiting"] = _waiting(st, reviews, {r.get("dish_id", "") for r in sheet})
+    # #388 (AC-11-77 Waiting count): the marked current sheet counts as a review, as in the run report
+    notes["waiting"] = _waiting(st, decided, {r.get("dish_id", "") for r in sheet})
     by_id = st.by_id
 
     # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
@@ -1332,8 +1422,7 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
-            per_file[rv.path.name] = {"status": "refused", "reason": rv.refused, "review_id": rv.sha256,
-                                      "wrong_blocking": rv.wrong_blocking, "unscannable": rv.unscannable}
+            per_file[rv.path.name] = _refused_entry(rv)
             continue
         counts = {"approved": 0, "changed_since_review": 0, "wrong": 0, "blocked_by_wrong": 0,
                   "flagged_since_review": 0, "removed_since_review": 0, "not_eligible": 0, "refused": 0}
@@ -1467,7 +1556,9 @@ def _status(d: Path, database_url: str | None) -> int:
     if step.notes.get("waiting") is not None:
         for line in waiting_lines(step.notes["waiting"]):
             print(line)
-    bad = step.notes.get("status") == REFUSED
+    bad = step.notes.get("status") in (REFUSED, UNREADABLE)
+    if bad and step.notes.get("message"):
+        print(step.notes["message"], file=sys.stderr)
     for name, counts in (step.notes.get("review_files") or {}).items():
         if counts.get("status") == "refused":
             bad = True
@@ -1479,18 +1570,25 @@ def _status(d: Path, database_url: str | None) -> int:
         return 1 if bad else 0
     import psycopg
 
-    with psycopg.connect(database_url) as conn:
+    with psycopg.connect(database_url, connect_timeout=CONNECT_TIMEOUT) as conn:
         expected = expected_review_ids(conn)
         standing = standing_approvals_on_wrong(conn)
         refused_counts = refused_wrong_counts(conn)
     found = folder_review_ids(d)
     for rid, name in sorted(found.items(), key=lambda kv: kv[1]):
         print(f"file {name}: review id {rid}")
+    # #383 (AC-11-68 Status): `found`, `missing` or `refused: <reason>` (present but every such file refused)
+    missing, unreadable = review_id_states(expected, folder_reviews(d))
+    missing_ids = {m["review_id"] for m in missing}
+    reasons: dict[str, list[str]] = {}
+    for u in unreadable:
+        reasons.setdefault(str(u["review_id"]), []).append(f"{u['review_file']}: {u['reason']}")
     for rid, name in sorted(expected.items()):
-        state = "found" if rid in found else "missing"
-        bad = bad or state == "missing"
+        state = ("missing" if rid in missing_ids else f"refused: {'; '.join(reasons[rid])}" if rid in reasons
+                 else "found")
+        bad = bad or state != "found"
         print(f"expected review id {rid} ({name or 'owner_review approvals without verdict rows'}): {state}")
-    print(f"expected review ids: {len(expected)}, missing {sum(1 for r in expected if r not in found)}")
+    print(f"expected review ids: {len(expected)}, missing {len(missing_ids)}, refused {len(reasons)}")
     print(f"standing approval rows on a wrong (dish, draft hash): {standing}")
     if refused_counts is not None:  # #390 (AC-11-88 Status): counts only
         print(f"refused wrong rows recorded: {refused_counts['rows']}")

@@ -30,6 +30,12 @@ session writes down, in the coordinator's HANDOFF file:
    any snapshot made on the scratch database for comparison lives in a schema and with column names that no dbt test
    scans (no `draft_sha256`, no table named like `%composition_draft%` or `%ingredients_draft%`: the AC-11-55 check
    `int_draft_relations_outside_intermediate` fails on them, as it did in #385's first dry run).
+3. **Live's statement timeout on scratch.** Live cancels any statement after 2 minutes (`statement_timeout`
+   120000, read on 2026-12-29), so the scratch database gets `alter database <scratch> set statement_timeout = '2min'`
+   right after it is created. Live runs about twice as slow as scratch: the slowest dbt node of the dry run, times 2,
+   must stay under half of live's timeout (that is, under 30 s on scratch), and a node a PR adds stays under 10 s on
+   the seed catalog. Batch B's first live run (#397, 2026-12-29) stopped on a test that took 139 s on a scratch copy
+   without this timeout.
 
 ## Steps
 

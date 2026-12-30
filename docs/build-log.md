@@ -2667,3 +2667,98 @@ rejected rows to a single over-broad expansion rule.
 **Evidence:** `pipeline/tests/shards.json`, `docs/process/live-dry-run.md`, `docs/features/11-data-model.md`
 (AC-11-56, AC-11-73), PR #395 (merge `22f06ff`). The sheet, dry-run, live and CI figures come from the coordinator's
 run record (2026-12-29), not a file in this repo.
+
+## 77 · 2026-12-30 · Stricter ingredient evidence for seven dietary rules, and a warn test that live cancelled (#376, #379, #390, #391, #393)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+Ingredient evidence set `not_compatible` for shellfish, egg and soy, and for gluten only on the word `wheat`. A dish
+naming barley, soy sauce, pork or cheese in its ingredients could stay `unknown`. A refused review file's `wrong` rows
+were not recorded, and a dropped live run could leave a session holding locks.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+`unknown` already hid these dishes, so the problem was precision, not exposure, for the statuses. The wider rules must
+only move toward stricter, must not mark gluten-free flours, and must not change any draft hash, or the owner's marked
+sheet would stop counting. Deleting a refused review file also dropped its rejections.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Compute the new evidence only in the shared derivation, leaving the lexicon, expansion rules and draft grammar alone.
+Soy sauce and shoyu count as gluten evidence; tamari and teriyaki do not. One labelled row that contradicted this
+(Crispy pata) was corrected in the seed data after confirmation. Refused `wrong` rows go to a new append-only table
+and fail closed. Peanut, tree nut and sesame evidence was left for #394.
+
+**Q: What changed? (before → after, with numbers)**
+- Gluten evidence list: 7 seed rows → 84. Migrations on live: 49 → 51.
+- Published rows changed `unknown` → `not_compatible` from ingredients: gluten 20 (soy sauce 18, grain or flour 2:
+  couscous, Wiener schnitzel), dairy 18, fish 23, halal 46, pork 39, vegan 90, vegetarian 85. Draft rows: gluten 37,
+  dairy 28, fish 30, halal 49, pork 42, vegan 130, vegetarian 124.
+- Proofs on the dry run: 0 rows more permissive; one change outside `unknown` → `not_compatible` (Crispy pata, gluten
+  `compatible` → `not_compatible`); 0 draft hashes changed; 0 dishes back to `relabel_pending`; 0 flips through a
+  gluten-free flour. Visible counts unchanged except `gluten_free` 1,168 → 1,167.
+- Live: migrations at 23:40Z on 2026-12-29, the successful build 00:25 to 00:33Z on 2026-12-30 (backup
+  `pr397-20261229T231906Z`). The post-check equals the dry run on all 55 status-count lines: 2,331 visible, 137
+  `relabel_pending`, 114 approvals, 136 owner verdicts, 0 refused rows. Live dbt: 570 pass, 8 warnings, 0 errors in
+  7 min 2 s, slowest node 24 s.
+- The first live attempt (23:42 to 23:51Z) stopped in dbt and published nothing: the new warn test
+  `warn_gluten_compatible_with_soy_sauce_match` was cancelled by live's 2-minute `statement_timeout`. It had taken
+  139 s on the scratch copy, which had no timeout. A prefilter cut it from 139 s to 0.25 s with identical results
+  (180 of 180 matches, 0 and 0 final rows, set difference 0). Lesson: scratch must match live's `statement_timeout`,
+  and live runs about 2x slower than scratch.
+- The dry run with a 2-minute timeout (`fh_drybb2`): build 1 min 21 s; dbt 570 pass, 8 warnings, 0 errors.
+- The first CI run failed on the seed catalog test's pinned label versions (fixed in `4fccf67`). Lesson: run the full
+  suite before pushing.
+- `idle_in_transaction_session_timeout`: 0 → 5 min. At first `SHOW` still returned 0 through a pooled backend that
+  started before the change; the database setting held 5 min, and a backend started at 00:32Z showed it.
+
+**Q: How would I describe it in one line?**
+Widened ingredient-based dietary safety checks across seven rules with proofs that no status became more permissive,
+and fixed a query that production's timeout cancelled (139 s → 0.25 s, identical results).
+
+**Evidence:** `data/seed/dietary/wheat_evidence.csv`, `pipeline/dbt/macros/composition.sql`,
+`pipeline/dbt/tests/dietary/warn_gluten_compatible_with_soy_sauce_match.sql`, `supabase/migrations/20261229200000_composition_refused_wrongs.sql`,
+`supabase/migrations/20261229200100_idle_tx_timeout.sql`, `docs/features/11-data-model.md` (AC-11-85 to AC-11-89),
+PR #397 (merge `7b698f1`). The dry-run, live and CI figures come from the coordinator's run record, not a file in
+this repo.
+
+---
+
+## 78 · 2026-12-29 · Gluten exceptions must be listed in the seed, and four follow-up lists closed (#378, #383, #387, #388, PR #398)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The reviews of PRs #377, #381, #385 and #386 had each left a follow-ups issue, and PR #392 had minor findings. A first
+new rule said that no gluten lexicon exception may contain a wheat evidence term. By then Batch B (PR #397) had added
+`flour` and `couscous` to the evidence terms, so the rule rejected 21 correct gluten-free exceptions such as
+`rice flour` and `buckwheat flour`, and the fixtures `dbt build` failed.
+
+**Q: What problems did it raise?**
+- *A shield nobody can see:* a lexicon exception can hide an evidence term, and nothing asked whether that was meant.
+- *A rule overtaken by another change:* the check and the newer term list could not both hold.
+- *Smaller gaps:* the enrich log could disagree with the card the user saw, the load told the owner to restore a
+  review file that was present but refused, and a dry run without live's statement timeout had missed a query that
+  live cancelled.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Limiting the check to the word `wheat` and exempting listed exceptions were both on the table. The coordinator decided
+that an exception containing an evidence term fails the build unless its exact text is an `exception` row of the wheat
+seed, so every such shield is a visible, reviewed row. The 21 exceptions were already in the lexicon, so listing them
+changes no status. Dry runs now use live's 2-minute `statement_timeout`, and the slowest node stays under half of it.
+
+**Q: What changed? (before → after, with numbers)**
+- Wheat evidence seed: 84 → 105 rows (17 `term`, 2 `sauce_term`, 18 `sauce_context`, 68 `exception`; exceptions
+  47 → 68, the 21 new rows).
+- Statuses and the exception union are identical before and after the 21 rows, tested on the fixtures and on the seed
+  catalog. No migration, no live step.
+- Full pipeline suite: 2,267 passed, 3 skipped, 0 failed. dbt fixtures build: 575 pass, 4 warnings, 0 errors.
+- CI shard times: 12.6, 15.9, 14.2 and 19.6 min. Shard 4 ran 19.6 min against an estimate of about 14, so the
+  estimate factor is now up to about 0.78 x the local seconds, not 0.55.
+- Review: safety and correctness both PASS in one round, with no blocking finding. Safety found an older gap
+  (`wheaten corn flour` gets no gluten evidence), filed as #399.
+
+**Q: How would I describe it in one line?**
+Made every exception that could hide gluten evidence an explicit, tested seed row (21 added, 0 status changes).
+
+**Evidence:** `data/seed/dietary/wheat_evidence.csv`, `pipeline/dbt/tests/dietary/assert_gluten_lexicon_exception_no_wheat.sql`,
+`pipeline/tests/test_ac84_exception_union_unchanged.py`, `docs/features/11-data-model.md` (AC-11-84),
+`docs/process/live-dry-run.md`, PR #398 (merge `ee3d78f`). The suite, CI and estimate figures come from the handoff
+files, the CI run and the coordinator, not a file in this repo.
