@@ -423,6 +423,7 @@ def without(built):
                 c.execute(f"delete from {SEED_TABLE}")
         _rebuild_without_seeds(url)
         snap = _snapshot(url)
+        removed = dict(_cd().state_from_db(url).removed)  # before the approvals and the seed reload below
         with psycopg.connect(url, autocommit=True) as c:
             for dish in FIXTURE:
                 _approve(c, dish, "2026-12-30T10:00:00+00:00")
@@ -436,7 +437,8 @@ def without(built):
                           (list(FIXTURE),)))
         dim = dict(_rows(url, "select dish_id, source from marts.dim_dish where dish_id = any(%s)",
                          (list(FIXTURE),)))
-        yield {"url": url, "snap": snap, "switched": switched, "code": code, "back": back, "dim": dim}
+        yield {"url": url, "snap": snap, "removed": removed, "switched": switched, "code": code, "back": back,
+               "dim": dim}
     finally:
         _drop(built["admin"], name)
 
@@ -612,8 +614,8 @@ def test_removed_by_rule_shows_the_removal(url):
 
 def test_without_the_row_removed_by_rule_is_blank(without):
     """AC-11-112 Shown to the owner: with the seed table empty the draft still names oyster sauce, so nothing is shown
-    (guard; passes before #428 too)."""
-    assert DISH not in _cd().state_from_db(without["url"]).removed
+    (guard; passes before #428 too). Read in the fixture before its catalog case reloads the seed."""
+    assert DISH not in without["removed"], without["removed"].get(DISH)
 
 
 @pytest.fixture(scope="module")

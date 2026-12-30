@@ -36,7 +36,7 @@
     "test_gates_fail_on_broken_fixture.py": 397.7,
     "test_gluten_lexicon_exception_no_wheat.py": 202.0,
     "test_idle_tx_timeout.py": 0.5,
-    "test_ingredient_removals.py": 250.0,
+    "test_ingredient_removals.py": 160.0,
     "test_int_checks.py": 186.7,
     "test_label.py": 0.1,
     "test_lexicon.py": 1.4,
