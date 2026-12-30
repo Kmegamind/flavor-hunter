@@ -45,7 +45,7 @@
     "test_native_draft.py": 0.0,
     "test_native_names.py": 218.3,
     "test_no_migrate.py": 0.5,
-    "test_norm_guard_418.py": 67.4,
+    "test_norm_guard_418.py": 78.2,
     "test_normalize.py": 0.0,
     "test_nut_sesame_evidence.py": 335.2,
     "test_omit_on_request_evidence.py": 45.0,

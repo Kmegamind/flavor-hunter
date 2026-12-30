@@ -22,6 +22,11 @@ SQL = Python (c) and its Guard sentence).
   a database that does not know a letter Python knows (simulated by a C-ctype throwaway database) and passes here;
   and a Unicode 15.0 letter between "kelp" and "noodles" never puts the two words side by side in one SQL list item,
   on either database.
+- Review round 2, decision (b) (coordinator default 2026-12-30, #418) [safety]: the other direction of B1. A code point
+  new in Unicode 15.1 (CJK extension I, U+2EBF0) is unassigned (Cn) in Python's 15.0, so Python splits words there,
+  while a database with ICU 15.1 or newer counts it as [:alnum:] and SQL `lexicon_norm` joins across it ("wheat" +
+  U+2EBF0 + "flour" is one SQL word, so `wheat` is missed). `NORM_GUARD` holds every Cn code point, and
+  `norm_guard_free` fails on such a text in each guarded column; an assigned letter or a space there passes.
 
 Database work: one throwaway `fh_test_*` database migrated, loaded from the staging fixtures and built once with the
 publish gate selection; two copies of it (broken, control) whose built rows are edited as in fixtures/broken/, each
@@ -38,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -472,7 +478,8 @@ def test_418_norm_guard_list_equals_its_definition_on_icu(guard_definition):
     want, provider = guard_definition
     if provider != "i":
         pytest.skip(f"database locale provider {provider!r}: equality is pinned on ICU only (coverage still holds)")
-    extra = sorted({ord(c) for c in uc.NORM_GUARD} - want)
+    # review round 2, decision (b): the unassigned (Cn) code points are in the list by definition too
+    extra = sorted({ord(c) for c in uc.NORM_GUARD} - want - _cn_code_points())
     assert not extra, _fmt(extra)
 
 
@@ -548,3 +555,83 @@ def test_418_a_unicode_15_letter_never_joins_two_words_into_one_item(letter_ids,
     joined = [i for i in range(len(words) - 1)
               if words[i] == "kelp" and words[i + 1] == "noodles" and ids[i] == ids[i + 1]]
     assert not joined, f"{db}: words {words}, ids {ids}"
+
+
+# ------------------------------------------------------------------------------- review round 2 (b): unassigned
+
+# U+2EBF0, the first letter of CJK Unified Ideographs Extension I (new in Unicode 15.1): unassigned (Cn) in Python
+# 3.12's Unicode 15.0, a letter ([:alnum:]) on a database whose ICU knows Unicode 15.1 (live: ICU 15.1)
+NEW_15_1_CP = "\U0002ebf0"
+CN_BROKEN: dict[str, str] = {
+    # Python `norm` splits "wheat flour" here; SQL `lexicon_norm` on ICU 15.1+ reads one word "wheat<cp>flour"
+    "cn-15.1-letter": "wheat" + NEW_15_1_CP + "flour",
+}
+CN_CONTROL: dict[str, str] = {
+    # an assigned letter (U+6D77, a Han letter since Unicode 1.1) between the words: one word on both sides
+    "assigned-letter": "wheat\u6d77flour",
+    # the same text with a space in place of the code point
+    "space": "wheat flour",
+}
+
+
+def _cn_code_points() -> set[int]:
+    return {g for g in _code_points() if unicodedata.category(chr(g)) == "Cn"}
+
+
+@pytest.fixture(scope="module")
+def cn_runs(built) -> dict[str, dict]:
+    admin, template, _ = built
+    return {k: _run_case(admin, template, t, publish=False) for k, t in {**CN_BROKEN, **CN_CONTROL}.items()}
+
+
+def test_418_the_fixture_code_point_is_unassigned_in_python():
+    """Review round 2 (b), #418: the fixture code point is new in Unicode 15.1, so Python's 15.0 calls it Cn (a word
+    break for Python `norm`), and the assigned control letter is a letter."""
+    assert unicodedata.unidata_version == "15.0.0"
+    assert unicodedata.category(NEW_15_1_CP) == "Cn"
+    assert unicodedata.category("\u6d77") == "Lo"
+    assert "wheat" in norm(CN_BROKEN["cn-15.1-letter"]).split()
+
+
+def test_418_the_fixture_code_point_is_a_letter_on_this_database(built):
+    """Review round 2 (b), #418: the hazard is real here: this database (ICU 15.1 or newer, as live) counts the code
+    point as [:alnum:], so SQL `lexicon_norm` would join "wheat" and "flour" across it. Skipped on a database whose
+    Unicode tables predate 15.1 (the guard tests below still run there)."""
+    admin, template, _ = built
+    with psycopg.connect(with_dbname(admin, template)) as c:
+        alnum = c.execute("select chr(%s) ~ '[[:alnum:]]'", (ord(NEW_15_1_CP),)).fetchone()[0]
+    if not alnum:
+        pytest.skip("this database's Unicode tables predate 15.1: U+2EBF0 is not [:alnum:] here")
+    assert alnum
+
+
+def test_418_norm_guard_holds_every_unassigned_code_point():
+    """Review round 2, decision (b) (#418) [safety]: the definition of `NORM_GUARD` includes every code point that
+    Python's `unicodedata` calls unassigned (category Cn), U+2EBF0 among them, so `norm_guard_class` (equal to
+    `NORM_GUARD` on every code point, test_418_sql_class_matches_python_on_every_code_point) refuses a text holding one
+    whatever the database's Unicode tables say."""
+    cn = _cn_code_points()
+    assert ord(NEW_15_1_CP) in cn and 0x378 in cn
+    guard = {ord(c) for c in uc.NORM_GUARD}
+    missing = sorted(cn - guard)
+    assert not missing, _fmt(missing)
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+@pytest.mark.parametrize("case", list(CN_BROKEN))
+def test_418_guard_fails_on_an_unassigned_code_point(cn_runs, case, column):
+    """Review round 2, decision (b) (#418) [safety]: `norm_guard_free` fails on "wheat" + U+2EBF0 + "flour" in each
+    guarded column (the published and draft ingredient texts and `dim_dish.hidden_ingredient_risks`), and the dbt run
+    exits non-zero (error severity, so `dbt build` and `publish` stop)."""
+    run = cn_runs[case]
+    assert run["test_results"].get(GUARD_TESTS[column]) == "fail"
+    assert run["test"] != 0
+
+
+@pytest.mark.parametrize("case", list(CN_CONTROL))
+def test_418_guard_passes_an_assigned_letter_or_a_space(cn_runs, case):
+    """Review round 2 (b), control: the same text with an assigned letter (U+6D77) or a space in place of the
+    unassigned code point passes all three guard tests."""
+    run = cn_runs[case]
+    assert run["test_results"] == dict.fromkeys(GUARD_TESTS.values(), "pass")
+    assert run["test"] == 0
