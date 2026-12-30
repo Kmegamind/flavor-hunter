@@ -174,8 +174,8 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
     Known issues and the Later milestone never hold dietary-safety or data-loss items: those go to the current sprint.
     A PR's leftover findings go into the one rolling issue "Review follow-ups (non-blocking)" (#429) as a dated
     checklist section, not a new issue per PR; a finding on a file the next PR already touches is fixed in that PR
-    instead (coordinator default 2026-12-30; replaces "PR #N follow-ups", owner 2026-12-27);
-    a dietary-safety or data-loss item still gets its own issue in the current sprint.
+    instead; a finding with dietary-safety or data-loss impact never goes into #429: it gets its own [safety] issue
+    in the current sprint (coordinator default 2026-12-30; replaces "PR #N follow-ups", owner 2026-12-27).
   - Hang rule: an agent silent for 15 minutes gets a ping; no answer within 5 more, stop it and restart it with a
     narrower brief. Nobody holds the local Supabase stack lock during work that does not need the stack.
   - Docs sync: after every 10 merged PRs, one docs PR checks the feature ACs, DESIGN, CLAUDE.md, decisions and known
