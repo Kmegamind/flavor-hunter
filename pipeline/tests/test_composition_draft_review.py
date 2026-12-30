@@ -1957,6 +1957,7 @@ def r409(rbase, tmp_path_factory):
     name, url = _new_db(rbase["admin"], "r409", template=rbase["name"])
     tmp = tmp_path_factory.mktemp("r409")
     d = tmp / cd.DRAFT_DIR
+    name_b = None
     try:
         st0 = cd.state_from_db(url)
         cases = (*R409_VOIDED, *R409_APPROVED)
@@ -2005,12 +2006,37 @@ def r409(rbase, tmp_path_factory):
         pre, _, rows = sc.split_sheet(path)
         out = {"approved": set(g.approved), "wrong": set(g.wrong), "sheet": {r["dish_id"]: r for r in rows},
                "pre": "".join(pre)}
+        # AC-11-102 Gate effects: the gate on the marked sheet, all `ok`, (a) without the two voided dishes' rows,
+        # (b) with them (marked `ok` on h1). Both gates run on the state above (the gate itself loads nothing); (a)'s
+        # rows are then loaded into this database and (b)'s into a copy of it, and each is built and published.
+        written = path.read_text(encoding="utf-8")
+        sc.write_marked(path, edit=lambda rs: rs.__setitem__(
+            slice(None), [r for r in rs if r["dish_id"] not in R409_VOIDED]))
+        rows_a, verdicts_a, step_a = cd.gate_with_verdicts(d, database_url=url)
+        out["gate_a"] = (rows_a, dict(step_a.notes))
+        path.write_text(written, encoding="utf-8")
+        sc.write_marked(path)
+        rows_b, verdicts_b, step_b = cd.gate_with_verdicts(d, database_url=url)
+        out["gate_b"] = (rows_b, dict(step_b.notes), sc.sha256_file(path))
+        path.write_text(written, encoding="utf-8")
+        name_b, url_b = _new_db(rbase["admin"], "r409b", template=name)
+        _load_approvals(url, rows_a, tmp / "stg_a", verdicts=verdicts_a)
         _rebuild_and_publish(url)
         out["sources"] = dict(_rows(url, "select dish_id, source from public.dishes where dish_id = any(%s)",
                                     (list(cases),)))
+        kinds = "select dish_id, approval_kind, review_id from raw.composition_draft_approvals where dish_id = any(%s)"
+        out["approvals_a"] = _rows(url, kinds, (list(R409_VOIDED),))
+        _load_approvals(url_b, rows_b, tmp / "stg_b", verdicts=verdicts_b)
+        _rebuild_and_publish(url_b)
+        out["sources_b"] = dict(_rows(url_b, "select dish_id, source from public.dishes where dish_id = any(%s)",
+                                      (list(cases),)))
+        out["approvals_b"] = _rows(url_b, kinds, (list(R409_VOIDED),))
+        out["ids"] = (id1, id2)
         yield out
     finally:
         _drop(rbase["admin"], name)
+        if name_b:
+            _drop(rbase["admin"], name_b)
 
 
 @pytest.mark.parametrize("dish", R409_VOIDED)
@@ -2051,13 +2077,60 @@ def test_409_controls_stay_approved_and_off_the_sheet(r409, dish):
 
 @pytest.mark.parametrize("dish", R409_VOIDED)
 def test_409_voided_dish_stays_relabel_pending_after_dbt_build(r409, dish):
-    """AC-11-102 Nothing switches differently [safety]: after `dbt build` and publish a dish whose approval is voided
-    is still `relabel_pending`, hidden from every user (AC-11-49). (Guard: dbt already applies AC-11-67 Later wrong.)"""
+    """AC-11-102 Gate effects (a) and (Unchanged) [safety]: after the refused gate's rows are loaded, `dbt build` and
+    publish, a dish whose approval is voided is still `relabel_pending`, hidden from every user (AC-11-49). Before the
+    fix the gate passed that sheet and minted a `sheet` row for it, which switched it."""
     assert r409["sources"][dish] == "relabel_pending", r409["sources"]
 
 
 @pytest.mark.parametrize("dish", (R409_C_EQUAL, R409_C_LATER))
 def test_409_control_approvals_still_switch_after_dbt_build(r409, dish):
-    """AC-11-102 Nothing switches differently: a control approval not voided by AC-11-67 switches its dish to
+    """AC-11-102 Gate effects (Unchanged): a control approval not voided by AC-11-67 switches its dish to
     `catalog` (the scenario's approval rows are well formed)."""
     assert r409["sources"][dish] == "catalog", r409["sources"]
+
+
+
+def test_409_gate_refuses_a_marked_sheet_without_the_voided_dishes(r409):
+    """AC-11-102 Gate effects (a) [safety]: the gate builds the same groups, so each voided dish (V_OWNER: recorded
+    `wrong` on H0; V_REFUSED: refused-file `wrong` on H0; both with a loaded approval of (D, v, h1) earlier than the
+    `wrong`) is a required `wrong_fixed` row. A marked sheet, all `ok`, that lacks their rows is refused with
+    `spot_check_missing_required_rows` and writes no `sheet` row at all."""
+    rows, notes = r409["gate_a"]
+    assert notes.get("status") == "spot_check_missing_required_rows", notes
+    assert _sheet_rows(rows) == [], sorted(r["dish_id"] for r in _sheet_rows(rows))
+
+
+@pytest.mark.parametrize("dish", R409_VOIDED)
+def test_409_refused_sheet_approves_nothing_new_for_the_voided_dish_after_load_and_dbt_build(r409, dish):
+    """AC-11-102 Gate effects (a) [safety], end to end: after the refused gate's rows and verdicts are loaded and
+    `dbt build` + publish run, the voided dish has no `sheet` approval and no approval beyond its voided one, and it
+    is still `relabel_pending`, hidden from every user (AC-11-49)."""
+    _, id2 = r409["ids"]
+    mine = [(k, rid) for d_, k, rid in r409["approvals_a"] if d_ == dish]
+    assert mine == [("owner_review", id2)], mine
+    assert r409["sources"][dish] == "relabel_pending", r409["sources"]
+
+
+@pytest.mark.parametrize("dish", R409_VOIDED)
+def test_409_passing_sheet_gives_the_voided_dish_no_sheet_row(r409, dish):
+    """AC-11-102 Gate effects (b) [safety]: the same sheet with the voided dishes' rows marked `ok` on h1 passes the
+    sheet-wide pass; the voided dish gets no `sheet` approval row from it (it is decided per dish only), neither from
+    the gate nor in raw.composition_draft_approvals after load and `dbt build`; its only new approval is the per-dish
+    `owner_review` row of this sheet, marked after the `wrong` (AC-11-67 Later wrong), which is what may switch it."""
+    rows, notes, sheet_sha = r409["gate_b"]
+    assert notes.get("status") == "approved", notes
+    assert dish not in {r["dish_id"] for r in _sheet_rows(rows)}, f"{dish}: sheet-wide `sheet` row for a voided dish"
+    _, id2 = r409["ids"]
+    mine = sorted((k, rid) for d_, k, rid in r409["approvals_b"] if d_ == dish)
+    assert mine == sorted([("owner_review", id2), ("owner_review", sheet_sha)]), mine
+
+
+def test_409_passing_sheet_still_approves_the_unseen_unflagged_dishes(r409):
+    """AC-11-102 Gate effects (b): the unflagged pending dishes the owner did not see still get their `sheet` rows
+    (and only dishes off the sheet get one)."""
+    rows, _, _ = r409["gate_b"]
+    sheet_ids = {r["dish_id"] for r in _sheet_rows(rows)}
+    unseen = sheet_ids - set(r409["sheet"])
+    assert unseen, "a passing sheet must still approve the unflagged dishes the owner did not see"
+    assert sheet_ids == unseen, sorted(sheet_ids & set(r409["sheet"]))
