@@ -1,0 +1,19 @@
+rule,kind,phrase,note
+peanut,free_from,peanut free,An item that says it is peanut-free gives no peanut evidence (AC-11-91)
+peanut,free_from,groundnut free,Groundnut is another name for peanut (AC-11-91)
+peanut,free_from,nut free,Nut-free also stops peanut evidence (AC-11-91; coordinator decision D4)
+peanut,free_from,no peanut,"Also matches no peanuts (AC-11-91)"
+peanut,free_from,without peanut,"Also matches without peanuts (AC-11-91)"
+peanut,free_from,no nut,"No nuts also stops peanut evidence (AC-11-91; coordinator decision D4)"
+peanut,free_from,without nut,"Without nuts also stops peanut evidence (AC-11-91; coordinator decision D4)"
+peanut,free_from,allergen free,An allergen-free item gives no peanut evidence (AC-11-91)
+treenut,free_from,nut free,An item that says it is nut-free gives no tree nut evidence (AC-11-91)
+treenut,free_from,no nut,"Also matches no nuts (AC-11-91)"
+treenut,free_from,without nut,"Also matches without nuts (AC-11-91)"
+treenut,free_from,no tree nut,"Also matches no tree nuts (AC-11-91)"
+treenut,free_from,without tree nut,"Also matches without tree nuts (AC-11-91)"
+treenut,free_from,allergen free,An allergen-free item gives no tree nut evidence (AC-11-91)
+sesame,free_from,sesame free,An item that says it is sesame-free gives no sesame evidence (AC-11-91)
+sesame,free_from,no sesame,No sesame stops sesame evidence (AC-11-91)
+sesame,free_from,without sesame,Without sesame stops sesame evidence (AC-11-91)
+sesame,free_from,allergen free,An allergen-free item gives no sesame evidence (AC-11-91)

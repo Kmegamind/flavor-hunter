@@ -221,6 +221,11 @@ unit_tests:
       - input: ref('wheat_evidence')
         rows:
           - {kind: term, phrase: wheat}
+      # the free-from phrases of AC-11-91 (#394); no dish here has a peanut, tree nut or sesame row
+      - input: ref('nut_sesame_evidence')
+        format: sql
+        rows: |
+          select 'peanut'::text as rule, 'free_from'::text as kind, 'x'::text as phrase, ''::text as note where false
       - input: source('raw', 'ingredient_lexicon')
         format: sql
         rows: |
@@ -293,6 +298,11 @@ unit_tests:
       - input: ref('wheat_evidence')
         rows:
           - {kind: term, phrase: wheat}
+      # the free-from phrases of AC-11-91 (#394); no dish here has a peanut, tree nut or sesame row
+      - input: ref('nut_sesame_evidence')
+        format: sql
+        rows: |
+          select 'peanut'::text as rule, 'free_from'::text as kind, 'x'::text as phrase, ''::text as note where false
       - input: source('raw', 'ingredient_lexicon')
         format: sql
         rows: |
