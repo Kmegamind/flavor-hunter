@@ -57,8 +57,8 @@ chained commands, so the permission rule matches:
   the live scripts read it from the main checkout only.
 - `live_migrate_wt.py` and `live_run.py` (through `live_guard.py`) then refuse before touching the database unless
   `../live-backups/pr<N>-*.dump` exists, is not empty and is less than 2 hours old; the PR worktree has no uncommitted
-  or untracked files under `supabase/`, `pipeline/` or `data/`; its HEAD is pushed; and it is the head of exactly one
-  open pull request whose four required checks are green.
+  or untracked files under `supabase/`, `pipeline/` or `data/`; its HEAD is pushed and contains current `origin/main`
+  (fetched fresh, #389); and it is the head of exactly one open pull request whose four required checks are green.
 - `live_ro_q.py` connects with `default_transaction_read_only=on`, runs each query in a read-only transaction that is
   rolled back, and refuses a query with more than one statement.
 - Not allowed, still on approval: raw `psql`, `supabase db push`, any delete, truncate or drop outside a reviewed
@@ -75,7 +75,7 @@ chained commands, so the permission rule matches:
   objects, index or refs, e.g. pointing `refs/remotes/origin/main` at their own commit) or run code on this machine
   can bypass any in-repo check, so that is out of scope (review round 2 of #380; `docs/known-issues.md`).
   sha256 as merged by #366: `live_backup.py` fe059032…f79d, `live_ro_q.py`
-  4f47a92b…d72e, `live_migrate_wt.py` ef4157d2…63a9, `live_run.py` 0e8f82e3…fd1e, `live_guard.py` cac699e9…aee7
+  4f47a92b…d72e, `live_migrate_wt.py` ef4157d2…63a9, `live_run.py` 0e8f82e3…fd1e, `live_guard.py` 0d3d075f…8bb8
   (unchanged). As merged by #353: `live_backup.py` 7962f0f1…1d4b, `live_ro_q.py` d3ca5600…a677,
   `live_migrate_wt.py` bf6aa341…7177, `live_run.py` 92f80e23…139e. Before #353 added the main-checkout check they were the versions reviewed
   on 2026-12-27: `live_backup.py` 2ba1b35e…1634, `live_ro_q.py` 8a5e27c2…48b1, `live_migrate_wt.py` c1aa9587…5364,

@@ -114,6 +114,7 @@ def wt(tmp_path: Path, monkeypatch) -> Path:
     git(w, "commit", "-q", "-m", "init")
     git(w, "remote", "add", "origin", str(origin))
     git(w, "push", "-q", "origin", "feat/1-x")
+    git(w, "push", "-q", "origin", "feat/1-x:main")  # #389: the PR head contains origin/main
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -200,6 +201,50 @@ def test_status_context_checks_count_as_green(wt: Path):
     rollup = [{"context": c, "state": "SUCCESS"} for c in live_guard.REQUIRED_CHECKS]
     set_prs(wt, [{"number": 7, "headRefOid": git(wt, "rev-parse", "HEAD"), "statusCheckRollup": rollup}])
     live_guard.require_reviewed_head(str(wt))
+
+
+# --- #389: the PR head contains current origin/main ----------------------------------------------------------------
+
+
+def advance_origin_main(wt: Path) -> None:
+    """Another PR merges: origin/main gets a commit the PR branch does not have."""
+    other = wt.parent / "other"
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(wt.parent / "origin.git"), str(other)], check=True)
+    for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")):
+        git(other, "config", k, v)
+    (other / "pipeline" / "g.txt").write_text("merged elsewhere\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "another PR")
+    git(other, "push", "-q", "origin", "main")
+
+
+def test_head_behind_origin_main_refuses(wt: Path):
+    advance_origin_main(wt)
+    msg = refused(live_guard.require_reviewed_head, str(wt))
+    assert "does not contain origin/main" in msg and "merge main" in msg
+
+
+def test_head_that_merged_current_main_passes(wt: Path, capsys):
+    advance_origin_main(wt)
+    git(wt, "fetch", "-q", "origin", "main")
+    git(wt, "merge", "-q", "--no-edit", "origin/main")
+    git(wt, "push", "-q", "origin", "feat/1-x")
+    set_prs(wt, [{"number": 7, "headRefOid": git(wt, "rev-parse", "HEAD"), "statusCheckRollup": GREEN}])
+    live_guard.require_reviewed_head(str(wt))
+    assert "PR ok: #7" in capsys.readouterr().out
+
+
+def test_stale_local_origin_main_ref_is_refreshed(wt: Path):
+    # The local origin/main ref is old (fetched before another PR merged); the guard fetches main itself.
+    git(wt, "fetch", "-q", "origin", "main")
+    advance_origin_main(wt)
+    assert "does not contain origin/main" in refused(live_guard.require_reviewed_head, str(wt))
+
+
+def test_origin_without_main_refuses(wt: Path):
+    git(wt.parent / "origin.git", "symbolic-ref", "HEAD", "refs/heads/feat/1-x")  # a bare repo keeps its HEAD branch
+    git(wt, "push", "-q", "origin", "--delete", "main")
+    assert "could not fetch origin main" in refused(live_guard.require_reviewed_head, str(wt))
 
 
 # --- the scripts refuse before reading the live env file or connecting ---------------------------------------------

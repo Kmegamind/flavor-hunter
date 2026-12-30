@@ -81,7 +81,7 @@ scratch database's name. If either check fails, stop and do not run the command.
    2026-12-29): after `git fetch origin`, `git merge-base --is-ancestor origin/main HEAD` in the worktree must succeed.
    If it fails, stop: merge `main` into the PR, wait for green CI and start the dry run again. Otherwise the live step
    would run pipeline code older than what is already live (#385 branched before #381 merged). The same check applies
-   right before `live_migrate_wt.py` and `live_run.py`; #389 moves it into `live_guard.py`. The worktree also needs the
+   right before `live_migrate_wt.py` and `live_run.py`, which refuse on their own since #389 (`live_guard.py`). The worktree also needs the
    git-ignored inputs of `data/external/` (`wikidata/`, `worldcuisines/`, `composition_draft/` with every owner review
    file and the current sheet), copied from the main checkout. From the PR worktree, against the scratch database, run `flavor-pipeline migrate` (the PR's
    new migrations), then `flavor-pipeline all --offline --skip-fetch --external-dir data/external`, the same command
