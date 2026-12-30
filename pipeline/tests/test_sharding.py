@@ -10,7 +10,7 @@ from pathlib import Path
 import _sharding
 import pytest
 
-CI_SHARDS = 5  # .github/workflows/ci.yml, job pipeline-tests, matrix.shard
+CI_SHARDS = 6  # .github/workflows/ci.yml, job pipeline-tests, matrix.shard
 
 
 def _check_partition(files: list[str], shards: list[list[str]]) -> None:
