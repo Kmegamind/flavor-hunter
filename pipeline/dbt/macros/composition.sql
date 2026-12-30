@@ -70,7 +70,7 @@ exists (
     database that passes assert_database_alnum_matches_unicode every such character is a norm_gap character, so this
     branch only adds strictness there and has no Python twin), or when the words of the pieces are not the words of
     the whole text. A text with neither a separator character, such a character nor a separator word is one item
-    (the common case, without splitting). The Python twin is composition_draft.list_items. -#}
+    (the common case, without splitting). The Python twin is lexicon.list_items. -#}
 {% macro list_item_ids(text, words=none) -%}
 (
     select case
