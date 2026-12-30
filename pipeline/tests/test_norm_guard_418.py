@@ -3,7 +3,7 @@ SQL = Python (c) and its Guard sentence).
 
 - Guard: the dbt test `norm_guard_free` (error severity) fails when a published or draft ingredient text
   (`dish_ingredients.ingredient`, `int_dish_ingredients_draft.ingredient`) or the hidden-risk text
-  (`dim_dish.hidden_ingredient_risks`) holds a character of `NORM_GUARD` (today only U+FF07), so the dbt run exits
+  (`dim_dish.hidden_ingredient_risks`) holds a character of `NORM_GUARD` (U+FF07 among them), so the dbt run exits
   non-zero and `publish` refuses and writes nothing. Control: the same fixture with the ASCII apostrophe U+0027 in
   place of U+FF07 passes every gate and publishes.
 - Freshness: the generated macro file `pipeline/dbt/macros/unicode_classes.sql` is what
@@ -31,12 +31,21 @@ SQL = Python (c) and its Guard sentence).
   on exactly one side (Python `norm` or SQL) for "egg" + c + "noodle", plus every Cn code point: 1,929 more assigned
   code points than round 1 (e.g. U+00BD, U+338F, where Python glues; U+0140, U+037A, U+FE70, where SQL joins). Five
   example texts fail `norm_guard_free` in each guarded column; the same words with a plain space pass.
+- Safety re-check round 2b, R2b-1 and R2b-2 (coordinator default 2026-12-30, #418) [safety]: the guard becomes an allow
+  set. A guarded text passes only when it is NFC and every character is printable ASCII (U+0020-U+007E; tab and
+  newline are not) or in the generated set `GUARD_ALLOWED_LATIN`: the code points of U+00C0-U+024F and U+1E00-U+1EFF
+  that are letters, whose NFD is one ASCII letter followed only by combining marks, and on which Python `norm` and SQL
+  `lexicon_norm` agree in five positions ("X", "eggX", "Xegg", "egg X egg", "eggXegg") and fold "X" to the same one
+  ASCII letter. `NORM_GUARD` is everything else. Each refused row of `norm_guard_free` names its dish_id, the field,
+  the first refused code point (U+XXXX) and its 1-based position, and a refused publish writes the same rows into the
+  data-quality report (`dq_report.json`, step `norm_guard_free`).
 
 Database work: one throwaway `fh_test_*` database migrated, loaded from the staging fixtures and built once with the
 publish gate selection; two copies of it (broken, control) whose built rows are edited as in fixtures/broken/, each
 with one `dbt test` of the three guard tests and one `flavor-pipeline publish` (which runs every gate first); one
-`dbt compile --inline` for the code-point query. Synthetic fixture text only; non-ASCII characters are written as
-Unicode escapes.
+`dbt compile --inline` for the code-point query; review round 2b adds one compiled sweep of the Latin candidates and two
+`dbt test` runs of the three guard tests on copies with synthetic rows. Synthetic fixture text only; non-ASCII
+characters are written as Unicode escapes.
 """
 
 from __future__ import annotations
@@ -44,6 +53,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -55,6 +65,7 @@ import psycopg
 import pytest
 from conftest import STAGING_FIXTURES, _admin_url
 from psycopg import sql
+from psycopg.rows import dict_row
 from test_composition_draft_410 import _dbt_compiled
 
 from flavor_pipeline import cli
@@ -142,11 +153,12 @@ def _app_rows(url: str) -> int:
                          ).fetchone()[0]
 
 
-def _run_case(admin: str, template: str, text: str, publish: bool = True) -> dict:
+def _run_case(admin: str, template: str, text: str, publish: bool = True, staging_dir: Path | None = None) -> dict:
     """On a copy of the built database, put `text` into each guarded column (the pattern of fixtures/broken/: the
     built rows are edited, so every other gate still sees a valid catalog), then run `flavor-pipeline dbt test` on
     the three guard tests and (when `publish`) `flavor-pipeline publish` (every gate, then the copy). Returns the
-    exit codes, the test statuses and the app rows."""
+    exit codes, the test statuses, the app rows, the edited dish and the staging folder the publish ran with
+    (FH_STAGING_DIR: a temporary folder, so a data-quality report never lands in the repo's data/staging)."""
     name = _clone(admin, template, "g418c")
     url = with_dbname(admin, name)
     try:
@@ -182,26 +194,36 @@ def _run_case(admin: str, template: str, text: str, publish: bool = True) -> dic
                 if (schema, table) == ("marts", "dim_dish"):
                     assert n == 1
         test_code = cli.main(["dbt", "--database-url", url, "test", "--select", *GUARD_TESTS.values()])
-        out = {"test": test_code, "test_results": _results()}
+        out = {"test": test_code, "test_results": _results(), "dish": dish}
         if publish:
-            out["publish"] = cli.main(["publish", "--database-url", url])
+            staging = staging_dir or Path(tempfile.mkdtemp(prefix="fh418_staging_"))
+            old = os.environ.get("FH_STAGING_DIR")
+            os.environ["FH_STAGING_DIR"] = str(staging)
+            try:
+                out["publish"] = cli.main(["publish", "--database-url", url])
+            finally:
+                if old is None:
+                    os.environ.pop("FH_STAGING_DIR", None)
+                else:
+                    os.environ["FH_STAGING_DIR"] = old
             out["publish_results"] = _results()
             out["app_rows"] = _app_rows(url)
+            out["staging_dir"] = staging
         return out
     finally:
         _drop(admin, name)
 
 
 @pytest.fixture(scope="module")
-def broken(built):
+def broken(built, tmp_path_factory):
     admin, template, _ = built
-    return _run_case(admin, template, _text(GUARD_CHAR))
+    return _run_case(admin, template, _text(GUARD_CHAR), staging_dir=tmp_path_factory.mktemp("staging_broken"))
 
 
 @pytest.fixture(scope="module")
-def control(built):
+def control(built, tmp_path_factory):
     admin, template, _ = built
-    return _run_case(admin, template, _text(CONTROL_CHAR))
+    return _run_case(admin, template, _text(CONTROL_CHAR), staging_dir=tmp_path_factory.mktemp("staging_control"))
 
 
 # review B2 (#418): more texts the guard must refuse, and one it must accept; `dbt test` only (no publish)
@@ -481,15 +503,16 @@ def test_418_norm_guard_list_covers_its_definition(guard_definition):
     assert not missing, _fmt(missing)
 
 
-def test_418_norm_guard_list_equals_its_definition_on_icu(guard_definition):
-    """AC-11-103 Guard, review B2 and round 2 R2-1 (#418): on an ICU database (as live and this machine run) the
-    generated list is exactly the two-way definition: nothing hand-added beyond it."""
-    want, provider = guard_definition
-    if provider != "i":
-        pytest.skip(f"database locale provider {provider!r}: equality is pinned on ICU only (coverage still holds)")
-    # review round 2, decision (b): the unassigned (Cn) code points are in the list by definition too
-    extra = sorted({ord(c) for c in uc.NORM_GUARD} - want - _cn_code_points())
-    assert not extra, _fmt(extra)
+def test_418_norm_guard_list_holds_the_two_way_definition_and_cn_on_this_database(guard_definition):
+    """AC-11-103 Guard, review B2 and round 2 R2-1 (#418) [safety]; since round 2b the list is the complement of the
+    allow set (test_418_r2b_norm_guard_is_everything_outside_printable_ascii_and_the_allow_set), so the old equality
+    "nothing beyond the two-way definition" no longer holds; what stays is that the real-SQL two-way definition and
+    every unassigned (Cn) code point are refused, and that none of them is printable ASCII."""
+    want, _ = guard_definition
+    refused = want | _cn_code_points()
+    missing = sorted(refused - {ord(c) for c in uc.NORM_GUARD})
+    assert not missing, _fmt(missing)
+    assert not refused & set(range(0x20, 0x7F))
 
 
 # ------------------------------------------------------------------------------- review B1: the database's [:alnum:]
@@ -576,8 +599,9 @@ CN_BROKEN: dict[str, str] = {
     "cn-15.1-letter": "wheat" + NEW_15_1_CP + "flour",
 }
 CN_CONTROL: dict[str, str] = {
-    # an assigned letter (U+6D77, a Han letter since Unicode 1.1) between the words: one word on both sides
-    "assigned-letter": "wheat\u6d77flour",
+    # review round 2b (allow set): an assigned Han letter (U+6D77) there is now refused (R2B_REFUSED "cjk-between");
+    # an allowed Latin letter (U+00EA) between the words is one word on both sides and passes
+    "allowed-latin-letter": "wheat\u00eaflour",
     # the same text with a space in place of the code point
     "space": "wheat flour",
 }
@@ -638,9 +662,9 @@ def test_418_guard_fails_on_an_unassigned_code_point(cn_runs, case, column):
 
 
 @pytest.mark.parametrize("case", list(CN_CONTROL))
-def test_418_guard_passes_an_assigned_letter_or_a_space(cn_runs, case):
-    """Review round 2 (b), control: the same text with an assigned letter (U+6D77) or a space in place of the
-    unassigned code point passes all three guard tests."""
+def test_418_guard_passes_an_allowed_latin_letter_or_a_space(cn_runs, case):
+    """Review round 2 (b), control: the same text with an allowed Latin letter (U+00EA; round 2b: an assigned Han
+    letter is refused now) or a space in place of the unassigned code point passes all three guard tests."""
     run = cn_runs[case]
     assert run["test_results"] == dict.fromkeys(GUARD_TESTS.values(), "pass")
     assert run["test"] == 0
@@ -708,27 +732,33 @@ def test_418_norm_guard_holds_the_r2_1_examples(case):
     assert chr(cp) in uc.NORM_GUARD, f"U+{cp:04X} {unicodedata.name(chr(cp), '?')} is not guarded"
 
 
-def test_418_norm_guard_equals_the_two_way_definition_and_cn():
-    """Review round 2, R2-1 (#418) [safety]: `NORM_GUARD` is exactly the two-way definition (a probe word "egg" or
-    "noodle" is a word on exactly one side of Python `norm` and `sql_norm_model` for "egg" + c + "noodle") plus every
-    unassigned (Cn) code point (decision (b)). The 1,929 assigned code points round 1 left out are in it."""
+def test_418_norm_guard_holds_the_two_way_definition_and_cn():
+    """Review round 2, R2-1 (#418) [safety]: `NORM_GUARD` holds the two-way definition (a probe word "egg" or
+    "noodle" is a word on exactly one side of Python `norm` and `sql_norm_model` for "egg" + c + "noodle") and every
+    unassigned (Cn) code point (decision (b)), the 1,929 assigned code points round 1 left out among them. Since round
+    2b (allow set) it holds more: the exact set is pinned by
+    test_418_r2b_norm_guard_is_everything_outside_printable_ascii_and_the_allow_set."""
     want = _two_way_model() | _cn_code_points()
     got = {ord(c) for c in uc.NORM_GUARD}
-    missing, extra = sorted(want - got), sorted(got - want)
+    missing = sorted(want - got)
     assert not missing, "missing " + _fmt(missing)
-    assert not extra, "extra " + _fmt(extra)
 
 
 def _guard_offenders(url: str) -> dict[str, set[str]]:
     """Test name -> the offending texts each guard test returns on `url`, from the compiled SQL dbt ran (the
     `compiled_code` of the last run_results.json)."""
+    return {k: {row["offending_text"] for row in v} for k, v in _guard_rows(url).items()}
+
+
+def _guard_rows(url: str) -> dict[str, list[dict]]:
+    """Test name -> the rows (column name -> value) each guard test returns on `url`, from the compiled SQL dbt ran."""
     results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))["results"]
-    out: dict[str, set[str]] = {}
-    with psycopg.connect(url) as c:
+    out: dict[str, list[dict]] = {}
+    with psycopg.connect(url, row_factory=dict_row) as c:
         for r in results:
             name = r["unique_id"].split(".")[2]
             if name in GUARD_TESTS.values():
-                out[name] = {row[0] for row in c.execute(r["compiled_code"]).fetchall()}
+                out[name] = list(c.execute(r["compiled_code"]).fetchall())
     return out
 
 
@@ -814,3 +844,358 @@ def test_418_guard_passes_the_r2_1_plain_space_controls(r2_1_runs, column):
     assert r2_1_runs["controls"]["test_results"].get(test) == "pass"
     assert r2_1_runs["controls"]["test"] == 0
     assert bad.isdisjoint(ok)
+
+
+# ------------------------------------------------------------------------------- review round 2b: the allow set
+
+# Safety re-check round 2b (#418, coordinator default 2026-12-30): the two-way probe only saw characters between two
+# letters (R2b-1: U+FF9E/U+FF9F next to a space or at either end) and only word breaks, not the letters of a word
+# (R2b-2: 971 lookalikes such as ligatures, fullwidth and mathematical letters). The guard becomes an allow set.
+
+LATIN_RANGES: tuple[tuple[int, int], ...] = ((0x00C0, 0x024F), (0x1E00, 0x1EFF))
+# where X stands in the probe "egg": alone, at the end, at the start, between spaces, between letters
+POSITIONS: tuple[str, ...] = ("{x}", "egg{x}", "{x}egg", "egg {x} egg", "egg{x}egg")
+PRINTABLE_ASCII = frozenset(range(0x20, 0x7F))
+HIDDEN_PREFIX = "may contain "  # what the guard runs put in front of each text in dim_dish.hidden_ingredient_risks
+
+# letters found in live ingredient and hidden-risk texts: each must stay allowed, or a live text holding it is refused
+LIVE_LETTERS = ("\u00ed\u00e8\u00ea\u1eaf\u00e9\u00e4\u0101\u00e2\u1ed1\u00e7\u00ee\u00e1\u00f9\u0219\u00f3\u00f1"
+                "\u00f6\u1edb\u1edf\u1ea1\u0103\u01b0\u00f2\u1ea3\u1ecd\u1ea5")
+# Latin letters whose NFD is not an ASCII letter plus marks: refused (fail closed) although both folds know them
+FAIL_CLOSED_LETTERS = ("\u0111", "\u00df", "\u00e6", "\u00f8", "\u0142")
+# characters of R2b-1 and R2b-2 (and the controls the allow set adds), each refused
+R2B_REFUSED_CHARS: tuple[str, ...] = (
+    "\uff9e", "\uff9f",  # R2b-1: halfwidth (semi-)voiced sound marks
+    "\ufb02", "\ufb00", "\u0132", "\u01c4",  # R2b-2: ligatures
+    "\uff57", "\uff10",  # fullwidth Latin letter and digit
+    "\U0001d430",  # mathematical bold small w
+    "\u249c", "\u2474",  # parenthesized letter and digit
+    "\ufe60", "\uff06",  # small and fullwidth ampersand
+    "\u00aa", "\u00ba",  # ordinal indicators
+    "\t", "\n", "\r", "\x7f", "\x01",  # control characters: not printable ASCII
+    "\u00a0",  # no-break space
+    "\u00d7", "\u00f7",  # the two non-letters inside U+00C0-U+024F
+    "\u0300",  # a combining mark on its own
+    "\u6d77",  # CJK
+)
+
+# name -> text the guard must refuse in each guarded column
+R2B_REFUSED: dict[str, str] = {
+    # R2b-1: SQL keeps U+FF9E as a letter ("shrimp\uff9e paste"), Python's NFKD drops it ("shrimp paste")
+    "r2b1-shrimp-ff9e-space": "shrimp\uff9e paste",
+    "r2b1-ff9e-start": "\uff9eshrimp",
+    "r2b1-egg-ff9f-space": "egg\uff9f noodles",
+    # R2b-2: SQL keeps the lookalike, Python folds it to ASCII (SQL looser)
+    "r2b2-fl-ligature": "plain \ufb02our",
+    "r2b2-fullwidth-wheat": "\uff57\uff48\uff45\uff41\uff54 noodles",
+    "r2b2-math-bold-w": "\U0001d430heat flour",
+    # R2b-2: SQL drops it, Python folds it to letters or "and" (Python looser)
+    "r2b2-parenthesized-a": "bean\u249ccurd",
+    "r2b2-small-ampersand": "a \ufe60 b",
+    "r2b2-fullwidth-ampersand": "fried bean\uff06curd",
+    # coordinator 2026-12-30: Latin letters outside the NFD shape rule fail closed
+    "latin-d-stroke": "\u0111\u1eadu ph\u1ee5",
+    "latin-sharp-s": "wei\u00dfwurst",
+    "latin-ae": "\u00e6bleskiver",
+    "latin-o-stroke": "sm\u00f8rrebr\u00f8d",
+    "latin-l-stroke": "\u0142oso\u015b",
+    # CJK
+    "cjk": "\u6d77\u9bae",
+    "cjk-between": "wheat\u6d77flour",
+    # control characters (tab and newline are not printable ASCII; none occurs in the local catalog export)
+    "tab": "egg\tnoodles",
+    "newline": "egg\nnoodles",
+    # every text refused before round 2b stays refused
+    "u-ff07": _text(GUARD_CHAR),
+    "cn-15.1-letter": CN_BROKEN["cn-15.1-letter"],
+    "nfd-combining-mark": EXTRA_BROKEN["combining-mark"],
+    "not-nfc": EXTRA_BROKEN["not-nfc"],
+    **{f"r2-1-{k}": bad for k, (_, bad, _) in R2_1_CASES.items()},
+}
+# name -> live-like text the guard must pass in each guarded column
+R2B_PASS: dict[str, str] = {
+    "jalapeno": "jalape\u00f1o and serrano",
+    "gruyere": "gruy\u00e8re gratin",
+    "pimenton": "piment\u00f3n",
+    # Vietnamese with U+1EDB, U+01B0, U+1EAF and U+1EA1: "nuoc mam va lac rang"
+    "vietnamese": "n\u01b0\u1edbc m\u1eafm v\u00e0 l\u1ea1c rang",
+    "printable-ascii": "salt & pepper (50/50) ~ #1, 'chef's' \"best\"!",
+    "ascii-words": "plain flour, wheat noodles, bean curd, shrimp paste",
+}
+
+
+def _latin_candidates() -> list[int]:
+    return [g for a, b in LATIN_RANGES for g in range(a, b + 1)]
+
+
+def _nfd_shape(c: str) -> bool:
+    """NFD is exactly one ASCII letter followed only by combining marks."""
+    d = unicodedata.normalize("NFD", c)
+    return d[0] in string.ascii_letters and all(unicodedata.category(m).startswith("M") for m in d[1:])
+
+
+def _py_outputs(c: str) -> list[str]:
+    return [norm(p.format(x=c)) for p in POSITIONS]
+
+
+def _agree(py: list[str], sq: list[str]) -> bool:
+    """Same output in every position, and "X" alone folds to one and the same ASCII letter on both sides."""
+    return py == sq and len(py[0]) == 1 and py[0] in string.ascii_lowercase
+
+
+def _allowed_definition(sql_outputs) -> set[int]:
+    """GUARD_ALLOWED_LATIN by its definition, with `sql_outputs(c)` giving SQL `lexicon_norm` of the five positions."""
+    out = set()
+    for g in _latin_candidates():
+        c = chr(g)
+        if unicodedata.category(c).startswith("L") and _nfd_shape(c) and _agree(_py_outputs(c), sql_outputs(c)):
+            out.add(g)
+    return out
+
+
+def _model_outputs(c: str) -> list[str]:
+    return [uc.sql_norm_model(p.format(x=c)) for p in POSITIONS]
+
+
+@pytest.fixture(scope="module")
+def allowed_model() -> set[int]:
+    return _allowed_definition(_model_outputs)
+
+
+def _first_refused(text: str, allowed: set[int]) -> tuple[int, int]:
+    """(code point, 1-based position) of the first character that is neither printable ASCII nor allowed."""
+    for i, c in enumerate(text):
+        if ord(c) not in PRINTABLE_ASCII and ord(c) not in allowed:
+            return ord(c), i + 1
+    raise AssertionError(f"{text!r} holds no refused character")
+
+
+def _allowed_got() -> set[int]:
+    got = list(uc.GUARD_ALLOWED_LATIN)
+    assert all(isinstance(c, str) and len(c) == 1 for c in got), "GUARD_ALLOWED_LATIN holds single characters"
+    return {ord(c) for c in got}
+
+
+# ---- Python: the definition
+
+
+def test_418_r2b_premise_the_definition_holds_488_letters_and_the_texts_differ(allowed_model):
+    """Review round 2b (#418): with today's fold table the definition holds 488 code points, and every R2b text gives
+    a different output in Python `norm` and the SQL model (the hazard), while each pass text gives the same."""
+    assert len(allowed_model) == 488, f"{len(allowed_model)} code points"
+    for k in ("r2b1-shrimp-ff9e-space", "r2b1-ff9e-start", "r2b2-fl-ligature", "r2b2-fullwidth-wheat",
+              "r2b2-parenthesized-a", "r2b2-small-ampersand"):
+        t = R2B_REFUSED[k]
+        assert norm(t) != uc.sql_norm_model(t), k
+    for k, t in R2B_PASS.items():
+        assert norm(t) == uc.sql_norm_model(t), k
+    for t in R2B_REFUSED.values():
+        _first_refused(t, allowed_model)
+
+
+def test_418_r2b_guard_allowed_latin_is_its_definition(allowed_model):
+    """Review round 2b (#418) [safety]: `GUARD_ALLOWED_LATIN` is exactly the code points of U+00C0-U+024F and
+    U+1E00-U+1EFF that are letters, whose NFD is one ASCII letter followed only by combining marks, and on which Python
+    `norm` and `sql_norm_model` give the same output for "X", "eggX", "Xegg", "egg X egg" and "eggXegg", "X" folding
+    to the same one ASCII letter."""
+    got = _allowed_got()
+    missing, extra = sorted(allowed_model - got), sorted(got - allowed_model)
+    assert not missing, "missing " + _fmt(missing)
+    assert not extra, "extra " + _fmt(extra)
+
+
+@pytest.mark.parametrize("letter", list(LIVE_LETTERS), ids=[f"U+{ord(c):04X}" for c in LIVE_LETTERS])
+def test_418_r2b_live_letters_are_allowed(allowed_model, letter):
+    """Review round 2b (#418): every Latin letter seen in live texts is in the allow set; an excluded one would make
+    the guard refuse the live text holding it (and so stop the next publish)."""
+    g = ord(letter)
+    assert g in allowed_model, (f"U+{g:04X} is excluded by the definition (shape {_nfd_shape(letter)}, Python "
+                                f"{_py_outputs(letter)}, SQL model {_model_outputs(letter)}): a live text holding "
+                                f"it would be refused")
+    assert g in _allowed_got(), f"U+{g:04X} is missing from GUARD_ALLOWED_LATIN: a live text holding it is refused"
+
+
+@pytest.mark.parametrize("letter", FAIL_CLOSED_LETTERS, ids=[f"U+{ord(c):04X}" for c in FAIL_CLOSED_LETTERS])
+def test_418_r2b_latin_letters_outside_the_nfd_shape_fail_closed(allowed_model, letter):
+    """Coordinator 2026-12-30 (#418) [safety]: U+0111, U+00DF, U+00E6, U+00F8 and U+0142 are letters both folds map
+    (to d, ss, ae, o, l), but their NFD is not an ASCII letter plus marks, so they are not allowed and are refused."""
+    g = ord(letter)
+    assert unicodedata.category(letter).startswith("L") and not _nfd_shape(letter)
+    assert g not in allowed_model
+    assert g not in _allowed_got()
+    assert letter in uc.NORM_GUARD
+
+
+@pytest.mark.parametrize("char", R2B_REFUSED_CHARS, ids=[f"U+{ord(c):04X}" for c in R2B_REFUSED_CHARS])
+def test_418_r2b_characters_are_refused(char):
+    """Review round 2b, R2b-1 and R2b-2 (#418) [safety]: the halfwidth sound marks, ligatures, fullwidth and
+    mathematical letters, parenthesized letters, lookalike ampersands, ordinal indicators, control characters (tab and
+    newline included), the no-break space, the two non-letters of U+00C0-U+00FF, a lone combining mark and CJK are in
+    `NORM_GUARD`."""
+    assert char in uc.NORM_GUARD, f"U+{ord(char):04X} {unicodedata.name(char, '?')} is not refused"
+    assert char not in set(uc.GUARD_ALLOWED_LATIN)
+
+
+def test_418_r2b_norm_guard_is_everything_outside_printable_ascii_and_the_allow_set(allowed_model):
+    """Review round 2b (#418) [safety]: `NORM_GUARD` (the characters `norm_guard_free` refuses, and through
+    test_418_sql_class_matches_python_on_every_code_point the SQL `norm_guard_class`) is every code point (1 to
+    U+10FFFF, no surrogates) except printable ASCII U+0020-U+007E and the allow set."""
+    want = set(_code_points()) - PRINTABLE_ASCII - allowed_model
+    got = {ord(c) for c in uc.NORM_GUARD}
+    missing, extra = sorted(want - got), sorted(got - want)
+    assert not missing, "missing " + _fmt(missing)
+    assert not extra, "extra " + _fmt(extra)
+
+
+# ---- the real SQL
+
+
+@pytest.fixture(scope="module")
+def latin_sql(built, tmp_path_factory) -> dict[int, list[str]]:
+    """Code point -> this database's SQL `lexicon_norm` of the five positions, for every Latin candidate (one compiled
+    query)."""
+    admin, template, _ = built
+    url = with_dbname(admin, template)
+    exprs = ["chr(x.g)", "'egg' || chr(x.g)", "chr(x.g) || 'egg'", "'egg ' || chr(x.g) || ' egg'",
+             "'egg' || chr(x.g) || 'egg'"]
+    cols = ", ".join("{{ lexicon_norm(\"" + e + "\") }}" for e in exprs)
+    where = " or ".join(f"x.g between {a} and {b}" for a, b in LATIN_RANGES)
+    inline = f"select x.g, {cols} from generate_series(1, 1114111) as x(g) where {where}"
+    compiled = _dbt_compiled(url, inline, Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp())))
+    with psycopg.connect(url) as c:
+        rows = c.execute(compiled).fetchall()
+    out = {r[0]: list(r[1:]) for r in rows}
+    assert sorted(out) == _latin_candidates()
+    return out
+
+
+def test_418_r2b_every_allowed_letter_agrees_with_the_real_sql(latin_sql):
+    """Review round 2b (#418) [safety]: for every member of `GUARD_ALLOWED_LATIN`, this database's SQL `lexicon_norm`
+    gives the same output as Python `norm` in all five positions, and both fold "X" to the same one ASCII letter."""
+    bad = [f"U+{g:04X} py {_py_outputs(chr(g))} sql {latin_sql[g]}" for g in sorted(_allowed_got())
+           if not _agree(_py_outputs(chr(g)), latin_sql[g])]
+    assert not bad, f"{len(bad)} members disagree: " + "; ".join(bad[:10])
+
+
+def test_418_r2b_every_left_out_candidate_fails_the_definition_on_the_real_sql(latin_sql):
+    """Review round 2b (#418): every code point of U+00C0-U+024F and U+1E00-U+1EFF left out of the allow set is not a
+    letter, fails the NFD shape rule, or disagrees with this database's SQL somewhere (the set is complete)."""
+    got = _allowed_got()
+    real = _allowed_definition(lambda c: latin_sql[ord(c)])
+    wrongly_out = sorted(real - got)
+    assert not wrongly_out, _fmt(wrongly_out)
+    assert got <= real
+
+
+@pytest.mark.parametrize("letter", list(LIVE_LETTERS), ids=[f"U+{ord(c):04X}" for c in LIVE_LETTERS])
+def test_418_r2b_live_letters_agree_with_the_real_sql(latin_sql, letter):
+    """Review round 2b (#418): each live letter agrees with this database's SQL in all five positions; if one did
+    not, the definition would exclude it and the guard would refuse the live text holding it."""
+    g = ord(letter)
+    assert _agree(_py_outputs(letter), latin_sql[g]), \
+        (f"U+{g:04X}: Python {_py_outputs(letter)} vs SQL {latin_sql[g]}: it is excluded and a live text holding it "
+         "would be refused")
+
+
+# ---- the guard on the three columns
+
+
+def _run_many(admin: str, template: str, texts: list[str]) -> dict:
+    """On one copy of the built database, add one synthetic row per text to each guarded table (a copy of a fixture
+    row with dish_id `fh418_NNN`; the hidden-risk text is HIDDEN_PREFIX + text), then run `flavor-pipeline dbt test`
+    once on the three guard tests. Returns the exit code, the statuses, the rows each guard test returns and the
+    dish id of each text."""
+    name = _clone(admin, template, "g418b")
+    url = with_dbname(admin, name)
+    ids = {t: f"fh418_{i:03d}" for i, t in enumerate(texts)}
+    assert len(ids) == len(texts), "texts must be distinct"
+    try:
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute("create temp table t_ing as select * from marts.dish_ingredients "
+                         "order by dish_id, tier, position limit 1")
+            conn.execute("create temp table t_dim as select * from marts.dim_dish order by dish_id limit 1")
+            for t, d in ids.items():
+                conn.execute("update t_ing set dish_id = %s, ingredient = %s", (d, t))
+                conn.execute("insert into marts.dish_ingredients select * from t_ing")
+                conn.execute("insert into intermediate.int_dish_ingredients_draft select * from t_ing")
+                conn.execute("update t_dim set dish_id = %s, hidden_ingredient_risks = %s", (d, HIDDEN_PREFIX + t))
+                conn.execute("insert into marts.dim_dish select * from t_dim")
+        code = cli.main(["dbt", "--database-url", url, "test", "--select", *GUARD_TESTS.values()])
+        return {"test": code, "test_results": _results(), "rows": _guard_rows(url), "ids": ids}
+    finally:
+        _drop(admin, name)
+
+
+@pytest.fixture(scope="module")
+def r2b_runs(built) -> dict[str, dict]:
+    """"mixed": every refused and every pass text; "pass": the pass texts only."""
+    admin, template, _ = built
+    return {"mixed": _run_many(admin, template, [*R2B_REFUSED.values(), *R2B_PASS.values()]),
+            "pass": _run_many(admin, template, list(R2B_PASS.values()))}
+
+
+def _stored(column: tuple[str, str], text: str) -> str:
+    return HIDDEN_PREFIX + text if column[1] == "hidden_ingredient_risks" else text
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+@pytest.mark.parametrize("case", list(R2B_REFUSED))
+def test_418_r2b_guard_refuses_each_text(r2b_runs, case, column):
+    """Review round 2b, R2b-1 and R2b-2 (#418) [safety]: `norm_guard_free` returns each refused text (R2b-1, R2b-2,
+    the fail-closed Latin letters, CJK, tab, newline and every text refused before) as a failing row in each guarded
+    column, so the test fails and the dbt run exits non-zero."""
+    run = r2b_runs["mixed"]
+    test = GUARD_TESTS[column]
+    texts = {r.get("offending_text") for r in run["rows"].get(test, [])}
+    assert _stored(column, R2B_REFUSED[case]) in texts, f"{R2B_REFUSED[case]!r} passed {test}"
+    assert run["test_results"].get(test) == "fail"
+    assert run["test"] != 0
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+@pytest.mark.parametrize("case", list(R2B_REFUSED))
+def test_418_r2b_failing_row_names_dish_field_code_point_and_position(r2b_runs, allowed_model, case, column):
+    """Coordinator 2026-12-30 (#418): each failing row of `norm_guard_free` names the dish_id, the field (the column
+    name), the first refused code point as `U+XXXX` (at least four upper-case hex digits) and its 1-based character
+    position in the stored text; one row per refused table row."""
+    run = r2b_runs["mixed"]
+    test = GUARD_TESTS[column]
+    stored = _stored(column, R2B_REFUSED[case])
+    rows = [r for r in run["rows"].get(test, []) if r.get("offending_text") == stored]
+    assert len(rows) == 1, f"{len(rows)} rows for {stored!r}"
+    cp, pos = _first_refused(stored, allowed_model)
+    r = rows[0]
+    assert {k: r.get(k) for k in ("dish_id", "field", "code_point", "position")} == \
+        {"dish_id": run["ids"][R2B_REFUSED[case]], "field": column[1], "code_point": f"U+{cp:04X}", "position": pos}
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+def test_418_r2b_guard_passes_live_like_texts(r2b_runs, column):
+    """Review round 2b (#418): live-like texts ("jalape\\u00f1o and serrano", "gruy\\u00e8re gratin",
+    "piment\\u00f3n", Vietnamese with U+1EDB, U+01B0, U+1EA1, printable ASCII) are never failing rows, and a run holding
+    only them passes all three guard tests."""
+    test = GUARD_TESTS[column]
+    mixed = {r.get("offending_text") for r in r2b_runs["mixed"]["rows"].get(test, [])}
+    assert not mixed & {_stored(column, t) for t in R2B_PASS.values()}
+    run = r2b_runs["pass"]
+    assert run["rows"].get(test, ["<missing>"]) == []
+    assert run["test_results"].get(test) == "pass"
+    assert run["test"] == 0
+
+
+def test_418_r2b_failed_publish_names_each_guard_failure_in_the_dq_report(broken):
+    """Coordinator 2026-12-30 (#418): a publish refused by the guard writes the guard's failing rows into the
+    data-quality report (`dq_report.json` in the staging folder, a step named `norm_guard_free` whose notes hold
+    `failures`), each naming the dish_id, the field, the first refused code point and its 1-based position: here
+    U+FF07 at position 5 of "chef\\uff07s pepper sauce" in both ingredient columns and at position 17 of the
+    hidden-risk text."""
+    path = broken["staging_dir"] / "dq_report.json"
+    assert path.exists(), f"no data-quality report at {path}"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    steps = [s for s in report.get("steps", []) if s.get("step") == "norm_guard_free"]
+    assert len(steps) == 1, [s.get("step") for s in report.get("steps", [])]
+    got = sorted((f.get("dish_id"), f.get("field"), f.get("code_point"), f.get("position"))
+                 for f in steps[0]["notes"]["failures"])
+    d = broken["dish"]
+    assert got == sorted([(d, "ingredient", "U+FF07", 5), (d, "ingredient", "U+FF07", 5),
+                          (d, "hidden_ingredient_risks", "U+FF07", 17)])
