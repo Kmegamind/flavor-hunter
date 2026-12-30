@@ -39,8 +39,10 @@ def test_seed_catalog_stages_without_rejects(staged):
 def test_seed_catalog_provenance_is_llm_draft(staged):
     _, rows, _ = staged
     assert {r["rating_source"] for r in rows} == {"llm_draft"}
-    # v2.0.3-draft marks the rows relabelled in #128; every other row keeps the original v2.0.2-draft
-    assert {r["label_version"] for r in rows} == {"v2.0.2-draft", "v2.0.3-draft"}
+    # v2.0.3-draft marks the rows relabelled in #128; v2.0.4-draft the plain soy sauce rows corrected in Batch B
+    # (AC-11-85 Labelled rows, D6, coordinator confirmation 2026-12-29); every other row keeps the original v2.0.2-draft
+    assert {r["label_version"] for r in rows} == {"v2.0.2-draft", "v2.0.3-draft", "v2.0.4-draft"}
+    assert sorted(r["dish_id"] for r in rows if r["label_version"] == "v2.0.4-draft") == ["SEA-PH-026/ref"]
 
 
 # #128: labels that contradicted the dish's own required ingredients (found by #14 / #16), relabelled.

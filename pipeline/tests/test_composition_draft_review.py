@@ -1247,7 +1247,12 @@ R83_A = "spot_check_composition_owner_reviewed_2026-12-29a.csv"  # the refused f
 R83_B = "spot_check_composition_owner_reviewed_2026-12-29b.csv"  # an accepted file
 R83_HEADER = ("dish_id", "draft_sha256", "verdict", "note")
 R83_STATUS = "review_file_refused"
-R83_FIX_MSG = "fix this file, don't delete it; its wrong rows block dishes only while it stays here"
+# AC-11-83 Messages (rewritten 2026-12-29, #390): one fix line for a scannable refused file, another for an
+# unscannable one; the old line "fix this file, don't delete it; its wrong rows block dishes only while it stays
+# here" is gone
+R83_FIX_MSG = "fix this file; its wrong rows are recorded and keep blocking (AC-11-88)"
+R83_FIX_MSG_UNSCANNABLE = "fix this file, don't delete it: it cannot be scanned, so nothing from it is recorded"
+R83_OLD_FIX_MSG = "its wrong rows block dishes only while it stays here"
 R83_UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
 R83_SCANNABLE = ("unmarked_row", "capital_ok", "capital_wrong", "duplicate_dish_id", "bad_hash", "missing_note_column",
                  "git_would_track", "no_git")
@@ -1631,7 +1636,11 @@ def _assert_messages(text: str, case: str) -> None:
     else:
         assert any(R83_UNSCANNABLE_MSG in ln for ln in mine), f"no 'cannot be scanned' line:\n{text}"
     assert any("refus" in ln.lower() for ln in mine), f"no reason on the refused file's line:\n{text}"
-    assert R83_FIX_MSG in text, f"missing: {R83_FIX_MSG!r}\n{text}"
+    want, other = ((R83_FIX_MSG, R83_FIX_MSG_UNSCANNABLE) if case == "scannable"
+                   else (R83_FIX_MSG_UNSCANNABLE, R83_FIX_MSG))
+    assert want in text, f"missing: {want!r}\n{text}"
+    assert other not in text, f"the other file kind's fix line is printed: {other!r}\n{text}"
+    assert R83_OLD_FIX_MSG not in text, f"the old fix line is still printed\n{text}"
     assert any("sheet-wide" in ln.lower() and "did not run" in ln.lower() for ln in lines), (
         f"no line that the sheet-wide pass did not run:\n{text}")
 
@@ -1640,8 +1649,9 @@ def _assert_messages(text: str, case: str) -> None:
 def test_384_stage_prints_each_refused_file_and_keeps_its_exit_code(monkeypatch, tmp_path, capsys, case):
     """AC-11-83 Messages (Tests 9): `flavor-pipeline stage` (the code path `run` and `all` share) prints, per refused
     file, its name, the reason and the number of blocking `wrong` rows (or "cannot be scanned: no approval written this
-    run"), the line "fix this file, don't delete it; ...", and one line that the sheet-wide pass did not run; its exit
-    code is unchanged (0), and the accepted file's per-dish approval is staged (none when unscannable)."""
+    run"), the fix line for its kind (scannable or not, rewritten for #390), and one line that the sheet-wide pass
+    did not run; its exit code is unchanged (0), and the accepted file's per-dish approval is staged (none when
+    unscannable)."""
     from flavor_pipeline import cli
 
     ext, _, ids = _msg_setup(monkeypatch, tmp_path, case)

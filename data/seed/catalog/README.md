@@ -10,13 +10,13 @@ files by default, so a fresh clone runs end to end without any private input.
 
 | File | Size | Contents |
 |---|---:|---|
-| `dishes.csv` | 1,977,802 bytes | one row per dish, 2,237 rows, 41 columns (UTF-8, comma-separated, header row) |
+| `dishes.csv` | 1,977,798 bytes | one row per dish, 2,237 rows, 41 columns (UTF-8, comma-separated, header row) |
 | `catalog-meta.json` | 1,123,513 bytes | data extracted from our prototype app: per-dish ISO country codes, region list, regional priors |
 
 sha256 (the pipeline's data-quality report records the same hash on every run):
 
 ```
-4b4cdb2f904802b1fbb6f94ab279e169b9d34eaa4b3478be7329b02afa3ae67c  dishes.csv
+ec884148e4abf40704f51a3fabbe900dabe52a7b4bac6b83f014ab1f17e49860  dishes.csv
 206351953e8f782efc9711351f507a54e4d3633910616cfddfc55233162cc870  catalog-meta.json
 ```
 
@@ -56,7 +56,7 @@ reviewed commit that bumps `label_version` on the rows it changes and adds a cha
 | Column | Type | Meaning |
 |---|---|---|
 | `rating_source` | text | how the labels were made. Always `llm_draft` in this release. |
-| `label_version` | text | label schema and calibration version of the row: `v2.0.2-draft` (2,225 rows) or `v2.0.3-draft` (12 rows relabelled in [#128](#changelog)). |
+| `label_version` | text | label schema and calibration version of the row: `v2.0.2-draft` (2,224 rows), `v2.0.3-draft` (12 rows relabelled in [#128](#changelog)) or `v2.0.4-draft` (1 row corrected in Batch B, [#379](#changelog)). |
 | `gated` | `True` / `False` | acquired-taste or extreme dish (e.g. strongly fermented fish); the app shows it only after the user signals openness |
 | `eligible_after_consensus` | `True` / `False` | flag from the labelling workflow: whether the dish is planned to become servable once human consensus labels exist. Not used by the pipeline yet. |
 
@@ -155,8 +155,8 @@ or community is credited with a dish, the row is `shared` or names no inspiratio
 ## Provenance
 
 - Drafted by a large language model in 22 regional batches, then recalibrated (label version `v2.0.2-draft`);
-  every row has `rating_source = llm_draft`. 12 dietary statuses were then corrected by hand (`v2.0.3-draft`,
-  see the [Changelog](#changelog)).
+  every row has `rating_source = llm_draft`. 12 dietary statuses were then corrected by hand (`v2.0.3-draft`),
+  and 1 more in Batch B (`v2.0.4-draft`); see the [Changelog](#changelog).
 - **Not yet validated by people.** Human annotation studies are planned; until then, treat every number as what
   the model wrote, not as what the food tastes like.
 - The statistical audit of the 17 dimensions is in
@@ -182,6 +182,20 @@ or community is credited with a dish, the row is `shared` or names no inspiratio
 - Dish names are English renderings; spellings and transliterations vary.
 
 ## Changelog
+
+### v2.0.4-draft (2026-12-29, Batch B, #379)
+
+A labelled gluten `compatible` contradicted a soy sauce in the dish's own required ingredients (the soy-sauce match of
+`docs/features/11-data-model.md` AC-11-85, listed by the warn test `warn_gluten_compatible_with_soy_sauce_match` and
+confirmed as plain soy sauce by the coordinator, decision D6). It was changed from `compatible` to `not_compatible`,
+and `label_version` on that row was bumped from `v2.0.2-draft` to `v2.0.4-draft`. No other row or column changed.
+`dishes.csv`: 1,977,794 → 1,977,798 bytes, sha256 `8433cefc…81c0b2d8` → `ec884148…f17e49860`. (The size and sha256
+listed above before this change, 1,977,802 bytes and `4b4cdb2f…a3ae67c`, were already behind the file on `main`,
+1,977,794 bytes and `8433cefc…81c0b2d8`; this entry starts from the file as it was.)
+
+| `dish_id` | Dish | Column | Evidence in `flavour_grammar` |
+|---|---|---|---|
+| `SEA-PH-026/ref` | Crispy pata | `gluten_status` | soy-vinegar-chili dip |
 
 ### v2.0.3-draft (2026-12-17, #128)
 

@@ -86,9 +86,9 @@ scratch database's name. If either check fails, stop and do not run the command.
 
 ## Limits
 
-- Never restore `raw.composition_owner_reviews` on live from an older backup. The restore command that
-  `live_backup.py` prints uses `pg_restore --clean`, which drops the table, and its append-only trigger does not stop
-  a drop; the owner's recorded verdicts would be lost (#381 safety review).
+- Never restore `raw.composition_owner_reviews` or `raw.composition_refused_wrongs` (AC-11-88) on live from an older
+  backup. The restore command that `live_backup.py` prints uses `pg_restore --clean`, which drops the table, and its
+  append-only trigger does not stop a drop; the owner's recorded verdicts would be lost (#381 safety review).
 - A load that changes only git-ignored inputs (for example an owner-marked review sheet) still needs an open PR with
   green checks, because `live_run.py` runs only from one. Cut it from current `main` and give it a small real change
   that does not alter the build, so the live build is exactly `main` plus those inputs and no unmerged code rides along

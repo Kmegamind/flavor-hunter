@@ -37,7 +37,7 @@ same way. One shared eligibility function decides every surface, and automated t
 **New rules: shellfish, egg, soy**
 
 - AC-07-08: Given the catalog before the pipeline labels shellfish, egg and soy, then every dish is `unknown` for them, except dishes whose ingredient list names a non-optional matching ingredient, which are `not_compatible` (Q10), and except statuses implied by definitions (vegan or vegetarian `compatible`, legacy fish `compatible`; Q26, 11). Ingredient evidence never sets `compatible`. **[safety]**
-- AC-07-09: Given the fish rule, then until fish and shellfish are relabelled separately, the legacy fish status (which covered fish **and** shellfish) is used, so a fish-allergic user also does not see shellfish dishes (Q11). **[safety]**
+- AC-07-09: Given the fish rule, then until fish and shellfish are relabelled separately, the legacy fish status (which covered fish **and** shellfish) is used, so a fish-allergic user also does not see shellfish dishes (Q11). Ingredient evidence may also set `fish_free` from `unknown` to `not_compatible`, never toward `compatible` (11 AC-11-87, rewritten 2026-12-29, coordinator decision, #391). **[safety]**
 
 **Personal limits**
 
