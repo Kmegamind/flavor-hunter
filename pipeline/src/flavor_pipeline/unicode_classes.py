@@ -18,16 +18,18 @@ change here or to the fold table of `lexicon_norm.sql`, and check it is up to da
   character; a letter of the fold's translate table that both map to the same text; a letter or decimal digit that
   NFKD leaves alone and that lower-cases to one letter; a punctuation, symbol, space or control character that both
   make a word break).
-- `NORM_GUARD` (review B2, coordinator decision 2026-12-30, #418): the characters a published or draft ingredient text
-  or a hidden-risk text may not contain (the dbt test `norm_guard_free`, error severity, so `publish` refuses), by
-  definition: the code points c around which Python `norm` joins the words ("egg" + c + "noodle" gives the word
-  `eggnoodle`) while SQL `lexicon_norm` splits them (both `egg` and `noodle`), so the Python lexicon checks would be
-  looser there. Generated from that definition (`norm_guard`), never listed by hand: U+FF07 and the combining marks
-  that Python's fold deletes and the database does not count as letters. The SQL side is modelled in Python
-  (`sql_norm_model`) with the database's `[:alnum:]` taken as exactly Python's letters and decimal digits (the dbt
-  test `assert_database_alnum_matches_unicode` makes sure the database knows each of them); a database that counts a
-  mark as a letter joins there too, so the list is then only stricter. The same test also fails a text that differs
-  from its NFC form.
+- `NORM_GUARD` (review B2, coordinator decision 2026-12-30, #418; two-way since safety review round 2 R2-1,
+  coordinator default 2026-12-30): the characters a published or draft ingredient text or a hidden-risk text may not
+  contain (the dbt test `norm_guard_free`, error severity, so `publish` refuses), by definition: the code points c
+  where, for "egg" + c + "noodle", the word `egg` or `noodle` is a word on exactly one side, Python `norm` or SQL
+  `lexicon_norm`, so either side would find fewer words than the other there. Generated from that definition
+  (`norm_guard`), never listed by hand. It covers both directions: Python joins where SQL splits (U+FF07 and the
+  combining marks that Python's fold deletes and the database does not count as letters; characters NFKD turns into
+  a letter or digit, such as U+00BD, U+00B2, U+338F, U+2167) and SQL joins where Python splits (letters SQL's
+  translate keeps while Python's NFKD yields a non-word character, such as U+0140, U+037A, U+FE70). The SQL side is
+  modelled in Python (`sql_norm_model`) with the database's `[:alnum:]` taken as exactly Python's letters and decimal
+  digits (the dbt test `assert_database_alnum_matches_unicode` makes sure the database knows each of them). The same
+  test also fails a text that differs from its NFC form.
   Review round 2, decision (b) (coordinator default 2026-12-30, #418 safety review): `NORM_GUARD` also holds every
   code point Python's `unicodedata` (15.0) calls unassigned (category Cn, `is_unassigned`). A database whose ICU is
   newer (live runs 15.1) may count such a code point as a letter, so SQL `lexicon_norm` joins the words around it
@@ -117,11 +119,13 @@ def sql_norm_model(s: str) -> str:
 
 
 def norm_guard(c: str) -> bool:
-    """The definition of NORM_GUARD: Python `norm` joins the words around `c`, SQL `lexicon_norm` splits them."""
-    if "eggnoodle" not in norm("egg" + c + "noodle").split():
-        return False
-    sql_words = sql_norm_model("egg" + c + "noodle").split()
-    return "egg" in sql_words and "noodle" in sql_words
+    """The definition of NORM_GUARD (two-way, review round 2 R2-1, #418): for "egg" + `c` + "noodle", the word `egg`
+    or `noodle` is a word on exactly one side, Python `norm` or SQL `lexicon_norm` (`sql_norm_model`), so one side
+    finds fewer words than the other there."""
+    t = "egg" + c + "noodle"
+    py_words = norm(t).split()
+    sql_words = sql_norm_model(t).split()
+    return any((w in py_words) != (w in sql_words) for w in ("egg", "noodle"))
 
 
 def is_unassigned(c: str) -> bool:
@@ -131,7 +135,8 @@ def is_unassigned(c: str) -> bool:
 
 @lru_cache(maxsize=1)
 def norm_guard_chars() -> frozenset[str]:
-    """NORM_GUARD: the `norm_guard` code points plus every unassigned (Cn) code point (review round 2 (b), #418)."""
+    """NORM_GUARD: the two-way `norm_guard` code points (R2-1) plus every unassigned (Cn) code point (review round 2
+    (b), #418)."""
     return frozenset(chr(g) for g in range(1, MAX_CP + 1)
                      if not 0xD800 <= g <= 0xDFFF and (is_unassigned(chr(g)) or norm_guard(chr(g))))
 
