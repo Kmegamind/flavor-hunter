@@ -221,7 +221,7 @@ jobs:
       fail-fast: false # show every failing shard, not only the first
       matrix:
         shard: [1, 2, 3, 4, 5]
-    timeout-minutes: 30 # unsharded, pytest took ~13 min with 4 workers; one shard should take about a quarter
+    timeout-minutes: 30 # unsharded, pytest took ~13 min with 4 workers; one shard should take about a fifth
     services:
       postgres:
         # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
