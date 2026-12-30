@@ -87,10 +87,12 @@ scratch database's name. If either check fails, stop and do not run the command.
    new migrations), then `flavor-pipeline all --offline --skip-fetch --external-dir data/external`, the same command
    `live_run.py` runs. Its publish step writes only to the scratch database.
    **Build `main` first when the draft folder holds a sheet or a review file** (coordinator decision 2026-12-30,
-   #420). Before the PR's build, run the same `flavor-pipeline all` from a checkout of `main` against the scratch
-   database. `all` stages before it builds, and on a fresh scratch database the draft models do not exist yet, so the
-   composition gate approves nothing there (AC-11-104 (f), undefined-table case). Building `main` first makes the PR's
-   gate see the real state; without it the dry run would show 0 approvals instead of the real number.
+   #420). Before the PR's build, run `flavor-pipeline dbt build` (not `all`) from a checkout of `main` against the
+   scratch database. `all` stages before it builds, and on a fresh scratch database the draft models do not exist
+   yet, so the composition gate approves nothing there (AC-11-104 (f), undefined-table case). Building `main`'s models
+   first makes the PR's gate see the real state; without it the dry run would show 0 approvals instead of the real
+   number. Use `dbt build`, not `all`: `main`'s `all` would run its own gate and load its approvals into scratch first,
+   which skews the counts the PR's dry run compares.
 6. **Check.** Run the step's planned post-check queries against the scratch database. Compare them, the dbt
    PASS/WARN/ERROR counts and the run report with what the PR expects. Any error, any new warn, or any count that
    differs from the PR's expectation is a mismatch.
