@@ -21,11 +21,11 @@ pass, approved only by a per-dish owner `ok` on its current draft.
      (1) the commons; (2) the sample, drawn as above and also leaving out approved dishes and group (3); (3)
      `changed_draft` (a reviewed dish whose draft changed since), `wrong_fixed` (a dish of a `wrong` row, whatever its
      hash) and `flagged` (a flagged pending dish). On every sheet also `removed_add` (#335, AC-11-77): a pending dish
-     whose `removed_by_rule` (AC-11-76: an ingredient an exception or a `retired_adds` name kept out of its draft) is
-     not blank. The sheet holds the uncapped groups (commons, `changed_draft`, `wrong_fixed`) and the sample, never
-     cut, then the capped groups in the free slots up to `--max-rows` (SHEET_MAX_ROWS): `removed_add`, then
-     `flagged`, each by dish_id. Rows: `removed_add`, then `flagged`, then the rest. Preamble lines (counts, then the
-     hidden forms per rule) come first.
+     whose `removed_by_rule` (AC-11-76: an ingredient an exception, a `retired_adds` name or a corrected name kept
+     out of its draft) is not blank. The sheet holds the uncapped groups (commons, `changed_draft`, `wrong_fixed`) and
+     the sample, never cut, then the capped groups in the free slots up to `--max-rows` (SHEET_MAX_ROWS, 10):
+     `removed_add`, then `flagged`, each in the capped order (`capped_order`, #373). Rows: `removed_add`, then
+     `flagged`, then the rest. Preamble lines (counts, both kinds of `wrong`, the hidden forms per rule) come first.
    - `drafts.csv`: every pending dish's current draft, its flags and its `removed_by_rule`, so the gate can run
      without a database.
    The command prints counts only. `status` prints the gate's counts and the waiting counts of AC-11-77.
@@ -94,7 +94,9 @@ REVIEW_GLOB = "spot_check_composition_owner_reviewed_*.csv"
 REVIEW_FILE = "spot_check_composition_owner_reviewed_2026-12-27.csv"
 EXPANSION_RULES_PATH = REPO_ROOT / "data" / "seed" / "draft_expansion_rules.json"
 SAMPLE_SIZE = 10  # owner decision 2026-12-26; the owner may ask for a larger sheet
-SHEET_MAX_ROWS = 20  # AC-11-77 (#335): `sheet --max-rows` default; the capped groups fill the slots up to it
+# AC-11-77 (#335; default 10 since #373, the data-labelling rule of CLAUDE.md, before 20): `sheet --max-rows` default;
+# the capped groups fill the slots up to it
+SHEET_MAX_ROWS = 10
 DEFAULT_SEED = 264
 ASIAN_SHARE = 0.6  # at least 6 of every 10 sampled rows come from ASIAN_REGIONS, at least half of those from China
 CHINA = "China"
@@ -103,6 +105,9 @@ ASIAN_REGIONS = ("China", "Japan", "Korea", "Thailand", "Vietnam", "Philippines"
                  "Myanmar, Cambodia, Laos", "India", "Other South Asia")
 FAMOUS_REGIONS = ("United States", "France", "Italy")
 FAMOUS_MAX = 2
+# AC-11-77 Capped order (#373): the famous dishes of a capped group by country_code (US, FR, IT), then China (CN)
+FAMOUS_COUNTRIES = ("US", "FR", "IT")
+CHINA_COUNTRY = "CN"
 VERDICTS = ("ok", "wrong")
 KIND_SHEET, KIND_OWNER = "sheet", "owner_review"
 APPROVAL_COLUMNS_V1 = ["dish_id", "label_version", "draft_sha256", "sheet_sha256", "approved_at"]
@@ -117,6 +122,12 @@ REFUSED_WRONGS_FILE = "composition_refused_wrongs.csv"
 REFUSED_WRONGS_COLUMNS = ["dish_id", "marked_sha256", "refused_file_sha256", "review_file", "refusal_reason",
                           "recorded_at", "source"]
 REFUSED_WRONGS_TABLE = "raw.composition_refused_wrongs"
+# #373 (AC-11-76): the drafts built from the delivered (uncorrected) names
+DELIVERED_MODEL = "intermediate.int_composition_draft_delivered"
+DELIVERED_MODEL_MISSING_MSG = (
+    "removed_unknown: a name correction applies to a pending dish but intermediate.int_composition_draft_delivered "
+    "is missing, so its removed_by_rule is unknown; nothing is approved and no sheet is written: run `dbt build` "
+    "first (AC-11-76)")
 # a null-hash ("any hash") row blocks until raw.composition_owner_reviews holds a row for the dish recorded later
 _REFUSED_BLOCKING_SQL = """
     select r.dish_id, r.marked_sha256
@@ -366,7 +377,8 @@ def _occurs(texts: Sequence[str], phrase: str, exceptions: Sequence[str]) -> boo
 
 def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[str | None],
                     draft_items: Sequence[str | None], rules: ExpansionRules,
-                    file_rules: ExpansionRules = ()) -> str:
+                    file_rules: ExpansionRules = (),
+                    corrected: Sequence[tuple[str, str, Sequence[str | None]]] = ()) -> str:
     """AC-11-76 (#335) [safety]: each ingredient a rule did not add to this dish because of an exception or a retired
     name, for the reviewer only (it sets no status, flag or group by itself; a non-blank value makes the dish a
     removal dish, AC-11-77). `rules` are the loaded rules (raw.draft_expansion_rules, as dbt expands the drafts),
@@ -378,7 +390,10 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
       only inside an occurrence of one of its exceptions: `<ingredient> (exception "<phrase>" of <scope> rule
       "<trigger>")`;
     - a `retired_adds` name of a rule that fires on the dish (its trigger occurs outside its exceptions) that no
-      expanded draft item names: `<ingredient> (retired from <scope> rule "<trigger>")`.
+      expanded draft item names: `<ingredient> (retired from <scope> rule "<trigger>")`;
+    - (#373, AC-11-98) for each `corrected` (delivered text, corrected text, items of the draft built from the
+      delivered name and label: dbt intermediate.int_composition_draft_delivered), every ingredient that draft names
+      and no expanded draft item names: `<ingredient> (name corrected: "<delivered>" -> "<corrected>")`.
 
     Entries sorted (by ingredient, then rule) and joined by `; `; blank when there are none."""
     items_n = [t for t in (norm(x or "") for x in grammar_items) if t]
@@ -412,6 +427,10 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
         for a in f.retired_adds:
             if not named(a):
                 entries.add((a, f.trigger, f.scope, f'{a} (retired from {f.scope} rule "{f.trigger}")'))
+    for delivered, corrected_text, delivered_items in corrected:
+        for a in dict.fromkeys(x for x in delivered_items if x and norm(x)):
+            if not named(a):
+                entries.add((a, delivered, "name", f'{a} (name corrected: "{delivered}" -> "{corrected_text}")'))
     return "; ".join(text for *_, text in sorted(entries))
 
 
@@ -430,6 +449,9 @@ class State:
     removed: dict[str, str] = field(default_factory=dict)
     # a drafts.csv without the removed_by_rule column: the removal dishes are unknown, so the gate approves nothing
     removed_unknown: bool = False
+    # #373 (AC-11-76 Missing model): a name correction applies to a pending dish but
+    # intermediate.int_composition_draft_delivered is missing, so its removals are unknown (removed_unknown is set)
+    delivered_model_missing: bool = False
     # #334 (AC-11-67 Block): (dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews
     wrong_db: set[tuple[str, str]] = field(default_factory=set)
     # #334 (AC-11-68): review id -> recorded review_file of every review id the database expects in the draft folder
@@ -485,14 +507,17 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
         statuses.setdefault(dish_id, {})[rule] = status
     rules = _db_rules(conn)
     file_rules = load_expansion_rules()
+    named_corrections = _name_corrections(conn)
+    model_missing = named_corrections is None
+    corrected = named_corrections or {}
     current = {d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
     # #390 (AC-11-88 Block (1), (2)): a blocking row of raw.composition_refused_wrongs counts as a `wrong` row; an
     # unreleased any-hash row blocks the dish at its current hash
     wrong_db = db_wrong_hashes(conn) | refused_blocked_hashes(conn, {i: h for i, (_, h) in current.items()})
     # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
-    owner_approved = {dish_id for dish_id, lv, h in conn.execute(
-        "select dish_id, label_version, draft_sha256 from raw.composition_draft_approvals "
-        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
+    # #373 (AC-11-67 Later wrong): an approval with a `wrong` of its dish (any hash) recorded later is no approval
+    owner_approved = {dish_id for dish_id, lv, h in conn.execute(_owner_approvals_query(conn), (KIND_OWNER,))
+                      if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
     flagged: dict[str, list[str]] = {}
     removed: dict[str, str] = {}
     for d in dishes:
@@ -507,11 +532,40 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
         descriptions = (d["canonical_name"], d["variant_label"],
                         d["dish_id"].split("/", 1)[1] if "/" in d["dish_id"] else "", d["version_note"])
         text = removed_by_rule(_grammar_items(d.pop("flavour_grammar_relabel", None)), descriptions, names, rules,
-                               file_rules)
+                               file_rules, corrected.get(d["dish_id"], ()))
         if text:
             removed[d["dish_id"]] = text
+    model_missing = model_missing and _has_name_correction(conn, [d["dish_id"] for d in dishes])
     return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, removed=removed,
+                 removed_unknown=model_missing, delivered_model_missing=model_missing,
                  wrong_db=wrong_db, expected_ids=expected_review_ids(conn))
+
+
+def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]] | None:
+    """#373 (AC-11-76, AC-11-98): dish_id -> (delivered text, corrected text, items of the draft built from the
+    delivered name and label) for every pending dish whose applied correction changed its canonical_name or
+    variant_label (dbt intermediate.int_composition_draft_delivered). The name pair is shown when the name changed,
+    else the label pair. None when the model does not exist (the caller fails closed, AC-11-76 Missing model)."""
+    if not _has_table(conn, DELIVERED_MODEL):
+        return None
+    out: dict[str, list[tuple[str, str, list[str]]]] = {}
+    for dish_id, dn, cn, dl, cl, grammar in conn.execute(
+            """select dish_id, delivered_canonical_name, canonical_name, delivered_variant_label, variant_label,
+                      flavour_grammar_delivered
+                 from intermediate.int_composition_draft_delivered order by dish_id"""):
+        delivered, now = (dn, cn) if (dn or "") != (cn or "") else (dl, cl)
+        out[dish_id] = [(delivered or "", now or "", _grammar_items(grammar))]
+    return out
+
+
+def _has_name_correction(conn, pending: Sequence[str]) -> bool:
+    """#373 (AC-11-76 Missing model): raw.relabel_corrections sets a canonical_name or variant_label for one of the
+    pending dishes. Fail closed: an entry that would leave the delivered text unchanged counts too."""
+    if not pending or not _has_table(conn, "raw.relabel_corrections"):
+        return False
+    return bool(conn.execute(
+        "select exists (select 1 from raw.relabel_corrections where dish_id = any(%s) "
+        "and (canonical_name is not null or variant_label is not null))", (list(pending),)).fetchone()[0])
 
 
 def _grammar_items(grammar: Any) -> list[str]:
@@ -538,6 +592,28 @@ def state_from_db(url: str) -> State:
 
 def _has_table(conn, name: str) -> bool:
     return conn.execute("select to_regclass(%s)", (name,)).fetchone()[0] is not None
+
+
+_LATER_WRONG_OWNER = ("exists (select 1 from raw.composition_owner_reviews as lw_o where lw_o.dish_id = a.dish_id "
+                      "and lw_o.verdict = 'wrong' and lw_o.recorded_at > a.approved_at)")
+_LATER_WRONG_REFUSED = ("exists (select 1 from raw.composition_refused_wrongs as lw_r where lw_r.dish_id = a.dish_id "
+                        "and lw_r.recorded_at > a.approved_at)")
+
+
+def _owner_approvals_query(conn):
+    """The loaded `owner_review` approvals (dish_id, label_version, draft_sha256) that #373 (AC-11-67 Later wrong
+    [safety]) does not void: no `wrong` of the dish, at any hash, recorded strictly later than `a.approved_at` (a
+    `wrong` row of raw.composition_owner_reviews or any row of raw.composition_refused_wrongs); equal times: the
+    approval counts. The Python twin of the dbt macro approval_voided_by_later_wrong; a table that does not exist yet
+    holds no `wrong`. Parameter: the approval kind."""
+    from psycopg import sql
+
+    voids = [sql.SQL(_LATER_WRONG_OWNER)] if _has_table(conn, VERDICT_TABLE) else []
+    if _has_table(conn, REFUSED_WRONGS_TABLE):
+        voids.append(sql.SQL(_LATER_WRONG_REFUSED))
+    voided = sql.SQL(" or ").join(voids) if voids else sql.SQL("false")
+    return sql.SQL("select a.dish_id, a.label_version, a.draft_sha256 from raw.composition_draft_approvals as a "
+                   "where a.approval_kind = %s and not ({})").format(voided)
 
 
 def db_wrong_hashes(conn) -> set[tuple[str, str]]:
@@ -675,6 +751,11 @@ class ReviewFileMissing(ValueError):
         self.missing = missing
         self.unreadable = list(unreadable)
         super().__init__(refusal_message(missing, self.unreadable))
+
+
+class DeliveredModelMissing(ValueError):
+    """#373 (AC-11-76 Missing model): a name correction applies to a pending dish but its delivered-name draft model
+    is missing; `sheet` writes nothing."""
 
 
 class ReviewFileRefused(ValueError):
@@ -1075,6 +1156,29 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
 
 # ---------------------------------------------------------------- the sheet
 
+def capped_order(ids: set[str] | Sequence[str], by_id: dict[str, dict[str, Any]], slots: int) -> list[str]:
+    """AC-11-77 Capped order (#373): the waiting dishes of one capped group that fill `slots` free slots. With
+    s = min(slots, waiting dishes): first up to floor(s / 5) famous dishes (country_code in FAMOUS_COUNTRIES, highest
+    pop_global, ties by dish_id), then the dishes of ASIAN_REGIONS with country_code CN, then the other Asian dishes,
+    then the rest, each part by ascending dish_id; a part that runs out leaves its slots to the next. No seed."""
+    ids = sorted(set(ids))
+    s = max(0, min(slots, len(ids)))
+    if s == 0:
+        return []
+
+    def country(i: str) -> str:
+        return (by_id[i].get("country_code") or "").strip().upper()
+
+    famous = sorted((i for i in ids if country(i) in FAMOUS_COUNTRIES),
+                    key=lambda i: (-float(by_id[i].get("pop_global") or 0), i))[:s // 5]
+    rest = [i for i in ids if i not in famous]
+    asian = [i for i in rest if by_id[i].get("region") in ASIAN_REGIONS]
+    cn = [i for i in asian if country(i) == CHINA_COUNTRY]
+    other_asian = [i for i in asian if country(i) != CHINA_COUNTRY]
+    others = [i for i in rest if by_id[i].get("region") not in ASIAN_REGIONS]
+    return [*famous, *cn, *other_asian, *others][:s]
+
+
 def write_sheet(url: str, draft_dir: Path, seed: int = DEFAULT_SEED, max_rows: int = SHEET_MAX_ROWS) -> Path:
     """Write the spot-check sheet and the drafts file into draft_dir; return the sheet path."""
     path, _ = _write_sheet(url, Path(draft_dir), seed, max_rows)
@@ -1087,6 +1191,8 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
         raise ValueError(f"--max-rows must be at least 1 (got {max_rows})")
     lex = lx.load_lexicon()
     st = state_from_db(url)
+    if st.delivered_model_missing:  # [safety] #373 (AC-11-76 Missing model): write no sheet
+        raise DeliveredModelMissing(DELIVERED_MODEL_MISSING_MSG)
     # AC-11-68 Refusal: with a sheet or a review file in the folder, an expected review id no file has stops the
     # command before anything is written; so does one whose every file the gate refuses (#383, Present but refused)
     if has_reviews_or_sheet(draft_dir):
@@ -1113,11 +1219,12 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
     sampled = {c["dish_id"] for c in sample_rows(pool, SAMPLE_SIZE, seed)}
     asian_in_pool = sum(1 for c in pool if c["region"] in ASIAN_REGIONS)
     # AC-11-77 sheet size: the uncapped groups and the sample are never cut; the capped groups fill the free slots up
-    # to max_rows, removal dishes first, then flagged dishes, each by dish_id (a dish in both counts once)
+    # to max_rows, removal dishes first, then flagged dishes, each in the capped order (a dish in both counts once)
     base = g.required() | sampled
     free = max(0, max_rows - len(base))
     removal, flagged_only = g.capped_waiting()
-    capped = [*sorted(removal - base), *sorted(flagged_only - base)][:free]
+    capped_removal = capped_order(removal - base, by_id, free)
+    capped = [*capped_removal, *capped_order(flagged_only - base, by_id, free - len(capped_removal))]
     on_sheet = base | set(capped)
     removal_on, flagged_on = removal & on_sheet, flagged_only & on_sheet
 
@@ -1149,9 +1256,12 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
     n_flagged = len(st.flagged)
     pre = [
         "# Spot check of the draft composition (issue #264, AC-11-56). Mark every row's verdict `ok` or `wrong`.",
-        "# wrong = the dish as commonly made contains an ingredient of one of the 13 rules (a term or a hidden form)",
-        "# that its draft does not show, or its canonical name, label or version_note names an ingredient its draft "
-        "lacks.",
+        "# wrong = any ingredient relevant to one of the 13 rules is missed or wrongly added (AC-11-56 Verdict):",
+        "# (a) missed: the dish as commonly made contains an ingredient of one of the 13 rules (a term or a hidden "
+        "form) that its draft does not show, or its canonical name, label or version_note names an ingredient its "
+        "draft lacks;",
+        "# (b) wrongly added: the draft shows an ingredient of one of the 13 rules that the dish as its texts describe "
+        "it does not contain (e.g. wheat flour added to a batter stated as potato starch).",
     ]
     if not reviews:
         pre += [
@@ -1406,6 +1516,11 @@ def gate_all(draft_dir: Path, database_url: str | None = None
 
     if st is None:
         return early("no_drafts")
+    if st.delivered_model_missing:
+        # [safety] #373 (AC-11-76 Missing model): a corrected name's removals are unknown; approve nothing
+        notes["removed_unknown"] = DELIVERED_MODEL_MISSING_MSG
+        print(DELIVERED_MODEL_MISSING_MSG)
+        return early("removed_unknown_delivered_model_missing")
     if st.removed_unknown:
         # [safety] #335 (AC-11-77): a drafts.csv written before the removed_by_rule column cannot tell the removal
         # dishes apart, so nothing is approved from it; write a new sheet (`sheet`) or run with a database
@@ -1618,7 +1733,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed, args.max_rows)
-    except (ReviewFileMissing, ReviewFileRefused) as e:  # AC-11-68, AC-11-83: neither the sheet nor drafts.csv
+    # AC-11-68, AC-11-83, AC-11-76 Missing model: neither the sheet nor drafts.csv
+    except (ReviewFileMissing, ReviewFileRefused, DeliveredModelMissing) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     kind = "next sheet" if c["next_sheet"] else "sheet 1"

@@ -199,7 +199,11 @@ def test_seed_file_holds_the_2026_12_27_entries():
     entries = _entries(data)
     by_id = {e["dish_id"]: e for e in entries}
     assert len(by_id) == len(entries), "one entry per dish id"
-    assert set(by_id) == {"EA-CN-003/soupy_sesame_peanut", "EA-CN-003/overseas", "EA-KR-042/yangnyeom"}
+    # #373 (AC-11-98, owner question Q2, default: rename) adds EA-JP-N001/ref "Salmon shioyaki"; its own checks are
+    # test_q2_corrections_file_holds_the_salmon_shioyaki_entry (test_composition_draft_373.py). If the owner says no
+    # rename, drop it from this set too.
+    assert set(by_id) == {"EA-CN-003/soupy_sesame_peanut", "EA-CN-003/overseas", "EA-KR-042/yangnyeom",
+                          "EA-JP-N001/ref"}
     assert by_id["EA-CN-003/soupy_sesame_peanut"].get("variant_label") == FULL_LABEL
     assert by_id["EA-CN-003/overseas"].get("merged_into") == "EA-CN-003/soupy_sesame_peanut"
     assert by_id["EA-KR-042/yangnyeom"].get("canonical_name") == "Gejang"

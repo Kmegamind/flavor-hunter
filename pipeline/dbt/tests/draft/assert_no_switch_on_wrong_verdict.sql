@@ -7,7 +7,8 @@
 --       whose marked_sha256 equals that hash, or a row with a null marked_sha256 ("any hash") that is not released;
 --       a null-hash row is released once raw.composition_owner_reviews holds a row for the dish (any verdict) whose
 --       recorded_at is later than the refused row's recorded_at,
--- whether that row was loaded before or after the approval. Not limited to is_draft_approved, so a dish switched by
+-- whether that row was loaded before or after the approval; or
+--   (3) every approval of the dish on that hash voided by a later `wrong` (AC-11-67 Later wrong, #373). Not limited to is_draft_approved, so a dish switched by
 -- any other path is caught too. Select only.
 with switched as (
     select d.dish_id, {{ draft_sha256('s.flavour_grammar') }} as h
@@ -33,3 +34,16 @@ where r.marked_sha256 = c.h
    or (r.marked_sha256 is null
        and not exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as o
                        where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at))
+
+union all
+
+-- (3) AC-11-67 Later wrong (#373): a switched dish whose every approval on its switched hash is voided by a `wrong`
+-- of the dish at any hash (an owner verdict, or a refused-file row, released or not) recorded strictly later than
+-- the approval's approved_at (the one SQL form of the rule: macro approval_voided_by_later_wrong)
+select c.dish_id, c.h, null::text, null::text, 'approval voided by a later wrong' as problem
+from switched as c
+where exists (select 1 from {{ source('raw', 'composition_draft_approvals') }} as a
+              where a.dish_id = c.dish_id and a.draft_sha256 = c.h)
+  and not exists (select 1 from {{ source('raw', 'composition_draft_approvals') }} as a
+                  where a.dish_id = c.dish_id and a.draft_sha256 = c.h
+                    and not {{ approval_voided_by_later_wrong('a.dish_id', 'a.approved_at') }})

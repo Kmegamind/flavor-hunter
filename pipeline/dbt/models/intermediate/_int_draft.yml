@@ -20,6 +20,54 @@ models:
       The draft dietary rows, 13 per draft dish: the int_dietary_derived columns and steps (macros
       dietary_ingredient_hits and dietary_derived) on flavour_grammar_draft and the fixed hidden-ingredient note.
       Only `unknown` or `not_compatible`.
+  - name: int_composition_draft_delivered
+    description: >
+      #373 (AC-11-76, AC-11-98): one row per relabel_pending dish with an applied name or label correction
+      (AC-11-60) that changes the delivered text: flavour_grammar_delivered, the draft built by the same macro from the
+      delivered name and label. Read only by the composition sheet's removed_by_rule (an ingredient the delivered
+      name added and the corrected name does not); sets no status and feeds no other model.
+      Null rates (spec rule 4): dish_id, delivered_canonical_name, canonical_name and flavour_grammar_delivered 0
+      (error-severity not_null tests); delivered_variant_label and variant_label null exactly where the label is
+      blank (never an empty string).
+    columns:
+      - name: dish_id
+        data_tests:
+          - unique:
+              config:
+                severity: error
+          - not_null:
+              config:
+                severity: error
+      - name: delivered_canonical_name
+        description: The delivered canonical name, before the correction (stg_relabel__dishes).
+        data_tests:
+          - not_null:
+              config:
+                severity: error
+      - name: canonical_name
+        description: The corrected canonical name (the current one).
+        data_tests:
+          - not_null:
+              config:
+                severity: error
+      - name: delivered_variant_label
+        description: The delivered variant_label, before the correction; null where blank.
+        data_tests:
+          - not_empty_string:
+              config:
+                severity: error
+      - name: variant_label
+        description: The current (corrected) variant_label; null where blank.
+        data_tests:
+          - not_empty_string:
+              config:
+                severity: error
+      - name: flavour_grammar_delivered
+        description: The draft built by draft_expand from the delivered name and label.
+        data_tests:
+          - not_null:
+              config:
+                severity: error
   - name: int_draft_relations_outside_intermediate
     description: >
       A view listing every draft relation or draft column outside the `intermediate` schema (AC-11-55); must be

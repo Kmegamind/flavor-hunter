@@ -101,6 +101,7 @@ approval_matches as (
         a.approval_kind,
         a.review_id,
         a.draft_sha256,
+        a.approved_at,
         coalesce(
             r.dish_id is not null
             and nd.dish_id is not null
@@ -128,6 +129,9 @@ valid_approvals as (
                              or (r.marked_sha256 is null
                                  and not exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as o
                                                  where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at))))
+      -- #373 (AC-11-67 Later wrong): a `wrong` of the dish (any hash) recorded after the approval voids it, also
+      -- when the draft is back at the approved hash
+      and not {{ approval_voided_by_later_wrong('m.dish_id', 'm.approved_at') }}
       and (m.approval_kind = 'owner_review'
            or not exists (select 1 from approval_matches as b
                           where b.approval_kind = 'sheet' and b.review_id = m.review_id and not b.is_match))
