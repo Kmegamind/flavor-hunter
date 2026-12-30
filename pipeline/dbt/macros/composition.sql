@@ -49,8 +49,8 @@ exists (
     2. `description` rules: when a description text names the trigger and no draft item (after step 1) names the
        trigger or an added ingredient, each `adds` ingredient is appended to the rule's `tier`.
     3. Hidden forms in names: when the canonical name, label or `<variant>` part names a hidden form
-       (raw.ingredient_lexicon) of egg, shellfish or soy (the rules whose lexicon gives ingredient evidence, AC-11-13;
-       gluten's wheat evidence, AC-11-80, has no hidden-form step) and no draft
+       (raw.ingredient_lexicon) of egg, shellfish or soy (only these three: the step is unchanged by AC-11-87, so no
+       draft_sha256 changes; the other rules with ingredient evidence, AC-11-13, have no hidden-form step) and no draft
        item (after steps 1 and 2) names a term or hidden form of that rule, that rule's ingredient (`egg`,
        `shellfish`, `soy`, each a term of its rule) is appended to `body`, so the draft status becomes
        not_compatible. Other rules' hidden forms in a name add nothing (the label-composition check flags them).
@@ -360,7 +360,7 @@ group by t.text_id, t.dish_id, t.origin, t.grammar_part, t.position, t.ingredien
 {#- Final dietary status per dish and rule: the steps of int_dietary_derived (documented there). Reads `labels`
     (dish_id, rule, status, source_column), `dishes` (dish_id, flavour_grammar), `hits` (the rows of
     dietary_ingredient_hits) and `llm` (gated LLM labels: dish_id, rule, status, label_version), plus the dbt seed
-    `wheat_evidence` (gluten's wheat evidence, AC-11-80). A complete query with its own `with`. -#}
+    `wheat_evidence` and the lexicon's `gluten` exceptions (gluten's evidence, AC-11-80). A complete query with its own `with`. -#}
 {% macro dietary_derived(labels, dishes, hits, llm) -%}
 with labels as (
     select dish_id, rule, status, source_column, left(source_column, -7) as rule_key
@@ -386,23 +386,45 @@ evidence as (
     group by dish_id, rule_key
 ),
 
--- #327 (AC-11-13, AC-11-80, AC-11-81) [safety]: gluten's ingredient evidence is a wheat match only. A grammar item
--- that is not explicitly `"optional": true` has a wheat match when a `term` of the seed `wheat_evidence` occurs in
--- its lexicon-normalised text (whole words, plural s / es) outside every `exception` occurrence (macro phrase_hit).
--- The hidden-ingredient note never counts. wheat_hits = the matching items, sorted, joined by '; '.
-wheat_terms as (
-    select phrase
+-- AC-11-80, AC-11-81, AC-11-85, AC-11-86 (#327, #376, #379) [safety]: gluten's ingredient evidence is a gluten
+-- evidence match only. Every list comes from the dbt seed `wheat_evidence` (kinds term, sauce_term, sauce_context,
+-- exception) and the lexicon's `gluten` exceptions (raw.ingredient_lexicon); none is named here. A grammar item that
+-- is not explicitly `"optional": true` has a gluten evidence match when
+--   (a) a `term` occurs in its lexicon-normalised text (whole words, plural s / es) outside every evidence exception
+--       occurrence (macro phrase_hit), or
+--   (b) it has a soy-sauce match: a `sauce_term` occurs outside every evidence exception, and either the whole
+--       normalised text is that sauce term or a `sauce_context` row occurs in the same text.
+-- The evidence exceptions only stop this evidence; they never touch the lexicon hits above. The hidden-ingredient
+-- note never counts. gluten_hits = the matching items, sorted, joined by '; '.
+gluten_seed as (
+    select kind, phrase
     from {{ ref('wheat_evidence') }}
-    where kind = 'term'
 ),
 
-wheat_exceptions as (
+gluten_exceptions as (
     select coalesce(array_agg(phrase), '{}'::text[]) as exc
-    from {{ ref('wheat_evidence') }}
-    where kind = 'exception'
+    from (
+        select phrase from gluten_seed where kind = 'exception'
+        union
+        select term from {{ source('raw', 'ingredient_lexicon') }} where key = 'gluten' and kind = 'exception'
+    ) as e
 ),
 
-wheat_items as (
+-- A speed-up only: an occurrence of a term or sauce term starts with its first word, written exactly or (for a
+-- one-word phrase) with its plural ending, so an item holding none of these words cannot match and is skipped.
+gluten_first_words as (
+    select coalesce(array_agg(distinct f.word), '{}'::text[]) as words
+    from gluten_seed as t
+    cross join lateral (
+        select split_part(t.phrase, ' ', 1) as word
+        union all
+        select v from unnest(array[t.phrase || 's', t.phrase || 'es', left(t.phrase, -1) || 'ies']) as v
+        where t.phrase not like '% %'
+    ) as f
+    where t.kind in ('term', 'sauce_term')
+),
+
+gluten_item_texts as (
     select
         d.dish_id,
         e.item ->> 'ingredient' as ingredient,
@@ -416,13 +438,28 @@ wheat_items as (
       and not coalesce(e.item -> 'optional' = 'true'::jsonb, false)
 ),
 
-wheat as (
-    select i.dish_id, string_agg(distinct i.ingredient, '; ' order by i.ingredient) as wheat_hits
-    from wheat_items as i
-    cross join wheat_exceptions as x
+gluten_items as materialized (
+    select i.*
+    from gluten_item_texts as i
+    cross join gluten_first_words as f
+    where i.w && f.words
+),
+
+gluten as (
+    select i.dish_id, string_agg(distinct i.ingredient, '; ' order by i.ingredient) as gluten_hits
+    from gluten_items as i
+    cross join gluten_exceptions as x
     where exists (
-        select 1 from wheat_terms as t
-        where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }})
+            select 1 from gluten_seed as t
+            where t.kind = 'term' and {{ phrase_hit('i.w', 't.phrase', 'x.exc') }})
+       or exists (
+            select 1 from gluten_seed as t
+            where t.kind = 'sauce_term'
+              and {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+              and (array_to_string(i.w, ' ') = t.phrase
+                   or exists (select 1 from gluten_seed as c
+                              where c.kind = 'sauce_context'
+                                and exists (select 1 from {{ phrase_spans('i.w', 'c.phrase') }} as o))))
     group by i.dish_id
 ),
 
@@ -457,7 +494,7 @@ decided as (
         l.status as labelled_status,
         l.source_column,
         e.required_hits,
-        wh.wheat_hits,
+        gl.gluten_hits,
         coalesce(e.any_hit, false) as any_hit,
         coalesce(s.is_structure_known, false) as is_structure_known,
         im.implied_from,
@@ -465,9 +502,12 @@ decided as (
         ll.label_version as llm_label_version,
         case
             when l.status <> 'unknown' then 'label'
-            when l.rule in ('shellfish_free', 'egg_free', 'soy_free') and e.required_hits is not null
+            -- AC-11-13, AC-11-87 (#391): the nine rules whose evidence is a required definite lexicon match
+            when l.rule in ('shellfish_free', 'egg_free', 'soy_free', 'pork_free', 'halal', 'fish_free',
+                            'dairy_free', 'vegetarian', 'vegan')
+                 and e.required_hits is not null
                 then 'ingredients'
-            when l.rule = 'gluten_free' and wh.wheat_hits is not null then 'ingredients'
+            when l.rule = 'gluten_free' and gl.gluten_hits is not null then 'ingredients'
             when im.implied_from is not null and s.is_structure_known and e.any_hit is null then 'implied'
             when df.dish_id is null and ll.status = 'not_compatible' then 'llm_draft'
             when df.dish_id is null and ll.status = 'compatible' and e.any_hit is null then 'llm_draft'
@@ -475,7 +515,7 @@ decided as (
         end as source
     from labels as l
     left join evidence as e on e.dish_id = l.dish_id and e.rule_key = l.rule_key
-    left join wheat as wh on wh.dish_id = l.dish_id and l.rule = 'gluten_free'
+    left join gluten as gl on gl.dish_id = l.dish_id and l.rule = 'gluten_free'
     left join structure as s on s.dish_id = l.dish_id
     left join implied as im on im.dish_id = l.dish_id and im.rule = l.rule
     left join llm as ll on ll.dish_id = l.dish_id and ll.rule = l.rule and l.status = 'unknown'
@@ -493,7 +533,7 @@ select
     end as status,
     source,
     case source
-        when 'ingredients' then case when rule = 'gluten_free' then wheat_hits else required_hits end
+        when 'ingredients' then case when rule = 'gluten_free' then gluten_hits else required_hits end
         when 'implied' then implied_from
         when 'llm_draft' then llm_label_version
         else source_column

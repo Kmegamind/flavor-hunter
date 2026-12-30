@@ -39,6 +39,14 @@ sources:
           staged by the spot-check gate, appended by `flavor-pipeline load` before the approvals; a trigger refuses
           every update, delete and truncate. A `wrong` row blocks every approval of that dish at that draft hash
           (stg_catalog__dishes valid_approvals; tests/draft/assert_no_switch_on_wrong_verdict.sql).
+      - name: composition_refused_wrongs
+        description: >
+          #390 (AC-11-88): the `wrong` rows of refused review files that the gate can scan (dish_id, marked_sha256:
+          null = any hash, refused_file_sha256, review_file, refusal_reason, recorded_at, source); staged by the
+          spot-check gate, appended by `flavor-pipeline load` before the verdicts; a trigger refuses every update,
+          delete and truncate. A row blocks its dish at marked_sha256; a null-hash row blocks every hash until
+          composition_owner_reviews holds a row for the dish recorded later (stg_catalog__dishes valid_approvals;
+          tests/draft/assert_no_switch_on_wrong_verdict.sql). Never a review id (AC-11-68).
       - name: ingredient_lexicon
         description: >
           Ingredient lexicon (data/seed/ingredient_lexicon.json), one row per term: rule terms, hidden forms,
