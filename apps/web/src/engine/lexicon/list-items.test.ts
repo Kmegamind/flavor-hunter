@@ -1,6 +1,6 @@
 // AC-11-105 (#412) [safety]: a lexicon exception shields a term only within one list item, in the TypeScript twin
 // of the lexicon matching (`findTerms` with exceptions) and in the recipe checker that uses it (07 AC-07-19,
-// 08 AC-08-16). The list items equal the Python split of AC-11-103 (`flavor_pipeline.composition_draft.list_items`):
+// 08 AC-08-16). The list items equal the Python split of AC-11-103 (`flavor_pipeline.lexicon.list_items`):
 // separator characters and words of the original text, and every word its own item when the text holds a
 // `norm_gap` character (AC-11-105 Where it applies 3, Tests 8).
 //
