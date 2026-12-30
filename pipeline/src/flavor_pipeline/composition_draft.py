@@ -169,6 +169,10 @@ UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
 # unscannable one records nothing, so deleting it would drop its block
 FIX_FILE_MSG = "fix this file; its wrong rows are recorded and keep blocking (AC-11-88)"
 FIX_FILE_UNSCANNABLE_MSG = "fix this file, don't delete it: it cannot be scanned, so nothing from it is recorded"
+SHEET_WIDE_NEEDS_DATABASE = "sheet_wide_needs_database"
+SHEET_WIDE_NEEDS_DATABASE_MSG = ("sheet-wide pass did not run: it needs the database state, and the gate read "
+                                 "drafts.csv (no database URL, or the draft read failed) (AC-11-104); no `sheet` "
+                                 "approval row was written; run again with the database")
 SHEET_WIDE_NOT_RUN_MSG = ("sheet-wide pass did not run: a review file in the draft folder is refused (AC-11-83); "
                           "no `sheet` approval row was written")
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
@@ -1537,13 +1541,19 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     with a known structure and a country, and no `wrong` on its current hash. A drafts.csv without the
     removed_by_rule column approves nothing. Under one key (dish_id, review_id) an
     `owner_review` row wins over a `sheet` row. With `database_url` the drafts and the label-composition check are
-    read and run on the current database; without it, from drafts.csv of the last `sheet` command."""
+    read and run on the current database; without it, from drafts.csv of the last `sheet` command.
+
+    [safety] #417 (AC-11-104): when the state comes from drafts.csv (no `database_url`, or the draft read raised a
+    psycopg error), the gate cannot see the database's `wrong` verdicts or voided approvals, so it fails closed: no
+    `sheet` row (status SHEET_WIDE_NEEDS_DATABASE with a current sheet and no refused file), and no `owner_review` row
+    for a dish with a `wrong` on any hash in any review file or the sheet (counted under `blocked_by_wrong`)."""
     draft_dir = Path(draft_dir)
     sheet_path = draft_dir / SHEET_FILE
     paths = review_files(draft_dir)
     to_gate = sheet_path.exists() or bool(paths)
     notes: dict[str, Any] = {}
     st: State | None = None
+    state_from_database = False  # #417 (AC-11-104): set only when state_from_db returned the gate's state
     # ---- every owner review file, then the marked current sheet (a review file once marked); read before the
     # expected-id check, which needs to know which files the gate refuses (#383, AC-11-68 Present but refused)
     reviews = [read_review(p) for p in paths]
@@ -1556,6 +1566,7 @@ def gate_all(draft_dir: Path, database_url: str | None = None
         if to_gate:
             try:
                 st = state_from_db(database_url)
+                state_from_database = True
                 expected = st.expected_ids
             except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
                 notes["database_unavailable"] = type(e).__name__
@@ -1630,6 +1641,13 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
     # #384 (AC-11-83 Wrong rows still block): a refused file's or refused sheet's `wrong` rows block too
     wrong_h = _wrong_hashes(decided, st) | st.wrong_db
+    if not state_from_database:
+        # [safety] #417 (AC-11-104 (b)): without the database state a `wrong` on any hash of a dish blocks the dish
+        # at its current hash (a refused file's scannable `wrong` rows count, AC-11-83)
+        wrong_any = {dish_id for rv in decided if rv.refused is None
+                     for dish_id, (_h, verdict) in rv.rows.items() if verdict == "wrong"}
+        wrong_any |= {dish_id for rv in decided if rv.refused for dish_id, _h in rv.blocking_wrong}
+        wrong_h |= {(i, by_id[i]["draft_sha256"]) for i in wrong_any if i in by_id}
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
@@ -1671,6 +1689,11 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     # ---- the sheet
     if not sheet_path.exists():
         return result("spot_check_missing" if not reviews else "owner_review_only")
+    if not state_from_database:
+        # [safety] #417 (AC-11-104 (a)): the sheet-wide pass needs the database state; no `sheet` row
+        notes["sheet_wide"] = SHEET_WIDE_NEEDS_DATABASE_MSG
+        print(SHEET_WIDE_NEEDS_DATABASE_MSG)
+        return result(SHEET_WIDE_NEEDS_DATABASE)
     sheet_sha = hashlib.sha256(sheet_path.read_bytes()).hexdigest()
     verdicts = {r.get("dish_id", ""): (r.get("verdict") or "").strip().lower() for r in sheet}
     g = groups(st, reviews)
