@@ -318,12 +318,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "dbt":
             return run_dbt(args.dbt_args or ["build"], url)
         if args.cmd == "publish":
-            from flavor_pipeline.publish import run_gates
+            from flavor_pipeline.publish import report_guard_failures, run_gates
 
             if _removed_dish_rows_block(url):
                 return 1
             print("== 1/2 gates (dbt test on the published marts and everything upstream)")
             code = run_gates(url)
+            if code != 0 and (dq := report_guard_failures(url, cfg.staging_dir)):
+                print(f"norm_guard_free refused texts (AC-11-103 Guard): dish, field, code point and position in {dq}")
             print("== 2/2 publish")
             _publish(url, gates_exit_code=code)
             return 0
@@ -347,6 +349,10 @@ def main(argv: list[str] | None = None) -> int:
         code = run_dbt(["build"], url)
         if code != 0:
             print(f"dbt build failed (exit {code}): stopped before publish, the app tables were not touched")
+            from flavor_pipeline.publish import report_guard_failures
+
+            if dq := report_guard_failures(url, cfg.staging_dir):
+                print(f"norm_guard_free refused texts (AC-11-103 Guard): dish, field, code point and position in {dq}")
             # database_url: the report counts the popularity rows dropped for retired dish ids (#355)
             print(f"run report written to {rpt.write_run_report(cfg, dbt_build_exit_code=code, database_url=url)}")
             return code

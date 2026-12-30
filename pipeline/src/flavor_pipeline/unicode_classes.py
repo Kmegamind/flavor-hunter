@@ -18,22 +18,19 @@ change here or to the fold table of `lexicon_norm.sql`, and check it is up to da
   character; a letter of the fold's translate table that both map to the same text; a letter or decimal digit that
   NFKD leaves alone and that lower-cases to one letter; a punctuation, symbol, space or control character that both
   make a word break).
-- `NORM_GUARD` (review B2, coordinator decision 2026-12-30, #418; two-way since safety review round 2 R2-1,
-  coordinator default 2026-12-30): the characters a published or draft ingredient text or a hidden-risk text may not
-  contain (the dbt test `norm_guard_free`, error severity, so `publish` refuses), by definition: the code points c
-  where, for "egg" + c + "noodle", the word `egg` or `noodle` is a word on exactly one side, Python `norm` or SQL
-  `lexicon_norm`, so either side would find fewer words than the other there. Generated from that definition
-  (`norm_guard`), never listed by hand. It covers both directions: Python joins where SQL splits (U+FF07 and the
-  combining marks that Python's fold deletes and the database does not count as letters; characters NFKD turns into
-  a letter or digit, such as U+00BD, U+00B2, U+338F, U+2167) and SQL joins where Python splits (letters SQL's
-  translate keeps while Python's NFKD yields a non-word character, such as U+0140, U+037A, U+FE70). The SQL side is
-  modelled in Python (`sql_norm_model`) with the database's `[:alnum:]` taken as exactly Python's letters and decimal
-  digits (the dbt test `assert_database_alnum_matches_unicode` makes sure the database knows each of them). The same
-  test also fails a text that differs from its NFC form.
-  Review round 2, decision (b) (coordinator default 2026-12-30, #418 safety review): `NORM_GUARD` also holds every
-  code point Python's `unicodedata` (15.0) calls unassigned (category Cn, `is_unassigned`). A database whose ICU is
-  newer (live runs 15.1) may count such a code point as a letter, so SQL `lexicon_norm` joins the words around it
-  ("wheat" + U+2EBF0 + "flour" is one SQL word) while Python splits there; the guard refuses those texts.
+- `NORM_GUARD` (AC-11-103 Guard; review B2, coordinator decision 2026-12-30, #418; an allow set since safety re-check
+  round 2b, coordinator default 2026-12-30, which supersedes the earlier probe-based deny-list): the characters a
+  published or draft ingredient text or a hidden-risk text may not contain (the dbt test `norm_guard_free`, error
+  severity, so `publish` refuses). It is every code point except printable ASCII (U+0020-U+007E) and
+  `GUARD_ALLOWED_LATIN`, so tab, newline, every other control character, the no-break space, lookalike letters
+  (ligatures, fullwidth, mathematical, parenthesized), CJK and every unassigned (Cn) code point are refused.
+  `GUARD_ALLOWED_LATIN` is generated from its definition (`guard_allowed`), never listed by hand: a code point of
+  U+00C0-U+024F or U+1E00-U+1EFF that is a letter, whose NFD is one ASCII letter followed only by combining marks,
+  and on which Python `norm` and SQL `lexicon_norm` (modelled by `sql_norm_model`; the tests check the real SQL)
+  give the same output in each of `GUARD_POSITIONS`, the character alone folding to one ASCII letter. Letters
+  outside it (U+0111, U+00DF, U+00E6, U+00F8, U+0142, native script) are refused; the fix is plain letters in the
+  text's source file, never a wider set. Widening the set is its own PR and passes the same definition test. The
+  same dbt test also fails a text that differs from its NFC form.
 - `is_python_alnum` (review B1, #418): a letter (`L*`) or decimal digit (`Nd`) of Unicode 15.0. SQL `lexicon_norm`
   splits words by the database's `[:alnum:]`, whose Unicode tables may be older than Python's: the error-severity dbt
   test `assert_database_alnum_matches_unicode` (a publish gate) fails unless every such code point is `[:alnum:]` in
@@ -118,33 +115,62 @@ def sql_norm_model(s: str) -> str:
     return " ".join("".join(c if is_python_alnum(c) else " " for c in folded).split())
 
 
-def norm_guard(c: str) -> bool:
-    """The definition of NORM_GUARD (two-way, review round 2 R2-1, #418): for "egg" + `c` + "noodle", the word `egg`
-    or `noodle` is a word on exactly one side, Python `norm` or SQL `lexicon_norm` (`sql_norm_model`), so one side
-    finds fewer words than the other there."""
-    t = "egg" + c + "noodle"
-    py_words = norm(t).split()
-    sql_words = sql_norm_model(t).split()
-    return any((w in py_words) != (w in sql_words) for w in ("egg", "noodle"))
+GUARD_LATIN_RANGES: tuple[tuple[int, int], ...] = ((0x00C0, 0x024F), (0x1E00, 0x1EFF))
+# where the candidate letter X stands next to the probe "egg": alone, at the end, at the start, between spaces, between
+# letters (both folds work one character at a time on NFC text, so these cover every neighbour a letter can have)
+GUARD_POSITIONS: tuple[str, ...] = ("{x}", "egg{x}", "{x}egg", "egg {x} egg", "egg{x}egg")
+PRINTABLE_ASCII = range(0x20, 0x7F)
 
 
-def is_unassigned(c: str) -> bool:
-    """Unassigned (category Cn) in Python's Unicode version: a newer database ICU may call it a letter."""
-    return unicodedata.category(c) == "Cn"
+def _nfd_one_ascii_letter_and_marks(c: str) -> bool:
+    d = unicodedata.normalize("NFD", c)
+    return (d[0].isascii() and d[0].isalpha()
+            and all(unicodedata.category(m).startswith("M") for m in d[1:]))
+
+
+def guard_allowed(c: str) -> bool:
+    """The definition of GUARD_ALLOWED_LATIN (safety re-check round 2b, #418): `c` lies in GUARD_LATIN_RANGES, is a
+    letter, its NFD is one ASCII letter followed only by combining marks, and Python `norm` and SQL `lexicon_norm`
+    (`sql_norm_model`) give the same output in every GUARD_POSITIONS, `c` alone folding to one ASCII letter."""
+    g = ord(c)
+    if not any(a <= g <= b for a, b in GUARD_LATIN_RANGES):
+        return False
+    if not unicodedata.category(c).startswith("L") or not _nfd_one_ascii_letter_and_marks(c):
+        return False
+    py = [norm(p.format(x=c)) for p in GUARD_POSITIONS]
+    sq = [sql_norm_model(p.format(x=c)) for p in GUARD_POSITIONS]
+    return py == sq and len(py[0]) == 1 and py[0].isascii() and py[0].isalpha() and py[0].islower()
+
+
+@lru_cache(maxsize=1)
+def guard_allowed_latin() -> tuple[str, ...]:
+    """GUARD_ALLOWED_LATIN: the code points of GUARD_LATIN_RANGES that meet `guard_allowed`, in code-point order."""
+    return tuple(chr(g) for a, b in GUARD_LATIN_RANGES for g in range(a, b + 1) if guard_allowed(chr(g)))
+
+
+def guard_passes(c: str) -> bool:
+    """A character a guarded text may hold: printable ASCII or a GUARD_ALLOWED_LATIN letter."""
+    return ord(c) in PRINTABLE_ASCII or c in _allowed_set()
+
+
+@lru_cache(maxsize=1)
+def _allowed_set() -> frozenset[str]:
+    return frozenset(guard_allowed_latin())
 
 
 @lru_cache(maxsize=1)
 def norm_guard_chars() -> frozenset[str]:
-    """NORM_GUARD: the two-way `norm_guard` code points (R2-1) plus every unassigned (Cn) code point (review round 2
-    (b), #418)."""
+    """NORM_GUARD: every code point 1 to U+10FFFF (no surrogates) except printable ASCII and GUARD_ALLOWED_LATIN."""
     return frozenset(chr(g) for g in range(1, MAX_CP + 1)
-                     if not 0xD800 <= g <= 0xDFFF and (is_unassigned(chr(g)) or norm_guard(chr(g))))
+                     if not 0xD800 <= g <= 0xDFFF and not guard_passes(chr(g)))
 
 
-def __getattr__(name: str) -> frozenset[str]:
-    # NORM_GUARD is computed on first use (a sweep of every code point, about 2 s), not on import
+def __getattr__(name: str) -> object:
+    # computed on first use (NORM_GUARD is a set of about 1.1 million code points), not on import
     if name == "NORM_GUARD":
         return norm_guard_chars()
+    if name == "GUARD_ALLOWED_LATIN":
+        return guard_allowed_latin()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -182,8 +208,8 @@ def render() -> str:
     sep = bracket(ranges(is_separator))
     gap = bracket(ranges(norm_gap))
     split = bracket(ranges(lambda c: is_separator(c) or norm_gap(c)))
-    guard_chars = norm_guard_chars()
-    guard = bracket(ranges(lambda c: c in guard_chars))
+    # the complement of what a guarded text may hold, as one negated bracket (compact: the allow set is short runs)
+    guard = "[^" + bracket(ranges(guard_passes))[1:]
     # a separator or a joiner: the characters list_item_ids may see the database split at without failing closed
     breaks = bracket(ranges(lambda c: is_separator(c) or c in JOINERS))
     alnum = ",\n    ".join(f"({a}, {b})" for a, b in ranges(is_python_alnum))
@@ -209,7 +235,8 @@ def render() -> str:
 '{split}'
 {{%- endmacro %}}
 
-{{#- AC-11-103 guard (#418): a character no ingredient or hidden-risk text may contain (NORM_GUARD). -#}}
+{{#- AC-11-103 Guard (#418): a character no ingredient or hidden-risk text may contain (NORM_GUARD): anything but
+    printable ASCII and GUARD_ALLOWED_LATIN. -#}}
 {{% macro norm_guard_class() -%}}
 '{guard}'
 {{%- endmacro %}}

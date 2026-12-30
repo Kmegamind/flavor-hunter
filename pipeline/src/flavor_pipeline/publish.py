@@ -15,14 +15,19 @@ order, so each one is replaced with `delete` + `insert ... select * from marts.<
 `delete` (not `truncate`) keeps the old rows readable by the app while the transaction runs.
 """
 
+import json
 import logging
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import psycopg
 from psycopg import sql
+from psycopg.rows import dict_row
 
-from flavor_pipeline.dbt import run_dbt
+from flavor_pipeline.dbt import run_dbt, target_dir
 from flavor_pipeline.engine_config import EngineConfigError, read_seed, write_engine_config
+from flavor_pipeline.quality import QualityReport, Step, write_report
 
 # app table -> mart it is copied from, in insert order (places before dishes, dishes before their child tables)
 MART_OF: dict[str, str] = {
@@ -50,6 +55,58 @@ log = logging.getLogger(__name__)
 
 class PublishError(RuntimeError):
     pass
+
+
+GUARD_TEST = "norm_guard_free"  # AC-11-103 Guard: the dbt generic test whose failing rows the report names
+
+
+def guard_failures(url: str) -> list[dict[str, Any]]:
+    """AC-11-103 Guard (#418, coordinator 2026-12-30): after a dbt run on `url`, the failing rows of every
+    `norm_guard_free` test that failed in it ({dish_id, field, code_point, position}, sorted), read by running the
+    SQL dbt compiled for that test (run_results.json of this process's dbt target). Empty when none failed."""
+    path = target_dir() / "run_results.json"
+    if not path.exists():
+        return []
+    results = json.loads(path.read_text(encoding="utf-8"))["results"]
+    failed = [r for r in results if r["unique_id"].startswith(f"test.flavor_hunter.{GUARD_TEST}_")
+              and r["status"] == "fail" and r.get("compiled_code")]
+    out: list[dict[str, Any]] = []
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        for r in failed:
+            out += [{k: row[k] for k in ("dish_id", "field", "code_point", "position")}
+                    for row in conn.execute(r["compiled_code"]).fetchall()]
+    return sorted(out, key=lambda f: (str(f["dish_id"]), f["field"], f["position"] or 0))
+
+
+def record_guard_failures(staging_dir: Path, failures: list[dict[str, Any]]) -> Path:
+    """Add the step `norm_guard_free` (notes.failures) to the data-quality report dq_report.json in `staging_dir`
+    (the staging run's report when there is one, replacing an earlier `norm_guard_free` step; otherwise a new
+    report). Returns the JSON path."""
+    path = staging_dir / "dq_report.json"
+    now = datetime.now(UTC).replace(microsecond=0)
+    if path.exists():
+        report = QualityReport.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        report.steps = [s for s in report.steps if s.step != GUARD_TEST]
+    else:
+        report = QualityReport(run_id=now.strftime("%Y%m%dT%H%M%SZ"), started_at=now.isoformat(),
+                               finished_at=now.isoformat())
+    report.add(Step(source="publish", step=GUARD_TEST, rows_in=len(failures), rows_out=len(failures),
+                    notes={"status": "refused", "failures": failures}))
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    (staging_dir / "reports").mkdir(parents=True, exist_ok=True)
+    write_report(report, staging_dir)
+    return path
+
+
+def report_guard_failures(url: str, staging_dir: Path) -> Path | None:
+    """After a refused gate run: write the guard's failing rows into the data-quality report (None when no guard test
+    failed). A failure to read them is logged, never hides the refusal (the caller still refuses)."""
+    try:
+        failures = guard_failures(url)
+        return record_guard_failures(staging_dir, failures) if failures else None
+    except (OSError, ValueError, KeyError, psycopg.Error) as e:
+        log.warning("could not write the norm_guard_free failures into the data-quality report: %s", e)
+        return None
 
 
 def run_gates(url: str) -> int:
