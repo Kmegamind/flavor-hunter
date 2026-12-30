@@ -244,7 +244,8 @@ def test_next_sheet_groups_and_counts(monkeypatch, tmp_path):
     new_hash = {w_changed, w_fixed_ok, changed}
     current = [_dish(i, NEW if i in new_hash else OLD, common=i in commons) for i in ids]
     _patch(monkeypatch, _state(current, flagged={flagged: ["peanut"]}))
-    path = Path(cd.write_sheet(FAKE_URL, d, seed=355))
+    # 17 uncapped rows; room for the capped `flagged` row (the default became 10 in #373, AC-11-77)
+    path = Path(cd.write_sheet(FAKE_URL, d, seed=355, max_rows=20))
     pre, rows = _sheet_rows(path)
 
     def group(i: str) -> str:

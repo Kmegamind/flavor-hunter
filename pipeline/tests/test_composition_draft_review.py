@@ -788,7 +788,7 @@ def test_mixed_next_sheet_one_wrong_blocks_the_sheet_wide_group_only(clone, tmp_
     h = _hashes(clone)
     d = tmp_path / cd.DRAFT_DIR
     _write_review(d, [{"dish_id": "T-P011/ref", "draft_sha256": h["T-P011/ref"], "verdict": "wrong"}])
-    path = Path(cd.write_sheet(clone, d, seed=SEED + 1))
+    path = Path(cd.write_sheet(clone, d, seed=SEED + 1, max_rows=40))
     nxt = _sheet_by_id(path)
     assert sc.LABEL_HIT in nxt
     sampled = sorted(k for k, r in nxt.items() if r["picked_as"].strip() == "sample")
@@ -812,9 +812,9 @@ def test_no_review_file_written_in_git():
 # ------------------------------------------------------------------------------- #335: removed_by_rule (AC-11-76)
 #
 # Interfaces assumed (named by the ACs or the spec handoff): the sheet and drafts.csv column `removed_by_rule`; the
-# `picked_as` group `removed_add`; `sheet --max-rows N` and the module constant SHEET_MAX_ROWS (20); the sheet and the
-# gate read the rules file's `retired_adds` from `composition_draft.EXPANSION_RULES_PATH` at call time (the tests
-# point it at a temporary file with monkeypatch); `status` and the run report print, per group, a line naming
+# `picked_as` group `removed_add`; `sheet --max-rows N` and the module constant SHEET_MAX_ROWS (10 since #373); the
+# sheet and the gate read the rules file's `retired_adds` from `composition_draft.EXPANSION_RULES_PATH` at call time
+# (the tests point it at a temporary file with monkeypatch); `status` and the run report print, per group, a line naming
 # "removal" (or "flagged"), "waiting" and the count, and a line naming the group, "not on" and the left-off count.
 
 
@@ -885,6 +885,25 @@ def _mark(path: Path, *, drop: tuple[str, ...] = (), edit=None, verdicts: dict[s
     path.write_text("".join(pre) + buf.getvalue(), encoding="utf-8")
 
 
+def _capped_order(st, ids: list[str], slots: int) -> list[str]:
+    """AC-11-77 Capped order (#373), written out from the spec: up to floor(s/5) famous dishes (country US, FR or IT,
+    highest pop_global, ties by dish_id), then the dishes of ASIAN_REGIONS with country CN, then the other Asian
+    dishes, then the rest, each part by ascending dish_id; a part that runs out leaves its slots to the next."""
+    by_id = st.by_id
+
+    def pop(i: str) -> float:
+        return float(by_id[i].get("pop_global") or 0)
+
+    famous = sorted((i for i in ids if (by_id[i].get("country_code") or "") in ("US", "FR", "IT")),
+                    key=lambda i: (-pop(i), i))[:slots // 5]
+    rest = [i for i in ids if i not in famous]
+    asian = [i for i in rest if by_id[i].get("region") in _cd().ASIAN_REGIONS]
+    cn = sorted(i for i in asian if by_id[i].get("country_code") == "CN")
+    other_asian = sorted(i for i in asian if i not in cn)
+    others = sorted(i for i in rest if i not in asian)
+    return (famous + cn + other_asian + others)[:slots]
+
+
 def _tok(n: int):
     return re.compile(rf"(?<![\d,.]){n:,}(?![\d,.])")
 
@@ -899,7 +918,7 @@ def test_sheet_and_drafts_file_have_the_removed_by_rule_column():
     assert "removed_by_rule" in cd.SHEET_COLUMNS
     assert cd.SHEET_COLUMNS.index("removed_by_rule") == cd.SHEET_COLUMNS.index("label_warn") + 1
     assert "removed_by_rule" in cd.DRAFTS_COLUMNS
-    assert cd.SHEET_MAX_ROWS == 20
+    assert cd.SHEET_MAX_ROWS == 10  # #373 (AC-11-77): was 20
 
 
 def test_removed_by_rule_shows_an_exception_and_is_blank_otherwise(clone, tmp_path, capsys):
@@ -909,7 +928,7 @@ def test_removed_by_rule_shows_an_exception_and_is_blank_otherwise(clone, tmp_pa
     holds the same text for every pending dish (spec rule 4: the column is present on every row, blank allowed)."""
     _quokka(clone)
     ext, d = _ext(tmp_path)
-    path, _ = _sheet_cli(clone, ext, capsys)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
     sheet = _sheet_by_id(path)
     assert sheet[REMOVAL[0]]["removed_by_rule"] == QUOKKA_TEXT
     drafts = _drafts_csv(d)
@@ -955,7 +974,7 @@ def test_exception_added_to_a_firing_rule_puts_the_dish_first_on_the_next_sheet(
     _rebuild_and_publish(clone)
     ext, d = _ext(tmp_path)
     _next_sheet_setup(clone, d)
-    path, _ = _sheet_cli(clone, ext, capsys)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
     rows = sc.split_sheet(path)[2]
     first = rows[0]
     assert first["dish_id"] == REMOVAL[0] and "removed_add" in _groups(first), first
@@ -965,7 +984,8 @@ def test_exception_added_to_a_firing_rule_puts_the_dish_first_on_the_next_sheet(
 
 def test_cap_of_20_takes_the_6_lowest_removal_dishes_and_states_6_on_and_3_left(clone, tmp_path, capsys):
     """AC-11-77 Sheet size: with `--max-rows 20`, 4 commons, 10 sample dishes and 9 waiting removal dishes, the
-    sheet has 20 rows: the 6 removal dishes with the lowest dish_id (no flagged row), 3 left for a later sheet; the
+    sheet has 20 rows: 6 removal dishes in the capped order (#373; all 9 are Chinese with no famous dish, so the order
+    is the lowest dish_id) (no flagged row), 3 left for a later sheet; the
     opening lines state 6 on the sheet and 3 left. No removal dish is ever a sample row."""
     _quokka(clone)
     ext, d = _ext(tmp_path)
@@ -1017,12 +1037,12 @@ def test_removal_dish_ok_on_a_row_without_the_column_or_with_other_text_approves
     _quokka(clone)
     ext, d = _ext(tmp_path)
     _next_sheet_setup(clone, d)
-    path, _ = _sheet_cli(clone, ext, capsys)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
     _mark(path, drop=("removed_by_rule",))
     rows, _ = _gate(d, clone)
     assert {r["dish_id"] for r in rows} & set(REMOVAL) == set()
 
-    path, _ = _sheet_cli(clone, ext, capsys)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
 
     def blank(rs):
         for r in rs:
@@ -1046,7 +1066,7 @@ def test_review_ok_from_before_the_removal_approves_nothing(clone, tmp_path):
     assert _hashes(clone)[REMOVAL[1]] == h[REMOVAL[1]]
     rows, _ = _gate(d, clone)
     assert REMOVAL[1] not in {r["dish_id"] for r in rows}
-    nxt = _sheet_by_id(Path(cd.write_sheet(clone, d, seed=SEED + 1)))
+    nxt = _sheet_by_id(Path(cd.write_sheet(clone, d, seed=SEED + 1, max_rows=20)))
     assert REMOVAL[1] in nxt and "removed_add" in _groups(nxt[REMOVAL[1]])
 
 
@@ -1094,8 +1114,10 @@ def test_loaded_approval_of_a_removal_dish_keeps_switching_it(clone, tmp_path, c
 
 def test_waiting_flagged_dishes_fill_slots_only_after_every_removal_dish(clone, tmp_path, capsys):
     """AC-11-77 Sheet size: waiting `flagged` dishes get a slot only after every waiting removal dish has one; then
-    in ascending dish_id order. 4 commons + 10 sample + 9 removal = 23: at 23 rows no flagged row, at 24 rows
-    exactly the flagged dish with the lowest dish_id; on the sheet, removal rows, then flagged rows, then the rest."""
+    in the capped order (#373; before: ascending dish_id). 4 commons + 10 sample + 9 removal = 23: at 23 rows no
+    flagged row, at 24 rows exactly the first flagged dish of the capped order for one slot (no famous dish for fewer
+    than 5 slots: a CN dish first, then another Asian one, then the rest, each by dish_id); on the sheet, removal
+    rows, then flagged rows, then the rest."""
     cd = _cd()
     _quokka(clone)
     ext, d = _ext(tmp_path)
@@ -1110,7 +1132,7 @@ def test_waiting_flagged_dishes_fill_slots_only_after_every_removal_dish(clone, 
     path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "24")
     rows = sc.split_sheet(path)[2]
     assert len(rows) == 24
-    assert [r["dish_id"] for r in rows if "flagged" in _groups(r)] == waiting_flagged[:1]
+    assert [r["dish_id"] for r in rows if "flagged" in _groups(r)] == _capped_order(st, waiting_flagged, 1)
     order = [0 if "removed_add" in _groups(r) else 1 if "flagged" in _groups(r) else 2 for r in rows]
     assert order == sorted(order), order
 
@@ -1190,7 +1212,7 @@ def test_flagged_removal_dish_takes_one_row_and_counts_once_with_sorted_entries(
     _put_rule(clone, "chutney", ["chutney oil"], ["mild numbat chutney"])
     ext, d = _ext(tmp_path)
     _next_sheet_setup(clone, d)
-    path, _ = _sheet_cli(clone, ext, capsys)
+    path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
     rows = sc.split_sheet(path)[2]
     mine = [r for r in rows if r["dish_id"] == BOTH]
     assert len(mine) == 1, mine

@@ -23,6 +23,12 @@ real dish ids with a `T-` prefix; only the phrases that caused each miss, no rel
 - Label-composition check: the canonical name is read (carbonara, satay, shrimp in a name flag the dish).
 - Seed file 1.1.0, `raw.draft_expansion_rules` (`trigger`, `scope`, `adds`, `exceptions`, `tier`; key (`trigger`,
   `scope`); `tier` null exactly on `item` rules), null rates (CLAUDE.md spec rule 4).
+- #373 (AC-11-96 to AC-11-99, the 1.3.0 rules): the batter exceptions (Not fired, Still fired, the mixed case, the
+  four over-labelled dishes and their statuses, their `removed_by_rule`, the flagged chifeng note), the `roux`,
+  `demi glace` and crispy onion rules (Fired, Not fired, two regression rows), the salmon shioyaki correction (Q2),
+  bibim keeping wheat (Q1), the per-dish switch of the batter removal dishes, and the strict direction: comparing the
+  drafts under the 1.2.1 rules with the drafts under 1.3.0 plus the correction, no draft status becomes more
+  permissive except on a removal dish, and no removal dish switches through a sheet-wide pass.
 
 Synthetic fixture data only.
 """
@@ -72,7 +78,14 @@ SPEC_RULES: dict[tuple[str, str], tuple[tuple[str, ...], tuple[str, ...], str | 
     ("breaded", "item"): (("wheat flour", "egg", "breadcrumbs"), (), None),
     ("flour tortilla", "item"): (("wheat",), (), None),
     ("wrapper", "item"): (("wheat flour",), ("rice paper wrapper", "rice wrapper"), None),
-    **{(t, "item"): (("wheat flour",), (), None) for t in ("batter", "battered", "karaage")},
+    # #373 (AC-11-96): the batter exceptions; (AC-11-97) the roux, demi-glace and crispy onion rules
+    **{(t, "item"): (("wheat flour",), tuple(f"{s} {t}" for s in ("potato starch", "sweet potato starch", "rice flour",
+                                                                  "cornstarch", "corn starch")), None)
+       for t in ("batter", "battered")},
+    ("karaage", "item"): (("wheat flour",), (), None),
+    ("roux", "item"): (("wheat flour",), ("rice flour roux", "gluten free roux", "wheat roux"), None),
+    **{(t, "item"): (("wheat flour",), (), None)
+       for t in ("demi glace", "crispy fried onion", "crispy onion", "french fried onion")},
     **{(t, "item"): (("wheat flour",), ("fried tortilla chip",), None) for t in ("tortilla bowl", "fried tortilla")},
     **{(t, "item"): (("wheat flour",), (), None) for t in ("bread", "baguette", "toast")},
     **{(t, "item"): (("wheat",), (), None) for t in ("spaghetti", "pasta", "macaroni", "lasagna", "lasagne")},
@@ -135,8 +148,82 @@ REGRESSION = {
                                       _g(["black pepper"], ["spaghetti", "guanciale"]),
                                       {"wheat": "body", "egg": "body"},
                                       {"gluten_free": HIDDEN_FOR, "egg_free": ("not_compatible",)}),
+    # 2026-12-29 review (#373, AC-11-97): the appended wheat flour is gluten evidence, so gluten is not_compatible
+    "T-AM-US-034/mainland_build_your": ("Fixture poke bowl", "mainland build your", "",
+                                        _g(["poke sauce"], ["raw tuna", "crispy fried onion"]),
+                                        {"wheat flour": "body"}, {"gluten_free": ("not_compatible",)}),
+    "T-EA-JP-040/demi_glace_sauce": ("Fixture rice plate", "demi glace sauce", "",
+                                     _g(["ketchup rice"],
+                                        ["omelette", "demi-glace sauce (beef stock, red wine, roux, tomato, sugar)"]),
+                                     {"wheat flour": "body"}, {"gluten_free": ("not_compatible",)}),
 }
 CARBONARA = "T-SEU-IT-001/italian_american"
+OMURICE = "T-EA-JP-040/demi_glace_sauce"  # two triggers in one item: wheat flour appended once
+
+# ------------------------------------------------------------------------------- #373 rows (AC-11-96 to AC-11-99)
+
+# AC-11-96 Not fired: dish_id -> (base, body, version_note, expected draft gluten_free status). The four over-labelled
+# dishes of the 2026-12-29 sheet carry only their batter phrase (and the soy sauce of chifeng and tangsuyuk, which
+# keeps their gluten `not_compatible` through the soy-sauce match, AC-11-85); chifeng's note says only
+# "starch-battered", so the label check still names wheat flour and flags it (AC-11-96 Label check).
+CHIFENG, HARBIN, KETCHUP, TANGSUYUK = ("T-EA-CN-N001/chifeng", "T-EA-CN-N001/harbin", "T-EA-CN-N001/ketchup",
+                                       "T-EA-KR-N001/ref")
+BATTER_NOT_FIRED = {
+    CHIFENG: (["soy sauce"], ["pork slices in potato-starch batter, double-fried"],
+              "Double-fried, starch-battered pork.", "not_compatible"),
+    HARBIN: (["salt"], ["potato-starch-battered double-fried pork loin"], "Invented #373 fixture row.", "unknown"),
+    KETCHUP: (["salt"], ["potato-starch battered double-fried pork tenderloin"], "Invented #373 fixture row.",
+              "unknown"),
+    TANGSUYUK: (["soy sauce"], ["potato-starch battered double-fried pork"], "Invented #373 fixture row.",
+                "not_compatible"),
+    "T-B373-SWEET/ref": (["salt"], ["sweet potato starch batter"], "Invented #373 fixture row.", "unknown"),
+    "T-B373-RICE/ref": (["salt"], ["rice flour batter"], "Invented #373 fixture row.", "unknown"),
+    "T-B373-CORN/ref": (["salt"], ["cornstarch-battered chicken"], "Invented #373 fixture row.", "unknown"),
+}
+FOUR_BATTER = (CHIFENG, HARBIN, KETCHUP, TANGSUYUK)
+BATTER_REMOVED = {
+    CHIFENG: 'wheat flour (exception "potato starch batter" of item rule "batter")',
+    HARBIN: 'wheat flour (exception "potato starch battered" of item rule "battered")',
+    KETCHUP: 'wheat flour (exception "potato starch battered" of item rule "battered")',
+    TANGSUYUK: 'wheat flour (exception "potato starch battered" of item rule "battered")',
+    "T-B373-RICE/ref": 'wheat flour (exception "rice flour batter" of item rule "batter")',
+    "T-B373-CORN/ref": 'wheat flour (exception "cornstarch battered" of item rule "battered")',
+}
+# AC-11-96 Still fired (fail safe)
+BATTER_STILL_FIRED = {f"T-B373-F{i}/ref": p for i, p in enumerate(
+    ["thick-battered deep-fried pork", "battered deep-fried shrimp", "wheat and starch batter", "starch-battered pork",
+     "a batter of potato starch", "potato starch and flour batter"], start=1)}
+BATTER_MIXED = "T-B373-MIX/ref"  # "flour and potato starch batter": nothing appended, gluten not_compatible via flour
+# AC-11-97 Fired (besides the two regression rows) and Not fired
+ROUX_FIRED = {f"T-R373-F{i}/ref": p for i, p in enumerate(
+    ["Japanese curry roux", "demi-glace", "crispy onions", "French-fried onions"], start=1)}
+ROUX_NOT_FIRED = {f"T-R373-N{i}/ref": p for i, p in enumerate(
+    ["dark wheat roux", "rice flour roux", "gluten-free roux", "fried onion or shallot paste", "sweet onion"], start=1)}
+# AC-11-99 (Q1): bibim naengmyeon keeps wheat
+BIBIM = "T-EA-KR-021/bibim"
+# AC-11-98 (Q2): the delivered name names teriyaki (a soy hidden form); the correction drops it
+SALMON = "T-EA-JP-N001/ref"
+SALMON_DELIVERED, SALMON_CORRECTED = "Salmon shioyaki / salmon teriyaki", "Salmon shioyaki"
+SALMON_REMOVED = f'soy (name corrected: "{SALMON_DELIVERED}" -> "{SALMON_CORRECTED}")'
+RENAMED = "T-RN373/ref"  # a correction that removes no ingredient (like the 2026-12-27 `Gejang` entry)
+R373: dict[str, tuple[str, str, str, str]] = {
+    **{d: (f"Fixture item {d}", "", note, _g(base, body)) for d, (base, body, note, _) in BATTER_NOT_FIRED.items()},
+    **{d: (f"Fixture item {d}", "", "Invented #373 fixture row.", _g(["salt"], [p]))
+       for d, p in {**BATTER_STILL_FIRED, BATTER_MIXED: "flour and potato starch batter", **ROUX_FIRED,
+                    **ROUX_NOT_FIRED}.items()},
+    BIBIM: ("Fixture bibim naengmyeon", "bibim", "Invented #373 fixture row.",
+            _g(["gochujang sauce"], ["chewy buckwheat noodles"])),
+    SALMON: (SALMON_DELIVERED, "", "Invented fixture: the teriyaki version is glazed.",
+             _g(["sea salt"], ["grilled salmon fillet"], ["lemon"])),
+    RENAMED: ("Fixture plain dish to rename", "", "Invented #373 fixture row.", _g(["salt"], ["steamed greens"])),
+}
+NEW_TRIGGERS = ("roux", "demi glace", "crispy fried onion", "crispy onion", "french fried onion")
+# the fixture corrections of the #373 tests (the seed file's EA-JP-N001/ref entry names a real id the fixture lacks)
+FIXTURE_CORRECTIONS = [
+    {"dish_id": SALMON, "canonical_name": SALMON_CORRECTED, "reason": "fixture of AC-11-98", "issue": "#373"},
+    {"dish_id": RENAMED, "canonical_name": "Fixture renamed plain dish", "reason": "fixture of AC-11-76",
+     "issue": "#373"},
+]
 
 # one row per new item trigger: dish_id -> (trigger, body item)
 ITEM_TRIGGERS = {f"T-IT{i:02d}/ref": (t, phrase) for i, (t, phrase) in enumerate([
@@ -221,6 +308,7 @@ def _rows_to_add() -> dict[str, tuple[str, str, str, str]]:
     for d, (name, label, g, _, _, _) in HIDDEN.items():
         out[d] = (name, label, "Invented hidden-form fixture row.", g)
     out[NAME_TERM] = (NAME_TERM_ROW[0], NAME_TERM_ROW[1], "Invented fixture row.", NAME_TERM_ROW[2])
+    out.update(R373)
     return out
 
 
@@ -230,11 +318,16 @@ ADDED = _rows_to_add()
 def _edit_dishes(header, rows):
     header, rows = sc.edit_dishes(header, rows)
     template = next(r for r in rows if r["dish_id"] == sc.TEMPLATE)
+    concepts: set[str] = set()
     for dish_id, (name, label, note, grammar) in ADDED.items():
+        concept = dish_id.split("/")[0]
         r = dict(template)
-        r.update(dish_id=dish_id, concept_id=dish_id.split("/")[0], canonical_name=name, region="China",
-                 subregion="", variant_label=label, version_note=note, is_common_version="True",
+        # one delivered common version per concept (the three #373 Guo bao rou rows share T-EA-CN-N001)
+        r.update(dish_id=dish_id, concept_id=concept, canonical_name=name, region="China",
+                 subregion="", variant_label=label, version_note=note,
+                 is_common_version="False" if concept in concepts else "True",
                  flavour_grammar=grammar, rubric_version="v2.4")
+        concepts.add(concept)
         rows.append(r)
     return header, rows
 
@@ -368,9 +461,15 @@ def _assert_untouched(url: str, dish_id: str, grammar: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def flagged(built):
+def state(built):
+    """The pending drafts' state on the built scenario (label check, removed_by_rule; AC-11-56, AC-11-76)."""
+    return _cd().state_from_db(built["url"])
+
+
+@pytest.fixture(scope="module")
+def flagged(state):
     """dish_id -> label_warn terms of the label-composition check on the current drafts (AC-11-56)."""
-    return _cd().state_from_db(built["url"]).flagged
+    return state.flagged
 
 
 # ------------------------------------------------------------------------------- seed file + raw table
@@ -390,7 +489,8 @@ def test_rules_file_is_version_1_1_0():
 
 def test_rules_file_holds_exactly_the_1_1_0_rule_table():
     """AC-11-55: one entry per (trigger, scope) with `adds`, `scope` (default item), `exceptions` (default none) and
-    `tier` on description rules only; the set equals the 1.1.0 table of the spec."""
+    `tier` on description rules only; the set equals the table of the spec (the 1.1.0 rules with the #373 changes of
+    1.3.0: the batter exceptions, AC-11-96, and the roux, demi-glace and crispy onion rules, AC-11-97)."""
     entries = _seed_entries()
     got: dict[tuple[str, str], tuple] = {}
     for e in entries:
@@ -654,3 +754,284 @@ def test_no_draft_row_is_permissive_with_the_1_1_0_rules(built):
 def test_no_real_dish_id_in_the_fixture_rows():
     """AC-11-55 Regression rows / AC-11-51: fixtures use synthetic ids (a `T-` prefix), never a real dish id."""
     assert all(re.match(r"T-", d) for d in ADDED)
+
+
+# ------------------------------------------------------------------------------- #373: batter (AC-11-96)
+
+
+def _gluten(url: str, dish_id: str) -> tuple[str, str]:
+    return _rows(url, "select status::text, source from intermediate.int_dietary_derived_draft "
+                      "where dish_id = %s and rule = 'gluten_free'", (dish_id,))[0]
+
+
+@pytest.mark.parametrize("dish_id", sorted(BATTER_NOT_FIRED))
+def test_373_batter_stated_as_starch_gets_no_wheat_flour(built, dish_id):
+    """AC-11-96 Not fired [safety: what the owner marked wrongly added]: a batter stated as potato starch, sweet potato
+    starch, rice flour or cornstarch gets no `wheat flour`; a dish whose other items fire no rule has a draft equal to
+    its relabel grammar (AC-11-55)."""
+    url = built["url"]
+    names = [i for _, i, _ in _draft_ing(url, dish_id)]
+    assert "wheat flour" not in names, f"{dish_id}: {names}"
+    _assert_untouched(url, dish_id, ADDED[dish_id][3])
+
+
+@pytest.mark.parametrize("dish_id", sorted(BATTER_NOT_FIRED))
+def test_373_batter_dishes_gluten_status_is_hidden_and_as_expected(built, dish_id):
+    """AC-11-96 Statuses [safety]: the draft gluten status is `unknown` or `not_compatible` and nothing else; the two
+    dishes with soy sauce stay `not_compatible` through the soy-sauce match (AC-11-85), the others are `unknown`."""
+    status, _ = _gluten(built["url"], dish_id)
+    assert status in HIDDEN_FOR
+    assert status == BATTER_NOT_FIRED[dish_id][3], (dish_id, status)
+
+
+@pytest.mark.parametrize("dish_id", sorted(BATTER_STILL_FIRED))
+def test_373_batter_not_stated_right_before_the_word_still_gets_wheat_flour(built, dish_id):
+    """AC-11-96 Still fired (fail safe) [safety]: "thick-battered", "battered deep-fried shrimp", "wheat and starch
+    batter", "starch-battered", "a batter of potato starch" and "potato starch and flour batter" still get one
+    appended `wheat flour` and a `not_compatible` gluten status. (Passes before #373 too: it guards the exceptions.)"""
+    url = built["url"]
+    body = [(i, o) for t, i, o in _draft_ing(url, dish_id) if t == "body"]
+    assert body.count(("wheat flour", False)) == 1, f"{dish_id}: {body}"
+    assert _gluten(url, dish_id)[0] == "not_compatible"
+
+
+def test_373_flour_and_potato_starch_batter_adds_nothing_and_stays_not_compatible(built):
+    """AC-11-96 Still fired, mixed case [safety]: in "flour and potato starch batter" the trigger lies inside the
+    exception, so no `wheat flour` is appended; the item's own `flour` is gluten evidence (AC-11-86), so the draft
+    gluten status is still `not_compatible` with source `ingredients`."""
+    url = built["url"]
+    _assert_untouched(url, BATTER_MIXED, ADDED[BATTER_MIXED][3])
+    assert _gluten(url, BATTER_MIXED) == ("not_compatible", "ingredients")
+
+
+@pytest.mark.parametrize("dish_id", sorted(BATTER_REMOVED))
+def test_373_batter_exception_dishes_show_removed_by_rule(state, dish_id):
+    """AC-11-96 Removal, AC-11-76 [safety]: a dish whose draft lost `wheat flour` through the exceptions shows
+    `wheat flour (exception "<phrase>" of item rule "<trigger>")`, so it is a removal dish (AC-11-77)."""
+    assert state.removed.get(dish_id) == BATTER_REMOVED[dish_id]
+
+
+def test_373_chifeng_note_starch_battered_keeps_it_flagged(flagged):
+    """AC-11-96 Label check: the item rules also expand the description texts, so a `version_note` saying only
+    "starch-battered" still names wheat flour; with no wheat in its draft the dish is flagged (expected)."""
+    assert CHIFENG in flagged, sorted(flagged)
+    assert any("wheat" in t or "flour" in t for t in flagged[CHIFENG]), flagged[CHIFENG]
+
+
+def test_373_batter_removal_dishes_switch_only_through_a_per_dish_ok(clone, tmp_path):
+    """AC-11-96 Removal, AC-11-77 [safety]: the four over-labelled batter dishes are removal dishes: an `ok` on their
+    current hash from a review file without the `removed_by_rule` column (as the 2026-12-27 file) approves nothing;
+    on a sheet they are `removed_add` rows (never `sample`) showing their text; the sheet fully marked `ok` with zero
+    `wrong` gives each one `owner_review` row and no `sheet` row; after load, `dbt build` and publish they are
+    `source = catalog` and their published gluten status is never permissive."""
+    cd = _cd()
+    st = cd.state_from_db(clone)
+    for dish in FOUR_BATTER:
+        assert st.removed.get(dish) == BATTER_REMOVED[dish], (dish, st.removed.get(dish))
+    hashes = dict(_rows(clone, "select dish_id, draft_sha256 from intermediate.int_composition_draft "
+                               "where dish_id = any(%s)", (list(FOUR_BATTER),)))
+    old = tmp_path / "old" / cd.DRAFT_DIR
+    def shown(i: str) -> dict:  # the row showed the dish's flag, so only the missing column can refuse the ok
+        return {"picked_as": "flagged", "label_warn": "; ".join(st.flagged[i])} if i in st.flagged else {}
+
+    _write_review(old, [{"dish_id": i, "draft_sha256": hashes[i], "verdict": "ok", **shown(i)} for i in FOUR_BATTER])
+    rows, _ = cd.gate(old, database_url=clone)
+    assert {r["dish_id"] for r in rows} & set(FOUR_BATTER) == set(), "an ok without removed_by_rule approved"
+    d = tmp_path / "new" / cd.DRAFT_DIR
+    path = Path(cd.write_sheet(clone, d, seed=373, max_rows=1000))
+    by_id = {r["dish_id"]: r for r in sc.split_sheet(path)[2]}
+    for dish in FOUR_BATTER:
+        groups = {g.strip() for g in by_id[dish]["picked_as"].split(";")}
+        assert "removed_add" in groups and "sample" not in groups, (dish, groups)
+        assert by_id[dish]["removed_by_rule"] == BATTER_REMOVED[dish]
+    sc.write_marked(path)
+    rows, step = cd.gate(d, database_url=clone)
+    kinds = sorted((r["dish_id"], r.get("approval_kind")) for r in rows if r["dish_id"] in FOUR_BATTER)
+    assert kinds == sorted((i, "owner_review") for i in FOUR_BATTER), step.notes
+    staging = Path(shutil.copytree(STAGING_FIXTURES, tmp_path / "stg"))
+    with (staging / "composition_draft_approvals.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(cd.APPROVAL_COLUMNS), extrasaction="ignore", lineterminator="\r\n")
+        w.writeheader()
+        w.writerows(rows)
+    load(clone, staging)
+    _rebuild_and_publish(clone)
+    assert dict(_rows(clone, "select dish_id, source from public.dishes where dish_id = any(%s)",
+                      (list(FOUR_BATTER),))) == {i: "catalog" for i in FOUR_BATTER}
+    published = dict(_rows(clone, "select dish_id, status::text from public.dish_dietary "
+                                  "where rule = 'gluten_free' and dish_id = any(%s)", (list(FOUR_BATTER),)))
+    assert published == {i: BATTER_NOT_FIRED[i][3] for i in FOUR_BATTER}, published
+
+
+# ------------------------------------------------------------------------------- #373: roux, crispy onion (AC-11-97)
+
+
+@pytest.mark.parametrize("dish_id", sorted([*ROUX_FIRED, OMURICE, "T-AM-US-034/mainland_build_your"]))
+def test_373_roux_demi_glace_and_crispy_onion_append_wheat_flour_once(built, dish_id):
+    """AC-11-97 Fired [safety]: one `wheat flour` item is appended to the item's tier (once, also with two triggers in
+    one item), and the draft gluten status is `not_compatible` with source `ingredients`."""
+    url = built["url"]
+    body = [(i, o) for t, i, o in _draft_ing(url, dish_id) if t == "body"]
+    assert body.count(("wheat flour", False)) == 1, f"{dish_id}: {body}"
+    assert _gluten(url, dish_id) == ("not_compatible", "ingredients")
+
+
+@pytest.mark.parametrize("dish_id", sorted(ROUX_NOT_FIRED))
+def test_373_wheat_rice_gluten_free_roux_and_plain_onions_add_nothing(built, dish_id):
+    """AC-11-97 Not fired: "dark wheat roux" (inside `wheat roux`), "rice flour roux", "gluten-free roux", "fried onion
+    or shallot paste" and "sweet onion" add nothing. The roux rule must be loaded for this to say anything."""
+    url = built["url"]
+    assert _rows(url, "select 1 from raw.draft_expansion_rules where trigger = 'roux' and scope = 'item'"), \
+        "the roux rule is not loaded"
+    _assert_untouched(url, dish_id, ADDED[dish_id][3])
+
+
+# ------------------------------------------------------------------------------- #373: bibim (AC-11-99, Q1)
+
+
+def test_q1_bibim_naengmyeon_keeps_wheat_with_the_1_3_0_rules(built):
+    """AC-11-99 (Q1 default: keep wheat) [safety]: "chewy buckwheat noodles" still gets `wheat` (the noodle rule's
+    mixed case) and the draft gluten status is `not_compatible`. Passes before #373 too: it guards the round."""
+    url = built["url"]
+    assert ("body", "wheat", False) in _draft_ing(url, BIBIM)
+    assert _gluten(url, BIBIM)[0] == "not_compatible"
+
+
+# ------------------------------------------------------------------------------- #373: the strict direction
+
+
+@pytest.fixture(scope="module")
+def after373(built, tmp_path_factory):
+    """A clone of the built scenario, drafted twice: `before` with the 1.2.1 rules (the batter exceptions emptied and
+    the five new rules deleted from raw.draft_expansion_rules) and no fixture correction; `after` with the seed rules
+    file (1.3.0) and the corrections file reloaded by `flavor-pipeline load` plus the two fixture corrections."""
+    cd = _cd()
+    name, url = _new_db(built["admin"], "r373", template=built["name"])
+    try:
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute("update raw.draft_expansion_rules set exceptions = '{}'::text[] "
+                      "where scope = 'item' and trigger in ('batter', 'battered')")
+            c.execute("delete from raw.draft_expansion_rules where scope = 'item' and trigger = any(%s)",
+                      (list(NEW_TRIGGERS),))
+        _rebuild_and_publish(url)
+        before = {"status": _status(url), "hash": dict(_rows(
+            url, "select dish_id, draft_sha256 from intermediate.int_composition_draft"))}
+        seed = json.loads((REPO / "data/seed/relabel_corrections.json").read_text(encoding="utf-8"))
+        corrections = tmp_path_factory.mktemp("r373") / "relabel_corrections.json"
+        corrections.write_text(json.dumps({**seed, "corrections": [*seed["corrections"], *FIXTURE_CORRECTIONS]}),
+                               encoding="utf-8")
+        load(url, STAGING_FIXTURES, relabel_corrections_path=corrections)
+        _rebuild_and_publish(url)
+        after = {"status": _status(url), "hash": dict(_rows(
+            url, "select dish_id, draft_sha256 from intermediate.int_composition_draft"))}
+        yield {"url": url, "before": before, "after": after, "state": cd.state_from_db(url)}
+    finally:
+        _drop(built["admin"], name)
+
+
+def _changes(after373) -> tuple[set, set, list]:
+    s0, s1 = after373["before"]["status"], after373["after"]["status"]
+    tightened, relaxed, other = set(), set(), []
+    for k in sorted(set(s0) | set(s1)):
+        a, b = s0.get(k), s1.get(k)
+        if a == b:
+            continue
+        if (a, b) == ("unknown", "not_compatible"):
+            tightened.add(k)
+        elif (a, b) == ("not_compatible", "unknown"):
+            relaxed.add(k)
+        else:
+            other.append((k, a, b))
+    return tightened, relaxed, other
+
+
+def test_373_strict_direction_only_removal_dishes_become_more_permissive(after373):
+    """AC-11-55, AC-11-96, AC-11-98, AC-11-101 proof 4 [safety]: from the 1.2.1 drafts to the 1.3.0 drafts plus the
+    correction, no draft row is permissive; every changed status is `unknown` -> `not_compatible` (only `gluten_free`,
+    added wheat flour) or `not_compatible` -> `unknown`; a status moves toward permissive only on a removal dish (a
+    non-blank `removed_by_rule`), which switches only through a per-dish owner `ok` (AC-11-77). The relaxed rows are the
+    batter exception dishes (gluten) and the corrected salmon (soy; its gluten too, because the removed `soy` was a
+    soy-sauce match, AC-11-85)."""
+    s1 = after373["after"]["status"]
+    assert [k for k, v in s1.items() if v in PERMISSIVE] == []
+    tightened, relaxed, other = _changes(after373)
+    assert other == [], other
+    removed = after373["state"].removed
+    assert sorted({d for d, _ in relaxed} - set(removed)) == [], \
+        "a draft status became more permissive on a dish that is not a removal dish (no per-dish review)"
+    assert {r for _, r in tightened} <= {"gluten_free"}, sorted(tightened)
+    expected = {(d, "gluten_free") for d in (HARBIN, KETCHUP, "T-B373-SWEET/ref", "T-B373-RICE/ref",
+                                            "T-B373-CORN/ref")} | {(SALMON, "soy_free")}
+    assert expected <= relaxed, sorted(expected - relaxed)
+    assert relaxed - expected <= {(SALMON, "gluten_free")}, sorted(relaxed - expected)
+    gained = {(d, "gluten_free") for d in [*ROUX_FIRED, OMURICE, "T-AM-US-034/mainland_build_your"]}
+    assert gained <= tightened, sorted(gained - tightened)
+
+
+def test_373_sheet_wide_pass_switches_no_relaxed_dish(after373, tmp_path):
+    """AC-11-77, AC-11-56 Switch [safety]: a default-size sheet (10 rows: the commons and the sample, no capped slot),
+    fully marked `ok`, passes the sheet-wide pass, yet writes no approval row of either kind for a dish whose status
+    became more permissive: each waits for its own `ok` on a row that shows its `removed_by_rule`."""
+    cd = _cd()
+    _, relaxed, _ = _changes(after373)
+    relaxed_dishes = {d for d, _ in relaxed} | {HARBIN, KETCHUP, SALMON}
+    d = tmp_path / cd.DRAFT_DIR
+    path = Path(cd.write_sheet(after373["url"], d, seed=373))
+    on_sheet = {r["dish_id"] for r in sc.split_sheet(path)[2]}
+    assert not on_sheet & relaxed_dishes, sorted(on_sheet & relaxed_dishes)
+    sc.write_marked(path)
+    rows, step = cd.gate(d, database_url=after373["url"])
+    assert step.notes.get("status") == "approved", step.notes
+    assert sorted({r["dish_id"] for r in rows} & relaxed_dishes) == []
+
+
+def test_q1_bibim_draft_hash_is_unchanged_by_the_373_fix(after373):
+    """AC-11-99 (Q1 default: keep wheat) [safety]: no exception, correction or rule of this round touches bibim's
+    draft: its `draft_sha256` is the same under 1.2.1 and 1.3.0, so its recorded `wrong` keeps blocking that hash."""
+    assert after373["after"]["hash"][BIBIM] == after373["before"]["hash"][BIBIM]
+
+
+# ------------------------------------------------------------------------------- #373: salmon (AC-11-98, Q2)
+
+
+def test_q2_salmon_without_the_correction_has_soy_and_is_not_compatible(built):
+    """AC-11-98 Tests (Q2): without the entry the delivered name's `teriyaki` (a soy hidden form) adds `soy` to `body`
+    and the draft soy status is `not_compatible`. Passes before #373 too: it is the baseline of the next test."""
+    url = built["url"]
+    assert ("body", "soy", False) in _draft_ing(url, SALMON)
+    assert _status(url)[(SALMON, "soy_free")] == "not_compatible"
+
+
+def test_q2_salmon_shioyaki_correction_drops_soy_and_shows_the_removal(after373):
+    """AC-11-98 Draft, AC-11-76 (Q2 default: rename) [safety]: with the correction the dish is named "Salmon shioyaki"
+    in dim_dish, its draft has no `soy` item, its draft soy status is `unknown`, its `draft_sha256` changed, and its
+    `removed_by_rule` is `soy (name corrected: "Salmon shioyaki / salmon teriyaki" -> "Salmon shioyaki")`, so it is a
+    removal dish; its version_note still names teriyaki, so it stays flagged."""
+    url = after373["url"]
+    names = _rows(url, "select canonical_name from marts.dim_dish where dish_id = %s", (SALMON,))
+    assert names == [(SALMON_CORRECTED,)], names
+    assert "soy" not in [i for _, i, _ in _draft_ing(url, SALMON)]
+    assert after373["after"]["status"][(SALMON, "soy_free")] == "unknown"
+    assert after373["after"]["hash"][SALMON] != after373["before"]["hash"][SALMON]
+    st = after373["state"]
+    assert st.removed.get(SALMON) == SALMON_REMOVED, st.removed.get(SALMON)
+    assert SALMON in st.flagged, "the version_note names teriyaki: the dish stays flagged"
+
+
+def test_373_correction_that_removes_no_ingredient_adds_nothing_to_removed_by_rule(after373):
+    """AC-11-76 (#373): a correction whose new name removes no ingredient (like the 2026-12-27 `Gejang` entry) leaves
+    `removed_by_rule` blank and the draft hash unchanged."""
+    url = after373["url"]
+    assert _rows(url, "select canonical_name from marts.dim_dish where dish_id = %s",
+                 (RENAMED,)) == [("Fixture renamed plain dish",)]
+    assert after373["state"].removed.get(RENAMED, "") == ""
+    assert after373["after"]["hash"][RENAMED] == after373["before"]["hash"][RENAMED]
+
+
+def test_q2_seed_correction_reason_and_issue_are_loaded(built):
+    """AC-11-98 Tests, spec rule 4 (Q2): after the load the seed file's EA-JP-N001/ref entry is a row of
+    raw.relabel_corrections with non-null `reason` and `issue` and canonical_name "Salmon shioyaki"."""
+    rows = _rows(built["url"], "select canonical_name, reason, issue from raw.relabel_corrections "
+                               "where dish_id = 'EA-JP-N001/ref'")
+    assert len(rows) == 1, rows
+    name, reason, issue = rows[0]
+    assert name == SALMON_CORRECTED and reason and issue == "#373"
