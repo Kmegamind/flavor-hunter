@@ -114,7 +114,8 @@ def _fetch_ok(failures: list[dict]) -> bool:
 
 def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
     """#264 (AC-11-56 Switch): the database the composition-draft gate re-runs its label-composition check on, when a
-    database URL is configured; else None (the gate then reads the drafts file of the last `sheet` command).
+    database URL is configured; else None (with a sheet or review file the gate then approves nothing, status
+    `database_required`, #420, AC-11-104).
     #334 (AC-11-68): with nothing to gate the gate only reads it to count the expected review ids it did not check."""
     from flavor_pipeline.database import resolve_database_url
 
@@ -125,10 +126,11 @@ def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
 
 
 def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
-    """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback, or when
-    the composition gate refused because a review file the database knows is missing (#334, AC-11-68)."""
+    """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback, when
+    the composition gate refused because a review file the database knows is missing (#334, AC-11-68), or when its
+    draft read failed with a database URL configured (#420, AC-11-104 (f))."""
     from flavor_pipeline.report import write_run_report
-    from flavor_pipeline.run import refused_review_lines, review_file_refusal, run
+    from flavor_pipeline.run import database_required_stop, refused_review_lines, review_file_refusal, run
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch, database_url=_gate_database_url(cfg, args))
@@ -142,6 +144,13 @@ def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     refusal = review_file_refusal(rep)
     if refusal:
         print(f"error: {refusal}", file=sys.stderr)
+        return False
+    # [safety] #420 (AC-11-104 (f)): with a database URL a failed draft read (other than a missing draft model) is a
+    # fault to surface: the staging files are written, then `run` / `stage` exit 1 and `all` stops before migrate
+    required = database_required_stop(rep)
+    if required:
+        print(f"error: {required}; stopped: the draft read failed with a database URL configured (AC-11-104 (f))",
+              file=sys.stderr)
         return False
     if not _fetch_ok(rep.fetch_failures):
         print(f"error: staging is incomplete for {rep.incomplete_sources}; re-run to retry the failed groups",

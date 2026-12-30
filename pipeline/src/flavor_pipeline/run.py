@@ -275,6 +275,17 @@ def review_file_refusal(report: QualityReport) -> str | None:
     return None
 
 
+def database_required_stop(report: QualityReport) -> str | None:
+    """#420 (AC-11-104 (f)) [safety]: with a database URL, the composition gate's `database_required` line when its
+    draft read failed for any reason other than a missing draft model (the caller stops the run), else None. The
+    gate sets `draft_read_stops_run` only when a URL was given; without a URL the run goes on (AC-11-104 (d))."""
+    for s in report.steps:
+        if (s.step == "composition_draft_gate" and s.notes.get("status") == composition_draft.DATABASE_REQUIRED
+                and s.notes.get("draft_read_stops_run", False) is not False):
+            return str(s.notes.get("database_required") or composition_draft.DATABASE_REQUIRED_MSG)
+    return None
+
+
 def refused_review_lines(report: QualityReport) -> list[str]:
     """#384 (AC-11-83 Messages): the composition gate's lines for each refused review file (empty when none)."""
     for s in report.steps:
