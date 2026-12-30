@@ -27,6 +27,10 @@ SQL = Python (c) and its Guard sentence).
   while a database with ICU 15.1 or newer counts it as [:alnum:] and SQL `lexicon_norm` joins across it ("wheat" +
   U+2EBF0 + "flour" is one SQL word, so `wheat` is missed). `NORM_GUARD` holds every Cn code point, and
   `norm_guard_free` fails on such a text in each guarded column; an assigned letter or a space there passes.
+- Review round 2, R2-1 (#418) [safety]: the guard is two-way. A code point is guarded when "egg" or "noodle" is a word
+  on exactly one side (Python `norm` or SQL) for "egg" + c + "noodle", plus every Cn code point: 1,929 more assigned
+  code points than round 1 (e.g. U+00BD, U+338F, where Python glues; U+0140, U+037A, U+FE70, where SQL joins). Five
+  example texts fail `norm_guard_free` in each guarded column; the same words with a plain space pass.
 
 Database work: one throwaway `fh_test_*` database migrated, loaded from the staging fixtures and built once with the
 publish gate selection; two copies of it (broken, control) whose built rows are edited as in fixtures/broken/, each
@@ -437,44 +441,49 @@ def test_418_gap_check_fails_on_a_class_without_u03a3(sql_classes, py_classes):
 # ------------------------------------------------------------------------------- review B2: the guard's definition
 
 
+PROBES = ("egg", "noodle")
+
+
+def _one_sided(py_words: list[str], sql_words: list[str]) -> bool:
+    """Review round 2, R2-1 (#418): a probe word ("egg" or "noodle") is a word on exactly one side."""
+    return any((w in py_words) != (w in sql_words) for w in PROBES)
+
+
 @pytest.fixture(scope="module")
 def guard_definition(built, tmp_path_factory) -> tuple[set[int], str]:
-    """(code points around which Python `norm` joins the words while SQL `lexicon_norm` splits them on this
-    database, the database's locale provider). Context words "egg" and "noodle": Python joins when its words hold
-    "eggnoodle", SQL splits when its words hold both "egg" and "noodle". Python is swept first; SQL checks only the
-    code points Python joins (one compiled query, run on a temporary table, no query parameters)."""
+    """(the two-way guard definition on this database, the database's locale provider). Review round 2, R2-1 (#418):
+    a code point c is in the definition when, for "egg" + c + "noodle", "egg" or "noodle" is a word on exactly one
+    side, Python `norm` or this database's SQL `lexicon_norm` (round 1, B2, was the one direction "Python joins
+    `eggnoodle`, SQL splits"). One compiled query over every code point (no query parameters); Python compares."""
     admin, template, _ = built
     url = with_dbname(admin, template)
-    joins = [g for g in _code_points() if "eggnoodle" in norm("egg" + chr(g) + "noodle").split()]
-    inline = ("select coalesce(array_agg(t.g order by t.g), '{}') from fh418_joins as t "
-              "where string_to_array({{ lexicon_norm(\"'egg' || chr(t.g) || 'noodle'\") }}, ' ') "
-              "@> array['egg', 'noodle']")
+    inline = ("select x.g, {{ lexicon_norm(\"'egg' || chr(x.g) || 'noodle'\") }} "
+              "from generate_series(1, 1114111) as x(g) where x.g < 55296 or x.g > 57343")
     compiled = _dbt_compiled(url, inline, Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp())))
     with psycopg.connect(url) as c:
         c.execute("set jit = off")
-        c.execute("create temp table fh418_joins (g int primary key)")
-        with c.cursor() as cur, cur.copy("copy fh418_joins (g) from stdin") as cp:
-            for g in joins:
-                cp.write_row((g,))
-        split = set(c.execute(compiled).fetchone()[0])
+        rows = c.execute(compiled).fetchall()
         provider = c.execute("select datlocprovider from pg_database where datname = current_database()"
                              ).fetchone()[0]
-    return split, provider
+    want = {g for g, s in rows if _one_sided(norm("egg" + chr(g) + "noodle").split(), s.split())}
+    return want, provider
 
 
 def test_418_norm_guard_list_covers_its_definition(guard_definition):
-    """AC-11-103 Guard, review B2 (#418) [safety]: `NORM_GUARD` holds every code point around which Python `norm`
-    joins the words while this database's SQL `lexicon_norm` splits them (about 926 on ICU en-US: U+FF07 plus the
-    combining marks), so no stored text can make the Python lexicon checks looser than SQL."""
+    """AC-11-103 Guard, review B2 and round 2 R2-1 (#418) [safety]: `NORM_GUARD` holds every code point around which
+    a probe word is a word on exactly one side, Python `norm` or this database's SQL `lexicon_norm` (U+FF07 and the
+    combining marks where Python joins; U+00BD, U+338F where NFKD gives Python a letter or digit; U+0140, U+037A,
+    U+FE70 where SQL keeps a letter and Python splits), so no stored text makes either side looser than the other."""
     want, _ = guard_definition
-    assert 0xFF07 in want and 0x303 in want, "the definition sweep lost its known members"
+    assert {0xFF07, 0x303, 0xBD, 0x338F, 0x140, 0x37A, 0xFE70} <= want, \
+        "the definition sweep lost its known members"
     missing = sorted(want - {ord(c) for c in uc.NORM_GUARD})
     assert not missing, _fmt(missing)
 
 
 def test_418_norm_guard_list_equals_its_definition_on_icu(guard_definition):
-    """AC-11-103 Guard, review B2 (#418): on an ICU database (as live and this machine run) the generated list is
-    exactly the definition: nothing hand-added beyond it."""
+    """AC-11-103 Guard, review B2 and round 2 R2-1 (#418): on an ICU database (as live and this machine run) the
+    generated list is exactly the two-way definition: nothing hand-added beyond it."""
     want, provider = guard_definition
     if provider != "i":
         pytest.skip(f"database locale provider {provider!r}: equality is pinned on ICU only (coverage still holds)")
@@ -635,3 +644,173 @@ def test_418_guard_passes_an_assigned_letter_or_a_space(cn_runs, case):
     run = cn_runs[case]
     assert run["test_results"] == dict.fromkeys(GUARD_TESTS.values(), "pass")
     assert run["test"] == 0
+
+
+# ------------------------------------------------------------------------------- review round 2, R2-1: two-way guard
+
+# (example code point, text the guard must refuse, the same words separated by a plain space)
+R2_1_CASES: dict[str, tuple[int, str, str]] = {
+    # VULGAR FRACTION ONE HALF: NFKD gives Python digits that glue to "eggs"; SQL splits there (Python looser)
+    "U+00BD": (0xBD, "2\u00bdeggs", "2 eggs"),
+    # SQUARE KG: NFKD gives Python "kg", glued to "flour"; SQL splits there (Python looser)
+    "U+338F": (0x338F, "500\u338fflour", "500 flour"),
+    # LATIN SMALL LETTER L WITH MIDDLE DOT: SQL keeps one letter and joins "wheat" + "flour"; Python splits there
+    "U+0140": (0x140, "wheat\u0140flour", "wheat flour"),
+    # GREEK YPOGEGRAMMENI: SQL keeps a letter and joins; Python's NFKD gives a non-word character and splits
+    "U+037A": (0x37A, "egg\u037anoodles", "egg noodles"),
+    # ARABIC FATHATAN ISOLATED FORM: SQL keeps a letter and joins; Python splits
+    "U+FE70": (0xFE70, "shrimp\ufe70paste", "shrimp paste"),
+}
+
+
+def _two_way_model() -> set[int]:
+    """The two-way definition (R2-1) computed with Python `norm` and the Python model of SQL `lexicon_norm`
+    (`unicode_classes.sql_norm_model`); the database sweep (guard_definition) checks the same set against the real
+    SQL."""
+    out = set()
+    for g in _code_points():
+        t = "egg" + chr(g) + "noodle"
+        if _one_sided(norm(t).split(), uc.sql_norm_model(t).split()):
+            out.add(g)
+    return out
+
+
+def _one_way_model() -> set[int]:
+    """Round 1 (B2) definition, for the premise count only: Python joins `eggnoodle`, SQL splits."""
+    out = set()
+    for g in _code_points():
+        t = "egg" + chr(g) + "noodle"
+        if "eggnoodle" in norm(t).split() and {"egg", "noodle"} <= set(uc.sql_norm_model(t).split()):
+            out.add(g)
+    return out
+
+
+def test_418_r2_1_premise_the_example_texts_differ_between_python_and_sql():
+    """Review round 2, R2-1 (#418): each example text gives a different word list in Python `norm` and the SQL model,
+    and its plain-space control gives the same; the two-way definition adds 1,929 assigned code points to round 1's
+    one-way set (computed here, independent of the implementation of the guard)."""
+    for cp, bad, ok in R2_1_CASES.values():
+        assert chr(cp) in bad
+        assert norm(bad).split() != uc.sql_norm_model(bad).split(), bad
+        assert norm(ok).split() == uc.sql_norm_model(ok).split() == ok.split(), ok
+    cn = _cn_code_points()
+    new = _two_way_model() - cn - _one_way_model()
+    assert {cp for cp, _, _ in R2_1_CASES.values()} <= new
+    assert len(new) == 1929
+
+
+@pytest.mark.parametrize("case", list(R2_1_CASES))
+def test_418_norm_guard_holds_the_r2_1_examples(case):
+    """Review round 2, R2-1 (#418) [safety]: `NORM_GUARD` holds U+00BD and U+338F (NFKD turns them into digits or
+    letters, so Python glues the words while SQL splits) and U+0140, U+037A and U+FE70 (SQL keeps a letter and joins,
+    Python splits)."""
+    cp, _, _ = R2_1_CASES[case]
+    assert chr(cp) in uc.NORM_GUARD, f"U+{cp:04X} {unicodedata.name(chr(cp), '?')} is not guarded"
+
+
+def test_418_norm_guard_equals_the_two_way_definition_and_cn():
+    """Review round 2, R2-1 (#418) [safety]: `NORM_GUARD` is exactly the two-way definition (a probe word "egg" or
+    "noodle" is a word on exactly one side of Python `norm` and `sql_norm_model` for "egg" + c + "noodle") plus every
+    unassigned (Cn) code point (decision (b)). The 1,929 assigned code points round 1 left out are in it."""
+    want = _two_way_model() | _cn_code_points()
+    got = {ord(c) for c in uc.NORM_GUARD}
+    missing, extra = sorted(want - got), sorted(got - want)
+    assert not missing, "missing " + _fmt(missing)
+    assert not extra, "extra " + _fmt(extra)
+
+
+def _guard_offenders(url: str) -> dict[str, set[str]]:
+    """Test name -> the offending texts each guard test returns on `url`, from the compiled SQL dbt ran (the
+    `compiled_code` of the last run_results.json)."""
+    results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))["results"]
+    out: dict[str, set[str]] = {}
+    with psycopg.connect(url) as c:
+        for r in results:
+            name = r["unique_id"].split(".")[2]
+            if name in GUARD_TESTS.values():
+                out[name] = {row[0] for row in c.execute(r["compiled_code"]).fetchall()}
+    return out
+
+
+def _run_rows(admin: str, template: str, texts: list[str]) -> dict:
+    """On one copy of the built database, put each of `texts` into its own row of each guarded column (one dish per
+    text: its first published ingredient row, one draft ingredient row copied from it, and its hidden-risk text in
+    every built table carrying it), then run `flavor-pipeline dbt test` once on the three guard tests. Returns the exit
+    code, the test statuses and, per test, the offending texts (hidden-risk texts without their "may contain "
+    prefix)."""
+    name = _clone(admin, template, "g418r")
+    url = with_dbname(admin, name)
+    try:
+        with psycopg.connect(url, autocommit=True) as conn:
+            dishes = [r[0] for r in conn.execute(
+                "select distinct dish_id from marts.dish_ingredients order by dish_id limit %s", (len(texts),))]
+            assert len(dishes) == len(texts), f"the fixture catalog has only {len(dishes)} dishes with ingredients"
+            tables = conn.execute(
+                "select c.table_schema, c.table_name from information_schema.columns as c "
+                "join information_schema.tables as t using (table_schema, table_name) "
+                "where c.column_name = 'hidden_ingredient_risks' and t.table_type = 'BASE TABLE' "
+                "and c.table_schema in ('staging', 'intermediate', 'marts')").fetchall()
+            assert ("marts", "dim_dish") in tables
+            for dish, text in zip(dishes, texts, strict=True):
+                key = conn.execute("select tier, position from marts.dish_ingredients where dish_id = %s "
+                                   "order by tier, position limit 1", (dish,)).fetchone()
+                n = conn.execute(
+                    "insert into intermediate.int_dish_ingredients_draft select * from marts.dish_ingredients "
+                    "where (dish_id, tier, position) = (%s, %s, %s)", (dish, *key)).rowcount
+                assert n == 1
+                n = conn.execute("update intermediate.int_dish_ingredients_draft set ingredient = %s "
+                                 "where (dish_id, tier, position) = (%s, %s, %s)", (text, dish, *key)).rowcount
+                assert n >= 1
+                n = conn.execute("update marts.dish_ingredients set ingredient = %s "
+                                 "where (dish_id, tier, position) = (%s, %s, %s)", (text, dish, *key)).rowcount
+                assert n == 1
+                for schema, table in tables:
+                    n = conn.execute(sql.SQL("update {}.{} set hidden_ingredient_risks = %s where dish_id = %s").format(
+                        sql.Identifier(schema), sql.Identifier(table)), ("may contain " + text, dish)).rowcount
+                    if (schema, table) == ("marts", "dim_dish"):
+                        assert n == 1
+        code = cli.main(["dbt", "--database-url", url, "test", "--select", *GUARD_TESTS.values()])
+        statuses = _results()
+        offenders = {k: {t.removeprefix("may contain ") for t in v} for k, v in _guard_offenders(url).items()}
+        return {"test": code, "test_results": statuses, "offenders": offenders}
+    finally:
+        _drop(admin, name)
+
+
+@pytest.fixture(scope="module")
+def r2_1_runs(built) -> dict[str, dict]:
+    """Two dbt test runs on copies of the one build: "mixed" holds the five R2-1 texts and their five plain-space
+    controls (one row each per column), "controls" holds only the controls."""
+    admin, template, _ = built
+    bad = [b for _, b, _ in R2_1_CASES.values()]
+    ok = [o for _, _, o in R2_1_CASES.values()]
+    return {"mixed": _run_rows(admin, template, bad + ok), "controls": _run_rows(admin, template, ok)}
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+@pytest.mark.parametrize("case", list(R2_1_CASES))
+def test_418_guard_fails_on_each_r2_1_text(r2_1_runs, case, column):
+    """Review round 2, R2-1 (#418) [safety]: `norm_guard_free` returns each of the five example texts as an offending
+    row in each guarded column (the published and draft ingredient texts and `dim_dish.hidden_ingredient_risks`),
+    so the test fails and the dbt run exits non-zero (error severity: `dbt build` and `publish` stop)."""
+    _, bad, _ = R2_1_CASES[case]
+    run = r2_1_runs["mixed"]
+    test = GUARD_TESTS[column]
+    assert bad in run["offenders"].get(test, set()), f"{bad!r} passed {test}"
+    assert run["test_results"].get(test) == "fail"
+    assert run["test"] != 0
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+def test_418_guard_passes_the_r2_1_plain_space_controls(r2_1_runs, column):
+    """Review round 2, R2-1 (#418), controls: the same words separated by a plain space are never offending rows
+    (in the mixed run the guard returns exactly the five example texts), and a run holding only the controls passes
+    all three guard tests."""
+    test = GUARD_TESTS[column]
+    bad = {b for _, b, _ in R2_1_CASES.values()}
+    ok = {o for _, _, o in R2_1_CASES.values()}
+    assert not (r2_1_runs["mixed"]["offenders"].get(test, set()) & ok)
+    assert not r2_1_runs["controls"]["offenders"].get(test, {"<missing>"})
+    assert r2_1_runs["controls"]["test_results"].get(test) == "pass"
+    assert r2_1_runs["controls"]["test"] == 0
+    assert bad.isdisjoint(ok)
