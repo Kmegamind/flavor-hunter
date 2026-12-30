@@ -20,6 +20,17 @@ models:
       The draft dietary rows, 13 per draft dish: the int_dietary_derived columns and steps (macros
       dietary_ingredient_hits and dietary_derived) on flavour_grammar_draft and the fixed hidden-ingredient note.
       Only `unknown` or `not_compatible`.
+  - name: int_composition_draft_delivered
+    description: >
+      #373 (AC-11-76, AC-11-98): one row per relabel_pending dish with an applied name or label correction
+      (AC-11-60) that changes the delivered text: flavour_grammar_delivered, the draft built by the same macro from the
+      delivered name and label. Read only by the composition sheet's removed_by_rule (an ingredient the delivered
+      name added and the corrected name does not); sets no status and feeds no other model.
+    columns:
+      - name: dish_id
+        data_tests: [unique, not_null]
+      - name: flavour_grammar_delivered
+        data_tests: [not_null]
   - name: int_draft_relations_outside_intermediate
     description: >
       A view listing every draft relation or draft column outside the `intermediate` schema (AC-11-55); must be

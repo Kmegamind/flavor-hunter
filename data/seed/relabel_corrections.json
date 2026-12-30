@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source": "flavor_hunter_relabel_corrections",
-  "description": "Corrections of delivered relabel rows (issue #355, docs/features/11-data-model.md AC-11-60; owner decision and coordinator default 2026-12-27). One entry per dish id: optional `canonical_name` and `variant_label` (replace the delivered value), optional `merged_into` (the row and its flavour-source rows leave staging, so the next publish leaves it out of public.dishes; raw keeps every delivered row), and the `reason` and `issue`; at least one of the three fields is set. Applied in stg_relabel__dishes only to dish ids the current relabel has; any other entry is skipped and listed by a warn-severity dbt test. A correction touches no grammar, composition or dietary field. Loaded by `flavor-pipeline load` into raw.relabel_corrections (upsert by dish_id). Edit this file only, and bump `version` on every change.",
+  "description": "Corrections of delivered relabel rows (issues #355 and #373, docs/features/11-data-model.md AC-11-60 and AC-11-98; owner decisions and coordinator default 2026-12-27, owner decision 2026-12-29). One entry per dish id: optional `canonical_name` and `variant_label` (replace the delivered value), optional `merged_into` (the row and its flavour-source rows leave staging, so the next publish leaves it out of public.dishes; raw keeps every delivered row), and the `reason` and `issue`; at least one of the three fields is set. Applied in stg_relabel__dishes only to dish ids the current relabel has; any other entry is skipped and listed by a warn-severity dbt test. A correction touches no grammar, composition or dietary field, but a corrected name is a description text of the draft composition (AC-11-55): an ingredient the delivered name added and the corrected name does not is shown in the sheet's removed_by_rule and the dish is reviewed per dish (AC-11-76, AC-11-77). Loaded by `flavor-pipeline load` into raw.relabel_corrections (upsert by dish_id). Edit this file only, and bump `version` on every change.",
   "corrections": [
     {
       "dish_id": "EA-CN-003/soupy_sesame_peanut",
@@ -20,6 +20,12 @@
       "canonical_name": "Gejang",
       "reason": "Concept EA-KR-042 is renamed Gejang (marinated raw crab) with its two versions, soy-marinated (the /ref row) and yangnyeom, so the versions share the concept's name (the version picker names a version \"Dish (Variant)\").",
       "issue": "#355"
+    },
+    {
+      "dish_id": "EA-JP-N001/ref",
+      "canonical_name": "Salmon shioyaki",
+      "reason": "The delivered name 'Salmon shioyaki / salmon teriyaki' names teriyaki, a soy hidden form, so the draft got soy; this row is the salt-grilled shioyaki version (owner sheet 2026-12-29)",
+      "issue": "#373"
     }
   ]
 }
