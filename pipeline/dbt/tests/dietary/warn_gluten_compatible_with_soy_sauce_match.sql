@@ -8,7 +8,8 @@
 -- published `not_compatible` from `ingredients`, so only rows whose derived (published) status is `compatible` are
 -- listed.
 -- Soy-sauce match (AC-11-85): a `sauce_term` of the seed `wheat_evidence` occurs in the item's lexicon-normalised
--- text outside every evidence exception (the seed's `exception` rows plus the lexicon's `gluten` exceptions), and
+-- text outside every evidence exception (the seed's `exception` rows plus the lexicon's `gluten` exceptions; an
+-- exception occurrence applies only within one list item, AC-11-105, #412), and
 -- either the whole normalised text is that sauce term or a `sauce_context` row occurs in the same text. Select only;
 -- Postgres 15 compatible.
 with seed as (
@@ -63,7 +64,7 @@ all_items as (
 ),
 
 items as materialized (
-    select i.*
+    select i.*, {{ list_item_ids('i.ingredient', 'i.w') }} as iw
     from all_items as i
     cross join sauce_first_words as f
     where i.w && f.words
@@ -74,7 +75,7 @@ matches as (
     from items as i
     cross join exceptions as x
     cross join sauce_terms as t
-    where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+    where {{ phrase_hit('i.w', 't.phrase', 'x.exc', 'i.iw') }}
       and (array_to_string(i.w, ' ') = t.phrase
            or exists (select 1 from sauce_contexts as c
                       where exists (select 1 from {{ phrase_spans('i.w', 'c.phrase') }} as o)))

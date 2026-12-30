@@ -4,7 +4,7 @@
 -- stg_catalog__dishes) and the draft model (int_dietary_derived_draft, grammar from int_composition_draft).
 -- A grammar item has a gluten evidence match (AC-11-80) when
 --   (a) a `term` of the seed `wheat_evidence` occurs in its lexicon-normalised text outside every occurrence of an
---       evidence exception (macro phrase_hit), or
+--       evidence exception that lies within one list item (macro phrase_hit with list_item_ids, AC-11-105, #412), or
 --   (b) it has a soy-sauce match (AC-11-85): a `sauce_term` occurs outside every evidence exception, and either the
 --       whole normalised text is that sauce term or a `sauce_context` row occurs in the same text.
 -- The evidence exceptions are the seed's `exception` rows plus the `exception` entries of the lexicon's `gluten` rule
@@ -52,11 +52,12 @@ grammars as (
 ),
 
 items as (
-    select gr.model, gr.dish_id, string_to_array({{ lexicon_norm("e.item ->> 'ingredient'") }}, ' ') as w
+    select gr.model, gr.dish_id, x.w, {{ list_item_ids("e.item ->> 'ingredient'", 'x.w') }} as iw
     from grammars as gr
     cross join lateral jsonb_each(case when jsonb_typeof(gr.g) = 'object' then gr.g else '{}'::jsonb end) as p
     cross join lateral jsonb_array_elements(
         case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end) as e (item)
+    cross join lateral (select string_to_array({{ lexicon_norm("e.item ->> 'ingredient'") }}, ' ') as w) as x
     where jsonb_typeof(e.item -> 'ingredient') = 'string'
       and not coalesce(e.item -> 'optional' = 'true'::jsonb, false)
 ),
@@ -66,7 +67,7 @@ term_match as (
     from items as i
     cross join exceptions as x
     cross join terms as t
-    where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+    where {{ phrase_hit('i.w', 't.phrase', 'x.exc', 'i.iw') }}
 ),
 
 soy_sauce_match as (
@@ -74,7 +75,7 @@ soy_sauce_match as (
     from items as i
     cross join exceptions as x
     cross join sauce_terms as t
-    where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+    where {{ phrase_hit('i.w', 't.phrase', 'x.exc', 'i.iw') }}
       and (array_to_string(i.w, ' ') = t.phrase
            or exists (select 1 from sauce_contexts as c
                       where exists (select 1 from {{ phrase_spans('i.w', 'c.phrase') }} as o)))
