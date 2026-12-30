@@ -2808,3 +2808,48 @@ what any user can see), with free-from phrases handled as tested data.
 `pipeline/tests/test_nut_sesame_evidence.py`, `docs/features/11-data-model.md` (AC-11-90 to AC-11-92),
 `.github/workflows/ci.yml`, PR #401 (merge `fbe54dd`), PR #402 (merge `7880377`). Live, dry-run and CI timing figures
 come from the coordinator's run record and the PR text, not a file in this repo.
+
+---
+
+## 80 · 2026-12-30 · A required ingredient now overrides "ask to leave it out", and wheaten counts as gluten (#399, PR #403)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The reviews of PR #398 and PR #402 left three gaps. `wheaten corn flour` (a wheat starch) got no gluten evidence. The
+gluten exception check read `term` rows only, not the soy sauce terms. A dish labelled `omit_on_request` kept that
+label even when a required ingredient broke the rule.
+
+**Q: What problems did it raise?**
+- *Label against evidence:* a required ingredient cannot be left out on request, but derivation only filled `unknown`.
+- *Safety of the change:* no dish may become visible to anyone, and no draft hash may change.
+- *Over-matching:* a substitute such as `vegan fish sauce` counts as evidence, which can hide a suitable dish.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The new behaviour could cover only the rules where `omit_on_request` is already hidden, or all 13. The coordinator
+chose all 13, because the change only hides dishes, and replaced an owner gate with its own check of every Vegetarian,
+Vegan and No pork flip. There is no cascade to dependent rules: the prerequisite gate fails the build instead. Any
+non-optional item counts, in any phase.
+
+**Q: What changed? (before → after, with numbers)**
+- One live row changed: the Thai suki reference dish (`SEA-TH-038/ref`), fish rule, `omit_on_request` ->
+  `not_compatible`, because of the required item "mixed meats, seafood, glass noodles and napa cabbage".
+- Fish rule: `omit_on_request` 23 -> 22, `not_compatible` 571 -> 572. `compatible` counts and the dishes visible
+  under each rule are unchanged. 0 `wheaten` flips and 0 Vegetarian, Vegan or No pork flips.
+- Lexicon 1.1.0 -> 1.2.0 (`numbing_level_version` text follows it; numbing values unchanged). `dish_dietary` 32,084
+  rows; 51 migrations (none added).
+- Dry run on a copy of live (PG 17.12, jit off, `statement_timeout` 2 min), `main` then the PR: 574 pass, 8 warnings,
+  0 errors, 82 s, proofs at 0.
+- Live run (2026-12-30 04:59-05:07 UTC, from `5a7437c`, backup `pr399-20261230T043651Z`): 574 pass, 8 warnings,
+  0 errors; post-check equal to the dry run. dbt took 7 min 56 s; the slowest node, `int_dietary_ingredient_hits`,
+  24.2 s.
+- CI shard times: 14.4, 17.4, 10.3, 10.1 and 11.2 min.
+- Review: safety and correctness both PASS in one round, with no blocking finding.
+
+**Q: How would I describe it in one line?**
+Made ingredient evidence override a contradicted "can be omitted" label across 13 dietary rules in a live catalog (1
+row corrected, nothing newly visible to any user).
+
+**Evidence:** `pipeline/dbt/macros/composition.sql`, `data/seed/dietary/wheat_evidence.csv`,
+`data/seed/ingredient_lexicon.json`, `pipeline/tests/test_omit_on_request_evidence.py`,
+`docs/features/11-data-model.md` (AC-11-84, AC-11-93 to AC-11-95), PR #403 (merge `c795339`). Live, dry-run and CI
+timing figures come from the coordinator's run record, not a file in this repo.
