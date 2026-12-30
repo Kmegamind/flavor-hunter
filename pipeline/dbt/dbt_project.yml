@@ -47,3 +47,12 @@ seeds:
 data_tests:
   flavor_hunter:
     +severity: error
+    dietary:
+      # AC-11-84 (#387): this singular test reads the wheat_evidence seed and the raw lexicon source, so dagster-dbt
+      # cannot infer one asset; attach its check to the seed (dagster-dbt `meta.dagster.ref`), as every one-parent
+      # test is attached to its parent (pipeline/dagster_defs/dbt_layer.py)
+      assert_gluten_lexicon_exception_no_wheat:
+        +meta:
+          dagster:
+            ref:
+              name: wheat_evidence
