@@ -959,10 +959,10 @@ def test_373_strict_direction_only_removal_dishes_become_more_permissive(after37
     assert sorted({d for d, _ in relaxed} - set(removed)) == [], \
         "a draft status became more permissive on a dish that is not a removal dish (no per-dish review)"
     assert {r for _, r in tightened} <= {"gluten_free"}, sorted(tightened)
+    # AC-11-98, AC-11-101 4 (b) (rewritten 2026-12-30): the salmon moves in soy_free and gluten_free
     expected = {(d, "gluten_free") for d in (HARBIN, KETCHUP, "T-B373-SWEET/ref", "T-B373-RICE/ref",
-                                            "T-B373-CORN/ref")} | {(SALMON, "soy_free")}
-    assert expected <= relaxed, sorted(expected - relaxed)
-    assert relaxed - expected <= {(SALMON, "gluten_free")}, sorted(relaxed - expected)
+                                            "T-B373-CORN/ref")} | {(SALMON, "soy_free"), (SALMON, "gluten_free")}
+    assert relaxed == expected, {"missing": sorted(expected - relaxed), "extra": sorted(relaxed - expected)}
     gained = {(d, "gluten_free") for d in [*ROUX_FIRED, OMURICE, "T-AM-US-034/mainland_build_your"]}
     assert gained <= tightened, sorted(gained - tightened)
 
@@ -1011,6 +1011,8 @@ def test_q2_salmon_shioyaki_correction_drops_soy_and_shows_the_removal(after373)
     assert names == [(SALMON_CORRECTED,)], names
     assert "soy" not in [i for _, i, _ in _draft_ing(url, SALMON)]
     assert after373["after"]["status"][(SALMON, "soy_free")] == "unknown"
+    # AC-11-98 (rewritten 2026-12-30): the removed `soy` was a soy-sauce match (AC-11-85), so gluten is `unknown` too
+    assert after373["after"]["status"][(SALMON, "gluten_free")] == "unknown"
     assert after373["after"]["hash"][SALMON] != after373["before"]["hash"][SALMON]
     st = after373["state"]
     assert st.removed.get(SALMON) == SALMON_REMOVED, st.removed.get(SALMON)
@@ -1035,3 +1037,227 @@ def test_q2_seed_correction_reason_and_issue_are_loaded(built):
     assert len(rows) == 1, rows
     name, reason, issue = rows[0]
     assert name == SALMON_CORRECTED and reason and issue == "#373"
+
+
+# ------------------------------------------------------------------------------- #373 round 3: delivered-name drafts
+# (AC-11-76 Delivered-name drafts, spec rule 4)
+
+DELIVERED_MODEL = "int_composition_draft_delivered"
+DELIVERED_NOT_NULL = ("dish_id", "delivered_canonical_name", "canonical_name", "flavour_grammar_delivered")
+
+
+def _yml_columns(path: Path, model: str) -> dict[str, list]:
+    import yaml
+
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    m = next((x for x in doc.get("models") or [] if x.get("name") == model), None)
+    assert m is not None, f"{path.name} has no model {model}"
+    return {c["name"]: [t if isinstance(t, str) else next(iter(t)) for t in (c.get("data_tests") or c.get("tests")
+                                                                              or [])]
+            for c in m.get("columns") or []}
+
+
+def test_373_delivered_model_yml_has_error_not_null_tests():
+    """AC-11-76 Delivered-name drafts: `dish_id`, `delivered_canonical_name`, `canonical_name` and
+    `flavour_grammar_delivered` of intermediate.int_composition_draft_delivered have dbt `not_null` tests, and its yml
+    documents `delivered_variant_label` and `variant_label`; the yml of stg_relabel__dishes documents its
+    `delivered_canonical_name` and `delivered_variant_label` columns."""
+    cols = _yml_columns(REPO / "pipeline/dbt/models/intermediate/_int_draft.yml", DELIVERED_MODEL)
+    for c in DELIVERED_NOT_NULL:
+        assert "not_null" in cols.get(c, []), (c, cols.get(c))
+    assert {"delivered_variant_label", "variant_label"} <= set(cols), sorted(cols)
+    stg = _yml_columns(REPO / "pipeline/dbt/models/staging/_stg_relabel.yml", "stg_relabel__dishes")
+    assert {"delivered_canonical_name", "delivered_variant_label"} <= set(stg), sorted(stg)
+
+
+def test_373_delivered_columns_null_rates(after373):
+    """AC-11-76 Delivered-name drafts, spec rule 4: after the build the model has a row for the corrected fixture
+    dishes; the not-null columns are never null; `delivered_variant_label` and `variant_label` are null exactly where
+    the label is blank (no empty string), in the model and in stg_relabel__dishes; stg's `delivered_canonical_name` is
+    never null."""
+    url = after373["url"]
+    rows = _rows(url, f"select dish_id, {', '.join(DELIVERED_NOT_NULL[1:])}, delivered_variant_label, variant_label "
+                      f"from intermediate.{DELIVERED_MODEL}")
+    assert {r[0] for r in rows} >= {SALMON, RENAMED}, rows
+    for r in rows:
+        assert all(v is not None for v in r[:4]), r
+        assert r[4] != "" and r[5] != "", r
+    stg = _rows(url, "select count(*) filter (where delivered_canonical_name is null), "
+                     "count(*) filter (where delivered_variant_label = ''), count(*) from staging.stg_relabel__dishes")
+    assert stg[0][:2] == (0, 0) and stg[0][2] > 0, stg
+
+
+# ------------------------------------------------------------------------------- #373 round 3: Later wrong (AC-11-67)
+#
+# One clone, one build. The fixture corrections are loaded (for the missing-model case). Times: T0 < T1 < T2 < T3.
+# - A (TANGSUYUK): owner_review approval at its current hash H0 at T0, then a recorded `wrong` at another hash H1 at T1:
+#   the #373 case (the 1.3.0 rules brought the draft back to the approved H0). Never switches.
+# - B (RICE): approval at T0, then a refused-file `wrong` row at H1 at T1. Never switches.
+# - C (CORN): approval at T0, then a refused-file `wrong` row with a null hash at T1, released (AC-11-88) by an owner
+#   verdict on the dish at T2. Never switches (the refused row is still a later `wrong`).
+# - D (SWEET): `wrong` at H1 at T1, then a new per-dish approval at H0 at T2. Switches.
+# - E (F1, a still-fired dish): approval and `wrong` (another hash) of the same run, equal times T1. Switches.
+# Every approval's review id also has a verdict row with review_file `spot_check_composition.csv`, so it is not an
+# expected review file (AC-11-68) and the gate runs.
+
+T0, T1, T2, T3 = ("2026-12-27 12:00:00+00", "2026-12-29 12:00:00+00", "2026-12-30 12:00:00+00",
+                  "2026-12-31 12:00:00+00")
+# one-row concepts only: switching one of the three Guo bao rou rows alone would leave its concept without a catalog
+# common version (assert_dim_dish_one_catalog_common_version_per_concept); E is a non-removal still-fired dish
+LW_A, LW_B, LW_C, LW_D, LW_E = TANGSUYUK, "T-B373-RICE/ref", "T-B373-CORN/ref", "T-B373-SWEET/ref", "T-B373-F1/ref"
+H_OTHER = "c" * 64
+
+
+def _rid(*parts: str) -> str:
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def _approve(c, dish: str, at: str) -> None:
+    lv, h = c.execute("select label_version, draft_sha256 from intermediate.int_composition_draft where dish_id = %s",
+                      (dish,)).fetchone()
+    rid = _rid("approval", dish, at)
+    c.execute("insert into raw.composition_owner_reviews (dish_id, draft_sha256, verdict, review_id, review_file, "
+              "recorded_at, source) values (%s, %s, 'ok', %s, 'spot_check_composition.csv', %s, 'composition_draft')",
+              (dish, h, rid, at))
+    c.execute("insert into raw.composition_draft_approvals (dish_id, label_version, draft_sha256, sheet_sha256, "
+              "approved_at, approval_kind, review_id) values (%s, %s, %s, %s, %s, 'owner_review', %s)",
+              (dish, lv, h, rid, at, rid))
+
+
+def _wrong(c, dish: str, at: str, h: str = H_OTHER) -> None:
+    c.execute("insert into raw.composition_owner_reviews (dish_id, draft_sha256, verdict, review_id, review_file, "
+              "recorded_at, source) values (%s, %s, 'wrong', %s, 'spot_check_composition.csv', %s, "
+              "'composition_draft')", (dish, h, _rid("wrong", dish, at), at))
+
+
+def _refused(c, dish: str, at: str, h: str | None) -> None:
+    c.execute("insert into raw.composition_refused_wrongs (dish_id, marked_sha256, refused_file_sha256, review_file, "
+              "refusal_reason, recorded_at, source) values (%s, %s, %s, "
+              "'spot_check_composition_owner_reviewed_2026-12-29.csv', 'refused: test', %s, 'composition_draft')",
+              (dish, h, _rid("refused", dish, at), at))
+
+
+@pytest.fixture(scope="module")
+def later_wrong(built, tmp_path_factory):
+    """Runs every step of the Later wrong and missing-model cases on one clone and records what each step saw."""
+    cd = _cd()
+    tmp = tmp_path_factory.mktemp("lw373")
+    name, url = _new_db(built["admin"], "lw373", template=built["name"])
+    out: dict = {"url": url}
+    try:
+        seed = json.loads((REPO / "data/seed/relabel_corrections.json").read_text(encoding="utf-8"))
+        corrections = tmp / "relabel_corrections.json"
+        corrections.write_text(json.dumps({**seed, "corrections": [*seed["corrections"], *FIXTURE_CORRECTIONS]}),
+                               encoding="utf-8")
+        # no rebuild here: the corrections touch only SALMON and RENAMED, so A-E keep the hashes the approvals use;
+        # the one build below applies the corrections and the approvals together
+        load(url, STAGING_FIXTURES, relabel_corrections_path=corrections)
+        with psycopg.connect(url, autocommit=True) as c:
+            _approve(c, LW_A, T0)
+            _wrong(c, LW_A, T1)
+            _approve(c, LW_B, T0)
+            _refused(c, LW_B, T1, H_OTHER)
+            _approve(c, LW_C, T0)
+            _refused(c, LW_C, T1, None)
+            c.execute("insert into raw.composition_owner_reviews (dish_id, draft_sha256, verdict, review_id, "
+                      "review_file, recorded_at, source) values (%s, %s, 'ok', %s, 'spot_check_composition.csv', %s, "
+                      "'composition_draft')", (LW_C, "d" * 64, _rid("release", LW_C), T2))
+            _wrong(c, LW_D, T1)
+            _approve(c, LW_D, T2)
+            _approve(c, LW_E, T1)
+            _wrong(c, LW_E, T1)
+        _rebuild_and_publish(url)
+        out["sources"] = dict(_rows(url, "select dish_id, source from public.dishes where dish_id = any(%s)",
+                                    ([LW_A, LW_B, LW_C, LW_D, LW_E],)))
+        st = cd.state_from_db(url)
+        out["owner_approved"] = set(st.owner_approved)
+        path = Path(cd.write_sheet(url, tmp / "sheet" / cd.DRAFT_DIR, seed=373, max_rows=1000))
+        out["sheet"] = {r["dish_id"]: r for r in sc.split_sheet(path)[2]}
+        # assert_no_switch_on_wrong_verdict on a copy where a voided dish is switched: D is catalog now; a `wrong` of
+        # D recorded later (T3) voids its approval, and dim_dish is not rebuilt
+        with psycopg.connect(url, autocommit=True) as c:
+            _wrong(c, LW_D, T3)
+        out["assert_rc"] = run_dbt(["test", "--select", "assert_no_switch_on_wrong_verdict"], url)
+        # Missing model (AC-11-76): an applied name correction (the fixture salmon) and the model table dropped
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute(f"drop table if exists intermediate.{DELIVERED_MODEL} cascade")
+            c.execute(f"drop view if exists intermediate.{DELIVERED_MODEL} cascade")
+        plain = sc.PLAIN
+        h_plain = _rows(url, "select draft_sha256 from intermediate.int_composition_draft where dish_id = %s",
+                        (plain,))[0][0]
+        d = tmp / "mm" / cd.DRAFT_DIR
+        _write_review(d, [{"dish_id": plain, "draft_sha256": h_plain, "verdict": "ok"}])
+        rows, step = cd.gate(d, database_url=url)
+        out["mm_rows"], out["mm_notes"] = rows, json.dumps(getattr(step, "notes", {}), default=str).lower()
+        ext = tmp / "mm_ext"
+        try:
+            out["mm_sheet_rc"] = cd.main(["sheet", "--external-dir", str(ext), "--database-url", url])
+        except SystemExit as e:  # argparse-style exits count as the exit code
+            out["mm_sheet_rc"] = e.code
+        out["mm_sheet_written"] = (ext / cd.DRAFT_DIR / cd.SHEET_FILE).exists()
+        yield out
+    finally:
+        _drop(built["admin"], name)
+
+
+def _groups_of(row: dict) -> set[str]:
+    return {g.strip() for g in (row.get("picked_as") or "").split(";") if g.strip()}
+
+
+@pytest.mark.parametrize("dish", [LW_A, LW_B, LW_C])
+def test_373_later_wrong_voids_an_older_approval_in_dbt(later_wrong, dish):
+    """AC-11-67 Later wrong [safety] (#373 safety review round 3): an approval on the dish's current hash H0, loaded
+    before a `wrong` of the dish at another hash recorded later (A: raw.composition_owner_reviews; B: a refused-file
+    row with a hash; C: a refused-file row with a null hash, released since), never switches it: after `dbt build`
+    and publish it is still `relabel_pending`."""
+    assert later_wrong["sources"][dish] == "relabel_pending", later_wrong["sources"]
+
+
+@pytest.mark.parametrize("dish", [LW_A, LW_B, LW_C])
+def test_373_later_wrong_voids_an_older_approval_in_the_gate(later_wrong, dish):
+    """AC-11-67 Later wrong [safety]: the gate does not count the voided approval as an approved dish, so the dish is
+    on the next sheet as a removal dish (`removed_add`) waiting for a new per-dish `ok`."""
+    assert dish not in later_wrong["owner_approved"]
+    row = later_wrong["sheet"].get(dish)
+    assert row is not None, f"{dish} is not on the sheet"
+    assert "removed_add" in _groups_of(row), row["picked_as"]
+
+
+def test_373_later_wrong_puts_the_h0_dish_on_the_sheet_as_wrong_fixed(later_wrong):
+    """AC-11-67 Later wrong Example, AC-11-100: the #373 case (approved at H0, `wrong` at H1 later, back at H0) is on
+    the next sheet as `wrong_fixed` and `removed_add`."""
+    row = later_wrong["sheet"].get(LW_A)
+    assert row is not None and {"wrong_fixed", "removed_add"} <= _groups_of(row), row
+
+
+def test_373_approval_after_the_latest_wrong_still_switches(later_wrong):
+    """AC-11-67 Later wrong: an approval recorded in a run after the dish's latest `wrong` (a new per-dish `ok` on H0)
+    switches it. (Passes before round 3 too: it guards the rule from reaching too far.)"""
+    assert later_wrong["sources"][LW_D] == "catalog"
+
+
+def test_373_approval_and_wrong_with_equal_times_the_approval_counts(later_wrong):
+    """AC-11-67 Later wrong: an approval and a `wrong` on another hash with equal times (one run): the approval
+    switches the dish. (Passes before round 3 too: guard.)"""
+    assert later_wrong["sources"][LW_E] == "catalog"
+
+
+def test_373_assert_no_switch_fails_when_a_voided_dish_is_switched(later_wrong):
+    """AC-11-67 Later wrong: `assert_no_switch_on_wrong_verdict` fails on a copy where a `source = catalog` dish's only
+    matching approval is voided by a later `wrong` (the dish switched, then a `wrong` at another hash recorded later,
+    no rebuild)."""
+    assert later_wrong["assert_rc"] != 0
+
+
+def test_373_missing_delivered_model_gate_fails_closed(later_wrong):
+    """AC-11-76 Missing model [safety]: with an applied name correction and intermediate.int_composition_draft_delivered
+    missing, the gate approves nothing (not even an `ok` on an unrelated dish's current hash) and reports
+    `removed_unknown`."""
+    assert later_wrong["mm_rows"] == [], later_wrong["mm_rows"]
+    assert "removed_unknown" in later_wrong["mm_notes"], later_wrong["mm_notes"]
+
+
+def test_373_missing_delivered_model_sheet_exits_1(later_wrong):
+    """AC-11-76 Missing model [safety]: the `sheet` command writes no sheet and exits 1."""
+    assert later_wrong["mm_sheet_rc"] == 1
+    assert not later_wrong["mm_sheet_written"]
