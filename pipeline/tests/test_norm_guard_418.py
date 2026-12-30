@@ -1,0 +1,377 @@
+"""#418: the AC-11-103 guard and the generated character classes (docs/features/11-data-model.md AC-11-103 [safety],
+SQL = Python (c) and its Guard sentence).
+
+- Guard: the dbt test `norm_guard_free` (error severity) fails when a published or draft ingredient text
+  (`dish_ingredients.ingredient`, `int_dish_ingredients_draft.ingredient`) or the hidden-risk text
+  (`dim_dish.hidden_ingredient_risks`) holds a character of `NORM_GUARD` (today only U+FF07), so the dbt run exits
+  non-zero and `publish` refuses and writes nothing. Control: the same fixture with the ASCII apostrophe U+0027 in
+  place of U+FF07 passes every gate and publishes.
+- Freshness: the generated macro file `pipeline/dbt/macros/unicode_classes.sql` is what
+  `python -m flavor_pipeline.unicode_classes check` expects (exit 0); a stale copy makes `check` exit 1. The stale
+  case runs on a temporary copy, never on the committed file.
+- SQL = Python (c), every code point: the SQL classes `norm_gap_class`, `norm_guard_class` and `list_split_class`
+  classify every code point (1 to U+10FFFF without the surrogates) as `unicode_classes.norm_gap`, `NORM_GUARD` and
+  `is_separator or norm_gap` do, under the database collation and under `collate "C"`; the check fails on a copy of
+  the gap class that leaves out U+03A3.
+
+Database work: one throwaway `fh_test_*` database migrated, loaded from the staging fixtures and built once with the
+publish gate selection; two copies of it (broken, control) whose built rows are edited as in fixtures/broken/, each
+with one `dbt test` of the three guard tests and one `flavor-pipeline publish` (which runs every gate first); one
+`dbt compile --inline` for the code-point query. Synthetic fixture text only; non-ASCII characters are written as
+Unicode escapes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from conftest import STAGING_FIXTURES, _admin_url
+from psycopg import sql
+from test_composition_draft_410 import _dbt_compiled
+
+from flavor_pipeline import cli
+from flavor_pipeline import publish as pub
+from flavor_pipeline import unicode_classes as uc
+from flavor_pipeline.database import with_dbname
+from flavor_pipeline.dbt import run_dbt, target_dir
+from flavor_pipeline.load import load
+from flavor_pipeline.migrate import migrate
+
+GUARD_CHAR = "\uff07"  # FULLWIDTH APOSTROPHE, the one NORM_GUARD character today
+CONTROL_CHAR = "'"  # the ASCII apostrophe: the same fixture without U+FF07
+# (model, column) -> the generic test node dbt names for norm_guard_free on it
+GUARD_TESTS: dict[tuple[str, str], str] = {
+    ("dish_ingredients", "ingredient"): "norm_guard_free_dish_ingredients_ingredient",
+    ("int_dish_ingredients_draft", "ingredient"): "norm_guard_free_int_dish_ingredients_draft_ingredient",
+    ("dim_dish", "hidden_ingredient_risks"): "norm_guard_free_dim_dish_hidden_ingredient_risks",
+}
+
+
+def _text(c: str) -> str:
+    return f"chef{c}s pepper sauce"
+
+
+FAILED = ("fail", "error")  # what stops a run; `warn` tests do not
+
+
+def _results() -> dict[str, str]:
+    """Test name -> status in the last dbt invocation (run_results.json of this process's dbt target)."""
+    results = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))
+    return {r["unique_id"].split(".")[2]: r["status"] for r in results["results"]
+            if r["unique_id"].startswith("test.")}
+
+
+# ------------------------------------------------------------------------------- the one build
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """(admin url, template database name, manifest nodes): the marts and draft models built from the staging
+    fixtures with the publish gate selection (every gate passes there)."""
+    admin = _admin_url()
+    required = os.environ.get("FH_REQUIRE_DB_TESTS") == "1"
+    if not admin:
+        if required:
+            pytest.fail("FH_REQUIRE_DB_TESTS=1 but no FH_TEST_DATABASE_URL / DATABASE_URL is set")
+        pytest.skip("no database configured (set DATABASE_URL or FH_TEST_DATABASE_URL)")
+    admin = with_dbname(admin, "postgres")
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_g418"
+    try:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    except psycopg.OperationalError as e:
+        if required:
+            raise
+        pytest.skip(f"database server not reachable: {e}")
+    try:
+        url = with_dbname(admin, name)
+        migrate(url)
+        load(url, STAGING_FIXTURES)
+        assert run_dbt(["build", *pub.GATE_SELECT], url) == 0, "dbt build failed on the clean fixture catalog"
+        manifest = json.loads((target_dir() / "manifest.json").read_text(encoding="utf-8"))
+        yield admin, name, manifest["nodes"]
+    finally:
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def _clone(admin: str, template: str, tag: str) -> str:
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_{tag}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("create database {} template {}").format(sql.Identifier(name), sql.Identifier(template)))
+    return name
+
+
+def _drop(admin: str, name: str) -> None:
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+def _app_rows(url: str) -> int:
+    with psycopg.connect(url) as c:
+        return c.execute("select (select count(*) from public.dishes) + (select count(*) from public.dish_ingredients)"
+                         ).fetchone()[0]
+
+
+def _run_case(admin: str, template: str, c: str) -> dict:
+    """On a copy of the built database, put `_text(c)` into each guarded column (the pattern of
+    fixtures/broken/: the built rows are edited, so every other gate still sees a valid catalog), then run
+    `flavor-pipeline dbt test` on the three guard tests and `flavor-pipeline publish` (every gate, then the copy).
+    Returns the exit codes, the test statuses and the app rows."""
+    name = _clone(admin, template, "g418c")
+    url = with_dbname(admin, name)
+    try:
+        with psycopg.connect(url, autocommit=True) as conn:
+            dish = conn.execute("select min(dish_id) from marts.dish_ingredients").fetchone()[0]
+            assert dish is not None, "the fixture catalog has no ingredient row"
+            # the draft text: the fixture has no relabel_pending dish, so one draft ingredient row is written
+            # directly (a copy of the dish's first published row; only the guard reads this table's rows)
+            n = conn.execute(
+                "insert into intermediate.int_dish_ingredients_draft select * from marts.dish_ingredients "
+                "where dish_id = %s order by tier, position limit 1", (dish,)).rowcount
+            assert n == 1
+            n = conn.execute("update intermediate.int_dish_ingredients_draft set ingredient = %s",
+                             (_text(c),)).rowcount
+            assert n >= 1
+            # the published ingredient text: the dish's first ingredient row
+            n = conn.execute(
+                "update marts.dish_ingredients set ingredient = %s where (dish_id, tier, position) = "
+                "(select dish_id, tier, position from marts.dish_ingredients where dish_id = %s "
+                "order by tier, position limit 1)", (_text(c), dish)).rowcount
+            assert n == 1
+            # the hidden-risk text of the same dish, in every built table that carries it (the staging catalog
+            # table, the marts, the intermediate tables), so catalog_values_unchanged still sees one catalog value
+            tables = conn.execute(
+                "select c.table_schema, c.table_name from information_schema.columns as c "
+                "join information_schema.tables as t using (table_schema, table_name) "
+                "where c.column_name = 'hidden_ingredient_risks' and t.table_type = 'BASE TABLE' "
+                "and c.table_schema in ('staging', 'intermediate', 'marts')").fetchall()
+            assert ("marts", "dim_dish") in tables
+            for schema, table in tables:
+                n = conn.execute(sql.SQL("update {}.{} set hidden_ingredient_risks = %s where dish_id = %s").format(
+                    sql.Identifier(schema), sql.Identifier(table)), ("may contain " + _text(c), dish)).rowcount
+                if (schema, table) == ("marts", "dim_dish"):
+                    assert n == 1
+        test_code = cli.main(["dbt", "--database-url", url, "test", "--select", *GUARD_TESTS.values()])
+        test_results = _results()
+        publish_code = cli.main(["publish", "--database-url", url])
+        return {"test": test_code, "test_results": test_results, "publish": publish_code,
+                "publish_results": _results(), "app_rows": _app_rows(url)}
+    finally:
+        _drop(admin, name)
+
+
+@pytest.fixture(scope="module")
+def broken(built):
+    admin, template, _ = built
+    return _run_case(admin, template, GUARD_CHAR)
+
+
+@pytest.fixture(scope="module")
+def control(built):
+    admin, template, _ = built
+    return _run_case(admin, template, CONTROL_CHAR)
+
+
+# ------------------------------------------------------------------------------- guard: wiring
+
+
+def test_418_norm_guard_free_is_on_the_three_columns_with_error_severity(built):
+    """AC-11-103 Guard [safety]: `norm_guard_free` is attached to exactly the three guarded columns, each at error
+    severity (so `dbt build` exits non-zero and `publish` refuses), and runs in the publish gate selection."""
+    _, _, nodes = built
+    got = {}
+    for n in nodes.values():
+        if n["resource_type"] == "test" and n.get("test_metadata", {}).get("name") == "norm_guard_free":
+            model = n["attached_node"].split(".")[-1]
+            got[(model, n["column_name"])] = (n["name"], n["config"]["severity"].lower())
+    assert got == {k: (v, "error") for k, v in GUARD_TESTS.items()}
+
+
+def test_418_norm_guard_class_is_exactly_the_norm_guard_list():
+    """AC-11-103 Guard: the one list is `NORM_GUARD` and today it holds only U+FF07."""
+    assert uc.NORM_GUARD == (GUARD_CHAR,)
+
+
+# ------------------------------------------------------------------------------- guard: broken fixture
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+def test_418_guard_fails_the_run_on_u_ff07_in_each_guarded_column(broken, column):
+    """AC-11-103 Guard [safety]: `norm_guard_free` fails on a row of each guarded column holding U+FF07, and the
+    dbt run exits non-zero (error severity: `dbt build` stops the same way, since it runs these test nodes)."""
+    assert broken["test_results"].get(GUARD_TESTS[column]) == "fail"
+    assert broken["test"] != 0
+
+
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+def test_418_publish_gate_fails_on_u_ff07_in_each_guarded_column(broken, column):
+    """AC-11-103 Guard [safety]: the publish gates run `norm_guard_free` on each of the three columns and it fails on
+    the U+FF07 fixture row."""
+    assert broken["publish_results"].get(GUARD_TESTS[column]) == "fail"
+
+
+def test_418_publish_refuses_and_writes_nothing_when_the_guard_fails(broken):
+    """AC-11-103 Guard [safety]: error severity, so `flavor-pipeline publish` exits non-zero and leaves the app
+    tables as they were (empty in a fresh copy); the guard is the only failing gate, so it alone is the cause (the
+    control below publishes the same edits without U+FF07)."""
+    assert broken["publish"] == 1
+    assert broken["app_rows"] == 0
+    failing = {t for t, s in broken["publish_results"].items() if s in FAILED}
+    assert failing == set(GUARD_TESTS.values())
+
+
+# ------------------------------------------------------------------------------- guard: control
+
+
+def test_418_control_without_u_ff07_builds_and_publishes(control):
+    """AC-11-103 Guard: the same fixture with the ASCII apostrophe in place of U+FF07 passes the build and every
+    gate, and publishes (the guard is not stricter than its list)."""
+    assert control["test"] == 0
+    assert control["test_results"] == dict.fromkeys(GUARD_TESTS.values(), "pass")
+    assert {GUARD_TESTS[k]: control["publish_results"].get(GUARD_TESTS[k]) for k in GUARD_TESTS} == \
+        dict.fromkeys(GUARD_TESTS.values(), "pass")
+    assert {t: s for t, s in control["publish_results"].items() if s in FAILED} == {}
+    assert control["publish"] == 0
+    assert control["app_rows"] > 0
+
+
+# ------------------------------------------------------------------------------- freshness of the generated macro
+
+
+def test_418_unicode_classes_check_passes_on_the_committed_macro_file():
+    """AC-11-103 SQL = Python (a), (c): the committed macro file is what the generator renders today;
+    `python -m flavor_pipeline.unicode_classes check` exits 0 and does not touch the file."""
+    before = uc.MACRO_FILE.read_bytes()
+    r = subprocess.run([sys.executable, "-m", "flavor_pipeline.unicode_classes", "check"],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert uc.MACRO_FILE.read_bytes() == before
+
+
+@pytest.fixture(scope="module")
+def stale_copies(tmp_path_factory):
+    """Temporary copies of the committed macro file, each made stale in one way; the committed file is never
+    written."""
+    base = tmp_path_factory.mktemp("uc418")
+    src = uc.MACRO_FILE.read_text(encoding="utf-8")
+    guard_esc = "\\uff07"
+    assert src.count(guard_esc) >= 1
+    gap_at = src.index("{% macro norm_gap_class() -%}")
+    copies = {
+        # the guard class no longer names U+FF07 (a list change not regenerated)
+        "guard_char": src.replace("'[" + guard_esc + "]'", "'[\\uff08]'"),
+        # the gap class gains a character (U+0041) the generator does not put there
+        "gap_class": src[:gap_at] + src[gap_at:].replace("'[", "'[\\u0041", 1),
+        # a hand edit outside the classes
+        "comment": src.replace("do not edit", "do not edit!", 1),
+        "missing": None,
+    }
+    out = {}
+    for k, text in copies.items():
+        p = base / f"{k}.sql"
+        if text is not None:
+            assert text != src, k
+            p.write_text(text, encoding="utf-8")
+        out[k] = p
+    return out
+
+
+@pytest.mark.parametrize("kind", ["guard_char", "gap_class", "comment", "missing"])
+def test_418_unicode_classes_check_fails_on_a_stale_copy(stale_copies, kind, monkeypatch):
+    """`check` exits 1 when the macro file differs from what the generator renders (run on a temporary copy)."""
+    before = uc.MACRO_FILE
+    committed = before.read_bytes()
+    monkeypatch.setattr(uc, "MACRO_FILE", stale_copies[kind])
+    assert uc.main(["check"]) == 1
+    assert before.read_bytes() == committed
+
+
+def test_418_unicode_classes_check_passes_on_an_exact_temporary_copy(tmp_path, monkeypatch):
+    """The stale cases fail for being stale, not for being a copy: an exact copy passes `check`."""
+    p = tmp_path / "exact.sql"
+    shutil.copyfile(uc.MACRO_FILE, p)
+    monkeypatch.setattr(uc, "MACRO_FILE", p)
+    assert uc.main(["check"]) == 0
+
+
+# ------------------------------------------------------------------------------- SQL = Python (c), every code point
+
+
+def _code_points() -> list[int]:
+    return [c for c in range(1, 0x110000) if not 0xD800 <= c <= 0xDFFF]
+
+
+def _mismatches(bits: str, want: str, cps: list[int]) -> list[int]:
+    assert len(bits) == len(want) == len(cps)
+    return [cps[i] for i in range(len(bits)) if bits[i] != want[i]]
+
+
+def _fmt(cps: list[int], limit: int = 20) -> str:
+    return f"{len(cps)} code points, first: " + ", ".join(f"U+{c:04X}" for c in cps[:limit])
+
+
+@pytest.fixture(scope="module")
+def sql_classes(built, tmp_path_factory) -> dict[str, str]:
+    """One bit string per SQL class over every code point (database collation and `collate "C"`), and a mutant of
+    the gap class that leaves out U+03A3."""
+    admin, template, _ = built
+    url = with_dbname(admin, template)
+    gap, guard, split = "{{ norm_gap_class() }}", "{{ norm_guard_class() }}", "{{ list_split_class() }}"
+
+    def agg(expr: str, cls: str) -> str:
+        return f"string_agg(case when {expr} ~ {cls} then '1' else '0' end, '' order by x.cp)"
+
+    inline = (
+        "select " + ", ".join([
+            agg("x.c", gap), agg('(x.c collate "C")', gap),
+            agg("x.c", guard), agg('(x.c collate "C")', guard),
+            agg("x.c", split), agg('(x.c collate "C")', split),
+            agg("x.c", "('(?!' || chr(931) || ')(?:' || " + gap + " || ')')"),
+        ]) + " from (select g as cp, chr(g) as c from generate_series(1, 1114111) as g "
+        "where g < 55296 or g > 57343) as x")
+    compiled = _dbt_compiled(url, inline, Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp())))
+    with psycopg.connect(url) as c:
+        c.execute("set jit = off")
+        row = c.execute(compiled).fetchone()
+    keys = ["gap", "gap_c", "guard", "guard_c", "split", "split_c", "gap_mutant"]
+    return dict(zip(keys, row, strict=True))
+
+
+@pytest.fixture(scope="module")
+def py_classes() -> tuple[list[int], dict[str, str]]:
+    cps = _code_points()
+    gap = [uc.norm_gap(chr(c)) for c in cps]
+    sep = [uc.is_separator(chr(c)) for c in cps]
+    return cps, {
+        "gap": "".join("1" if g else "0" for g in gap),
+        "guard": "".join("1" if chr(c) in uc.NORM_GUARD else "0" for c in cps),
+        "split": "".join("1" if g or s else "0" for g, s in zip(gap, sep, strict=True)),
+    }
+
+
+@pytest.mark.parametrize("cls", ["gap", "guard", "split"])
+@pytest.mark.parametrize("collation", ["", "_c"], ids=["db-collation", "collate-C"])
+def test_418_sql_class_matches_python_on_every_code_point(sql_classes, py_classes, cls, collation):
+    """AC-11-103 SQL = Python (c) [safety]: `norm_gap_class` equals `unicode_classes.norm_gap`, `norm_guard_class`
+    equals `NORM_GUARD` and `list_split_class` equals separator-or-gap on every code point (1 to U+10FFFF, no
+    surrogates), with no dependence on the database's collation."""
+    cps, want = py_classes
+    bad = _mismatches(sql_classes[cls + collation], want[cls], cps)
+    assert not bad, _fmt(bad)
+
+
+def test_418_gap_check_fails_on_a_class_without_u03a3(sql_classes, py_classes):
+    """The code-point check is strong enough: a copy of the gap class without U+03A3 is reported at U+03A3 only."""
+    cps, want = py_classes
+    assert want["gap"][cps.index(0x3A3)] == "1", "U+03A3 is a norm_gap character (AC-11-103 (c))"
+    assert _mismatches(sql_classes["gap_mutant"], want["gap"], cps) == [0x3A3]
