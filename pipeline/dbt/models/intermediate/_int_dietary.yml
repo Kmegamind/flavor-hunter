@@ -4,7 +4,8 @@ version: 2
 # Safety stance: derivation only fills `unknown`. Ingredient evidence can only set `not_compatible`; `compatible`
 # comes only from a definition (implied, Q26) and only when the dish's ingredient structure is fully known and no
 # ingredient or hidden-risk note matches the rule's lexicon at all (term, hidden form or may-contain, optional or
-# not). A labelled status other than `unknown` is never changed here: conflicts are listed in
+# not). A labelled status other than `unknown` is never changed here, except a labelled `omit_on_request` that the
+# rule's ingredient evidence turns into `not_compatible` (AC-11-94, #399): conflicts are listed in
 # int_dietary_contradictions for the owner to review.
 # Invariants: pipeline/dbt/tests/dietary/. Parity with the Python matcher on the full catalog:
 # pipeline/tests/test_dietary_derived.py.

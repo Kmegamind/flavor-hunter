@@ -1,9 +1,12 @@
 {{ config(severity='warn') }}
 -- AC-11-85 Labelled rows (#379) [safety]: `soy` is not a gluten term of the lexicon, so the AC-11-09 gate does not
--- see a soy-sauce match, and ingredient evidence never changes a labelled status (AC-11-13). Lists every catalog
--- `gluten_free` row whose labelled status is `compatible` or `omit_on_request` and that has a non-optional soy-sauce
--- match (dish id, status, label_version, the matched item text). Changes no status; the rows go to the coordinator
--- (AC-11-89 3 (c)); a confirmed plain soy sauce is corrected in data/seed/catalog/dishes.csv.
+-- see a soy-sauce match, and ingredient evidence never changes a labelled `compatible` status (AC-11-13). Lists every
+-- catalog `gluten_free` row whose labelled status is `compatible` or `omit_on_request` and that has a non-optional
+-- soy-sauce match (dish id, status, label_version, the matched item text). Changes no status; the rows go to the
+-- coordinator (AC-11-89 3 (c)); a confirmed plain soy sauce is corrected in data/seed/catalog/dishes.csv.
+-- AC-11-85 rewritten for #399: since AC-11-94 a labelled `omit_on_request` with a non-optional soy-sauce match is
+-- published `not_compatible` from `ingredients`, so only rows whose derived (published) status is `compatible` are
+-- listed.
 -- Soy-sauce match (AC-11-85): a `sauce_term` of the seed `wheat_evidence` occurs in the item's lexicon-normalised
 -- text outside every evidence exception (the seed's `exception` rows plus the lexicon's `gluten` exceptions), and
 -- either the whole normalised text is that sauce term or a `sauce_context` row occurs in the same text. Select only;
@@ -82,3 +85,4 @@ from {{ ref('int_dietary_derived') }} as d
 join matches as m on m.dish_id = d.dish_id
 where d.rule = 'gluten_free'
   and d.labelled_status in ('compatible', 'omit_on_request')
+  and d.status = 'compatible'

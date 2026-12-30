@@ -16,8 +16,9 @@ Three parts:
 - A snapshot of the same scenario built by the code before #394 (fixtures/nut_sesame_evidence/before_394.json,
   written on 2026-12-29 by `test_write_before_snapshot` below from main 7b698f1 with FH_WRITE_BEFORE_SNAPSHOT=1):
   after #394 the only changes allowed are rows of peanut_free, tree_nut_free and sesame_free going from `unknown`
-  (label) to `not_compatible` (ingredients), exactly where the Python reference finds evidence, and no draft_sha256
-  changes.
+  (label) to `not_compatible` (ingredients), exactly where the Python reference finds evidence, plus (since #399,
+  AC-11-94) labelled `omit_on_request` rows of any rule with a required evidence item going to `not_compatible`
+  (ingredients), and no draft_sha256 changes.
 
 The reference matcher is nut_sesame_reference.py (the Python lexicon matcher plus the 18 free-from phrases of the
 spec). Synthetic data only (T-NS*, T-NSD* ids).
@@ -31,7 +32,6 @@ row from `ingredients`, catalog and draft; AC-11-90 Data source and nulls).
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import os
 import re
@@ -52,11 +52,10 @@ from nut_sesame_reference import (
 )
 from test_relabel_catalog_safety import _relabel
 from test_wheat_evidence import (
+    EVIDENCE_LABELS,
     GATE,
     L1,
     L2,
-    LEXICON_FILE,
-    LEXICON_SHA256,
     NINE_RULES_TEST,
     STATUS_COLUMNS,
     _admin_or_skip,
@@ -73,8 +72,11 @@ from test_wheat_evidence import (
     _results,
     _rows,
     _snapshot,
+    assert_lexicon_is_1_1_0_plus_wheaten,
     decode_snapshot,
     encode_snapshot,
+    evidence,
+    visible_statuses,
 )
 
 from flavor_pipeline import lexicon as lx
@@ -175,12 +177,14 @@ _case("T-NS86/ref", _g(["roasted peanuts", "cashews", "sesame seeds", "peanut oi
 # optional items and the hidden-ingredient note never count (AC-11-13)
 _case("T-NS87/ref", _g(["rice"], [_item("peanuts (to garnish)", optional=True)]), _exp())
 _case("T-NS88/ref", _g(["rice"]), _exp(), risks="May contain peanuts, cashews and sesame.")
-# labelled statuses other than unknown are kept (AC-11-90 Strict direction)
+# labelled statuses other than unknown are kept (AC-11-90 Strict direction), except omit_on_request (AC-11-94)
 _case("T-NS89/ref", _g(["peanut oil"]), _exp(kept={"peanut_free": NC}), labels={"peanut_free": NC})
 # (never variant_only for these rules: assert_nut_sesame_never_variant_only, AC-11-09)
 _case("T-NS90/ref", _g(["pesto"]), _exp(kept={"tree_nut_free": NC}), labels={"tree_nut_free": NC})
+# AC-11-94 (#399), test change: a labelled omit_on_request with a required `tahini` becomes not_compatible from
+# ingredients, derived_from `tahini` (before #399 this case expected omit_on_request kept, AC-11-90 strict direction)
 _case("T-NS91/ref", _g(["tahini", "peanut oil"]),
-      _exp({"peanut_free": "peanut oil"}, kept={"sesame_free": "omit_on_request"}),
+      _exp({"peanut_free": "peanut oil", "sesame_free": "tahini"}),
       labels={"sesame_free": "omit_on_request"})
 
 PEANUT_OIL = EVIDENCE_IDS["peanut oil"]
@@ -336,10 +340,11 @@ def test_dbt_project_reads_the_seed_with_text_columns():
     assert seed["+column_types"] == {"rule": "text", "kind": "text", "phrase": "text", "note": "text"}
 
 
-def test_ingredient_lexicon_file_is_unchanged():
-    """AC-11-90, AC-11-91: the ingredient lexicon (AC-11-17, version 1.1.0) does not change."""
-    assert hashlib.sha256(LEXICON_FILE.read_bytes()).hexdigest() == LEXICON_SHA256
-    assert lx.load_lexicon()["version"] == "1.1.0"
+def test_ingredient_lexicon_file_changes_only_by_wheaten():
+    """AC-11-90, AC-11-91, AC-11-93 (#399; before: "version 1.1.0 does not change"): the lexicon is 1.1.0 plus the
+    gluten term `wheaten`, version 1.2.0; the peanut, tree nut and sesame rules are unchanged."""
+    assert_lexicon_is_1_1_0_plus_wheaten()
+    assert lx.load_lexicon()["version"] == "1.2.0"
 
 
 # AC-11-91 bullet 4 (round 2): the scan covers pipeline code only, any file under pipeline/. Out of scope: docs
@@ -631,7 +636,7 @@ def test_catalog_rows_match_the_python_reference(url, rule):
         if r != rule:
             continue
         hits = sorted({i for i in _required_items(grammars.get(d)) if nut_sesame_evidence(i, rule)})
-        if labelled == "unknown" and hits:
+        if labelled in EVIDENCE_LABELS and hits:
             if (status, source, derived_from) != (NC, "ingredients", "; ".join(hits)):
                 bad.append((d, (status, source, derived_from), hits))
         elif source == "ingredients" or (labelled != "unknown" and (status, source) != (labelled, "label")):
@@ -675,7 +680,7 @@ def test_draft_rows_match_the_python_reference(url, rule):
         if r != rule:
             continue
         hits = {i for i in _required_items(grammars[d]) if nut_sesame_evidence(i, rule)}
-        if labelled == "unknown" and hits:
+        if labelled in EVIDENCE_LABELS and hits:
             ok = (status, source) == (NC, "ingredients") and set((derived_from or "").split("; ")) == hits
         else:
             ok = source != "ingredients" and ((status, source) == (labelled, "label") or source in ("implied",
@@ -719,8 +724,10 @@ def test_only_unknown_rows_of_the_three_rules_change(url, before, model):
     are exactly those where the Python reference finds evidence on an unknown label."""
     after = _snapshot(url)[model]
     changes = _changes(before[model], after)
-    wrong = {k: v for k, v in changes.items()
-             if v != ("unknown|label", "not_compatible|ingredients") or k[1] not in THREE}
+    # AC-11-94 (#399): a labelled omit_on_request with a required evidence item becomes not_compatible (any rule)
+    omit_flips = {k for k, v in changes.items() if v == ("omit_on_request|label", "not_compatible|ingredients")}
+    wrong = {k: v for k, v in changes.items() if k not in omit_flips
+             and (v != ("unknown|label", "not_compatible|ingredients") or k[1] not in THREE)}
     assert wrong == {}
     table = "int_dietary_derived" if model == "catalog" else "int_dietary_derived_draft"
     query = ("select dish_id, flavour_grammar from staging.stg_catalog__dishes" if model == "catalog"
@@ -730,8 +737,14 @@ def test_only_unknown_rows_of_the_three_rules_change(url, before, model):
                 if r in THREE and labelled == "unknown"
                 and before[model].get(d, {}).get(r) == "unknown|label"
                 and any(nut_sesame_evidence(i, r) for i in _required_items(grammars.get(d)))}
+    expected |= {(d, r) for (d, r), (_, _, _, labelled) in _derived(url, table).items()
+                 if labelled == "omit_on_request"
+                 and before[model].get(d, {}).get(r) == "omit_on_request|label"
+                 and any(evidence(i, r) for i in _required_items(grammars.get(d)))}
     assert expected, "the scenario must hold evidence rows"
     assert set(changes) == expected
+    if model == "catalog":
+        assert ("T-NS91/ref", "sesame_free") in omit_flips  # AC-11-94 fixture
 
 
 def test_published_visibility_is_unchanged_per_rule(published, before):
@@ -739,14 +752,16 @@ def test_published_visibility_is_unchanged_per_rule(published, before):
     (published compatible or omit_on_request, 07 AC-07-03) are the same; published rows change only from unknown to
     not_compatible, only in the three rules; no dish changes source."""
     after = _snapshot(published)
-    visible = ("compatible", "omit_on_request")
-    for rule in STATUS_COLUMNS:
-        b = {d for d, rs in before["published"].items() if rs.get(rule) in visible}
-        a = {d for d, rs in after["published"].items() if rs.get(rule) in visible}
-        assert a == b, rule
     changes = _changes(before["published"], after["published"])
-    assert changes and set(changes.values()) == {("unknown", NC)}
-    assert {r for _, r in changes} <= set(THREE)
+    for rule in STATUS_COLUMNS:
+        # AC-11-95 3 (d) (#399): omit_on_request counts as visible only for Vegetarian, Vegan and No pork
+        b = {d for d, rs in before["published"].items() if rs.get(rule) in visible_statuses(rule)}
+        a = {d for d, rs in after["published"].items() if rs.get(rule) in visible_statuses(rule)}
+        flipped = {d for (d, r), v in changes.items() if r == rule and v == ("omit_on_request", NC)}
+        assert a == b - flipped, rule
+    assert changes and set(changes.values()) <= {("unknown", NC), ("omit_on_request", NC)}
+    assert {r for (_, r), v in changes.items() if v == ("unknown", NC)} <= set(THREE)
+    assert ("T-NS91/ref", "sesame_free") in changes  # AC-11-94: omit_on_request -> not_compatible
     assert after["sources"] == before["sources"]
 
 
@@ -790,9 +805,9 @@ def test_export_gives_the_engine_the_flipped_statuses(published, tmp_path):
     no dish is compatible or omit_on_request for one of the three rules while a required item gives that rule's
     evidence.
 
-    Test change request (impl.md, #394): the leak check looks at `compatible` only. A labelled `omit_on_request` is
-    kept as labelled (AC-11-90 strict direction, AC-11-13), as this file's own T-NS91 case expects, and the AC-11-09
-    gate covers `compatible` only; widening it is a spec change, not this test."""
+    History: the #394 test change request (impl.md) narrowed the leak check to `compatible`, because a labelled
+    `omit_on_request` was then kept as labelled. AC-11-94 (#399) is that spec change: a labelled `omit_on_request`
+    with a required evidence item now becomes not_compatible, so the leak check covers `omit_on_request` again."""
     out = tmp_path / "catalog-export.json"
     export_catalog(published, out)
     doc = json.loads(out.read_text(encoding="utf-8"))
@@ -809,15 +824,16 @@ def test_export_gives_the_engine_the_flipped_statuses(published, tmp_path):
 
     def leaks(dishes: list[dict]) -> list[tuple[str, str]]:
         return [(d["dish_id"], rule) for d in dishes for rule in THREE
-                if d["dietary"][rule] == "compatible"
+                if d["dietary"][rule] in ("compatible", "omit_on_request")
                 and any(nut_sesame_evidence(i, rule) for i in _required_items(d.get("flavour_grammar")))]
 
     assert leaks(doc["dishes"]) == []
     # the check is not vacuous: the same dishes exported compatible would be caught
     as_compatible = [{**by_id[i], "dietary": {**by_id[i]["dietary"], r: "compatible"}} for i, r in flipped]
     assert sorted(leaks(as_compatible)) == sorted(flipped)
-    # T-NS91: labelled omit_on_request with tahini stays omit_on_request and is not a leak
-    assert by_id["T-NS91/ref"]["dietary"]["sesame_free"] == "omit_on_request"
+    # T-NS91: labelled omit_on_request with a required tahini is exported not_compatible (AC-11-94, #399; test change:
+    # before #399 it stayed omit_on_request), so a synthetic sesame-free user never sees it (07 AC-07-23)
+    assert by_id["T-NS91/ref"]["dietary"]["sesame_free"] == NC
 
 
 def test_fixture_export_passes_the_catalog_safety_tests(published, tmp_path):

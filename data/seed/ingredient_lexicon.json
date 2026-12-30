@@ -1,6 +1,6 @@
 {
   "$schema": "./ingredient_lexicon.schema.json",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "source": "flavor_hunter_lexicon",
   "description": "Ingredient lexicon shared by the pipeline, the recipe checker (feature 08) and the eligibility tests (feature 07). Hand-curated: edit this file only, and bump `version` on every change.",
   "matching": [
@@ -759,6 +759,7 @@
       "status_column": "gluten_status",
       "terms": [
         "wheat",
+        "wheaten",
         "flour",
         "bread",
         "breadcrumb",

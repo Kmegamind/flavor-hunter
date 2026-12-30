@@ -144,7 +144,9 @@ def _reference(url: str) -> dict[tuple[str, str], tuple[str, str]]:
         grammar, risks = dishes[d]
         ings = _ingredients(grammar)
         for rule, (status, key) in rules.items():
-            if status != "unknown":
+            # AC-11-13, AC-11-94 (#399): ingredient evidence acts on a labelled `unknown` and on a labelled
+            # `omit_on_request`; every other labelled status is kept
+            if status not in ("unknown", "omit_on_request"):
                 out[d, rule] = (status, "label")
                 continue
             definite = [i for i, opt in ings or [] if not opt and key in _definite(i)
@@ -155,6 +157,9 @@ def _reference(url: str) -> dict[tuple[str, str], tuple[str, str]]:
             # AC-11-13, AC-11-80, AC-11-81: gluten's ingredient evidence is a gluten evidence match only
             if rule == "gluten_free" and any(not opt and _wheat(i) for i, opt in ings or []):
                 out[d, rule] = ("not_compatible", "ingredients")
+                continue
+            if status != "unknown":  # a labelled omit_on_request without evidence is kept
+                out[d, rule] = (status, "label")
                 continue
             texts = [i for i, _ in ings or []] + ([risks] if risks else [])
             any_hit = any(key in _definite(t) | _possible(t) for t in texts)
@@ -201,16 +206,38 @@ def test_shrimp_paste_dishes_are_not_shellfish_free(seed_db):
 
 
 def test_fish_rule_is_the_legacy_fish_status(seed_db):
-    """AC-07-09: the fish rule is the legacy fish status, except a legacy `unknown` that fish evidence makes
-    `not_compatible` (AC-11-87)."""
+    """AC-07-09: the fish rule is the legacy fish status, except a legacy `unknown` (AC-11-87) or `omit_on_request`
+    (AC-11-94, #399) that fish evidence makes `not_compatible`."""
     rows = _query(seed_db, """
         select count(*) filter (where not ((d.status = l.status and d.source = 'label')
-                                           or (l.status = 'unknown' and d.status = 'not_compatible'
+                                           or (l.status in ('unknown', 'omit_on_request')
+                                               and d.status = 'not_compatible'
                                                and d.source = 'ingredients'))), count(*)
         from intermediate.int_dietary_derived d
         join staging.stg_catalog__dietary l using (dish_id, rule) where rule = 'fish_free'""")
     bad, n = rows[0]
     assert n > 0 and bad == 0
+
+
+def test_seed_catalog_omit_on_request_with_required_evidence_is_not_compatible(seed_db):
+    """AC-11-94 (#399) [safety], on the seed catalog: every labelled `omit_on_request` row whose dish has a required
+    item giving that rule's evidence (Python reference) is `not_compatible` from `ingredients` with a non-blank
+    derived_from; every other labelled `omit_on_request` row is kept from its label. The spec writer's estimate is
+    at least one such row (SEA-TH-038/ref Thai suki, fish_free, a required `seafood` item), so the check is not
+    vacuous; no row moves toward compatible."""
+    got = {(d, r): (s, src, df) for d, r, s, src, df in _query(seed_db, """
+        select d.dish_id, d.rule, d.status::text, d.source, d.derived_from
+        from intermediate.int_dietary_derived d
+        join staging.stg_catalog__dietary l using (dish_id, rule)
+        where l.status = 'omit_on_request'""")}
+    want = _reference(seed_db)
+    flips = sorted(k for k in got if want[k] == ("not_compatible", "ingredients"))
+    assert flips, "the seed catalog should hold at least one omit_on_request row with required evidence"
+    assert ("SEA-TH-038/ref", "fish_free") in flips
+    bad = [(k, got[k]) for k in flips if got[k][:2] != ("not_compatible", "ingredients")
+           or not (got[k][2] or "").strip()]
+    bad += [(k, got[k]) for k in got if k not in flips and got[k][:2] != ("omit_on_request", "label")]
+    assert bad == []
 
 
 def test_report_lists_implied_counts_per_rule(seed_db):
