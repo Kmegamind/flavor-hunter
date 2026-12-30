@@ -770,7 +770,8 @@ def test_wrong_dish_goes_to_the_next_sheet_as_wrong_fixed_even_with_the_same_has
     rows, _ = _gate(d, clone)
     _load_approvals(clone, rows, tmp_path / "stg")
     _rebuild_and_publish(clone)
-    path = Path(cd.write_sheet(clone, d, seed=SEED + 1))
+    # the flagged group is capped (AC-11-77; default 10 since #373): room for every waiting flagged dish
+    path = Path(cd.write_sheet(clone, d, seed=SEED + 1, max_rows=40))
     nxt = _sheet_by_id(path)
     assert UNTOUCHED in nxt and "wrong_fixed" in nxt[UNTOUCHED]["picked_as"]
     assert sc.LABEL_HIT in nxt and "flagged" in nxt[sc.LABEL_HIT]["picked_as"]
