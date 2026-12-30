@@ -303,6 +303,16 @@ def test_seed_phrases_are_normalised_unique_and_have_the_free_from_shape():
     assert [p for _, p in pairs if not _has_shape(p)] == []
 
 
+def test_seed_phrases_have_at_least_two_words():
+    """AC-11-91 bullet 3 (round 2): every phrase has at least two words, so a single word such as `nut` can never stop
+    evidence (the dbt seed test checks the same on the built seed; test_seed_test_fails_on_a_broken_copy proves it
+    fails on `nut`)."""
+    rows = _seed_rows()
+    assert rows
+    assert [r["phrase"] for r in rows if len([w for w in r["phrase"].split(" ") if w]) < 2] == []
+    assert all(len(p.split(" ")) >= 2 for _, p in FREE_FROM_ROWS)
+
+
 def test_spec_phrases_have_the_shape_and_no_bare_term_does():
     """AC-11-91 shape rule, on the spec's own list: all 18 phrases pass it, and no term, hidden form or may_contain
     entry of the three lexicon rules (for example `peanut`, `nut`, `til`, `tahini`) passes it."""
@@ -332,23 +342,83 @@ def test_ingredient_lexicon_file_is_unchanged():
     assert lx.load_lexicon()["version"] == "1.1.0"
 
 
-def test_no_pipeline_code_names_a_free_from_phrase():
-    """AC-11-91: the list lives only in the seed file; no pipeline SQL (dbt models, macros, migrations) or Python names
-    a free-from phrase. The app's rule labels ("No peanuts", "No sesame") are display text in apps/web, which does not
-    derive statuses, so apps/web is not scanned."""
-    # `peanut_free`, `sesame_free` (rule names) are not phrases: only a space or hyphen joins a phrase's words
-    pattern = re.compile(r"(?<![\w])(peanut|groundnut|nut|sesame|allergen)[ -]free\b|"
-                         r"(?<![\w])(no|without)[ -](tree[ -])?(peanut|nut|sesame)s?\b", re.I)
-    roots = [REPO / "pipeline" / "src", REPO / "pipeline" / "dbt" / "macros", REPO / "pipeline" / "dbt" / "models",
-             REPO / "supabase" / "migrations"]
+# AC-11-91 bullet 4 (round 2): the scan covers pipeline code only, any file under pipeline/. Out of scope: docs
+# (Markdown), tests (pipeline/tests/, the dbt tests in pipeline/dbt/tests/, test_*.py), tool caches and build output.
+SCAN_SKIP_DIRS = {".venv", ".pytest_cache", ".ruff_cache", "__pycache__", "target", "logs", "dbt_packages",
+                  "node_modules", ".git"}
+SCAN_SKIP_SUFFIXES = {".md", ".lock", ".pyc"}
+
+
+def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """A seed phrase as code would name it: any case, its words joined by spaces or hyphens, plural s / es on the last
+    word, whole words. An underscore does not join words, so rule ids such as `peanut_free` are not phrases."""
+    words = [re.escape(w) for w in phrase.split(" ")]
+    return re.compile(r"(?<![\w])" + r"[ -]+".join(words) + r"(?:s|es)?(?![\w])", re.I)
+
+
+def _pipeline_files_naming_a_phrase(pipeline_root: Path, phrases: set[str]) -> list[tuple[str, str]]:
+    """(file relative to pipeline_root, phrase) for each pipeline code file that names a seed phrase."""
+    patterns = {p: _phrase_pattern(p) for p in sorted(phrases)}
     hits = []
-    for root in roots:
-        for p in root.rglob("*"):
-            if p.suffix not in (".sql", ".py", ".yml") or ".test." in p.name:
-                continue
-            if pattern.search(p.read_text(encoding="utf-8")):
-                hits.append(str(p.relative_to(REPO)))
-    assert hits == []
+    for p in sorted(pipeline_root.rglob("*")):
+        rel = p.relative_to(pipeline_root)
+        if not p.is_file() or any(part in SCAN_SKIP_DIRS for part in rel.parts[:-1]):
+            continue
+        if rel.parts[0] == "tests" or rel.parts[:2] == ("dbt", "tests") or p.suffix in SCAN_SKIP_SUFFIXES:
+            continue
+        if p.name.startswith("test_") or p.name.endswith("_test.py") or p.name == "conftest.py":
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        hits += [(str(rel), phrase) for phrase, pat in patterns.items() if pat.search(text)]
+    return hits
+
+
+def _seed_phrases() -> set[str]:
+    phrases = {r["phrase"] for r in _seed_rows()}
+    assert len(phrases) >= 12, phrases  # 18 rows, 12 distinct phrases (allergen free etc. repeat across rules)
+    return phrases
+
+
+def test_no_pipeline_code_names_a_free_from_phrase():
+    """AC-11-91 bullet 4: the list lives only in the seed file (which is under data/, not pipeline/); no file under
+    pipeline/ (SQL, Python, YAML, TOML or any other code) names a seed phrase. Docs, tests and app display text are
+    outside the scan."""
+    assert _pipeline_files_naming_a_phrase(REPO / "pipeline", _seed_phrases()) == []
+
+
+def test_pipeline_scan_fails_on_a_copy_that_names_a_phrase(tmp_path):
+    """AC-11-91 bullet 4: the scan finds a seed phrase in a fixture file under a copy of pipeline/ (each phrase, in
+    the forms code would write it), and ignores rule ids, words inside other words, docs and test files."""
+    import shutil
+
+    copy = tmp_path / "pipeline"
+    shutil.copytree(REPO / "pipeline", copy, symlinks=True,
+                    ignore=shutil.ignore_patterns(*SCAN_SKIP_DIRS))
+    phrases = _seed_phrases()
+    assert _pipeline_files_naming_a_phrase(copy, phrases) == [], "the clean copy must pass first"
+    planted = copy / "dbt" / "macros" / "fixture_free_from.sql"
+    for phrase in sorted(phrases):
+        for form in (phrase, phrase.replace(" ", "-").title(), phrase.upper() + "S"):
+            planted.write_text(f"-- synthetic fixture\nselect 1 where item ~ '{form}'\n", encoding="utf-8")
+            hits = _pipeline_files_naming_a_phrase(copy, phrases)
+            assert ("dbt/macros/fixture_free_from.sql", phrase) in hits, (phrase, form)
+    py = copy / "src" / "flavor_pipeline" / "fixture_free_from.py"
+    planted.unlink()
+    py.write_text('STOP = ("no peanuts",)\n', encoding="utf-8")
+    assert _pipeline_files_naming_a_phrase(copy, phrases) == [("src/flavor_pipeline/fixture_free_from.py",
+                                                               "no peanut")]
+    py.unlink()
+    # not a phrase: rule ids, a phrase inside a longer word, and files outside the scan
+    planted.write_text("select 'peanut_free', 'tree_nut_free', 'sesame_free', 'nonut free', 'no nutmeg'\n",
+                       encoding="utf-8")
+    for outside in (copy / "README_fixture.md", copy / "tests" / "fixture_free_from.py",
+                    copy / "dbt" / "tests" / "fixture_free_from.sql", copy / "src" / "test_fixture_free_from.py"):
+        outside.parent.mkdir(parents=True, exist_ok=True)
+        outside.write_text("-- nut free, no sesame, without tree nuts\n", encoding="utf-8")
+    assert _pipeline_files_naming_a_phrase(copy, phrases) == []
 
 
 def test_reference_matcher_on_the_spec_cases():
@@ -718,7 +788,11 @@ def test_model_rows_of_the_three_rules_have_no_nulls(url, table):
 def test_export_gives_the_engine_the_flipped_statuses(published, tmp_path):
     """AC-11-90 [safety]: the export the eligibility tests read (`npm run test:catalog`) has the flipped statuses, and
     no dish is compatible or omit_on_request for one of the three rules while a required item gives that rule's
-    evidence."""
+    evidence.
+
+    Test change request (impl.md, #394): the leak check looks at `compatible` only. A labelled `omit_on_request` is
+    kept as labelled (AC-11-90 strict direction, AC-11-13), as this file's own T-NS91 case expects, and the AC-11-09
+    gate covers `compatible` only; widening it is a spec change, not this test."""
     out = tmp_path / "catalog-export.json"
     export_catalog(published, out)
     doc = json.loads(out.read_text(encoding="utf-8"))
@@ -727,10 +801,23 @@ def test_export_gives_the_engine_the_flipped_statuses(published, tmp_path):
     assert by_id[CHESTNUT]["dietary"]["tree_nut_free"] == NC
     assert by_id[TAHINI]["dietary"]["sesame_free"] == NC
     assert by_id[NUT_FREE_PESTO]["dietary"]["tree_nut_free"] == "unknown"
-    leaks = [(d["dish_id"], rule) for d in doc["dishes"] for rule in THREE
-             if d["dietary"][rule] in ("compatible", "omit_on_request")
-             and any(nut_sesame_evidence(i, rule) for i in _required_items(d.get("flavour_grammar")))]
-    assert leaks == []
+    # every dish the build flipped from unknown must be exported not_compatible, never compatible
+    flipped = [(dish_id, rule) for dish_id, (_, _, _, exp) in CATALOG.items() for rule, (status, source, _) in
+               exp.items() if status == NC and source == "ingredients"]
+    assert flipped, "the fixture has no flipped catalog dish"
+    assert [(i, r) for i, r in flipped if by_id[i]["dietary"][r] != NC] == []
+
+    def leaks(dishes: list[dict]) -> list[tuple[str, str]]:
+        return [(d["dish_id"], rule) for d in dishes for rule in THREE
+                if d["dietary"][rule] == "compatible"
+                and any(nut_sesame_evidence(i, rule) for i in _required_items(d.get("flavour_grammar")))]
+
+    assert leaks(doc["dishes"]) == []
+    # the check is not vacuous: the same dishes exported compatible would be caught
+    as_compatible = [{**by_id[i], "dietary": {**by_id[i]["dietary"], r: "compatible"}} for i, r in flipped]
+    assert sorted(leaks(as_compatible)) == sorted(flipped)
+    # T-NS91: labelled omit_on_request with tahini stays omit_on_request and is not a leak
+    assert by_id["T-NS91/ref"]["dietary"]["sesame_free"] == "omit_on_request"
 
 
 def test_fixture_export_passes_the_catalog_safety_tests(published, tmp_path):
@@ -794,7 +881,10 @@ SEED_BROKEN = {
                             "phrase not lexicon-normalised"),
     "phrase_bare_term": (S + "phrase = 'peanut' where rule = 'peanut' and phrase = 'no peanut'",
                          "phrase neither ends with free nor starts with no or without"),
-    "phrase_free_first": (S + "phrase = 'free sesame' where rule = 'sesame' and phrase = 'sesame free'",
+    # AC-11-91 bullet 3 (round 2): a single word such as `nut` can never stop evidence
+    "phrase_one_word_nut": (S + "phrase = 'nut' where rule = 'treenut' and phrase = 'no nut'",
+                            "phrase has fewer than two words"),
+    "phrase_free_first": (S +"phrase = 'free sesame' where rule = 'sesame' and phrase = 'sesame free'",
                           "phrase neither ends with free nor starts with no or without"),
     "phrase_no_inside_a_word": (S + "phrase = 'nonut' where rule = 'treenut' and phrase = 'no nut'",
                                 "phrase neither ends with free nor starts with no or without"),

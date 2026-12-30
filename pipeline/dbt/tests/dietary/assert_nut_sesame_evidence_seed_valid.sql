@@ -3,7 +3,8 @@
 -- (data/seed/dietary/nut_sesame_evidence.csv: rule, kind, phrase, note), is well formed. One row per problem:
 --   a null or blank rule, kind or phrase (allowed null rate 0; `note` is read by nothing and may be blank); a rule
 --   other than `peanut`, `treenut` or `sesame`; a kind other than `free_from`; a repeated (rule, phrase) pair; a phrase
---   that is not equal to its own lexicon normalisation (macro lexicon_norm, matching rule 1); a phrase that neither
+--   that is not equal to its own lexicon normalisation (macro lexicon_norm, matching rule 1); a phrase with fewer
+--   than two words (so a single word such as `nut` can never stop evidence); a phrase that neither
 --   ends with the word `free` nor starts with the word `no` or `without` (so no bare term can silence evidence); row
 --   counts per rule other than 8 peanut / 6 treenut / 4 sesame.
 -- Select only; Postgres 15 compatible. pipeline/tests/test_nut_sesame_evidence.py breaks a copy once per problem and
@@ -70,6 +71,12 @@ union all
 select rule, kind, phrase, 'phrase not lexicon-normalised'
 from seed
 where coalesce(trim(phrase), '') <> '' and phrase <> {{ lexicon_norm('phrase') }}
+
+union all
+
+select rule, kind, phrase, 'phrase has fewer than two words'
+from phrase_words
+where cardinality(array_remove(w, '')) < 2
 
 union all
 
