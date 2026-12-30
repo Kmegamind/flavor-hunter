@@ -206,21 +206,22 @@ jobs:
   # own throwaway Postgres: pipeline-tests (ruff, pytest), pipeline-fixtures (migrate, load + dbt build on the
   # fixtures) and pipeline-seed (seed catalog build + the AC-07-22 eligibility test). The required check is the
   # `pipeline` job at the end, which only reports whether all three passed.
-  # pipeline-tests is a matrix of 4 shards (owner request 2026-12-26: one pytest job took ~13 min; a 4th shard on
-  # 2026-12-29, coordinator, when #334/#335 added ~22 min of tests). Each shard runs
-  # its share of the test FILES (PIPELINE_SHARD=i/4; pipeline/tests/_sharding.py balances them with the measured
+  # pipeline-tests is a matrix of 5 shards (owner request 2026-12-26: one pytest job took ~13 min; a 4th shard on
+  # 2026-12-29, coordinator, when #334/#335 added ~22 min of tests; a 5th on 2026-12-29 when #394 took the 4-shard
+  # projection to ~23 min in CI). Each shard runs
+  # its share of the test FILES (PIPELINE_SHARD=i/5; pipeline/tests/_sharding.py balances them with the measured
   # times in pipeline/tests/shards.json, and a file missing from that map still runs in some shard). Ruff runs once,
   # in shard 1. `needs.pipeline-tests.result` is success only when every shard succeeded.
   pipeline-tests:
-    name: pipeline tests (ruff, pytest shard ${{ matrix.shard }}/4)
+    name: pipeline tests (ruff, pytest shard ${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false # show every failing shard, not only the first
       matrix:
-        shard: [1, 2, 3, 4]
-    timeout-minutes: 30 # unsharded, pytest took ~13 min with 4 workers; one shard should take about a quarter
+        shard: [1, 2, 3, 4, 5]
+    timeout-minutes: 30 # unsharded, pytest took ~13 min with 4 workers; one shard should take about a fifth
     services:
       postgres:
         # Throwaway Postgres 15 + pgvector (same major as the oldest Supabase we target); never the live database.
@@ -241,7 +242,7 @@ jobs:
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
       # Database tests must run here, not skip.
       FH_REQUIRE_DB_TESTS: "1"
-      PIPELINE_SHARD: ${{ matrix.shard }}/4
+      PIPELINE_SHARD: ${{ matrix.shard }}/5
     steps:
       - uses: actions/checkout@v7
 
