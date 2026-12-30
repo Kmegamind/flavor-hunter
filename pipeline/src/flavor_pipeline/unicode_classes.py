@@ -18,9 +18,22 @@ change here or to the fold table of `lexicon_norm.sql`, and check it is up to da
   character; a letter of the fold's translate table that both map to the same text; a letter or decimal digit that
   NFKD leaves alone and that lower-cases to one letter; a punctuation, symbol, space or control character that both
   make a word break).
-- `NORM_GUARD`: the characters a published or draft ingredient text or a hidden-risk text may not contain (the dbt
-  test `norm_gap_free`, error severity, so `publish` refuses): Python `norm` joins the words around them where SQL
-  splits them, so the Python-side lexicon checks would be looser there (coordinator decision 2026-12-30, #418).
+- `NORM_GUARD` (review B2, coordinator decision 2026-12-30, #418): the characters a published or draft ingredient text
+  or a hidden-risk text may not contain (the dbt test `norm_guard_free`, error severity, so `publish` refuses), by
+  definition: the code points c around which Python `norm` joins the words ("egg" + c + "noodle" gives the word
+  `eggnoodle`) while SQL `lexicon_norm` splits them (both `egg` and `noodle`), so the Python lexicon checks would be
+  looser there. Generated from that definition (`norm_guard`), never listed by hand: U+FF07 and the combining marks
+  that Python's fold deletes and the database does not count as letters. The SQL side is modelled in Python
+  (`sql_norm_model`) with the database's `[:alnum:]` taken as exactly Python's letters and decimal digits (the dbt
+  test `assert_database_alnum_matches_unicode` makes sure the database knows each of them); a database that counts a
+  mark as a letter joins there too, so the list is then only stricter. The same test also fails a text that differs
+  from its NFC form.
+- `is_python_alnum` (review B1, #418): a letter (`L*`) or decimal digit (`Nd`) of Unicode 15.0. SQL `lexicon_norm`
+  splits words by the database's `[:alnum:]`, whose Unicode tables may be older than Python's: the error-severity dbt
+  test `assert_database_alnum_matches_unicode` (a publish gate) fails unless every such code point is `[:alnum:]` in
+  the database (one direction: a letter only the database knows is unassigned in Python, so it is a separator and a
+  `norm_gap` character, which fails closed already), and the macro `db_word_break_class` lets `list_item_ids` fail
+  closed on any other character the database splits at.
 """
 
 from __future__ import annotations
@@ -32,15 +45,15 @@ from collections.abc import Callable
 from functools import lru_cache
 
 from flavor_pipeline.config import PIPELINE_DIR
-from flavor_pipeline.normalize import fold, words
+from flavor_pipeline.normalize import fold, norm, words
 
 MACROS_DIR = PIPELINE_DIR / "dbt" / "macros"
 LEXICON_NORM_SQL = MACROS_DIR / "lexicon_norm.sql"
 MACRO_FILE = MACROS_DIR / "unicode_classes.sql"
 
 JOINERS = frozenset(" \t-\u2010\u2011'\u2018\u2019&")
-NORM_GUARD: tuple[str, ...] = ("\uff07",)
 MAX_CP = 0x10FFFF
+_ALNUM_CATEGORIES = frozenset({"Lu", "Ll", "Lt", "Lm", "Lo", "Nd"})
 
 
 def is_separator(c: str) -> bool:
@@ -86,6 +99,39 @@ def norm_gap(c: str) -> bool:
     return py == "" or words(py) != ""
 
 
+def is_python_alnum(c: str) -> bool:
+    return unicodedata.category(c) in _ALNUM_CATEGORIES
+
+
+def sql_norm_model(s: str) -> str:
+    """Python's model of SQL `lexicon_norm` (pipeline/dbt/macros/lexicon_norm.sql): the fold's replace pairs and
+    translate table, lower-case, `&` -> ` and `, apostrophes dropped, then every run of characters that are not
+    `is_python_alnum` -> one space (the database's `[:alnum:]`, see the module docstring), trimmed."""
+    m = _sql_fold_map()
+    folded = "".join(m.get(c, c) for c in s).lower().replace("&", " and ").replace("'", "")
+    return " ".join("".join(c if is_python_alnum(c) else " " for c in folded).split())
+
+
+def norm_guard(c: str) -> bool:
+    """The definition of NORM_GUARD: Python `norm` joins the words around `c`, SQL `lexicon_norm` splits them."""
+    if "eggnoodle" not in norm("egg" + c + "noodle").split():
+        return False
+    sql_words = sql_norm_model("egg" + c + "noodle").split()
+    return "egg" in sql_words and "noodle" in sql_words
+
+
+@lru_cache(maxsize=1)
+def norm_guard_chars() -> frozenset[str]:
+    return frozenset(chr(g) for g in range(1, MAX_CP + 1) if not 0xD800 <= g <= 0xDFFF and norm_guard(chr(g)))
+
+
+def __getattr__(name: str) -> frozenset[str]:
+    # NORM_GUARD is computed on first use (a sweep of every code point, about 2 s), not on import
+    if name == "NORM_GUARD":
+        return norm_guard_chars()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def ranges(pred: Callable[[str], bool]) -> list[tuple[int, int]]:
     """Maximal runs of code points 0 to U+10FFFF (without the surrogates, which text cannot hold) where `pred`."""
     out: list[tuple[int, int]] = []
@@ -120,11 +166,17 @@ def render() -> str:
     sep = bracket(ranges(is_separator))
     gap = bracket(ranges(norm_gap))
     split = bracket(ranges(lambda c: is_separator(c) or norm_gap(c)))
-    guard = bracket(ranges(lambda c: c in NORM_GUARD))
+    guard_chars = norm_guard_chars()
+    guard = bracket(ranges(lambda c: c in guard_chars))
+    # a separator or a joiner: the characters list_item_ids may see the database split at without failing closed
+    breaks = bracket(ranges(lambda c: is_separator(c) or c in JOINERS))
+    alnum = ",\n    ".join(f"({a}, {b})" for a, b in ranges(is_python_alnum))
     return f"""{{#- GENERATED by `python -m flavor_pipeline.unicode_classes write` (Unicode \
 {unicodedata.unidata_version}): do not edit
-    (AC-11-103, #418). Each macro is a Postgres regex bracket of explicit code-point ranges matching one character,
-    independent of the database locale. Definitions: pipeline/src/flavor_pipeline/unicode_classes.py. -#}}
+    (AC-11-103, #418). The first four macros are Postgres regex brackets of explicit code-point ranges matching one
+    character, independent of the database locale; db_word_break_class reads the database's [:alnum:] on purpose, and
+    python_alnum_ranges is a list of code-point ranges. Definitions: pipeline/src/flavor_pipeline/unicode_classes.py.
+    -#}}
 
 {{#- AC-11-103 List items item 1: a separator character (not a letter, number or mark, except the joiners). -#}}
 {{% macro list_separator_class() -%}}
@@ -144,6 +196,20 @@ def render() -> str:
 {{#- AC-11-103 guard (#418): a character no ingredient or hidden-risk text may contain (NORM_GUARD). -#}}
 {{% macro norm_guard_class() -%}}
 '{guard}'
+{{%- endmacro %}}
+
+{{#- Review B1 (#418): a character the database splits words at (not [:alnum:] there) that is neither a separator nor
+    a joiner: list_item_ids fails closed on a text holding one (on a database whose Unicode tables match Python's,
+    every such character is a norm_gap character). -#}}
+{{% macro db_word_break_class() -%}}
+'[^[:alnum:]{breaks[1:]}'
+{{%- endmacro %}}
+
+{{#- Review B1 (#418): the code-point ranges (first, last) of Python's letters and decimal digits (is_python_alnum), a
+    VALUES list for the dbt test assert_database_alnum_matches_unicode. -#}}
+{{% macro python_alnum_ranges() -%}}
+(values
+    {alnum})
 {{%- endmacro %}}
 """
 

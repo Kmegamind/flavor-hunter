@@ -6,7 +6,8 @@
 
 {#- The character steps of lexicon_norm (special letters, diacritics, lower-case, '&' -> ' and ', apostrophes
     dropped), before the non-alphanumeric runs become spaces: flavor_pipeline.normalize.fold. lexicon_norm(x) is
-    lexicon_words(lexicon_fold(x)); #410 (AC-11-103) splits the folded text into list items. -#}
+    lexicon_words(lexicon_fold(x)). The list items of AC-11-103 (#418) are split on the original text, not on this
+    folded one (macro list_item_ids). -#}
 {% macro lexicon_fold(expr) -%}
 replace(replace(
     lower(translate(

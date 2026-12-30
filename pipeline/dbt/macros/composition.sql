@@ -64,12 +64,17 @@ exists (
     unicodedata: no dependence on the database locale) and around each separator word `and`, `or`, `with`, `plus`
     (an `&` becomes `and` in the fold). Fail closed (every word its own item, so no exception of several words applies)
     when the text holds a character SQL lexicon_norm and Python norm may normalise differently (macro norm_gap_class,
-    SQL = Python (c)) or when the words of the pieces are not the words of the whole text. A text with neither a
-    separator character, such a character nor a separator word is one item (the common case, without splitting).
-    The Python twin is composition_draft.list_items. -#}
+    SQL = Python (c)), when it holds a character this database splits words at that is neither a separator nor a
+    joiner (macro db_word_break_class: a letter the database's Unicode tables do not know, review B1 of #418; on a
+    database that passes assert_database_alnum_matches_unicode every such character is a norm_gap character, so this
+    branch only adds strictness there and has no Python twin), or when the words of the pieces are not the words of
+    the whole text. A text with neither a separator character, such a character nor a separator word is one item
+    (the common case, without splitting). The Python twin is composition_draft.list_items. -#}
 {% macro list_item_ids(text, words=none) -%}
 (
     select case
+        when t.x ~ {{ db_word_break_class() }}
+            then array(select generate_series(1, cardinality(t.w)))
         when t.x !~ {{ list_split_class() }} and not (t.w && array['and', 'or', 'with', 'plus'])
             then array_fill(1, array[cardinality(t.w)])
         when t.x ~ {{ norm_gap_class() }}
@@ -132,8 +137,7 @@ exists (
         cross join lateral jsonb_array_elements(
             case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end)
             with ordinality as e (item, pos)
-        cross join lateral (select {{ lexicon_fold("e.item ->> 'ingredient'") }} as f) as f
-        cross join lateral (select {{ lexicon_words('f.f') }} as txt) as x
+        cross join lateral (select {{ lexicon_norm("e.item ->> 'ingredient'") }} as txt) as x
         where jsonb_typeof(e.item -> 'ingredient') = 'string'
     ),
 
