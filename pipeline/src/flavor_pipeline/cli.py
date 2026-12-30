@@ -145,8 +145,8 @@ def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     if refusal:
         print(f"error: {refusal}", file=sys.stderr)
         return False
-    # [safety] #420 (AC-11-104 (f)): with a database URL a failed draft read (other than a missing draft model) is a
-    # fault to surface: the staging files are written, then `run` / `stage` exit 1 and `all` stops before migrate
+    # [safety] #420 (AC-11-104 (f)): with a database URL a failed draft read (other than a draft model not built yet)
+    # is a fault to surface: the staging files are written, then `run` / `stage` exit 1 and `all` stops before migrate
     required = database_required_stop(rep)
     if required:
         print(f"error: {required}; stopped: the draft read failed with a database URL configured (AC-11-104 (f))",
