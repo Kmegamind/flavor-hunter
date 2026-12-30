@@ -1921,3 +1921,143 @@ def test_fu392_after_the_fix_a_sheet_with_the_wrong_fixed_row_passes_the_sheet_w
     assert step3.notes.get("status") == "approved", step3.notes
     assert _sheet_rows(rows3), "a passing sheet must write `sheet` rows again once no file is refused"
     assert dd not in {r["dish_id"] for r in rows3}, "dd is marked wrong at its current hash: no approval of any kind"
+
+
+# ------------------------------------------------------------------------------- #409: the sheet's approved set
+#
+# AC-11-102 [safety] (AC-11-56 Next sheet, AC-11-67 Later wrong). One clone of rbase, one `sheet`, one `dbt build`.
+# Two review files in the draft folder: file 1 marks each case dish `wrong` on an older hash H0, file 2 marks it `ok`
+# on its current hash h1. Times: T0 < T1 < T2.
+# - V_OWNER (the #409 case): an `owner_review` approval of (D, v, h1) loaded at T0, then file 1's `wrong` on H0
+#   recorded in raw.composition_owner_reviews at T1. The approval is voided; file 2's `ok` is that approval and must
+#   not count either.
+# - V_REFUSED: the same, with the later `wrong` as a row of raw.composition_refused_wrongs (hash H0) at T1, and only
+#   file 2's `ok` in the folder.
+# - C_EQUAL, C_LATER (control 1): approval at T1 (equal to the `wrong`) and at T2 (later): not voided, approved.
+# - C_NO_APPROVAL (control 2): file 1 `wrong` on H0 recorded at T1, file 2 `ok` on h1, no approval row loaded yet:
+#   approved by the review file (AC-11-56 Owner review), unchanged.
+
+R409_FILE1 = "spot_check_composition_owner_reviewed_2026-12-27.csv"
+R409_FILE2 = "spot_check_composition_owner_reviewed_2026-12-27b.csv"
+R409_T0, R409_T1, R409_T2 = "2026-12-28 12:00:00+00", "2026-12-29 12:00:00+00", "2026-12-30 12:00:00+00"
+R409_H0 = "c" * 64
+# plain China bulk rows of draft_scenario.py: one-row concepts, not commons, unflagged, no removal, with a country
+R409_V_OWNER, R409_V_REFUSED, R409_C_EQUAL, R409_C_LATER, R409_C_NO_APPROVAL = (
+    "T-P021/ref", "T-P022/ref", "T-P023/ref", "T-P024/ref", "T-P025/ref")
+R409_VOIDED = (R409_V_OWNER, R409_V_REFUSED)
+R409_APPROVED = (R409_C_EQUAL, R409_C_LATER, R409_C_NO_APPROVAL)
+R409_APPROVED_LINE = re.compile(r"Approved by the owner review files \((\d+)\): (\d+)")
+
+
+@pytest.fixture(scope="module")
+def r409(rbase, tmp_path_factory):
+    """Builds the AC-11-102 cases on one clone, writes the next sheet, then runs `dbt build` and publish; records the
+    sheet rows, its opening lines, the gate state's groups and the sources after the build."""
+    cd = _cd()
+    name, url = _new_db(rbase["admin"], "r409", template=rbase["name"])
+    tmp = tmp_path_factory.mktemp("r409")
+    d = tmp / cd.DRAFT_DIR
+    try:
+        st0 = cd.state_from_db(url)
+        cases = (*R409_VOIDED, *R409_APPROVED)
+        for i in cases:  # preconditions of the scenario, not of the rule under test
+            assert i in st0.by_id, f"{i} is not a pending dish of the fixture"
+            assert st0.eligible(i) and not st0.by_id[i]["is_common"], i
+            assert i not in st0.flagged and i not in st0.removed, i
+            assert i not in st0.owner_approved, i
+        assert not st0.owner_approved, "the clone must start without loaded approvals (the count below is exact)"
+        cur = {i: (st0.by_id[i]["label_version"], st0.by_id[i]["draft_sha256"]) for i in cases}
+        assert all(h != R409_H0 for _, h in cur.values())
+        # file 2 first: _review_named writes REVIEW_FILE (file 1's name) before renaming
+        file2 = _review_named(d, R409_FILE2, [{"dish_id": i, "draft_sha256": cur[i][1], "verdict": "ok"}
+                                              for i in cases])
+        file1 = _review_named(d, R409_FILE1, [{"dish_id": i, "draft_sha256": R409_H0, "verdict": "wrong"}
+                                              for i in (R409_V_OWNER, R409_C_EQUAL, R409_C_LATER, R409_C_NO_APPROVAL)])
+        id1, id2 = _sha(file1), _sha(file2)
+        with psycopg.connect(url, autocommit=True) as c:
+            def verdict(dish: str, h: str, v: str, rid: str, file: str, at: str) -> None:
+                c.execute("insert into raw.composition_owner_reviews (dish_id, draft_sha256, verdict, review_id, "
+                          "review_file, recorded_at, source) values (%s, %s, %s, %s, %s, %s, 'composition_draft')",
+                          (dish, h, v, rid, file, at))
+
+            def approve(dish: str, at: str) -> None:
+                lv, h = cur[dish]
+                verdict(dish, h, "ok", id2, R409_FILE2, at)
+                c.execute("insert into raw.composition_draft_approvals (dish_id, label_version, draft_sha256, "
+                          "sheet_sha256, approved_at, approval_kind, review_id) "
+                          "values (%s, %s, %s, %s, %s, 'owner_review', %s)", (dish, lv, h, id2, at, id2))
+
+            approve(R409_V_OWNER, R409_T0)
+            verdict(R409_V_OWNER, R409_H0, "wrong", id1, R409_FILE1, R409_T1)
+            approve(R409_V_REFUSED, R409_T0)
+            c.execute("insert into raw.composition_refused_wrongs (dish_id, marked_sha256, refused_file_sha256, "
+                      "review_file, refusal_reason, recorded_at, source) values (%s, %s, %s, "
+                      "'spot_check_composition_owner_reviewed_2026-12-29.csv', 'refused: test', %s, "
+                      "'composition_draft')", (R409_V_REFUSED, R409_H0, "e" * 64, R409_T1))
+            verdict(R409_C_EQUAL, R409_H0, "wrong", id1, R409_FILE1, R409_T1)
+            approve(R409_C_EQUAL, R409_T1)
+            verdict(R409_C_LATER, R409_H0, "wrong", id1, R409_FILE1, R409_T1)
+            approve(R409_C_LATER, R409_T2)
+            verdict(R409_C_NO_APPROVAL, R409_H0, "wrong", id1, R409_FILE1, R409_T1)
+        st = cd.state_from_db(url)
+        g = cd.groups(st, cd.folder_reviews(d))
+        path = Path(cd.write_sheet(url, d, seed=SEED + 9, max_rows=40))
+        pre, _, rows = sc.split_sheet(path)
+        out = {"approved": set(g.approved), "wrong": set(g.wrong), "sheet": {r["dish_id"]: r for r in rows},
+               "pre": "".join(pre)}
+        _rebuild_and_publish(url)
+        out["sources"] = dict(_rows(url, "select dish_id, source from public.dishes where dish_id = any(%s)",
+                                    (list(cases),)))
+        yield out
+    finally:
+        _drop(rbase["admin"], name)
+
+
+@pytest.mark.parametrize("dish", R409_VOIDED)
+def test_409_voided_approval_and_its_review_file_ok_do_not_count_as_approved(r409, dish):
+    """AC-11-102 Rule [safety]: a pending dish whose loaded approval of (D, v, h1) is voided by a later `wrong`
+    (AC-11-67 Later wrong; V_OWNER: a recorded `wrong` in raw.composition_owner_reviews, V_REFUSED: a row of
+    raw.composition_refused_wrongs) is not in the sheet's approved set, even though a review file marks it `ok` on h1:
+    that `ok` is the voided approval."""
+    assert dish not in r409["approved"], f"{dish}: a voided approval's review-file ok counted as approved"
+    assert dish in r409["wrong"], f"{dish}: a voided dish with a wrong must be in the wrong_fixed group"
+
+
+@pytest.mark.parametrize("dish", R409_VOIDED)
+def test_409_voided_dish_is_on_the_next_sheet_as_wrong_fixed(r409, dish):
+    """AC-11-102 Then [safety] (the #409 case: Tantanmen, Melanzane): the voided dish is on the next sheet as
+    `wrong_fixed` (uncapped, AC-11-77), so the owner can check it again."""
+    row = r409["sheet"].get(dish)
+    assert row is not None, f"{dish} is not on the next sheet"
+    assert "wrong_fixed" in _groups(row), row["picked_as"]
+
+
+def test_409_opening_line_does_not_count_voided_dishes_as_approved(r409):
+    """AC-11-102 Rule: the opening line "Approved by the owner review files (N): X" counts only the dishes the rule
+    treats as approved: the three controls, not the two voided dishes (the clone has no other approval)."""
+    m = R409_APPROVED_LINE.search(r409["pre"])
+    assert m is not None, r409["pre"]
+    assert (int(m.group(1)), int(m.group(2))) == (2, len(R409_APPROVED)), m.group(0)
+
+
+@pytest.mark.parametrize("dish", R409_APPROVED)
+def test_409_controls_stay_approved_and_off_the_sheet(r409, dish):
+    """AC-11-102 controls (guards; pass before the fix too): an approval at or after the latest `wrong` (C_EQUAL equal
+    time, C_LATER later) and a review-file `ok` on h1 with no loaded approval row yet (C_NO_APPROVAL) count as
+    approved, so the dish is not on the next sheet."""
+    assert dish in r409["approved"]
+    assert dish not in r409["sheet"], r409["sheet"].get(dish)
+
+
+@pytest.mark.parametrize("dish", R409_VOIDED)
+def test_409_voided_dish_stays_relabel_pending_after_dbt_build(r409, dish):
+    """AC-11-102 Nothing switches differently [safety]: after `dbt build` and publish a dish whose approval is voided
+    is still `relabel_pending`, hidden from every user (AC-11-49). (Guard: dbt already applies AC-11-67 Later wrong.)"""
+    assert r409["sources"][dish] == "relabel_pending", r409["sources"]
+
+
+@pytest.mark.parametrize("dish", (R409_C_EQUAL, R409_C_LATER))
+def test_409_control_approvals_still_switch_after_dbt_build(r409, dish):
+    """AC-11-102 Nothing switches differently: a control approval not voided by AC-11-67 switches its dish to
+    `catalog` (the scenario's approval rows are well formed)."""
+    assert r409["sources"][dish] == "catalog", r409["sources"]
