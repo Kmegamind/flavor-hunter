@@ -40,8 +40,10 @@ encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {%- endmacro %}
 
 {#- True when the normalised phrase `phrase` occurs in `words` outside every occurrence of the normalised phrases of
-    `exceptions` (text[]): an occurrence inside an exception occurrence is ignored (lexicon matching rule 3). -#}
-{% macro phrase_hit(words, phrase, exceptions) -%}
+    `exceptions` (text[]): an occurrence inside an exception occurrence is ignored (lexicon matching rule 3). With
+    `items` (int[], macro list_item_ids of the same text) an exception occurrence applies only when its words lie in
+    one list item (AC-11-103, #410: the expansion rules); the phrase itself is matched as before. -#}
+{% macro phrase_hit(words, phrase, exceptions, items=none) -%}
 exists (
     select 1
     from {{ phrase_spans(words, phrase) }} as o
@@ -49,7 +51,43 @@ exists (
         select 1
         from unnest({{ exceptions }}) as xp (phrase)
         cross join lateral {{ phrase_spans(words, 'xp.phrase') }} as xo
-        where xo.first_word <= o.first_word and o.last_word <= xo.last_word))
+        where xo.first_word <= o.first_word and o.last_word <= xo.last_word
+        {%- if items is not none %}
+          and ({{ items }})[xo.first_word] = ({{ items }})[xo.last_word]
+        {%- endif %}))
+{%- endmacro %}
+
+{#- AC-11-103 (#410) [safety]: the list item of each word of a text, for `folded` = lexicon_fold(text): an int[] as
+    long as string_to_array(lexicon_words(folded), ' '), non-decreasing, equal for two words exactly when they lie
+    in one list item. Items end at every separator character (not alphanumeric, a space or tab, a hyphen `-`
+    U+2010 U+2011, or a combining mark; apostrophes are already dropped by the fold) and around each separator word
+    `and`, `or`, `with`, `plus` (an `&` is already `and`). Separators are non-alphanumeric, so the words are those of
+    lexicon_norm. A text with no separator is one item (the common case, computed without splitting). The Python
+    twin is composition_draft.list_items. -#}
+{% macro list_item_ids(folded) -%}
+case
+    when ({{ folded }}) !~ {{ list_separator_class() }}
+     and not (string_to_array({{ lexicon_words(folded) }}, ' ') && array['and', 'or', 'with', 'plus'])
+        then array_fill(1, array[cardinality(string_to_array({{ lexicon_words(folded) }}, ' '))])
+    else (
+        select coalesce(array_agg(
+                   li.k * 100000 + 2 * li.c - case when li.sep then 1 else 0 end order by li.k, li.j),
+                   '{}'::int[])
+        from (
+            select pc.k::int as k, wd.j, wd.w in ('and', 'or', 'with', 'plus') as sep,
+                   (count(*) filter (where wd.w in ('and', 'or', 'with', 'plus'))
+                        over (partition by pc.k order by wd.j))::int as c
+            from regexp_split_to_table(({{ folded }}), {{ list_separator_class() }}) with ordinality as pc (piece, k)
+            cross join lateral unnest(string_to_array({{ lexicon_words('pc.piece') }}, ' '))
+                with ordinality as wd (w, j)
+        ) as li)
+end
+{%- endmacro %}
+
+{#- The separator characters of AC-11-103 as a regex bracket (Postgres ARE): not alphanumeric, space, tab, hyphen
+    (`-`, U+2010, U+2011), apostrophe (`'`, U+2018, U+2019) or a combining mark (the combining blocks). -#}
+{% macro list_separator_class() -%}
+'[^[:alnum:] \t''\u2018\u2019\u2010\u2011\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f-]'
 {%- endmacro %}
 
 {#- AC-11-55 (rewritten 2026-12-27, owner decisions, #264 and #355): the draft grammar of a pending dish, from its
@@ -77,26 +115,30 @@ exists (
         select ({{ grammar }})::jsonb as g
     ),
 
+    -- w: the lexicon_norm words of each text; iw: their list items (AC-11-103), so that an exception of a rule
+    -- shields its trigger only within one list item
     items as (
-        select p.key as tier, e.pos, x.txt, string_to_array(x.txt, ' ') as w
+        select p.key as tier, e.pos, x.txt, string_to_array(x.txt, ' ') as w, {{ list_item_ids('f.f') }} as iw
         from src
         cross join lateral jsonb_each(case when jsonb_typeof(src.g) = 'object' then src.g else '{}'::jsonb end)
             as p
         cross join lateral jsonb_array_elements(
             case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end)
             with ordinality as e (item, pos)
-        cross join lateral (select {{ lexicon_norm("e.item ->> 'ingredient'") }} as txt) as x
+        cross join lateral (select {{ lexicon_fold("e.item ->> 'ingredient'") }} as f) as f
+        cross join lateral (select {{ lexicon_words('f.f') }} as txt) as x
         where jsonb_typeof(e.item -> 'ingredient') = 'string'
     ),
 
     descs as (
-        select d.kind, string_to_array({{ lexicon_norm('d.txt') }}, ' ') as w
+        select d.kind, string_to_array({{ lexicon_words('f.f') }}, ' ') as w, {{ list_item_ids('f.f') }} as iw
         from (values
             ('name', ({{ name }})::text),
             ('label', ({{ label }})::text),
             ('variant', case when strpos(({{ dish_id }})::text, '/') > 0
                              then substr(({{ dish_id }})::text, strpos(({{ dish_id }})::text, '/') + 1) end),
             ('note', ({{ note }})::text)) as d (kind, txt)
+        cross join lateral (select {{ lexicon_fold('d.txt') }} as f) as f
         where d.txt is not null
     ),
 
@@ -113,7 +155,7 @@ exists (
         join rules as r
           on r.scope = 'item'
          and r.t <> ''
-         and {{ phrase_hit('i.w', 'r.t', 'r.exc') }}
+         and {{ phrase_hit('i.w', 'r.t', 'r.exc', 'i.iw') }}
         cross join lateral unnest(r.adds) with ordinality as a (ingredient, n)
         where not exists (
             select 1 from items as x
@@ -122,9 +164,11 @@ exists (
     ),
 
     after_items as (
-        select w from items
+        select w, iw from items
         union all
-        select string_to_array({{ lexicon_norm('ia.ingredient') }}, ' ') from item_added as ia
+        select string_to_array({{ lexicon_words('f.f') }}, ' '), {{ list_item_ids('f.f') }}
+        from item_added as ia
+        cross join lateral (select {{ lexicon_fold('ia.ingredient') }} as f) as f
     ),
 
     desc_added as (
@@ -133,10 +177,10 @@ exists (
         cross join lateral unnest(r.adds) with ordinality as a (ingredient, n)
         where r.scope = 'description'
           and r.t <> ''
-          and exists (select 1 from descs as d where {{ phrase_hit('d.w', 'r.t', 'r.exc') }})
+          and exists (select 1 from descs as d where {{ phrase_hit('d.w', 'r.t', 'r.exc', 'd.iw') }})
           and not exists (
               select 1 from after_items as x
-              where {{ phrase_hit('x.w', 'r.t', 'r.exc') }}
+              where {{ phrase_hit('x.w', 'r.t', 'r.exc', 'x.iw') }}
                  or exists (
                      select 1 from unnest(r.adds) as b (ingredient)
                      where {{ phrase_hit('x.w', lexicon_norm('b.ingredient'), "'{}'::text[]") }}))
