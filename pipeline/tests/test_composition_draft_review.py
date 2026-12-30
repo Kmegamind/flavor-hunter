@@ -47,7 +47,7 @@ from pathlib import Path
 import draft_scenario as sc
 import psycopg
 import pytest
-from conftest import STAGING_FIXTURES, make_relabel_delivery
+from conftest import STAGING_FIXTURES, block_database_url, make_relabel_delivery
 from psycopg import sql
 from test_composition_draft_per_dish import FAKE_URL as PD_URL
 from test_composition_draft_per_dish import NEW as PD_NEW
@@ -1072,15 +1072,18 @@ def test_review_ok_from_before_the_removal_approves_nothing(clone, tmp_path):
 
 
 def test_gate_without_a_database_knows_the_removal_dishes_from_drafts_csv(clone, tmp_path, capsys):
-    """AC-11-77: drafts.csv carries `removed_by_rule`, so the gate without a database also refuses an `ok` on a
-    row without the column and writes no `sheet` row for a removal dish left off the sheet."""
+    """AC-11-104 (a), (b), (e) (rewritten for #420; before: AC-11-77 decided the removal dishes from drafts.csv's
+    `removed_by_rule`): the gate without a database decides nothing from drafts.csv, so a marked sheet with a removal
+    dish (an `ok` on a row without the column) gives no approval row of either kind and status
+    `database_required`."""
     _quokka(clone)
     ext, d = _ext(tmp_path)
     _next_sheet_setup(clone, d)
     path, _ = _sheet_cli(clone, ext, capsys, "--max-rows", "20")
     _mark(path, drop=("removed_by_rule",))
-    rows, _ = _cd().gate(d)
-    assert {r["dish_id"] for r in rows} & set(REMOVAL) == set()
+    rows, step = _cd().gate(d)
+    assert rows == [], f"approval rows without the database state: {sorted(r['dish_id'] for r in rows)}"
+    assert step.notes.get("status") == "database_required", step.notes
 
 
 def test_loaded_approval_of_a_removal_dish_keeps_switching_it(clone, tmp_path, capsys):
@@ -1717,7 +1720,7 @@ def test_384_status_prints_each_refused_file_and_exits_1(monkeypatch, tmp_path, 
     """AC-11-83 Messages (Tests 9): `python -m flavor_pipeline.composition_draft status` prints the same lines as the
     run (name, reason, blocking count or "cannot be scanned", the fix line, the sheet-wide line) and exits 1."""
     ext, _, _ = _msg_setup(monkeypatch, tmp_path, case)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = _cd().main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
@@ -1728,7 +1731,7 @@ def test_384_status_prints_each_refused_file_and_exits_1(monkeypatch, tmp_path, 
 # ------------------------------------------------------------------------------- PR #392 minor findings (fu PR)
 #
 # (1) The gate's early returns `no_drafts` and `drafts_file_without_removed_by_rule` must still report each refused
-#     file (AC-11-83 Messages) with the gate status `review_file_refused` (AC-11-83 No sheet-wide approval), and
+#     file (AC-11-83 Messages) with the gate status `database_required` (AC-11-104 (b): no database here), and
 #     `status` must exit 1. (2) After a refused file is fixed, the sheet-wide pass runs again on a sheet that has the
 #     required `wrong_fixed` row. (3) A current sheet that is not UTF-8 is a refused file that cannot be scanned
 #     (AC-11-83 Refused file, Cannot scan), not a traceback.
@@ -1764,8 +1767,10 @@ def _fu_early_folder(tmp_path: Path, name: str, path: str) -> Path:
 def test_fu392_early_return_reports_each_refused_file(monkeypatch, tmp_path, path, case):
     """AC-11-83 Messages, No sheet-wide approval [safety] (#392 minor finding 1): on the gate's early returns
     (`no_drafts`: no database and no drafts.csv; `drafts_file_without_removed_by_rule`) a refused review file is still
-    reported in the gate notes (`status` refused, `reason`, `review_id`, `wrong_blocking`, `unscannable`), the gate's
-    status is `review_file_refused`, the refused-file lines name it, and nothing is approved or recorded from it."""
+    reported in the gate notes (`status` refused, `reason`, `review_id`, `wrong_blocking`, `unscannable`), the
+    refused-file lines name it, and nothing is approved or recorded from it. The gate runs without a database, so
+    with a review file in the folder its status is `database_required` (AC-11-104 (b), #420; before:
+    `review_file_refused`); the controls (nothing to gate, AC-11-68) keep their early-return status."""
     cd = _cd()
     control = _fu_early_folder(tmp_path, "control", path)
     _, _, cstep = cd.gate_with_verdicts(control)
@@ -1780,7 +1785,7 @@ def test_fu392_early_return_reports_each_refused_file(monkeypatch, tmp_path, pat
     assert per["status"] == "refused" and "refus" in per["reason"].lower(), per
     assert per["review_id"] == _sha(a), per
     assert per.get("unscannable") is (case == "not_utf8") and "wrong_blocking" in per, per
-    assert step.notes.get("status") == R83_STATUS, step.notes
+    assert step.notes.get("status") == "database_required", step.notes  # AC-11-104 (b)
     lines = cd.refused_file_lines(step.notes)
     assert any(R83_A in ln and "refus" in ln.lower() for ln in lines), lines
     # AC-11-83 Messages (as merged with Batch B): an unscannable file gets the "don't delete it" fix line
@@ -1800,7 +1805,7 @@ def test_fu392_status_exits_1_on_a_refused_file_at_an_early_return(monkeypatch, 
     if path == "drafts_file_without_removed_by_rule":
         _fu_drafts_without_removed_column(d, _pd_ids())
     _refused83(d, "unmarked_row", monkeypatch)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = cd.main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
@@ -1825,16 +1830,23 @@ def _fu_sheet_not_utf8(sheet: Path, dish_id: str) -> None:
 def test_fu392_current_sheet_not_utf8_is_refused_and_unscannable(monkeypatch, tmp_path, with_db):
     """AC-11-83 Refused file, Cannot scan [safety] (#392 safety minor): a current sheet that is not UTF-8 does not
     crash the gate; it is a refused file that cannot be scanned: its notes say `refused` and `unscannable`, the status
-    is `review_file_refused`, no approval row of either kind is written (an accepted review file's `ok` neither), and
-    no verdict row comes from the sheet. With the drafts from the database or from drafts.csv."""
+    is `review_file_refused` (with the database; without it `database_required`, AC-11-104 (b)), no approval row of
+    either kind is written (an accepted review file's `ok` neither), and no verdict row comes from the sheet. With
+    the drafts from the database or without the database state."""
     cd = _cd()
     ids = _pd_ids()
     d = tmp_path / cd.DRAFT_DIR
     sheet = _passing83(d, ids)
     b = _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
     st = _pd_state([_pd_dish(i) for i in ids])
-    control, _, _ = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
-    assert _owner83(control).get(ids[25]) == {_sha(b)} and _sheet_rows(control), "control: sheet and file approve"
+    control, _, cstep = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
+    if with_db:
+        assert _owner83(control).get(ids[25]) == {_sha(b)}, "control: the review file approves"
+        assert _sheet_rows(control), "control: the sheet approves"
+    else:
+        # AC-11-104 (a), (b) (#420): without the database state the gate approves nothing, from any file.
+        assert control == [], "control without the database: no approval row of either kind (AC-11-104)"
+        assert cstep.notes.get("status") == "database_required", cstep.notes
     _fu_sheet_not_utf8(sheet, ids[3])
     rows, verdicts, step = _gate83(monkeypatch, d, st) if with_db else cd.gate_with_verdicts(d)
     per = (step.notes.get("review_files") or {}).get(cd.SHEET_FILE)
@@ -1842,7 +1854,7 @@ def test_fu392_current_sheet_not_utf8_is_refused_and_unscannable(monkeypatch, tm
     assert per["status"] == "refused" and per.get("unscannable") is True, per
     assert per["review_id"] == _sha(sheet), per
     assert rows == [], f"an unscannable refused sheet must stop every approval ({len(rows)} rows)"
-    assert step.notes.get("status") == R83_STATUS, step.notes
+    assert step.notes.get("status") == (R83_STATUS if with_db else "database_required"), step.notes
     assert not [v for v in verdicts if v["review_file"] == cd.SHEET_FILE], "a refused sheet records nothing"
 
 
@@ -1873,7 +1885,7 @@ def test_fu392_stage_and_status_report_a_non_utf8_current_sheet(monkeypatch, tmp
     assert R83_FIX_MSG_UNSCANNABLE in text  # AC-11-83 Messages: the fix line of an unscannable file
     with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
         assert list(csv.DictReader(fh)) == []
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = cd.main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
