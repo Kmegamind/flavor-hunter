@@ -152,6 +152,13 @@ FREE_FROM_ITEMS = {
     "sesame-free hummus": "sesame free", "hummus (no sesame)": "no sesame", "hummus without sesame": "without sesame",
     "allergen-free tahini": "allergen free",
 }
+# AC-11-105 (#412) accepted over-match: the phrase lies in another list item than the match (the parentheses or the
+# comma separate), so it stops nothing and the item gives evidence (fail closed, `unknown` -> `not_compatible`; both
+# hide the dish, 07 AC-07-03). Before #412 these four expected the rule kept `unknown`.
+SPANNING_FREE_FROM = {
+    "satay sauce (no nuts)": "peanut_free", "pesto (no nuts)": "tree_nut_free",
+    "pesto, no tree nuts": "tree_nut_free", "hummus (no sesame)": "sesame_free",
+}
 TIL_WORDS = ("lentil", "lentils", "tortilla", "tilapia", "pastilla", "until")
 
 EVIDENCE_IDS = {t: f"T-NS{i:02d}/ref" for i, t in enumerate(EVIDENCE, 1)}
@@ -162,7 +169,8 @@ for _text, _rule in EVIDENCE.items():
 for _text in NOT_EVIDENCE:
     _case(NOT_EVIDENCE_IDS[_text], _g([_text]), _exp())
 for _text in FREE_FROM_ITEMS:
-    _case(FREE_FROM_IDS[_text], _g([_text]), _exp())
+    _case(FREE_FROM_IDS[_text], _g([_text]),
+          _exp({SPANNING_FREE_FROM[_text]: _text}) if _text in SPANNING_FREE_FROM else _exp())
 
 # per item and per rule (AC-11-91, D3)
 _case("T-NS81/ref", _g(["peanut-free sauce with cashews"]),
@@ -342,9 +350,10 @@ def test_dbt_project_reads_the_seed_with_text_columns():
 
 def test_ingredient_lexicon_file_changes_only_by_wheaten():
     """AC-11-90, AC-11-91, AC-11-93 (#399; before: "version 1.1.0 does not change"): the lexicon is 1.1.0 plus the
-    gluten term `wheaten`, version 1.2.0; the peanut, tree nut and sesame rules are unchanged."""
+    gluten term `wheaten`, version 1.3.0 since #412 (AC-11-105: only the matching rule 3 text and the version change);
+    the peanut, tree nut and sesame rules are unchanged."""
     assert_lexicon_is_1_1_0_plus_wheaten()
-    assert lx.load_lexicon()["version"] == "1.2.0"
+    assert lx.load_lexicon()["version"] == "1.3.0"
 
 
 # AC-11-91 bullet 4 (round 2): the scan covers pipeline code only, any file under pipeline/. Out of scope: docs
@@ -435,7 +444,11 @@ def test_reference_matcher_on_the_spec_cases():
         "praline", lx.load_lexicon())
     for text in NOT_EVIDENCE:
         assert [r for r in THREE if nut_sesame_evidence(text, r)] == [], text
+    for text, rule in SPANNING_FREE_FROM.items():
+        assert [r for r in THREE if nut_sesame_evidence(text, r)] == [rule], text  # AC-11-105 (#412)
     for text, phrase in FREE_FROM_ITEMS.items():
+        if text in SPANNING_FREE_FROM:
+            continue
         keys = [k for k, p in FREE_FROM_ROWS if p == phrase]
         assert any(definite(text, k) and free_from_stops(text, k) for k in keys), text
         assert [r for r in THREE if nut_sesame_evidence(text, r)] == [], text

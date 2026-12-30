@@ -1,18 +1,19 @@
 """#394 reference matcher for peanut, tree nut and sesame ingredient evidence (AC-11-90, AC-11-91) [safety].
 
 Shared by test_nut_sesame_evidence.py, test_wheat_evidence.py and test_dietary_derived.py, so every reference agrees.
-Built on the Python lexicon matcher (flavor_pipeline.lexicon, matching rules 1-3), which is the reference
-implementation of the lexicon's `matching` field. The free-from phrases are the 18 rows AC-11-91 lists (written here
-from the spec, not read from the seed file, so the database checks test the SQL against the spec; a separate test
-checks that the seed file holds exactly these rows).
+Built on the AC-11-105 spec reference of list_item_reference.py (#412: an exception and a free-from phrase apply only
+within one list item) over the Python lexicon matching rules 1 and 2. The free-from phrases are the 18 rows AC-11-91
+lists (written here from the spec, not read from the seed file, so the database checks test the SQL against the spec;
+a separate test checks that the seed file holds exactly these rows).
 """
 
 from __future__ import annotations
 
 from functools import cache
 
+import list_item_reference as lr
+
 from flavor_pipeline import lexicon as lx
-from flavor_pipeline.normalize import norm
 
 # AC-11-90: the three rules and their lexicon keys
 NUT_SESAME_RULES = {"peanut_free": "peanut", "tree_nut_free": "treenut", "sesame_free": "sesame"}
@@ -38,18 +39,22 @@ def free_from_phrases(key: str) -> list[str]:
 
 
 def free_from_stops(text: str, key: str) -> bool:
-    """AC-11-91: one of the rule's free-from phrases occurs in the item text (lexicon matching rules 1 and 2:
-    normalised text, whole words, plural `s` / `es` on the last word)."""
-    return bool(lx._spans(norm(text), free_from_phrases(key)))
+    """AC-11-91 with AC-11-105 (#412): the rule `key` has a definite match in the item text and every one of its
+    definite match occurrences is stopped by a free-from phrase occurrence (lexicon matching rules 1 and 2: normalised
+    text, whole words, plural `s` / `es` on the last word) whose words all lie in the same list item as that match.
+    A phrase that spans a list separator stops nothing; a definite match in another list item still gives evidence.
+    Before #412 any phrase occurrence anywhere in the text stopped every match."""
+    return definite(text, key) and not lr.free_from_evidence(text, key, free_from_phrases(key), _lex())
 
 
 def definite(text: str, key: str) -> bool:
-    """A definite match (term or hidden form outside the rule's exceptions) of the lexicon rule `key`."""
-    return key in lx.match_rules(text, _lex())
+    """A definite match (term or hidden form) of the lexicon rule `key` outside the rule's exceptions, an exception
+    shielding only within one list item (AC-11-105, the spec reference in list_item_reference.py)."""
+    return key in lr.match_rules(text, _lex())
 
 
 def nut_sesame_evidence(text: str, rule: str) -> bool:
     """AC-11-90: the item gives ingredient evidence for `rule` (peanut_free, tree_nut_free or sesame_free): a definite
-    lexicon match and none of the rule's free-from phrases in the same text."""
+    lexicon match that no free-from phrase of the rule in the same list item stops (AC-11-91, AC-11-105)."""
     key = NUT_SESAME_RULES[rule]
-    return definite(text, key) and not free_from_stops(text, key)
+    return lr.free_from_evidence(text, key, free_from_phrases(key), _lex())
