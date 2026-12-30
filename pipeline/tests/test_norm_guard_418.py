@@ -13,6 +13,15 @@ SQL = Python (c) and its Guard sentence).
   classify every code point (1 to U+10FFFF without the surrogates) as `unicode_classes.norm_gap`, `NORM_GUARD` and
   `is_separator or norm_gap` do, under the database collation and under `collate "C"`; the check fails on a copy of
   the gap class that leaves out U+03A3.
+- Review B2 (safety review of #418): the guard list is its definition, the code points around which Python `norm`
+  joins the words while SQL `lexicon_norm` splits them (U+FF07 plus the combining marks: 926 on ICU en-US); a text
+  with a combining mark (NFD "jalapen" U+0303 "o") and a text that differs from its NFC form fail the guard; the NFC
+  spelling passes.
+- Review B1: SQL `lexicon_norm` splits words by the database's [:alnum:], whose Unicode tables may be older than
+  Python's 15.0. An error-severity dbt test `assert_database_alnum_matches_unicode` among the publish gates fails on
+  a database that does not know a letter Python knows (simulated by a C-ctype throwaway database) and passes here;
+  and a Unicode 15.0 letter between "kelp" and "noodles" never puts the two words side by side in one SQL list item,
+  on either database.
 
 Database work: one throwaway `fh_test_*` database migrated, loaded from the staging fixtures and built once with the
 publish gate selection; two copies of it (broken, control) whose built rows are edited as in fixtures/broken/, each
@@ -45,6 +54,7 @@ from flavor_pipeline.database import with_dbname
 from flavor_pipeline.dbt import run_dbt, target_dir
 from flavor_pipeline.load import load
 from flavor_pipeline.migrate import migrate
+from flavor_pipeline.normalize import norm
 
 GUARD_CHAR = "\uff07"  # FULLWIDTH APOSTROPHE, the one NORM_GUARD character today
 CONTROL_CHAR = "'"  # the ASCII apostrophe: the same fixture without U+FF07
@@ -122,11 +132,11 @@ def _app_rows(url: str) -> int:
                          ).fetchone()[0]
 
 
-def _run_case(admin: str, template: str, c: str) -> dict:
-    """On a copy of the built database, put `_text(c)` into each guarded column (the pattern of
-    fixtures/broken/: the built rows are edited, so every other gate still sees a valid catalog), then run
-    `flavor-pipeline dbt test` on the three guard tests and `flavor-pipeline publish` (every gate, then the copy).
-    Returns the exit codes, the test statuses and the app rows."""
+def _run_case(admin: str, template: str, text: str, publish: bool = True) -> dict:
+    """On a copy of the built database, put `text` into each guarded column (the pattern of fixtures/broken/: the
+    built rows are edited, so every other gate still sees a valid catalog), then run `flavor-pipeline dbt test` on
+    the three guard tests and (when `publish`) `flavor-pipeline publish` (every gate, then the copy). Returns the
+    exit codes, the test statuses and the app rows."""
     name = _clone(admin, template, "g418c")
     url = with_dbname(admin, name)
     try:
@@ -140,13 +150,13 @@ def _run_case(admin: str, template: str, c: str) -> dict:
                 "where dish_id = %s order by tier, position limit 1", (dish,)).rowcount
             assert n == 1
             n = conn.execute("update intermediate.int_dish_ingredients_draft set ingredient = %s",
-                             (_text(c),)).rowcount
+                             (text,)).rowcount
             assert n >= 1
             # the published ingredient text: the dish's first ingredient row
             n = conn.execute(
                 "update marts.dish_ingredients set ingredient = %s where (dish_id, tier, position) = "
                 "(select dish_id, tier, position from marts.dish_ingredients where dish_id = %s "
-                "order by tier, position limit 1)", (_text(c), dish)).rowcount
+                "order by tier, position limit 1)", (text, dish)).rowcount
             assert n == 1
             # the hidden-risk text of the same dish, in every built table that carries it (the staging catalog
             # table, the marts, the intermediate tables), so catalog_values_unchanged still sees one catalog value
@@ -158,14 +168,16 @@ def _run_case(admin: str, template: str, c: str) -> dict:
             assert ("marts", "dim_dish") in tables
             for schema, table in tables:
                 n = conn.execute(sql.SQL("update {}.{} set hidden_ingredient_risks = %s where dish_id = %s").format(
-                    sql.Identifier(schema), sql.Identifier(table)), ("may contain " + _text(c), dish)).rowcount
+                    sql.Identifier(schema), sql.Identifier(table)), ("may contain " + text, dish)).rowcount
                 if (schema, table) == ("marts", "dim_dish"):
                     assert n == 1
         test_code = cli.main(["dbt", "--database-url", url, "test", "--select", *GUARD_TESTS.values()])
-        test_results = _results()
-        publish_code = cli.main(["publish", "--database-url", url])
-        return {"test": test_code, "test_results": test_results, "publish": publish_code,
-                "publish_results": _results(), "app_rows": _app_rows(url)}
+        out = {"test": test_code, "test_results": _results()}
+        if publish:
+            out["publish"] = cli.main(["publish", "--database-url", url])
+            out["publish_results"] = _results()
+            out["app_rows"] = _app_rows(url)
+        return out
     finally:
         _drop(admin, name)
 
@@ -173,13 +185,32 @@ def _run_case(admin: str, template: str, c: str) -> dict:
 @pytest.fixture(scope="module")
 def broken(built):
     admin, template, _ = built
-    return _run_case(admin, template, GUARD_CHAR)
+    return _run_case(admin, template, _text(GUARD_CHAR))
 
 
 @pytest.fixture(scope="module")
 def control(built):
     admin, template, _ = built
-    return _run_case(admin, template, CONTROL_CHAR)
+    return _run_case(admin, template, _text(CONTROL_CHAR))
+
+
+# review B2 (#418): more texts the guard must refuse, and one it must accept; `dbt test` only (no publish)
+EXTRA_BROKEN: dict[str, str] = {
+    # NFD "jalapeno" with a combining tilde (U+0303): Python norm joins "jalapeno", SQL splits "jalapen o"
+    "combining-mark": "jalapen\u0303o",
+    # U+212B ANGSTROM SIGN: not a mark, but the text differs from its NFC form (U+00C5)
+    "not-nfc": "\u212bland cheese",
+}
+EXTRA_CONTROL: dict[str, str] = {
+    # the same word in NFC (U+00F1): one letter, no mark, equal to its NFC form
+    "nfc-tilde": "jalape\u00f1o",
+}
+
+
+@pytest.fixture(scope="module")
+def extra_runs(built) -> dict[str, dict]:
+    admin, template, _ = built
+    return {k: _run_case(admin, template, t, publish=False) for k, t in {**EXTRA_BROKEN, **EXTRA_CONTROL}.items()}
 
 
 # ------------------------------------------------------------------------------- guard: wiring
@@ -197,9 +228,10 @@ def test_418_norm_guard_free_is_on_the_three_columns_with_error_severity(built):
     assert got == {k: (v, "error") for k, v in GUARD_TESTS.items()}
 
 
-def test_418_norm_guard_class_is_exactly_the_norm_guard_list():
-    """AC-11-103 Guard: the one list is `NORM_GUARD` and today it holds only U+FF07."""
-    assert uc.NORM_GUARD == (GUARD_CHAR,)
+def test_418_norm_guard_list_holds_u_ff07_and_the_combining_marks():
+    """AC-11-103 Guard, review B2 (#418): the one list `NORM_GUARD` holds U+FF07 and the combining marks around
+    which Python `norm` joins the words while SQL splits them (e.g. U+0300, U+0303, U+0301)."""
+    assert {GUARD_CHAR, "\u0300", "\u0301", "\u0303"} <= set(uc.NORM_GUARD)
 
 
 # ------------------------------------------------------------------------------- guard: broken fixture
@@ -230,7 +262,27 @@ def test_418_publish_refuses_and_writes_nothing_when_the_guard_fails(broken):
     assert failing == set(GUARD_TESTS.values())
 
 
+@pytest.mark.parametrize("column", list(GUARD_TESTS), ids=[f"{m}.{c}" for m, c in GUARD_TESTS])
+@pytest.mark.parametrize("case", list(EXTRA_BROKEN))
+def test_418_guard_fails_on_a_combining_mark_or_a_non_nfc_text(extra_runs, case, column):
+    """AC-11-103 Guard, review B2 (#418) [safety]: `norm_guard_free` fails on a text holding a combining mark (NFD
+    "jalapen" U+0303 "o", which SQL splits and Python joins) and on a text that differs from its NFC form, in each
+    guarded column, and the dbt run exits non-zero."""
+    run = extra_runs[case]
+    assert run["test_results"].get(GUARD_TESTS[column]) == "fail"
+    assert run["test"] != 0
+
+
 # ------------------------------------------------------------------------------- guard: control
+
+
+@pytest.mark.parametrize("case", list(EXTRA_CONTROL))
+def test_418_guard_passes_the_nfc_form(extra_runs, case):
+    """AC-11-103 Guard: the NFC spelling of the combining-mark case passes all three guard tests."""
+    run = extra_runs[case]
+    assert run["test_results"] == dict.fromkeys(GUARD_TESTS.values(), "pass")
+    assert run["test"] == 0
+
 
 
 def test_418_control_without_u_ff07_builds_and_publishes(control):
@@ -264,12 +316,11 @@ def stale_copies(tmp_path_factory):
     written."""
     base = tmp_path_factory.mktemp("uc418")
     src = uc.MACRO_FILE.read_text(encoding="utf-8")
-    guard_esc = "\\uff07"
-    assert src.count(guard_esc) >= 1
     gap_at = src.index("{% macro norm_gap_class() -%}")
+    guard_at = src.index("{% macro norm_guard_class() -%}")
     copies = {
-        # the guard class no longer names U+FF07 (a list change not regenerated)
-        "guard_char": src.replace("'[" + guard_esc + "]'", "'[\\uff08]'"),
+        # the guard class gains U+FF08 (a list change not regenerated)
+        "guard_char": src[:guard_at] + src[guard_at:].replace("'[", "'[\\uff08", 1),
         # the gap class gains a character (U+0041) the generator does not put there
         "gap_class": src[:gap_at] + src[gap_at:].replace("'[", "'[\\u0041", 1),
         # a hand edit outside the classes
@@ -375,3 +426,125 @@ def test_418_gap_check_fails_on_a_class_without_u03a3(sql_classes, py_classes):
     cps, want = py_classes
     assert want["gap"][cps.index(0x3A3)] == "1", "U+03A3 is a norm_gap character (AC-11-103 (c))"
     assert _mismatches(sql_classes["gap_mutant"], want["gap"], cps) == [0x3A3]
+
+
+# ------------------------------------------------------------------------------- review B2: the guard's definition
+
+
+@pytest.fixture(scope="module")
+def guard_definition(built, tmp_path_factory) -> tuple[set[int], str]:
+    """(code points around which Python `norm` joins the words while SQL `lexicon_norm` splits them on this
+    database, the database's locale provider). Context words "egg" and "noodle": Python joins when its words hold
+    "eggnoodle", SQL splits when its words hold both "egg" and "noodle". Python is swept first; SQL checks only the
+    code points Python joins (one compiled query, run on a temporary table, no query parameters)."""
+    admin, template, _ = built
+    url = with_dbname(admin, template)
+    joins = [g for g in _code_points() if "eggnoodle" in norm("egg" + chr(g) + "noodle").split()]
+    inline = ("select coalesce(array_agg(t.g order by t.g), '{}') from fh418_joins as t "
+              "where string_to_array({{ lexicon_norm(\"'egg' || chr(t.g) || 'noodle'\") }}, ' ') "
+              "@> array['egg', 'noodle']")
+    compiled = _dbt_compiled(url, inline, Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp())))
+    with psycopg.connect(url) as c:
+        c.execute("set jit = off")
+        c.execute("create temp table fh418_joins (g int primary key)")
+        with c.cursor() as cur, cur.copy("copy fh418_joins (g) from stdin") as cp:
+            for g in joins:
+                cp.write_row((g,))
+        split = set(c.execute(compiled).fetchone()[0])
+        provider = c.execute("select datlocprovider from pg_database where datname = current_database()"
+                             ).fetchone()[0]
+    return split, provider
+
+
+def test_418_norm_guard_list_covers_its_definition(guard_definition):
+    """AC-11-103 Guard, review B2 (#418) [safety]: `NORM_GUARD` holds every code point around which Python `norm`
+    joins the words while this database's SQL `lexicon_norm` splits them (about 926 on ICU en-US: U+FF07 plus the
+    combining marks), so no stored text can make the Python lexicon checks looser than SQL."""
+    want, _ = guard_definition
+    assert 0xFF07 in want and 0x303 in want, "the definition sweep lost its known members"
+    missing = sorted(want - {ord(c) for c in uc.NORM_GUARD})
+    assert not missing, _fmt(missing)
+
+
+def test_418_norm_guard_list_equals_its_definition_on_icu(guard_definition):
+    """AC-11-103 Guard, review B2 (#418): on an ICU database (as live and this machine run) the generated list is
+    exactly the definition: nothing hand-added beyond it."""
+    want, provider = guard_definition
+    if provider != "i":
+        pytest.skip(f"database locale provider {provider!r}: equality is pinned on ICU only (coverage still holds)")
+    extra = sorted({ord(c) for c in uc.NORM_GUARD} - want)
+    assert not extra, _fmt(extra)
+
+
+# ------------------------------------------------------------------------------- review B1: the database's [:alnum:]
+
+ALNUM_CHECK = "assert_database_alnum_matches_unicode"
+# letters assigned by Unicode 15.0 or earlier (a Han letter; CJK extension H, Kawi: new in 15.0; Latin extended-G,
+# 14.0), each between the words of the `noodle` exception "kelp noodle"
+LETTER_TEXTS: tuple[str, ...] = ("kelp \u6d77 noodles", "kelp \U00031350 noodles", "kelp \U00011f04 noodles",
+                                 "kelp \U0001df00 noodles")
+
+
+@pytest.fixture(scope="module")
+def c_ctype_db(built):
+    """A throwaway database whose ctype is C (libc): its [:alnum:] knows no letter outside ASCII, the way a server
+    with Unicode tables older than 15.0 does not know the newer letters."""
+    admin, _, _ = built
+    name = f"fh_test_{uuid.uuid4().hex[:8]}_cctype"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("create database {} template template0 encoding 'UTF8' locale_provider libc "
+                          "locale 'C'").format(sql.Identifier(name)))
+    try:
+        yield with_dbname(admin, name)
+    finally:
+        _drop(admin, name)
+
+
+def test_418_alnum_check_is_an_error_severity_publish_gate_that_passes_here(built, control):
+    """Review B1 (#418) [safety]: a dbt test `assert_database_alnum_matches_unicode` at error severity compares the
+    database's letter/digit class ([:alnum:], which SQL `lexicon_norm` splits words by) with Python `unicodedata`;
+    it runs among the publish gates and passes on this database."""
+    _, _, nodes = built
+    found = [n for n in nodes.values() if n["resource_type"] == "test" and n["name"] == ALNUM_CHECK]
+    assert [n["config"]["severity"].lower() for n in found] == ["error"]
+    assert control["publish_results"].get(ALNUM_CHECK) == "pass"
+
+
+def test_418_alnum_check_fails_on_a_database_that_does_not_know_the_letters(c_ctype_db):
+    """Review B1 (#418) [safety]: on a database whose [:alnum:] misses letters Python's Unicode 15.0 knows, the check
+    fails (not errors) and the dbt run exits non-zero, so `dbt build` and `publish` stop there."""
+    code = cli.main(["dbt", "--database-url", c_ctype_db, "test", "--select", ALNUM_CHECK])
+    assert _results().get(ALNUM_CHECK) == "fail"
+    assert code != 0
+
+
+@pytest.fixture(scope="module")
+def letter_ids(built, c_ctype_db, tmp_path_factory) -> dict[str, dict[str, tuple[list[str], list[int]]]]:
+    """{database: {text: (SQL words, SQL list_item_ids)}} for LETTER_TEXTS on the built (ICU) and the C-ctype
+    database: one compiled query, run on a temporary table in each."""
+    admin, template, _ = built
+    url = with_dbname(admin, template)
+    inline = ("select t.x, string_to_array({{ lexicon_norm('t.x') }}, ' '), {{ list_item_ids('t.x') }} "
+              "from fh418_letters as t")
+    compiled = _dbt_compiled(url, inline, Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp())))
+    out = {}
+    for db, u in (("default", url), ("c-ctype", c_ctype_db)):
+        with psycopg.connect(u) as c:
+            c.execute("create temp table fh418_letters (x text not null)")
+            with c.cursor() as cur:
+                cur.executemany("insert into fh418_letters values (%s)", [(t,) for t in LETTER_TEXTS])
+            out[db] = {x: (list(w), list(ids or [])) for x, w, ids in c.execute(compiled).fetchall()}
+    return out
+
+
+@pytest.mark.parametrize("db", ["default", "c-ctype"])
+@pytest.mark.parametrize("text", LETTER_TEXTS, ids=[f"U+{ord(t[5]):04X}" for t in LETTER_TEXTS])
+def test_418_a_unicode_15_letter_never_joins_two_words_into_one_item(letter_ids, db, text):
+    """Review B1 (#418) [safety]: a letter assigned by Unicode 15.0 between "kelp" and "noodles" never lets SQL
+    `list_item_ids` put "kelp" and "noodles" side by side in one list item (where the exception "kelp noodle" would
+    shield its trigger), also on a database whose [:alnum:] does not know the letter (fail closed)."""
+    words, ids = letter_ids[db][text]
+    assert len(ids) == len(words)
+    joined = [i for i in range(len(words) - 1)
+              if words[i] == "kelp" and words[i + 1] == "noodles" and ids[i] == ids[i + 1]]
+    assert not joined, f"{db}: words {words}, ids {ids}"
