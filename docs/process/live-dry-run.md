@@ -20,8 +20,9 @@ Every check is run once, not retried until it passes. Before starting a dry run,
 session writes down, in the coordinator's HANDOFF file:
 
 1. **Time estimate against the limit.** CI pytest shards: the projected seconds per shard from
-   `pipeline/tests/_sharding.assign` over `pipeline/tests/shards.json` (4 shards of about 1,240 local seconds on
-   2026-12-29, about 11 min each in CI, against the 30-minute job limit). A PR that adds or grows a test file
+   `pipeline/tests/_sharding.assign` over `pipeline/tests/shards.json` (5 shards of about 1,330 local seconds on
+   2026-12-29, against the 30-minute job limit). CI minutes are up to about 0.8 x the projected local seconds / 60
+   (PR #398: a 1,508-second shard took 19.6 min), so 1,330 s is about 17 min. A PR that adds or grows a test file
    re-measures it and recomputes before pushing; if any shard would pass 20 min in CI, add a shard or split the file
    first. Dry run and live run: about 2 min for the build each (`flavor-pipeline all`, 577 dbt nodes on 2026-12-29);
    a run that takes three times its estimate is stopped and investigated, not restarted.
