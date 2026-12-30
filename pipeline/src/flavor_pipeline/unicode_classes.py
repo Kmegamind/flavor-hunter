@@ -28,12 +28,16 @@ change here or to the fold table of `lexicon_norm.sql`, and check it is up to da
   test `assert_database_alnum_matches_unicode` makes sure the database knows each of them); a database that counts a
   mark as a letter joins there too, so the list is then only stricter. The same test also fails a text that differs
   from its NFC form.
+  Review round 2, decision (b) (coordinator default 2026-12-30, #418 safety review): `NORM_GUARD` also holds every
+  code point Python's `unicodedata` (15.0) calls unassigned (category Cn, `is_unassigned`). A database whose ICU is
+  newer (live runs 15.1) may count such a code point as a letter, so SQL `lexicon_norm` joins the words around it
+  ("wheat" + U+2EBF0 + "flour" is one SQL word) while Python splits there; the guard refuses those texts.
 - `is_python_alnum` (review B1, #418): a letter (`L*`) or decimal digit (`Nd`) of Unicode 15.0. SQL `lexicon_norm`
   splits words by the database's `[:alnum:]`, whose Unicode tables may be older than Python's: the error-severity dbt
   test `assert_database_alnum_matches_unicode` (a publish gate) fails unless every such code point is `[:alnum:]` in
   the database (one direction: a letter only the database knows is unassigned in Python, so it is a separator and a
-  `norm_gap` character, which fails closed already), and the macro `db_word_break_class` lets `list_item_ids` fail
-  closed on any other character the database splits at.
+  `norm_gap` character, which fails closed already, and a `NORM_GUARD` character, which the guard refuses), and the
+  macro `db_word_break_class` lets `list_item_ids` fail closed on any other character the database splits at.
 """
 
 from __future__ import annotations
@@ -120,9 +124,16 @@ def norm_guard(c: str) -> bool:
     return "egg" in sql_words and "noodle" in sql_words
 
 
+def is_unassigned(c: str) -> bool:
+    """Unassigned (category Cn) in Python's Unicode version: a newer database ICU may call it a letter."""
+    return unicodedata.category(c) == "Cn"
+
+
 @lru_cache(maxsize=1)
 def norm_guard_chars() -> frozenset[str]:
-    return frozenset(chr(g) for g in range(1, MAX_CP + 1) if not 0xD800 <= g <= 0xDFFF and norm_guard(chr(g)))
+    """NORM_GUARD: the `norm_guard` code points plus every unassigned (Cn) code point (review round 2 (b), #418)."""
+    return frozenset(chr(g) for g in range(1, MAX_CP + 1)
+                     if not 0xD800 <= g <= 0xDFFF and (is_unassigned(chr(g)) or norm_guard(chr(g))))
 
 
 def __getattr__(name: str) -> frozenset[str]:
