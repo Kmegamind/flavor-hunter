@@ -768,6 +768,78 @@ describe("check counts on the ai_call event (AC-08-29, #374)", () => {
     expect(props).toMatchObject({ outcome: "ok", items: 3, items_failed: 0, failed_checks: {} });
   });
 
+  // #378 (AC-08-29 rewritten 2026-12-29): the counted answer is the one the card shows and the cache stores.
+  it("a dish answered first with a banned description and then with a passing one counts the passing one (#378)", async () => {
+    const dishes = three();
+    const SECOND = "Beef and vegetables simmered slowly in a clear broth.";
+    const { props, rows, cache } = await run({
+      dishes,
+      reply: (refs) => [ITEM("1", { description: "An exotic stew." }), ...refs.map((r) => (r === "1" ? ITEM(r, { description: SECOND }) : ITEM(r)))],
+    });
+    expect(props).toEqual({
+      kind: "enrich",
+      latency_ms: 40,
+      outcome: "ok",
+      cached: false,
+      items: 3,
+      items_failed: 0,
+      failed_checks: {},
+    });
+    expect(rows[0].outcome).toBe("ok");
+    expectNoText(props, dishes, ["An exotic stew.", SECOND]);
+    // the card and the cache use the same (second) answer
+    const cachedDescriptions = [...cache.rows.values()].map((r) => (r.output as { description: string }).description);
+    expect(cachedDescriptions).toContain(SECOND);
+    expect(cachedDescriptions).not.toContain("An exotic stew.");
+  });
+
+  it("the card for a dish answered banned-then-passing shows the second description, as the log counts (#378)", async () => {
+    const dishes = three();
+    const SECOND = "Beef and vegetables simmered slowly in a clear broth.";
+    const s = eventSetup({
+      dishes,
+      reply: (refs) => [ITEM("1", { description: "An exotic stew." }), ...refs.map((r) => (r === "1" ? ITEM(r, { description: SECOND }) : ITEM(r)))],
+    });
+    const out = await buildEnrichment(USER, dishes.map((d) => d.dishId), s.deps);
+    expect(out[0].description).toEqual({ text: SECOND, source: "generated" });
+    expect(s.events[0].props).toMatchObject({ outcome: "ok", items_failed: 0, failed_checks: {} });
+  });
+
+  it("a dish answered twice with two failing descriptions adds only the first answer's code and outcome (#378)", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) => [ITEM("1", { description: longText }), ITEM("1", { description: "A weird soup." }), ...refs.filter((r) => r !== "1").map((r) => ITEM(r))],
+    });
+    expect(props).toMatchObject({ outcome: "invalid", items: 3, items_failed: 1, failed_checks: { "description.too_long": 1 } });
+  });
+
+  it("the counted answer is the first whose description passes, even when its native name fails (#378)", async () => {
+    const dishes = three();
+    const { props } = await run({
+      dishes,
+      reply: (refs) => [ITEM("1", { native_name: BIBIMBAP, lang: "ja" }), ITEM("1", { native_name: BIBIMBAP, lang: "ko" }), ...refs.filter((r) => r !== "1").map((r) => ITEM(r))],
+    });
+    expect(props).toMatchObject({ outcome: "invalid", items: 3, items_failed: 1, failed_checks: { "native_name.script_mismatch": 1 } });
+  });
+
+  it("an item for a batch dish served from the cache adds no code, is not counted and does not set the outcome (#378)", async () => {
+    const first = eventSetup({ dishes: [dish(1)] });
+    await buildEnrichment(USER, ["T-1/ref"], first.deps);
+    const dishes = [dish(1), dish(2), dish(3)];
+    const second = eventSetup({
+      dishes,
+      // dish 1 (ref "1") comes from the cache; the model is sent refs 2 and 3 and also answers ref 1 with a banned term
+      reply: (refs) => [ITEM("1", { description: "An exotic noodle dish." }), ...refs.map((r) => ITEM(r))],
+    });
+    for (const [k, v] of first.cache.rows) second.cache.rows.set(k, v);
+    const out = await buildEnrichment(USER, dishes.map((d) => d.dishId), second.deps);
+    expect(second.events).toHaveLength(1);
+    expect(second.rows[0].outcome).toBe("ok");
+    expect(second.events[0].props).toMatchObject({ outcome: "ok", cached: false, items: 2, items_failed: 0, failed_checks: {} });
+    expect(out[0].description).toEqual({ text: GOOD_DESCRIPTION, source: "generated" });
+  });
+
   it("a sent dish the reply leaves out counts as item.missing; the outcome stays ok", async () => {
     const dishes = three();
     const { props } = await run({ dishes, reply: (refs) => refs.filter((r) => r !== "3").map((r) => ITEM(r)) });

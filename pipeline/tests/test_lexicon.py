@@ -262,3 +262,114 @@ def test_raw_ingredient_lexicon_rejects_unknown_kind(test_db):
     with psycopg.connect(test_db) as c, pytest.raises(psycopg.errors.CheckViolation):
         c.execute("insert into raw.ingredient_lexicon (lexicon_version, kind, key, term, source) "
                   "values ('1.0.0', 'maybe', 'fish', 'tuna', 'test')")
+
+
+# ---------------------------------------------------------------- AC-11-84 (#387, rewritten 2026-12-29)
+#
+# A gluten lexicon exception that contains a gluten evidence term must also be a seed exception. Lexicon matching
+# rule 3 ignores a gluten term inside a gluten `exception`, and the gluten evidence of AC-11-80 also reads the
+# lexicon's gluten exceptions, so an unlisted exception with an evidence term would hide a required gluten ingredient
+# from AC-11-09 and AC-11-81. This file test reads the lexicon file and the `term` and `exception` rows of the seed
+# file data/seed/dietary/wheat_evidence.csv (the file, not the table), before any database step; the dbt test
+# `assert_gluten_lexicon_exception_no_wheat` does the same on the tables.
+
+AC84_SEED = lx.REPO_ROOT / "data" / "seed" / "dietary" / "wheat_evidence.csv"
+
+
+def _ac84_seed(path=AC84_SEED) -> dict[str, list[str]]:
+    """The `term` and `exception` phrases of a wheat evidence seed file."""
+    import csv
+
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    return {k: [r["phrase"] for r in rows if r["kind"] == k] for k in ("term", "exception")}
+
+
+def _ac84_offending(data: dict, seed: dict[str, list[str]] | None = None) -> list[str]:
+    """The gluten exceptions of a lexicon (parsed JSON) that contain a seed `term` as whole words with the plural
+    endings (matching rules 1 and 2) and are not, as the same exact text, a seed `exception` row."""
+    seed = seed if seed is not None else _ac84_seed()
+    listed = set(seed["exception"])
+    return sorted(exc for exc in data["rules"]["gluten"].get("exceptions", [])
+                  if lx._found(norm(exc), seed["term"], []) and exc not in listed)
+
+
+def _ac84_seed_copy(tmp_path, drop: tuple[str, str] | None = None, add: tuple[str, str] | None = None):
+    """A copy of the seed file with one (kind, phrase) row removed and/or one added; returns its path."""
+    import csv
+
+    with AC84_SEED.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        header, rows = reader.fieldnames, list(reader)
+    if drop:
+        kept = [r for r in rows if (r["kind"], r["phrase"]) != drop]
+        assert len(kept) == len(rows) - 1, f"{drop} is not a row of the seed file"
+        rows = kept
+    if add:
+        rows.append({"kind": add[0], "phrase": add[1], "note": "synthetic"})
+    out = tmp_path / "wheat_evidence.csv"
+    with out.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=header)
+        w.writeheader()
+        w.writerows(rows)
+    return out
+
+
+def test_ac84_every_gluten_exception_with_an_evidence_term_is_a_seed_exception():
+    """AC-11-84 [safety]: today's lexicon and seed pass: every gluten exception that contains an evidence term (the
+    21 flour and couscous ones) is a seed `exception` row."""
+    data = _raw()
+    assert data["rules"]["gluten"].get("exceptions"), "the gluten rule has exceptions to check"
+    assert _ac84_offending(data) == []
+
+
+@pytest.mark.parametrize(("exception", "refused"), [
+    ("wheat starch noodle", True),
+    ("wheat free noodle", True),  # `wheat free` is a seed exception, but only the exact text counts
+    ("puffed wheats", True),  # plural ending (matching rule 2)
+    ("Wheat-Free Noodle", True),  # normalised before matching (rule 1)
+    ("barley noodle", True),  # every seed term counts, not only `wheat`
+    ("wheatgrass", False),  # `wheat` inside a longer word is not the word
+    ("taro noodle", False),  # no evidence term
+    ("soy noodle", False),  # `soy` is a `sauce_term`, not a `term`
+])
+def test_ac84_file_check_refuses_an_unlisted_evidence_exception_on_a_copy(exception, refused):
+    """AC-11-84 Tests: on a copy of the lexicon file with one added gluten exception, the check refuses
+    `wheat starch noodle` and `wheat free noodle` (not seed rows) and allows exceptions with no evidence term."""
+    data = copy.deepcopy(_raw())
+    excs = data["rules"]["gluten"].setdefault("exceptions", [])
+    if exception not in excs:
+        excs.append(exception)
+    assert (_ac84_offending(data) == [exception]) is refused, _ac84_offending(data)
+
+
+def test_ac84_file_check_allows_an_exception_listed_in_the_seed_copy(tmp_path):
+    """AC-11-84: `wheat starch noodle` passes once it is a seed `exception` row of the same exact text."""
+    data = copy.deepcopy(_raw())
+    data["rules"]["gluten"]["exceptions"].append("wheat starch noodle")
+    seed = _ac84_seed(_ac84_seed_copy(tmp_path, add=("exception", "wheat starch noodle")))
+    assert _ac84_offending(data, seed) == []
+
+
+def test_ac84_file_check_refuses_buckwheat_flour_removed_from_a_seed_copy(tmp_path):
+    """AC-11-84 Tests [safety]: removing `buckwheat flour` from a copy of the seed file makes the check refuse
+    exactly `buckwheat flour` (it contains the term `flour` and is a lexicon gluten exception)."""
+    seed = _ac84_seed(_ac84_seed_copy(tmp_path, drop=("exception", "buckwheat flour")))
+    assert _ac84_offending(_raw(), seed) == ["buckwheat flour"]
+
+
+def test_ac84_word_list_equals_the_wheat_seed_terms(tmp_path):
+    """AC-11-84: the file check's word list is read from the seed file, not written in the test: it is the `term`
+    rows of data/seed/dietary/wheat_evidence.csv (AC-11-80, including `flour` and `couscous`), and a term added to a
+    seed copy is checked with no change to the test (an invented term `zorbgrain`)."""
+    import csv
+
+    with AC84_SEED.open(newline="", encoding="utf-8") as f:
+        terms = sorted(r["phrase"] for r in csv.DictReader(f) if r["kind"] == "term")
+    assert sorted(_ac84_seed()["term"]) == terms
+    assert {"wheat", "flour", "couscous"} <= set(terms)
+    data = copy.deepcopy(_raw())
+    data["rules"]["gluten"]["exceptions"].append("zorbgrain free noodle")
+    assert "zorbgrain free noodle" not in _ac84_offending(data)
+    seed = _ac84_seed(_ac84_seed_copy(tmp_path, add=("term", "zorbgrain")))
+    assert "zorbgrain free noodle" in _ac84_offending(data, seed)

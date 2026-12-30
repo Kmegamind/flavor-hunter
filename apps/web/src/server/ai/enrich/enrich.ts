@@ -261,14 +261,21 @@ export async function buildEnrichment(userId: string, dishIds: readonly string[]
         failedChecks[code] = (failedChecks[code] ?? 0) + 1;
       };
       let itemsFailed = 0;
+      // AC-08-29: the counted answer for a sent dish is the one the card shows and caches: the first item for its ref
+      // whose description passes, or else the first item. Items for refs not sent (outside the batch or served from
+      // the cache) add no counts and do not set the outcome.
+      const counted = new Map<string, ReturnType<typeof checkItem>>();
       for (const item of data.dishes) {
         const p = byRef.get(item.ref);
-        if (!p || answered.has(item.ref)) continue;
-        answered.add(item.ref);
-        const { verdict, codes } = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
+        if (!p || !missing.includes(p)) continue;
+        const prev = counted.get(item.ref);
+        if (prev && prev.generated !== null) continue;
+        const check = checkItem(item, p.dish, p.facts.needsNativeName === true, p.facts.needsDescription !== false);
+        if (!prev || check.generated !== null) counted.set(item.ref, check);
+      }
+      for (const [ref, { verdict, codes }] of counted) {
+        answered.add(ref);
         if (WORST[verdict] > WORST[worst]) worst = verdict;
-        // AC-08-29: counts cover only the dishes sent in this call
-        if (!missing.includes(p)) continue;
         codes.forEach(count);
         if (codes.some((c) => c !== NOT_A_FAILURE)) itemsFailed += 1;
       }

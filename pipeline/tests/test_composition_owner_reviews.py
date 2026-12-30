@@ -64,6 +64,11 @@ SEED = 264
 UNTOUCHED = sc.PLAIN  # T-P010/ref: unflagged, known structure, a country; no expansion trigger
 OTHER = "T-P011/ref"
 
+# #383 (test time): every test of this module on one xdist worker, so the module fixtures (`base` and the clones of it)
+# are built once instead of once per worker. Takes effect with `pytest -n 4 --dist loadgroup`; with the default
+# `--dist load` the mark does nothing.
+pytestmark = pytest.mark.xdist_group("composition_owner_reviews")
+
 
 # ------------------------------------------------------------------------------- helpers
 
@@ -111,6 +116,15 @@ def _admin_or_skip() -> str:
 
 def _rebuild_and_publish(url: str) -> None:
     assert run_dbt(["build", "--exclude", *RUN_ALONE], url) == 0, "dbt build failed"
+    pub.publish(url, gates_exit_code=0)
+
+
+def _rebuild_switch_and_publish(url: str) -> None:
+    """#383 (test time): where a test checks only the switch of a pending dish, rebuild only the switch model, what
+    it reads and everything downstream (`+stg_catalog__dishes+`, the drafts and the marts publish reads included);
+    the other models of the clone are already built."""
+    assert run_dbt(["build", "--select", "+stg_catalog__dishes+", "--exclude", *RUN_ALONE], url) == 0, \
+        "dbt build failed"
     pub.publish(url, gates_exit_code=0)
 
 
@@ -704,7 +718,9 @@ def test_deleted_review_file_and_fresh_passing_sheet_refuse_and_the_wrong_dish_s
     assert code == 1 and "load" not in calls, (code, calls)
     assert _db_state(url) == before, "a refused run wrote to the database"
 
-    _rebuild_and_publish(url)
+    # #383 (test time): no rebuild here. Nothing was written, D has no approval row of either kind (the only thing
+    # that can switch a pending dish, AC-11-56 Switch) and is still relabel_pending as published.
+    assert _rows(url, "select count(*) from raw.composition_draft_approvals where dish_id = %s", (dish,)) == [(0,)]
     assert _sources(url)[dish] == "relabel_pending"
 
 
@@ -898,7 +914,7 @@ def test_wrong_from_the_overwritten_sheet_still_blocks(clone, tmp_path, monkeypa
     assert dish not in {r["dish_id"] for r in _staged(tmp_path / "stg3", APPROVAL_FILE)}
 
     load(url, _gate_staging(tmp_path / "stg2", tmp_path / "full2"))
-    _rebuild_and_publish(url)
+    _rebuild_switch_and_publish(url)
     assert _sources(url)[dish] == "relabel_pending"
 
 
@@ -917,7 +933,7 @@ def test_approval_loaded_before_a_wrong_row_does_not_switch_and_the_dbt_test_cat
     assert _stage(ext, url, tmp_path / "stg1", monkeypatch) == 0
     assert dish in {r["dish_id"] for r in _staged(tmp_path / "stg1", APPROVAL_FILE)}
     load(url, _gate_staging(tmp_path / "stg1", tmp_path / "full1"))
-    _rebuild_and_publish(url)
+    _rebuild_switch_and_publish(url)
     assert _sources(url)[dish] == "catalog"
     assert run_dbt(["test", "--select", DBT_TEST], url) == 0
 
@@ -928,7 +944,7 @@ def test_approval_loaded_before_a_wrong_row_does_not_switch_and_the_dbt_test_cat
     assert (dish, h, "wrong") in {r[:3] for r in _verdicts(url)}
     assert run_dbt(["test", "--select", DBT_TEST], url) != 0, "a catalog dish on a wrong hash must fail the test"
 
-    _rebuild_and_publish(url)
+    _rebuild_switch_and_publish(url)
     assert _sources(url)[dish] == "relabel_pending", "an approval loaded before the wrong row must not switch D"
     assert run_dbt(["test", "--select", DBT_TEST], url) == 0
 
@@ -948,7 +964,7 @@ def test_a_new_hash_with_its_own_ok_is_approved_and_switches(clone, tmp_path, mo
     with psycopg.connect(url, autocommit=True) as c:  # an expansion rule changes D's draft ("garlic and ginger")
         c.execute("insert into raw.draft_expansion_rules (trigger, scope, adds, exceptions, tier) "
                   "values ('garlic', 'item', array['test added ingredient']::text[], array[]::text[], null)")
-    _rebuild_and_publish(url)
+    _rebuild_switch_and_publish(url)
     h2 = _hashes(url)[dish]
     assert h2 != h1, "the scenario needs the draft to change"
     _write_review(d, REVIEW_30, [{"dish_id": dish, "draft_sha256": h2, "verdict": "ok", "picked_as": "wrong_fixed"}])
@@ -956,5 +972,244 @@ def test_a_new_hash_with_its_own_ok_is_approved_and_switches(clone, tmp_path, mo
     approved = {(r["dish_id"], r["draft_sha256"]) for r in _staged(tmp_path / "stg2", APPROVAL_FILE)}
     assert (dish, h2) in approved
     load(url, _gate_staging(tmp_path / "stg2", tmp_path / "full2"))
-    _rebuild_and_publish(url)
+    _rebuild_switch_and_publish(url)
     assert _sources(url)[dish] == "catalog"
+
+
+# ------------------------------------------------------------------------------- #383 (fu PR): AC-11-68 additions
+#
+# Present but refused: an expected review file whose bytes are unchanged but that the gate refuses (its path is no
+# longer git-ignored, or the git binary is missing; simulated per file by replacing composition_draft._git_would_track,
+# the one place the gate asks git). Same bytes as a recorded current sheet (accepted gap). Database connection
+# (`connect_timeout=10`). Load message.
+
+UNREADABLE = "refused_review_file_unreadable"
+FU_KEEP_MSG = "keep it in data/external/composition_draft/, fix the reason and run again; do not delete or replace it"
+
+
+def _fu_refuse_by_path(monkeypatch: pytest.MonkeyPatch, name: str, case: str) -> None:
+    """The gate refuses the file `name` for its path (`git_would_track`) or a missing git binary (`no_git`)."""
+    cd = _cd()
+    orig = cd._git_would_track
+
+    def fake(path, _orig=orig):
+        if Path(path).name == name:
+            if case == "no_git":
+                raise OSError("git: not found")
+            return True
+        return _orig(path)
+
+    monkeypatch.setattr(cd, "_git_would_track", fake)
+
+
+def _fu_refused_line(text: str, name: str) -> list[str]:
+    return [ln for ln in text.splitlines() if f"{name} is present but the gate refuses it (" in ln]
+
+
+@pytest.mark.parametrize("case", ["git_would_track", "no_git"])
+def test_fu383_present_but_refused_expected_file_stops_stage_and_all(loaded, loaded_clone, tmp_path, capsys,
+                                                                     monkeypatch, case):
+    """AC-11-68 Present but refused [safety] (#383): the loaded review file, unchanged bytes, refused for its path or
+    a missing git binary: `stage` exits 1 with status `refused_review_file_unreadable` naming the review id, the file
+    and the reason, stages no approval or verdict row, prints "<file> is present but the gate refuses it (<reason>):
+    keep it in ..., do not delete or replace it" and no restore text; `all` stops before `load`; the database is
+    unchanged."""
+    assert loaded["stage_code"] == 0
+    ext = _ext_with(loaded, tmp_path)
+    _fu_refuse_by_path(monkeypatch, REVIEW_27, case)
+    before = _db_state(loaded["url"])
+    capsys.readouterr()
+    code = _stage(ext, loaded["url"], tmp_path / "stg", monkeypatch)
+    out = "\n".join(capsys.readouterr())
+    assert code == 1, f"{case}: a present-but-refused expected review file must stop the run (got {code})"
+    assert _staged(tmp_path / "stg", APPROVAL_FILE) == [] and _staged(tmp_path / "stg", VERDICT_FILE) == []
+    report = _report_text(tmp_path / "stg")
+    assert UNREADABLE in report and loaded["review_id"] in report and REVIEW_27 in report, report[-2000:]
+    assert REFUSED not in report, "no id is missing: the status is refused_review_file_unreadable"
+    lines = _fu_refused_line(out, REVIEW_27)
+    assert lines, f"no present-but-refused line for {REVIEW_27}:\n{out[-3000:]}"
+    assert all(FU_KEEP_MSG in ln and "git" in ln.lower() for ln in lines), lines
+    assert "restore" not in out.lower(), f"the restore message must not be printed for a present file:\n{out}"
+    assert _db_state(loaded["url"]) == before
+
+    from flavor_pipeline import cli
+
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "_migrate", lambda u: calls.append("migrate"))
+    monkeypatch.setattr(cli, "_load", lambda u, cfg: calls.append("load"))
+    before_clone = _db_state(loaded_clone)
+    code = cli.main(["all", "--skip-fetch", "--external-dir", str(ext), "--staging-dir", str(tmp_path / "stg_all"),
+                     "--database-url", loaded_clone])
+    assert code == 1 and "load" not in calls, (code, calls)
+    assert _db_state(loaded_clone) == before_clone
+
+
+def test_fu383_status_lists_a_present_but_refused_id_as_refused_and_exits_1(loaded, loaded_clone, tmp_path, capsys,
+                                                                           monkeypatch):
+    """AC-11-68 Status (#383): an expected review id whose file is present but refused is listed `refused: <reason>`
+    (not `found`, not `missing`); `status` exits 1 and writes nothing."""
+    url = loaded_clone
+    ext = _ext_with(loaded, tmp_path)
+    _fu_refuse_by_path(monkeypatch, REVIEW_27, "git_would_track")
+    before = _db_state(url)
+    capsys.readouterr()
+    try:
+        code = _cd().main(["status", "--external-dir", str(ext), "--database-url", url])
+    except SystemExit as e:
+        code = int(e.code or 0)
+    out = "\n".join(capsys.readouterr())
+    mine = [ln for ln in out.splitlines() if loaded["review_id"] in ln and "expected" in ln.lower()]
+    assert mine, f"no expected-id line for {loaded['review_id']}:\n{out}"
+    assert any("refused:" in ln.lower() and "git" in ln.lower() for ln in mine), mine
+    assert not any(re.search(r":\s*(found|missing)\s*$", ln.lower()) for ln in mine), mine
+    assert code == 1
+    assert _db_state(url) == before
+
+
+def test_fu383_sheet_refuses_on_a_present_but_refused_expected_file(loaded, loaded_clone, tmp_path, capsys,
+                                                                    monkeypatch):
+    """AC-11-68 Present but refused (#383): `sheet` exits 1, writes neither the sheet nor drafts.csv and prints the
+    present-but-refused line, not the restore message."""
+    cd = _cd()
+    url = loaded_clone
+    ext = _ext_with(loaded, tmp_path)
+    d = ext / cd.DRAFT_DIR
+    _fu_refuse_by_path(monkeypatch, REVIEW_27, "git_would_track")
+    sheet_bytes, drafts_bytes = (d / cd.SHEET_FILE).read_bytes(), (d / cd.DRAFTS_FILE).read_bytes()
+    capsys.readouterr()
+    assert _sheet_main(ext, url, seed=SEED + 7) == 1
+    out = "\n".join(capsys.readouterr())
+    assert (d / cd.SHEET_FILE).read_bytes() == sheet_bytes and (d / cd.DRAFTS_FILE).read_bytes() == drafts_bytes
+    assert _fu_refused_line(out, REVIEW_27), out
+    assert "restore" not in out.lower(), out
+
+
+def test_fu383_missing_and_present_but_refused_prints_both_kinds_of_line(loaded, loaded_clone, tmp_path, capsys,
+                                                                         monkeypatch):
+    """AC-11-68 Present but refused (#383): with one expected id missing and another present but refused, the status
+    stays `refused_review_file_missing`, and both the restore line (for the missing id) and the present-but-refused
+    line (for the refused file, without restore text) are printed; nothing is staged."""
+    url = loaded_clone
+    gone = hashlib.sha256(b"a review file that is gone (fu383)").hexdigest()
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("insert into raw.composition_draft_approvals (dish_id, label_version, draft_sha256, sheet_sha256, "
+                  "approved_at, approval_kind, review_id) values (%s, %s, %s, %s, now(), 'owner_review', %s)",
+                  (OTHER, _label_version(url, OTHER), _hashes(url)[OTHER], gone, gone))
+    ext = _ext_with(loaded, tmp_path)
+    _fu_refuse_by_path(monkeypatch, REVIEW_27, "git_would_track")
+    capsys.readouterr()
+    assert _stage(ext, url, tmp_path / "stg", monkeypatch) == 1
+    out = "\n".join(capsys.readouterr())
+    report = _report_text(tmp_path / "stg")
+    assert REFUSED in report and gone in report, report[-2000:]
+    assert RESTORE_MSG in out, out[-3000:]
+    lines = _fu_refused_line(out, REVIEW_27)
+    assert lines and not any("restore" in ln.lower() for ln in lines), out[-3000:]
+    assert _staged(tmp_path / "stg", APPROVAL_FILE) == [] and _staged(tmp_path / "stg", VERDICT_FILE) == []
+
+
+def test_fu383_load_message_names_missing_or_refused_and_both_fixes(loaded, loaded_clone, tmp_path):
+    """AC-11-68 Load (rewritten, #383): when an expected review id is not staged, the load stops, writes nothing, and
+    its message names the ids, says each file is missing from the draft folder or present but refused by the gate,
+    and tells the owner to read the gate's lines in the run report, restore a missing file and fix a refused one."""
+    url = loaded_clone
+    new_id = hashlib.sha256(b"a new review (fu383)").hexdigest()
+    approval = {"dish_id": OTHER, "label_version": _label_version(url, OTHER), "draft_sha256": _hashes(url)[OTHER],
+                "sheet_sha256": new_id, "approved_at": "2026-12-29T00:00:00+00:00", "approval_kind": "owner_review",
+                "review_id": new_id}
+    before = _db_state(url)
+    with pytest.raises(LoadError) as e:
+        load(url, _gate_staging(tmp_path / "none", tmp_path / "full", approvals=[approval], verdicts=[]))
+    msg = str(e.value)
+    low = msg.lower()
+    assert loaded["review_id"] in msg, msg
+    assert "missing from the draft folder" in low and "present but refused" in low, msg
+    assert "run report" in low, msg
+    assert "restore" in low and "fix" in low, msg
+    assert _db_state(url) == before
+
+
+def test_fu383_same_bytes_as_a_recorded_current_sheet_is_not_expected(clone, tmp_path, capsys, monkeypatch):
+    """AC-11-68 Same bytes as a recorded current sheet (accepted gap, #383; pin, no code change expected): the marked
+    current sheet (D `wrong`) is staged and loaded; a review file saved with the same bytes keeps review_file =
+    spot_check_composition.csv in the table, so its id is not expected; after `sheet` overwrites the current sheet and
+    the copy is deleted, `stage` does not refuse, and D, marked `ok` on the next sheet and in no other file, still
+    gets no approval (its `wrong` blocks from the database)."""
+    cd = _cd()
+    url = clone["url"]
+    ext = _ext(tmp_path)
+    d = _draft_dir(ext)
+    sheet = Path(cd.write_sheet(url, d, seed=SEED))
+    samples = sorted(k for k, r in _sheet_rows(sheet).items() if r["picked_as"].strip() == "sample")
+    assert samples, "sheet 1 needs a sampled row"
+    dish = samples[0]
+    h = _hashes(url)[dish]
+    sc.write_marked(sheet, verdicts={dish: "wrong"})
+    sheet_id = _sha(sheet)
+    assert _stage(ext, url, tmp_path / "stg1", monkeypatch) == 0
+    load(url, _gate_staging(tmp_path / "stg1", tmp_path / "full1"))
+    copy = d / REVIEW_30
+    copy.write_bytes(sheet.read_bytes())
+    assert _sha(copy) == sheet_id
+    assert _stage(ext, url, tmp_path / "stg2", monkeypatch) == 0
+    load(url, _gate_staging(tmp_path / "stg2", tmp_path / "full2"))
+    files = {r[0] for r in _rows(url, "select distinct review_file from raw.composition_owner_reviews "
+                                      "where review_id = %s", (sheet_id,))}
+    assert files == {SHEET_FILE}, files
+    with psycopg.connect(url) as c:
+        assert sheet_id not in _cd().expected_review_ids(c)
+    assert _sheet_main(ext, url, seed=SEED + 1) == 0
+    assert _sha(sheet) != sheet_id
+    copy.unlink()
+    sc.write_marked(sheet)  # all ok, D too
+    capsys.readouterr()
+    assert _stage(ext, url, tmp_path / "stg3", monkeypatch) == 0, "deleting the same-bytes copy is not refused"
+    report = _report_text(tmp_path / "stg3")
+    assert REFUSED not in report and UNREADABLE not in report
+    assert dish not in {r["dish_id"] for r in _staged(tmp_path / "stg3", APPROVAL_FILE)}
+    assert (dish, h, "wrong") in {r[:3] for r in _verdicts(url)}
+
+
+class _FuConnectRecorder:
+    """Replaces psycopg.connect: records each call's conninfo and keyword arguments and fails like an unreachable
+    host."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict]] = []
+
+    def __call__(self, conninfo: str = "", **kwargs):
+        self.calls.append((str(conninfo), dict(kwargs)))
+        raise psycopg.OperationalError("connection timeout expired (simulated unreachable host)")
+
+
+def _fu_timeout(conninfo: str, kwargs: dict) -> str | None:
+    if "connect_timeout" in kwargs:
+        return str(kwargs["connect_timeout"])
+    m = re.search(r"connect_timeout=(\d+)", conninfo)
+    return m.group(1) if m else None
+
+
+@pytest.mark.parametrize("to_gate", [True, False])
+def test_fu383_every_gate_connection_uses_connect_timeout_10(tmp_path, monkeypatch, to_gate):
+    """AC-11-68 Database connection (#383): every connection the gate opens (the one for the current drafts and the
+    one for the expected review ids, opened even with nothing to gate) uses `connect_timeout=10`; a failed connection
+    is noted `database_unavailable`."""
+    cd = _cd()
+    d = tmp_path / cd.DRAFT_DIR
+    d.mkdir(parents=True)
+    if to_gate:
+        _write_review(d, REVIEW_30, [{"dish_id": OTHER, "draft_sha256": "a" * 64, "verdict": "ok"}])
+    rec = _FuConnectRecorder()
+    monkeypatch.setattr(psycopg, "connect", rec)
+    _, _, step = cd.gate_with_verdicts(d, database_url="postgresql://fixture.invalid:5432/none")
+    assert rec.calls, "the gate opened no connection"
+    assert [_fu_timeout(c, k) for c, k in rec.calls] == ["10"] * len(rec.calls), rec.calls
+    assert "database_unavailable" in step.notes, step.notes
+
+
+def test_fu383_closed_port_and_nothing_to_gate_finishes_with_database_unavailable(tmp_path, monkeypatch):
+    """AC-11-68 Database connection, Nothing to gate (#383): with a database URL to a closed local port and no draft
+    folder, `stage` finishes (exit 0) and the run report notes `database_unavailable`."""
+    ext = _ext(tmp_path)
+    assert _stage(ext, "postgresql://postgres@127.0.0.1:1/none", tmp_path / "stg", monkeypatch) == 0
+    assert "database_unavailable" in _report_text(tmp_path / "stg")

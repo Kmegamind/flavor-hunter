@@ -5,7 +5,7 @@ AC-11-86, AC-11-87, AC-11-55 (no draft_sha256 changes).
 Three parts:
 
 - The seed file `data/seed/dietary/wheat_evidence.csv` (dbt seed `wheat_evidence`, schema `seeds`; the #327 name is
-  kept, D1): its 84 rows in four kinds (17 `term`, 2 `sauce_term`, 18 `sauce_context`, 47 `exception`), its
+  kept, D1): its 105 rows in four kinds (17 `term`, 2 `sauce_term`, 18 `sauce_context`, 68 `exception`), its
   data-source rules, `seed-paths`, all columns text, the lexicon file unchanged and no SQL, Python or TypeScript
   naming a gluten evidence phrase.
 - One throwaway database (`fh_test_*`): the staging fixtures, invented catalog dishes (CATALOG, inserted into
@@ -84,11 +84,18 @@ EXCEPTIONS_86 = {"gluten free flour", "bean flour", "chestnut flour", "acorn flo
                  "lotus root flour", "quinoa flour", "oat flour", "nut flour", "lentil flour", "masa flour",
                  "besan flour", "glutinous flour", "chinese pearl barley", "cauliflower couscous",
                  "gluten free couscous"}
+# AC-11-84 Seed rows (#387): the 21 lexicon gluten exceptions that contain `flour` or `couscous`
+EXCEPTIONS_84 = {"rice flour", "corn flour", "chickpea flour", "gram flour", "almond flour", "coconut flour",
+                 "tapioca flour", "potato flour", "cassava flour", "buckwheat flour", "sorghum flour", "millet flour",
+                 "teff flour", "manioc flour", "maize flour", "yam flour", "plantain flour", "banana flour",
+                 "soybean flour", "soy flour", "millet couscous"}
 SPEC_ROWS = ({("term", p) for p in TERMS_327 | TERMS_85 | TERMS_86}
              | {("sauce_term", p) for p in SAUCE_TERMS_85}
              | {("sauce_context", p) for p in SAUCE_CONTEXTS_85}
-             | {("exception", p) for p in EXCEPTIONS_327 | EXCEPTIONS_85 | EXCEPTIONS_86})
-SPEC_COUNTS = {"term": 17, "sauce_term": 2, "sauce_context": 18, "exception": 47}
+             | {("exception", p) for p in EXCEPTIONS_327 | EXCEPTIONS_85 | EXCEPTIONS_86 | EXCEPTIONS_84})
+# AC-11-80 counts (rewritten for #387: 105 rows, 68 exceptions; before 84 rows, 47 exceptions)
+SPEC_COUNTS = {"term": 17, "sauce_term": 2, "sauce_context": 18, "exception": 68}
+SPEC_TOTAL = 105
 KINDS = tuple(SPEC_COUNTS)
 
 STATUS_COLUMNS = {
@@ -423,15 +430,15 @@ def _required_items(grammar) -> list[str]:
 
 
 def test_seed_file_has_the_rows_of_the_spec():
-    """AC-11-80, AC-11-85, AC-11-86: columns kind, phrase, note; 84 rows (17 term, 2 sauce_term, 18 sauce_context,
-    47 exception), exactly the listed phrases."""
+    """AC-11-80, AC-11-84, AC-11-85, AC-11-86: columns kind, phrase, note; 105 rows (17 term, 2 sauce_term,
+    18 sauce_context, 68 exception), exactly the listed phrases."""
     rows = _seed_rows()
     with SEED_FILE.open(newline="", encoding="utf-8") as f:
         header = csv.DictReader(f).fieldnames
     assert header == ["kind", "phrase", "note"]
     counts = {k: sum(1 for r in rows if r["kind"] == k) for k in KINDS}
     assert counts == SPEC_COUNTS
-    assert len(rows) == 84
+    assert len(rows) == SPEC_TOTAL
     got = {(r["kind"], r["phrase"]) for r in rows}
     assert sorted(SPEC_ROWS - got) == [], "rows of the spec missing from the seed"
     assert sorted(got - SPEC_ROWS) == [], "rows in the seed the spec does not list"
@@ -784,7 +791,8 @@ def test_clean_build_passes(built):
 
 
 def test_seed_table_has_the_rows_of_the_spec_as_text(url, built):
-    """AC-11-80: `dbt build` loads the seed into seeds.wheat_evidence: 84 rows with the per-kind counts, all text."""
+    """AC-11-80: `dbt build` loads the seed into seeds.wheat_evidence: 105 rows with the per-kind counts, all
+    text."""
     assert built["results"].get(SEED_NODE, {}).get("status") == "success", "dbt seed wheat_evidence did not run"
     got = set(_rows(url, "select kind, phrase from seeds.wheat_evidence"))
     assert got == SPEC_ROWS
