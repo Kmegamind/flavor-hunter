@@ -2719,3 +2719,46 @@ and fixed a query that production's timeout cancelled (139 s → 0.25 s, identic
 `supabase/migrations/20261229200100_idle_tx_timeout.sql`, `docs/features/11-data-model.md` (AC-11-85 to AC-11-89),
 PR #397 (merge `7b698f1`). The dry-run, live and CI figures come from the coordinator's run record, not a file in
 this repo.
+
+---
+
+## 78 · 2026-12-29 · Gluten exceptions must be listed in the seed, and four follow-up lists closed (#378, #383, #387, #388, PR #398)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The reviews of PRs #377, #381, #385 and #386 had each left a follow-ups issue, and PR #392 had minor findings. A first
+new rule said that no gluten lexicon exception may contain a wheat evidence term. By then Batch B (PR #397) had added
+`flour` and `couscous` to the evidence terms, so the rule rejected 21 correct gluten-free exceptions such as
+`rice flour` and `buckwheat flour`, and the fixtures `dbt build` failed.
+
+**Q: What problems did it raise?**
+- *A shield nobody can see:* a lexicon exception can hide an evidence term, and nothing asked whether that was meant.
+- *A rule overtaken by another change:* the check and the newer term list could not both hold.
+- *Smaller gaps:* the enrich log could disagree with the card the user saw, the load told the owner to restore a
+  review file that was present but refused, and a dry run without live's statement timeout had missed a query that
+  live cancelled.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Limiting the check to the word `wheat` and exempting listed exceptions were both on the table. The coordinator decided
+that an exception containing an evidence term fails the build unless its exact text is an `exception` row of the wheat
+seed, so every such shield is a visible, reviewed row. The 21 exceptions were already in the lexicon, so listing them
+changes no status. Dry runs now use live's 2-minute `statement_timeout`, and the slowest node stays under half of it.
+
+**Q: What changed? (before → after, with numbers)**
+- Wheat evidence seed: 84 → 105 rows (17 `term`, 2 `sauce_term`, 18 `sauce_context`, 68 `exception`; exceptions
+  47 → 68, the 21 new rows).
+- Statuses and the exception union are identical before and after the 21 rows, tested on the fixtures and on the seed
+  catalog. No migration, no live step.
+- Full pipeline suite: 2,267 passed, 3 skipped, 0 failed. dbt fixtures build: 575 pass, 4 warnings, 0 errors.
+- CI shard times: 12.6, 15.9, 14.2 and 19.6 min. Shard 4 ran 19.6 min against an estimate of about 14, so the
+  estimate factor is now up to about 0.78 x the local seconds, not 0.55.
+- Review: safety and correctness both PASS in one round, with no blocking finding. Safety found an older gap
+  (`wheaten corn flour` gets no gluten evidence), filed as #399.
+
+**Q: How would I describe it in one line?**
+Made every exception that could hide gluten evidence an explicit, tested seed row (21 added, 0 status changes).
+
+**Evidence:** `data/seed/dietary/wheat_evidence.csv`, `pipeline/dbt/tests/dietary/assert_gluten_lexicon_exception_no_wheat.sql`,
+`pipeline/tests/test_ac84_exception_union_unchanged.py`, `docs/features/11-data-model.md` (AC-11-84),
+`docs/process/live-dry-run.md`, PR #398 (merge `ee3d78f`). The suite, CI and estimate figures come from the handoff
+files, the CI run and the coordinator, not a file in this repo.
