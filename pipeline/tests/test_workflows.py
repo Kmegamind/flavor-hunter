@@ -176,14 +176,14 @@ def test_pipeline_pytest_runs_in_parallel_workers():
     _step(job, "Lint (ruff)")
 
 
-def test_pipeline_pytest_runs_as_five_shards_and_ruff_once():
-    """2026-12-26: pytest is split by file into matrix shards, five since 2026-12-29 (PIPELINE_SHARD,
+def test_pipeline_pytest_runs_as_six_shards_and_ruff_once():
+    """2026-12-26: pytest is split by file into matrix shards, six since 2026-12-30 (PIPELINE_SHARD,
     pipeline/tests/_sharding.py; every file lands in exactly one shard, test_sharding.py). Every shard runs; ruff runs
     in shard 1 only."""
     job = _load("ci.yml")["jobs"]["pipeline-tests"]
-    assert job["strategy"]["matrix"] == {"shard": [1, 2, 3, 4, 5]}
+    assert job["strategy"]["matrix"] == {"shard": [1, 2, 3, 4, 5, 6]}
     assert job["strategy"]["fail-fast"] is False
-    assert job["env"]["PIPELINE_SHARD"] == "${{ matrix.shard }}/5"
+    assert job["env"]["PIPELINE_SHARD"] == "${{ matrix.shard }}/6"
     assert "matrix" not in _step(job, "Tests (pytest").get("if", "")  # every shard runs pytest
     assert _step(job, "Lint (ruff)")["if"] == "matrix.shard == 1"
     assert "include" not in job["strategy"]["matrix"] and "exclude" not in job["strategy"]["matrix"]
