@@ -2890,3 +2890,73 @@ catalog, with every other published dish proven byte-identical.
 **Evidence:** `data/seed/draft_expansion_rules.json`, `data/seed/relabel_corrections.json`,
 `docs/features/11-data-model.md` (AC-11-67, AC-11-96 to AC-11-101), PR #405 (merge `ce9ed76`). Owner verdicts, live
 and dry-run figures come from the coordinator's run record, not a file in this repo.
+
+## 82 · 2026-12-30 · The review sheet no longer treats a voided approval as approved (#409, PR #413)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+PR #405 hid Tantanmen and Melanzane under the "Later wrong" rule (entry 81). The next review sheet did not list
+them, because it still counted an `ok` from a review file on their current draft as approved. They would have
+stayed hidden with no sheet to re-check them.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The sheet and the approval gate share one grouping function. The safety review showed by experiment that on the old
+code the next passing sheet would have written a fresh sheet-wide approval for such a dish and made it visible
+again, without the owner looking at it. The first version of the fix closed that path, but the acceptance criterion
+said the gate was unchanged and no test ran the gate.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Coordinator default (a), strict direction: a dish whose loaded approval is voided goes on the next sheet as
+`wrong_fixed`, is a required row, and can return only through a per-dish `ok` marked after the `wrong` (AC-11-102).
+Letting the gate ignore the voided set was not recommended: it would let a rejected dish return by sampling.
+
+**Q: What changed? (before → after, with numbers)**
+- Voided dishes on the next sheet: 0 of 2 → 2 of 2. The 20-row sheet was replaced, before the owner started, by a
+  22-row superset (the same 20 rows plus the two dishes).
+- Tests: 18 for #409, including end-to-end gate tests; 12 of them fail on the old code.
+- Review: safety CHANGES and correctness CHANGES in round 1, both PASS in round 2.
+- Merged 2026-12-30 17:47Z. No live step, no migration.
+
+**Q: How would I describe it in one line?**
+Closed a path that would have silently re-approved rejected items through sample-based approval, and pinned it with
+end-to-end gate tests.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-102), `pipeline/tests/test_composition_draft_review.py`,
+PR #413 (merge `c87b039`), follow-ups #416 and #417. Review results and the sheet sizes come from the handoff files
+and the coordinator's run record, not a file in this repo.
+
+## 83 · 2026-12-30 · An ingredient exception can no longer reach across a comma (#410, PR #415)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The noodle rule adds wheat, with an exception for "kelp noodle". Taiwanese hot lu wei lists "tofu, kelp, noodles,
+blood cake". Punctuation was removed before matching, so the exception matched across the comma and kept wheat out
+of the draft.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An exception removes an ingredient, so a false match fails open. The same matching exists twice, in SQL (dbt
+drafts) and in Python (label check), and both had to change in the same way.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Split every text an expansion rule reads into list items (at punctuation other than hyphen and apostrophe, and at
+and / or / with / plus). An exception applies only inside one item; trigger matching is unchanged (AC-11-103). Fail
+closed: a doubtful exception does not apply. The lexicon's own exceptions were left for a separate issue (#412) so
+that the two dry runs stay readable; a read-only measurement found 0 exposed catalog rows (6 spanning cases, all
+`not_compatible` through other evidence).
+
+**Q: What changed? (before → after, with numbers)**
+- Drafts changed: exactly 1, EA-CN-N007/ref gains wheat (still `relabel_pending`). Draft status changes per rule: 0.
+  Permissive draft rows: 0.
+- Catalog: 2,329 → 2,329 dishes, per-dish md5 identical; visible dishes per rule unchanged for all 12 rules.
+- dbt: 584 pass, 8 warnings, 0 errors. `int_composition_draft` in the dry run: 2.79 s → 3.88 s (the implementer's
+  earlier preview on another copy measured 3.88 → 3.89 s).
+- Live 2026-12-30 18:07–18:14Z after a dry run on a fresh copy of live; the live post-check was identical to it.
+- Tests: 118 new, 64 of them failed before the fix. Review: safety PASS and correctness PASS in one round.
+
+**Q: How would I describe it in one line?**
+Fixed a fail-open text-matching bug in an allergen pipeline, identically in SQL and Python, and proved on a copy of
+live that exactly one record changed.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-103), `pipeline/tests/test_composition_draft_410.py`,
+`pipeline/dbt/macros/composition.sql`, PR #415 (merge `17a0e25`), follow-up #418. Dry-run, live and measurement
+figures come from the coordinator's run record and the handoff files, not a file in this repo.
