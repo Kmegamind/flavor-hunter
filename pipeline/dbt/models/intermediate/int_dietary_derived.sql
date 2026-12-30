@@ -3,11 +3,13 @@
 -- Safety stance: derivation only fills `unknown`, and only when the evidence is clear.
 --   1. A catalog status other than `unknown` is kept as is (source `label`). Conflicts with ingredients or with a
 --      definition are listed in int_dietary_contradictions for the owner, never corrected here.
---   2. shellfish / egg / soy: a required (not optional) grammar ingredient that matches the rule's terms or hidden
---      forms sets `not_compatible` (source `ingredients`, Q10). Ingredient evidence never sets `compatible`.
---      gluten (#327, AC-11-80, AC-11-81): a required grammar ingredient with a wheat match (the dbt seed
---      `wheat_evidence`: its term outside its exceptions) sets `not_compatible` (source `ingredients`,
---      derived_from = the wheat items only). No other gluten word gives evidence.
+--   2. shellfish / egg / soy / pork / halal / fish / dairy / vegetarian / vegan (AC-11-13, AC-11-87): a required
+--      (not optional) grammar ingredient that matches the rule's terms or hidden forms outside its exceptions sets
+--      `not_compatible` (source `ingredients`, Q10). Ingredient evidence never sets `compatible`.
+--      gluten (AC-11-80, AC-11-81, AC-11-85, AC-11-86): a required grammar ingredient with a gluten evidence match
+--      (the dbt seed `wheat_evidence`: a term, or a soy-sauce match, outside the evidence exceptions) sets
+--      `not_compatible` (source `ingredients`, derived_from = those items only). No other gluten word gives
+--      evidence. Peanut, tree nut and sesame have no ingredient evidence.
 --   3. `compatible` implied by a definition (source `implied`, Q26): vegan compatible => dairy, egg, shellfish;
 --      vegetarian compatible => shellfish; legacy fish compatible (no fish and no shellfish) => shellfish.
 --      Applied only when the dish's ingredient structure is fully known and nothing in it or in its hidden-risk
@@ -18,7 +20,8 @@
 --      (the implications below) is `omit_on_request` or `compatible`: the definition decides there, and an LLM
 --      `not_compatible` would contradict it (prerequisite gate, AC-11-09).
 --   5. Everything else stays `unknown` (hidden from users with that rule).
--- The fish rule keeps the legacy fish status, which covered fish and shellfish (Q11): nothing here changes it.
+-- The fish rule keeps the legacy fish status, which covered fish and shellfish (Q11), except that a legacy `unknown`
+-- becomes `not_compatible` through fish evidence (step 2, AC-11-87, newer than AC-07-09).
 -- #264 (AC-11-55): the steps are the macro dietary_derived (macros/composition.sql), shared with the draft model
 -- int_dietary_derived_draft.
 {{ dietary_derived(ref('stg_catalog__dietary'), ref('stg_catalog__dishes'), ref('int_dietary_ingredient_hits'),

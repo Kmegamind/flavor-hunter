@@ -36,14 +36,14 @@ Definitions live in `.claude/agents/`. Each one names its tools and model, and c
 
 ```
 owner decision
-  -> spec-writer -> owner approves the spec (PR or chat)   [skipped on the lean UI path: CLAUDE.md speed rule 1]
+  -> spec-writer -> owner approves the spec (PR or chat)   [skipped on the lean path when the ACs are frozen: CLAUDE.md speed rule 1]
   -> coordinator: issue(s), worktree per issue, stack lock plan
   -> test-writer   (tests fail for the right reason)
   -> implementer   (tests pass, checks green)
   -> reviewers, in parallel with each other and with the full test suite (at most 2 rounds per PR):
      correctness on every code PR; safety only when the diff touches eligibility, dietary data, migrations, RLS or
      auth; one combined design + a11y review only when it touches UI; docs-only PRs get no reviewers
-     (lean UI path: one reviewer only, CLAUDE.md speed rule 1)
+     (lean path for any diff off the dietary paths: one reviewer, one round, CLAUDE.md speed rule 1)
        any "Verdict: CHANGES" -> back to the implementer (round 2)
        still CHANGES after round 2 -> coordinator decides or asks the owner
   -> coordinator merges the issue branches into the screen's batch branch, runs the full checks, opens one PR

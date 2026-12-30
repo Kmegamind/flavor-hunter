@@ -120,6 +120,14 @@ valid_approvals as (
     where m.is_match
       and not exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as w
                       where w.verdict = 'wrong' and w.dish_id = m.dish_id and w.draft_sha256 = m.draft_sha256)
+      -- #390 (AC-11-88 Block (4)): a blocking refused `wrong` row: at its marked hash, or (null hash, not released
+      -- by a verdict on the dish recorded later) at every hash; also for an approval loaded before it
+      and not exists (select 1 from {{ source('raw', 'composition_refused_wrongs') }} as r
+                      where r.dish_id = m.dish_id
+                        and (r.marked_sha256 = m.draft_sha256
+                             or (r.marked_sha256 is null
+                                 and not exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as o
+                                                 where o.dish_id = r.dish_id and o.recorded_at > r.recorded_at))))
       and (m.approval_kind = 'owner_review'
            or not exists (select 1 from approval_matches as b
                           where b.approval_kind = 'sheet' and b.review_id = m.review_id and not b.is_match))

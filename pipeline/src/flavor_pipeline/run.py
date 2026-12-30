@@ -54,6 +54,8 @@ OUT = {
     "composition_draft_approvals": "composition_draft_approvals.csv",
     # #334 (AC-11-67): the owner's composition verdicts, loaded before the approvals
     "composition_owner_reviews": composition_draft.VERDICT_FILE,
+    # #390 (AC-11-88): the `wrong` rows of scannable refused review files, loaded before the verdicts
+    "composition_refused_wrongs": composition_draft.REFUSED_WRONGS_FILE,
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -214,8 +216,9 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     report.add(step)
 
     # ---- draft composition of the relabel_pending dishes (#264): approvals only behind the owner's spot check;
-    # #334 (AC-11-67, AC-11-68): the owner's verdicts too; a refused gate stages neither (the caller exits 1)
-    approval_rows, verdict_rows, step = composition_draft.gate_with_verdicts(
+    # #334 (AC-11-67, AC-11-68): the owner's verdicts too; a refused gate stages neither (the caller exits 1);
+    # #390 (AC-11-88): and the `wrong` rows of scannable refused review files
+    approval_rows, verdict_rows, refused_wrong_rows, step = composition_draft.gate_all(
         cfg.external_dir / composition_draft.DRAFT_DIR, database_url=database_url)
     report.add(step)
 
@@ -252,6 +255,7 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["dish_origins"]: (origin_rows, origins.STAGING_COLUMNS),
         OUT["composition_draft_approvals"]: (approval_rows, composition_draft.APPROVAL_COLUMNS),
         OUT["composition_owner_reviews"]: (verdict_rows, composition_draft.VERDICT_COLUMNS),
+        OUT["composition_refused_wrongs"]: (refused_wrong_rows, composition_draft.REFUSED_WRONGS_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)
@@ -268,6 +272,14 @@ def review_file_refusal(report: QualityReport) -> str | None:
         if s.step == "composition_draft_gate" and s.notes.get("status") == composition_draft.REFUSED:
             return str(s.notes.get("message") or composition_draft.REFUSED)
     return None
+
+
+def refused_review_lines(report: QualityReport) -> list[str]:
+    """#384 (AC-11-83 Messages): the composition gate's lines for each refused review file (empty when none)."""
+    for s in report.steps:
+        if s.step == "composition_draft_gate":
+            return composition_draft.refused_file_lines(s.notes)
+    return []
 
 
 def write_report(report: QualityReport, staging_dir: Path) -> None:

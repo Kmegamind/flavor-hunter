@@ -3,7 +3,8 @@
 One exception (#264, AC-11-56 [safety]): `raw.composition_draft_approvals` is append-only. Its staging rows are
 inserted by (`dish_id`, `review_id`); a row already there is never overwritten and no row is ever deleted, so a run
 without the spot-check approvals (an empty staging file) keeps the dishes switched by an earlier approval.
-`raw.composition_owner_reviews` (#334, AC-11-67) is append-only the same way and loaded before the approvals; before
+`raw.composition_owner_reviews` (#334, AC-11-67) and `raw.composition_refused_wrongs` (#390, AC-11-88, loaded first) are
+append-only the same way and loaded before the approvals; before
 any write, `load` stops when an expected review id has no staged verdict row (AC-11-68 Load) or a staged approval is
 on a (dish, draft hash) with a `wrong` verdict (AC-11-67 Block (3)).
 
@@ -87,6 +88,12 @@ TABLES: tuple[Table, ...] = (
     Table("search_name_forms", OUT["search_name_forms"], tuple(search_names.FORM_COLUMNS)),
     Table("dietary_llm_labels", OUT["dietary_llm_labels"], tuple(llm_dietary.LOAD_COLUMNS)),
     Table("dish_origins", OUT["dish_origins"], tuple(origins.STAGING_COLUMNS)),
+    # #390 (AC-11-88 Recording): the `wrong` rows of scannable refused review files, append-only by (dish_id,
+    # refused_file_sha256, marked_sha256) (unique nulls not distinct) and before the verdicts and approvals; the
+    # table's trigger refuses any change of a loaded row
+    Table("composition_refused_wrongs", OUT["composition_refused_wrongs"],
+          tuple(composition_draft.REFUSED_WRONGS_COLUMNS),
+          append_key=("dish_id", "refused_file_sha256", "marked_sha256")),
     # #334 (AC-11-67 Recording): the owner's verdicts, append-only by (dish_id, review_id) and before the approvals
     # (a key already there keeps its row and recorded_at); the table's trigger refuses any change of a loaded row
     Table("composition_owner_reviews", OUT["composition_owner_reviews"], tuple(composition_draft.VERDICT_COLUMNS),
@@ -269,24 +276,38 @@ def _check_owner_verdicts(conn: psycopg.Connection, staging_dir: Path) -> None:
       (composition_draft.expected_review_ids) is not the review_id of a staged verdict row (e.g. a gate that ran
       from drafts.csv without the database, or a hand-written staging file);
     - AC-11-67 Block (3): a staged approval row has the (dish_id, draft_sha256) of a `wrong` row, loaded earlier or
-      staged in this run."""
+      staged in this run; or (#390, AC-11-88 Block (3)) a blocking row of raw.composition_refused_wrongs.
+    Every problem found is named in one message."""
     approvals = _csv_rows(staging_dir / OUT["composition_draft_approvals"])
     verdicts = _csv_rows(staging_dir / OUT["composition_owner_reviews"])
     if not approvals and not verdicts:
         return
+    problems: list[str] = []
     staged_ids = {v["review_id"] for v in verdicts}
     missing = sorted(rid for rid in composition_draft.expected_review_ids(conn) if rid not in staged_ids)
     if missing:
-        raise LoadError(f"{composition_draft.REFUSED}: the staging has no verdict rows of {len(missing)} review "
+        problems.append(f"{composition_draft.REFUSED}: the staging has no verdict rows of {len(missing)} review "
                         f"id(s) the database expects ({', '.join(missing)}); run `flavor-pipeline stage` with the "
-                        f"database and every review file in the draft folder ({composition_draft.RESTORE_MSG}). "
-                        "Nothing was loaded.")
+                        f"database and every review file in the draft folder ({composition_draft.RESTORE_MSG}).")
     wrong = composition_draft.db_wrong_hashes(conn) | {
         (v["dish_id"], v["draft_sha256"]) for v in verdicts if v["verdict"] == "wrong"}
-    blocked = sorted({a["dish_id"] for a in approvals if (a["dish_id"], a["draft_sha256"]) in wrong})
+    # #390 (AC-11-88 Block (3)): a blocking refused `wrong` row, recorded earlier or staged in this run; an any-hash
+    # row (unreleased, or staged now) blocks every hash of its dish. Checked even when a review id is missing, so
+    # the message always names a blocked dish.
+    refused_hashed, refused_any = composition_draft.db_refused_blocks(conn)
+    for r in _csv_rows(staging_dir / OUT["composition_refused_wrongs"]):
+        if (r.get("marked_sha256") or "").strip():
+            refused_hashed.add((r["dish_id"], r["marked_sha256"].strip()))
+        else:
+            refused_any.add(r["dish_id"])
+    wrong |= refused_hashed
+    blocked = sorted({a["dish_id"] for a in approvals
+                      if (a["dish_id"], a["draft_sha256"]) in wrong or a["dish_id"] in refused_any})
     if blocked:
-        raise LoadError(f"a staged approval is on a draft the owner marked `wrong` (AC-11-67): {', '.join(blocked)}. "
-                        "Nothing was loaded.")
+        problems.append(f"a staged approval is on a draft the owner marked `wrong` (AC-11-67, AC-11-88): "
+                        f"{', '.join(blocked)}.")
+    if problems:
+        raise LoadError(" ".join(problems) + " Nothing was loaded.")
 
 
 def count_csv_rows(path: Path) -> int:

@@ -24,6 +24,11 @@ trigger (TRIGGER_ROWS), built and published. Then:
   size cap (`--max-rows`, SHEET_MAX_ROWS), per-dish approval only on a row that showed the current text, and the
   waiting counts of `status` and the run report. Invented rules `quokka relish` and `wombat block` on the
   REMOVAL_ROWS fixture dishes.
+- #384 (AC-11-83 [safety]): a refused review file (or a refused current sheet) stops every `sheet` approval of the
+  run; its rows whose verdict lower-cases to `wrong` still block (that hash, or every hash when the hash cell is bad);
+  an unscannable refused file stops every approval; accepted files' per-dish `ok` rows still approve; refused rows are
+  never recorded; `sheet` refuses on a refused current sheet; the run, stage and status messages. Most of these run
+  without a database (the pending drafts injected as in test_composition_draft_per_dish.py); three use the clone.
 
 Synthetic fixture data only.
 """
@@ -44,6 +49,13 @@ import psycopg
 import pytest
 from conftest import STAGING_FIXTURES, make_relabel_delivery
 from psycopg import sql
+from test_composition_draft_per_dish import FAKE_URL as PD_URL
+from test_composition_draft_per_dish import NEW as PD_NEW
+from test_composition_draft_per_dish import OLD as PD_OLD
+from test_composition_draft_per_dish import _dish as _pd_dish
+from test_composition_draft_per_dish import _ids as _pd_ids
+from test_composition_draft_per_dish import _state as _pd_state
+from test_composition_draft_per_dish import _write_sheet as _pd_sheet
 from test_relabel_catalog_safety import _admin_url, _relabel
 
 from flavor_pipeline import publish as pub
@@ -1191,3 +1203,470 @@ def test_flagged_removal_dish_takes_one_row_and_counts_once_with_sorted_entries(
     out = _status_cli(clone, ext, capsys)
     assert _line_with(out, ("removal", "waiting"), 1), out
     assert _line_with(out, ("flagged", "waiting"), n_flagged - 1), out
+
+
+# ------------------------------------------------------------------------------- #384: refused review files (AC-11-83)
+#
+# Interfaces assumed (named by AC-11-83): gate status `review_file_refused`; per refused file in
+# `notes["review_files"][name]`: `status` "refused", `reason`, `review_id`, `wrong_blocking`, `unscannable`; an
+# accepted file's `blocked_by_wrong` count; the messages of AC-11-83 Messages. The git refusals are simulated per file
+# by replacing `composition_draft._git_would_track` (the one place the gate asks git), so the other files stay
+# accepted.
+
+R83_A = "spot_check_composition_owner_reviewed_2026-12-29a.csv"  # the refused file
+R83_B = "spot_check_composition_owner_reviewed_2026-12-29b.csv"  # an accepted file
+R83_HEADER = ("dish_id", "draft_sha256", "verdict", "note")
+R83_STATUS = "review_file_refused"
+# AC-11-83 Messages (rewritten 2026-12-29, #390): one fix line for a scannable refused file, another for an
+# unscannable one; the old line "fix this file, don't delete it; its wrong rows block dishes only while it stays
+# here" is gone
+R83_FIX_MSG = "fix this file; its wrong rows are recorded and keep blocking (AC-11-88)"
+R83_FIX_MSG_UNSCANNABLE = "fix this file, don't delete it: it cannot be scanned, so nothing from it is recorded"
+R83_OLD_FIX_MSG = "its wrong rows block dishes only while it stays here"
+R83_UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
+R83_SCANNABLE = ("unmarked_row", "capital_ok", "capital_wrong", "duplicate_dish_id", "bad_hash", "missing_note_column",
+                 "git_would_track", "no_git")
+R83_UNSCANNABLE = ("not_utf8", "no_verdict_column", "no_dish_id_column", "wrong_with_blank_dish_id")
+
+
+def _r83(d: Path, name: str, rows: list[dict], header: tuple[str, ...] = R83_HEADER, tail: bytes = b"") -> Path:
+    """A review file with a `#` comment line; rows are dicts over `header` (missing cells blank); `tail` appends raw
+    bytes (e.g. a Latin-1 row)."""
+    d.mkdir(parents=True, exist_ok=True)
+    buf = io.StringIO()
+    buf.write("# Owner review (invented test file, #384).\n")
+    w = csv.DictWriter(buf, fieldnames=list(header), extrasaction="ignore", restval="", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    p = d / name
+    p.write_bytes(buf.getvalue().encode("utf-8") + tail)
+    return p
+
+
+def _row83(dish_id: str, h: str, verdict: str) -> dict:
+    return {"dish_id": dish_id, "draft_sha256": h, "verdict": verdict, "note": ""}
+
+
+def _refused83(d: Path, case: str, monkeypatch, extra: list[dict] = (), x: str = "X-39/ref") -> Path:
+    """Writes R83_A refused for `case` (one defect on dish `x`, AC-11-56 Owner review refusal reasons) plus the rows
+    `extra`; returns its path."""
+    extra = list(extra)
+    ok_x = _row83(x, PD_OLD, "ok")
+    if case == "unmarked_row":
+        return _r83(d, R83_A, [*extra, _row83(x, PD_OLD, "")])
+    if case == "capital_ok":
+        return _r83(d, R83_A, [*extra, _row83(x, PD_OLD, "OK")])
+    if case == "capital_wrong":
+        return _r83(d, R83_A, [*extra, _row83(x, PD_OLD, "Wrong")])
+    if case == "duplicate_dish_id":
+        return _r83(d, R83_A, [*extra, ok_x, dict(ok_x)])
+    if case == "bad_hash":
+        return _r83(d, R83_A, [*extra, _row83(x, PD_OLD[:-2] + "zz", "ok")])
+    if case == "missing_note_column":
+        return _r83(d, R83_A, [*extra, ok_x], header=("dish_id", "draft_sha256", "verdict"))
+    if case in ("git_would_track", "no_git"):
+        p = _r83(d, R83_A, [*extra, ok_x])
+        orig = _cd()._git_would_track
+
+        def fake(path, _orig=orig, _case=case):
+            if Path(path).name == R83_A:
+                if _case == "no_git":
+                    raise OSError("git: not found")
+                return True
+            return _orig(path)
+
+        monkeypatch.setattr(_cd(), "_git_would_track", fake)
+        return p
+    if case == "not_utf8":
+        return _r83(d, R83_A, [*extra, ok_x], tail=f"{x[:-4]}9/ref,{PD_OLD},ok,".encode() + b"caf\xe9\n")
+    if case == "no_verdict_column":
+        return _r83(d, R83_A, [*extra, ok_x], header=("dish_id", "draft_sha256", "note"))
+    if case == "no_dish_id_column":
+        return _r83(d, R83_A, [*extra, ok_x], header=("draft_sha256", "verdict", "note"))
+    if case == "wrong_with_blank_dish_id":
+        return _r83(d, R83_A, [*extra, ok_x, _row83("", PD_OLD, "wrong")])
+    raise AssertionError(case)
+
+
+def _gate83(monkeypatch, d: Path, st):
+    """The gate without a database server: the pending drafts injected (as test_composition_draft_per_dish.py)."""
+    cd = _cd()
+    monkeypatch.setattr(cd, "state_from_db", lambda url: st)
+    return cd.gate_with_verdicts(d, database_url=PD_URL)
+
+
+def _passing83(d: Path, ids: list[str]) -> Path:
+    """A current sheet of 10 `sample` rows marked `ok` on unchanged hashes and its drafts.csv: it passes the
+    sheet-wide pass when no file is refused."""
+    return _pd_sheet(d, [(i, _cd().GROUP_SAMPLE, PD_OLD, "ok") for i in ids[:10]], {i: PD_OLD for i in ids})
+
+
+def _owner83(rows) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for r in _owner_rows(rows):
+        out.setdefault(r["dish_id"], set()).add(r["review_id"])
+    return out
+
+
+@pytest.mark.parametrize("case", [*R83_SCANNABLE, *R83_UNSCANNABLE])
+def test_384_any_refused_review_file_stops_the_sheet_wide_pass(monkeypatch, tmp_path, case):
+    """AC-11-83 Refused file, No sheet-wide approval [safety]: for every refusal reason of AC-11-56 Owner review, a
+    refused review file next to a current sheet that passes on its own means no `sheet` approval row in that run, and
+    the gate's status is `review_file_refused`."""
+    ids = _pd_ids()
+    d = tmp_path / "control" / _cd().DRAFT_DIR
+    _passing83(d, ids)
+    st = _pd_state([_pd_dish(i) for i in ids])
+    control, _, cstep = _gate83(monkeypatch, d, st)
+    assert _sheet_rows(control), f"control: the sheet must pass on its own ({cstep.notes})"
+    d = tmp_path / case / _cd().DRAFT_DIR
+    _passing83(d, ids)
+    _refused83(d, case, monkeypatch)
+    rows, _, step = _gate83(monkeypatch, d, st)
+    assert step.notes["review_files"][R83_A]["status"] == "refused", step.notes
+    assert _sheet_rows(rows) == [], f"{case}: a refused review file must stop every sheet-wide approval"
+    assert step.notes.get("status") == R83_STATUS, step.notes
+
+
+def test_384_refused_file_stops_the_sheet_wide_pass_and_unseen_dishes_stay_pending(clone, tmp_path):
+    """AC-11-83 No sheet-wide approval [safety] (Tests 1): a review file refused for one unmarked row, next to a
+    current sheet fully marked `ok` that would pass: no `sheet` approval row, status `review_file_refused`, and an
+    unflagged pending dish not on the sheet stays `relabel_pending` after `dbt build`."""
+    cd = _cd()
+    d = tmp_path / cd.DRAFT_DIR
+    path = Path(cd.write_sheet(clone, d, seed=SEED))
+    sc.write_marked(path)
+    control, _ = _gate(d, clone)
+    unseen = sorted(r["dish_id"] for r in _sheet_rows(control))
+    assert unseen, "control: the marked sheet must pass on its own"
+    x = sorted(set(_hashes(clone)) - set(unseen) - set(_sheet_by_id(path)))[0]
+    _write_review(d, [{"dish_id": x, "draft_sha256": _hashes(clone)[x], "verdict": ""}])
+    rows, verdicts, step = _cd().gate_with_verdicts(d, database_url=clone)
+    assert _sheet_rows(rows) == [], "a refused review file must stop the sheet-wide pass"
+    assert step.notes.get("status") == R83_STATUS, step.notes
+    _load_approvals(clone, rows, tmp_path / "stg", verdicts=verdicts)
+    _rebuild_and_publish(clone)
+    src = _sources(clone)
+    assert src[unseen[0]] == "relabel_pending", "an unflagged dish the owner did not see switched"
+
+
+def _review_named(d: Path, name: str, rows: list[dict]) -> Path:
+    p = _write_review(d, rows)
+    return p.rename(d / name) if p.name != name else p
+
+
+def test_384_wrong_in_a_refused_file_blocks_an_ok_in_an_accepted_file(clone, tmp_path):
+    """AC-11-83 Wrong rows still block, Other files [safety] (Tests 2, the #384 case): dish D marked `wrong` at its
+    current hash in a file refused for another row's `Wrong`, and `ok` at the same hash in an accepted review file: no
+    approval row for D, the accepted file counts it `blocked_by_wrong`, and D stays `relabel_pending`."""
+    cd = _cd()
+    h = _hashes(clone)
+    other = "T-P011/ref"
+    d = tmp_path / cd.DRAFT_DIR
+    _review_named(d, R83_A, [{"dish_id": UNTOUCHED, "draft_sha256": h[UNTOUCHED], "verdict": "wrong"},
+                             {"dish_id": other, "draft_sha256": h[other], "verdict": "Wrong"}])
+    _review_named(d, R83_B, [{"dish_id": UNTOUCHED, "draft_sha256": h[UNTOUCHED], "verdict": "ok"}])
+    rows, verdicts, step = cd.gate_with_verdicts(d, database_url=clone)
+    files = step.notes["review_files"]
+    assert files[R83_A]["status"] == "refused", files
+    assert UNTOUCHED not in {r["dish_id"] for r in rows}, "a `wrong` in a refused file must block the accepted ok"
+    assert files[R83_B]["blocked_by_wrong"] == 1 and files[R83_B]["approved"] == 0, files
+    _load_approvals(clone, rows, tmp_path / "stg", verdicts=verdicts)
+    _rebuild_and_publish(clone)
+    assert _sources(clone)[UNTOUCHED] == "relabel_pending"
+
+
+@pytest.mark.parametrize("cell,blocks", [("wrong", True), ("Wrong", True), ("WRONG", True), (" wrong ", True),
+                                         ("wrong?", False)])
+def test_384_wrong_cell_case_and_spaces_block_but_wrong_question_mark_does_not(monkeypatch, tmp_path, cell, blocks):
+    """AC-11-83 Wrong rows still block [safety] (Tests 3): in a refused file a verdict cell that trims and lower-cases
+    to exactly `wrong` blocks the accepted file's `ok` on that dish and hash (counted `blocked_by_wrong`); `wrong?`
+    does not. The refused file's own rows never approve; another dish's `ok` in the accepted file still approves."""
+    ids = _pd_ids()
+    dd, e = ids[20], ids[21]
+    d = tmp_path / _cd().DRAFT_DIR
+    _r83(d, R83_A, [_row83(dd, PD_OLD, cell), _row83(ids[22], PD_OLD, "ok"), _row83(ids[39], PD_OLD, "")])
+    b = _r83(d, R83_B, [_row83(dd, PD_OLD, "ok"), _row83(e, PD_OLD, "ok")])
+    rows, _, step = _gate83(monkeypatch, d, _pd_state([_pd_dish(i) for i in ids]))
+    own = _owner83(rows)
+    assert step.notes["review_files"][R83_A]["status"] == "refused", step.notes
+    assert own.get(e) == {_sha(b)}, own
+    assert ids[22] not in own, "a row of a refused file never approves"
+    if blocks:
+        assert dd not in own, f"verdict cell {cell!r} must block"
+        assert step.notes["review_files"][R83_B]["blocked_by_wrong"] == 1, step.notes
+    else:
+        assert own.get(dd) == {_sha(b)}, f"verdict cell {cell!r} must not block"
+
+
+@pytest.mark.parametrize("cell", ["", "zz" * 32, "PD_OLD[:63]", "not-a-hash", "<no column>"])
+def test_384_wrong_row_with_a_bad_hash_blocks_the_dish_at_every_hash(monkeypatch, tmp_path, cell):
+    """AC-11-83 Wrong rows still block (b) [safety] (Tests 4): a `wrong` row in a refused file whose hash cell is
+    blank or malformed (or a file without the draft_sha256 column) blocks the dish at every hash: an accepted `ok` on
+    the dish's current hash, which the `wrong` row never named, approves nothing."""
+    ids = _pd_ids()
+    dd, e = ids[20], ids[21]
+    d = tmp_path / _cd().DRAFT_DIR
+    if cell == "<no column>":
+        _r83(d, R83_A, [_row83(dd, "", "wrong")], header=("dish_id", "verdict", "note"))
+    else:
+        _r83(d, R83_A, [_row83(dd, PD_OLD[:63] if cell == "PD_OLD[:63]" else cell, "wrong")])
+    b = _r83(d, R83_B, [_row83(dd, PD_NEW, "ok"), _row83(e, PD_OLD, "ok")])
+    current = [_pd_dish(i, PD_NEW if i == dd else PD_OLD) for i in ids]
+    rows, _, step = _gate83(monkeypatch, d, _pd_state(current))
+    assert step.notes["review_files"][R83_A]["status"] == "refused", step.notes
+    own = _owner83(rows)
+    assert dd not in {r["dish_id"] for r in rows}, f"hash cell {cell!r}: the dish must be blocked at every hash"
+    assert own.get(e) == {_sha(b)}, own
+
+
+def test_384_wrong_row_with_a_64_hex_hash_blocks_only_that_hash(monkeypatch, tmp_path):
+    """AC-11-83 Wrong rows still block (a) [safety]: a hash cell that trims and lower-cases to 64 hex (here upper-case,
+    which refuses the file) blocks that (dish, hash) only: the accepted `ok` on that hash approves nothing, an accepted
+    `ok` on another current hash of another dish the refused file marked `wrong` at an old hash still approves."""
+    ids = _pd_ids()
+    same, moved = ids[20], ids[21]
+    d = tmp_path / _cd().DRAFT_DIR
+    _r83(d, R83_A, [_row83(same, " " + PD_OLD.upper() + " ", "wrong"), _row83(moved, PD_OLD.upper(), "wrong")])
+    b = _r83(d, R83_B, [_row83(same, PD_OLD, "ok"), _row83(moved, PD_NEW, "ok")])
+    current = [_pd_dish(i, PD_NEW if i == moved else PD_OLD) for i in ids]
+    rows, _, step = _gate83(monkeypatch, d, _pd_state(current))
+    assert step.notes["review_files"][R83_A]["status"] == "refused", step.notes
+    own = _owner83(rows)
+    assert same not in own, "the `wrong` at the current hash must block"
+    assert own.get(moved) == {_sha(b)}, "a `wrong` at an old valid hash blocks only that hash"
+
+
+@pytest.mark.parametrize("case", R83_UNSCANNABLE)
+def test_384_unscannable_refused_file_stops_every_approval(monkeypatch, tmp_path, case):
+    """AC-11-83 Cannot scan [safety] (Tests 5): a refused file that is not UTF-8, lacks the `verdict` or `dish_id`
+    column, or has a `wrong` row with a blank dish_id, next to an accepted file with an `ok` row and a marked sheet:
+    zero approval rows of either kind; its gate notes say `unscannable`."""
+    ids = _pd_ids()
+    d = tmp_path / _cd().DRAFT_DIR
+    _passing83(d, ids)
+    b = _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
+    st = _pd_state([_pd_dish(i) for i in ids])
+    control, _, _ = _gate83(monkeypatch, d, st)
+    assert _owner83(control).get(ids[25]) == {_sha(b)}, "control: the accepted ok approves on its own"
+    _refused83(d, case, monkeypatch)
+    rows, _, step = _gate83(monkeypatch, d, st)
+    assert rows == [], f"{case}: an unscannable refused file must stop every approval ({len(rows)} rows)"
+    per = step.notes["review_files"][R83_A]
+    assert per["status"] == "refused" and per.get("unscannable") is True, per
+
+
+@pytest.mark.parametrize("case", R83_SCANNABLE)
+def test_384_accepted_file_ok_still_approves_next_to_a_scannable_refused_file(monkeypatch, tmp_path, case):
+    """AC-11-83 Other files (Tests 6): a scannable refused file next to an accepted file with an `ok` for a dish E the
+    refused file does not mark `wrong`: E gets its `owner_review` row under the accepted file's review id; the refused
+    file's own `ok` row approves nothing; its notes say it is scannable."""
+    ids = _pd_ids()
+    e, f = ids[25], ids[26]
+    d = tmp_path / _cd().DRAFT_DIR
+    b = _r83(d, R83_B, [_row83(e, PD_OLD, "ok")])
+    _refused83(d, case, monkeypatch, extra=[_row83(f, PD_OLD, "ok")])
+    rows, _, step = _gate83(monkeypatch, d, _pd_state([_pd_dish(i) for i in ids]))
+    own = _owner83(rows)
+    assert own.get(e) == {_sha(b)}, own
+    assert f not in own and "X-39/ref" not in own, "a row of a refused file never approves"
+    per = step.notes["review_files"][R83_A]
+    assert per["status"] == "refused" and per.get("unscannable") is False, per
+
+
+def test_384_refused_rows_are_not_recorded_and_a_fixed_file_is(clone, tmp_path):
+    """AC-11-83 Not recorded [safety] (Tests 7): no row of a refused file is in the staged verdict rows or, after
+    `load`, in raw.composition_owner_reviews, and the run writes no `sheet` row; after the owner fixes the file, the
+    gate accepts it, its verdict rows (the `wrong` on dd too) are recorded under its new review id, the status is no
+    longer `review_file_refused`, and dd gets no approval. (Here the old sheet cannot pass after the fix: the fixed
+    file's `wrong` on dd makes a required `wrong_fixed` row the old sheet lacks, AC-11-56 Next sheet (3), AC-11-77; the
+    pass's return once no file is refused is shown by the control of
+    test_384_any_refused_review_file_stops_the_sheet_wide_pass.)"""
+    cd = _cd()
+    d = tmp_path / cd.DRAFT_DIR
+    path = Path(cd.write_sheet(clone, d, seed=SEED))
+    sc.write_marked(path)
+    control, _ = _gate(d, clone)
+    unseen = sorted(r["dish_id"] for r in _sheet_rows(control))
+    assert len(unseen) >= 2, "control: the marked sheet must pass on its own"
+    h = _hashes(clone)
+    dd, f = unseen[0], unseen[1]
+    x = sorted(set(h) - set(unseen) - set(_sheet_by_id(path)))[0]
+    rows_ = [{"dish_id": dd, "draft_sha256": h[dd], "verdict": "wrong"},
+             {"dish_id": f, "draft_sha256": h[f], "verdict": "ok"},
+             {"dish_id": x, "draft_sha256": h[x], "verdict": ""}]
+    a = _review_named(d, R83_A, rows_)
+    refused_id = _sha(a)
+    rows, verdicts, step = cd.gate_with_verdicts(d, database_url=clone)
+    assert step.notes["review_files"][R83_A]["status"] == "refused", step.notes
+    assert not [v for v in verdicts if v["review_id"] == refused_id or v["review_file"] == R83_A], verdicts
+    assert _sheet_rows(rows) == [], "the refused file must stop the sheet-wide pass"
+    assert dd not in {r["dish_id"] for r in rows}
+    _load_approvals(clone, rows, tmp_path / "stg1", verdicts=verdicts)
+    q = "select dish_id from raw.composition_owner_reviews where review_id = %s or review_file = %s"
+    assert _rows(clone, q, (refused_id, R83_A)) == []
+    rows_[2]["verdict"] = "ok"
+    a = _review_named(d, R83_A, rows_)
+    fixed_id = _sha(a)
+    assert fixed_id != refused_id
+    rows2, verdicts2, step2 = cd.gate_with_verdicts(d, database_url=clone)
+    assert step2.notes["review_files"][R83_A]["status"] == "read", step2.notes
+    assert {(v["dish_id"], v["verdict"]) for v in verdicts2 if v["review_id"] == fixed_id} == {
+        (dd, "wrong"), (f, "ok"), (x, "ok")}
+    assert step2.notes.get("status") != R83_STATUS, step2.notes
+    assert dd not in {r["dish_id"] for r in rows2}, "dd is marked wrong at its current hash: no approval of any kind"
+    _load_approvals(clone, rows2, tmp_path / "stg2", verdicts=verdicts2)
+    assert {r[0] for r in _rows(clone, q, (fixed_id, R83_A))} == {dd, f, x}
+    qv = "select dish_id, draft_sha256, verdict from raw.composition_owner_reviews where review_id = %s"
+    assert {tuple(r) for r in _rows(clone, qv, (fixed_id,))} == {
+        (dd, h[dd], "wrong"), (f, h[f], "ok"), (x, h[x], "ok")}
+    assert _rows(clone, q, (refused_id, "__none__")) == [], "the refused version's rows were never recorded"
+
+
+@pytest.mark.parametrize("case", ["repeated_dish_id", "marked_row_bad_hash"])
+def test_384_refused_current_sheet_blocks_its_wrong_rows_and_sheet_refuses_to_overwrite_it(monkeypatch, tmp_path,
+                                                                                           capsys, case):
+    """AC-11-83 Refused file, Wrong rows still block, Sheet command [safety] (Tests 8): a current sheet refused for a
+    repeated dish_id (or a marked row's bad hash) whose `wrong` row marks D blocks an `ok` for D in an accepted review
+    file (counted `blocked_by_wrong`), writes no `sheet` row (status `review_file_refused`), and the `sheet` command
+    refuses to overwrite it: exit 1, the sheet and drafts.csv unchanged."""
+    cd = _cd()
+    ids = _pd_ids()
+    dd = ids[20]
+    ext = tmp_path / "external"
+    d = ext / cd.DRAFT_DIR
+    srows = [(i, cd.GROUP_SAMPLE, PD_OLD, "ok") for i in ids[:10]] + [(dd, cd.GROUP_SAMPLE, PD_OLD, "wrong")]
+    if case == "repeated_dish_id":
+        srows.append((ids[1], cd.GROUP_SAMPLE, PD_OLD, "ok"))
+    else:
+        srows.append((ids[30], cd.GROUP_SAMPLE, "zz" * 32, "ok"))
+    sheet = _pd_sheet(d, srows, {i: PD_OLD for i in ids})
+    _r83(d, R83_B, [_row83(dd, PD_OLD, "ok")])
+    st = _pd_state([_pd_dish(i) for i in ids])
+    rows, verdicts, step = _gate83(monkeypatch, d, st)
+    assert step.notes["review_files"][cd.SHEET_FILE]["status"] == "refused", step.notes
+    assert dd not in {r["dish_id"] for r in rows}, "the refused sheet's `wrong` row must block the accepted ok"
+    assert step.notes["review_files"][R83_B]["blocked_by_wrong"] == 1, step.notes
+    assert _sheet_rows(rows) == [] and step.notes.get("status") == R83_STATUS, step.notes
+    assert not [v for v in verdicts if v["review_file"] == cd.SHEET_FILE], "a refused sheet records nothing"
+    before = sheet.read_bytes(), (d / cd.DRAFTS_FILE).read_bytes()
+    capsys.readouterr()
+    code = cd.main(["sheet", "--external-dir", str(ext), "--database-url", PD_URL, "--seed", str(SEED + 9)])
+    out = capsys.readouterr()
+    assert code == 1, f"`sheet` must refuse to overwrite a refused current sheet (exit {code})"
+    assert (sheet.read_bytes(), (d / cd.DRAFTS_FILE).read_bytes()) == before
+    assert "refus" in (out.out + out.err).lower(), out
+
+
+def test_384_sheet_command_refuses_on_a_refused_review_file_with_exit_1(monkeypatch, tmp_path, capsys):
+    """AC-11-83 Sheet command: given a refused review file (REVIEW_GLOB), `sheet` writes neither file, prints the
+    reason and exits 1 (no traceback)."""
+    cd = _cd()
+    ids = _pd_ids()
+    ext = tmp_path / "external"
+    d = ext / cd.DRAFT_DIR
+    _refused83(d, "unmarked_row", monkeypatch)
+    monkeypatch.setattr(cd, "state_from_db", lambda url: _pd_state([_pd_dish(i) for i in ids]))
+    capsys.readouterr()
+    code = cd.main(["sheet", "--external-dir", str(ext), "--database-url", PD_URL, "--seed", str(SEED + 9)])
+    out = capsys.readouterr()
+    assert code == 1
+    assert not (d / cd.SHEET_FILE).exists() and not (d / cd.DRAFTS_FILE).exists()
+    assert R83_A in out.out + out.err and "refus" in (out.out + out.err).lower(), out
+
+
+def _msg_setup(monkeypatch, tmp_path, case: str) -> tuple[Path, Path, list[str]]:
+    """External dir with the stage fixtures, a passing sheet, an accepted file B (`ok` for ids[25]) and the refused
+    file A: `scannable` = refused for an unmarked row, with three blocking `wrong` rows (`wrong`, `Wrong`, ` WRONG `);
+    `not_utf8` = cannot be scanned."""
+    from test_composition_owner_reviews import _ext as _stage_ext
+
+    cd = _cd()
+    ids = _pd_ids()
+    ext = _stage_ext(tmp_path)
+    d = ext / cd.DRAFT_DIR
+    _passing83(d, ids)
+    _r83(d, R83_B, [_row83(ids[25], PD_OLD, "ok")])
+    if case == "scannable":
+        _r83(d, R83_A, [_row83(ids[20], PD_OLD, "wrong"), _row83(ids[21], PD_OLD, "Wrong"),
+                        _row83(ids[22], PD_OLD, " WRONG "), _row83(ids[23], PD_OLD, "")])
+    else:
+        _refused83(d, "not_utf8", monkeypatch)
+    monkeypatch.setattr(cd, "state_from_db", lambda url: _pd_state([_pd_dish(i) for i in ids]))
+    return ext, d, ids
+
+
+def _assert_messages(text: str, case: str) -> None:
+    lines = text.splitlines()
+    mine = [ln for ln in lines if R83_A in ln]
+    assert mine, f"no line names the refused file:\n{text}"
+    if case == "scannable":
+        assert any(re.search(r"\b3\b", ln.replace(R83_A, "")) and "wrong" in ln.lower() for ln in mine), (
+            f"no line gives the refused file's 3 blocking wrong rows:\n{text}")
+    else:
+        assert any(R83_UNSCANNABLE_MSG in ln for ln in mine), f"no 'cannot be scanned' line:\n{text}"
+    assert any("refus" in ln.lower() for ln in mine), f"no reason on the refused file's line:\n{text}"
+    want, other = ((R83_FIX_MSG, R83_FIX_MSG_UNSCANNABLE) if case == "scannable"
+                   else (R83_FIX_MSG_UNSCANNABLE, R83_FIX_MSG))
+    assert want in text, f"missing: {want!r}\n{text}"
+    assert other not in text, f"the other file kind's fix line is printed: {other!r}\n{text}"
+    assert R83_OLD_FIX_MSG not in text, f"the old fix line is still printed\n{text}"
+    assert any("sheet-wide" in ln.lower() and "did not run" in ln.lower() for ln in lines), (
+        f"no line that the sheet-wide pass did not run:\n{text}")
+
+
+@pytest.mark.parametrize("case", ["scannable", "not_utf8"])
+def test_384_stage_prints_each_refused_file_and_keeps_its_exit_code(monkeypatch, tmp_path, capsys, case):
+    """AC-11-83 Messages (Tests 9): `flavor-pipeline stage` (the code path `run` and `all` share) prints, per refused
+    file, its name, the reason and the number of blocking `wrong` rows (or "cannot be scanned: no approval written this
+    run"), the fix line for its kind (scannable or not, rewritten for #390), and one line that the sheet-wide pass
+    did not run; its exit code is unchanged (0), and the accepted file's per-dish approval is staged (none when
+    unscannable)."""
+    from flavor_pipeline import cli
+
+    ext, _, ids = _msg_setup(monkeypatch, tmp_path, case)
+    monkeypatch.setattr(cli, "_gate_database_url", lambda cfg, args: PD_URL)
+    staging = tmp_path / "staging"
+    capsys.readouterr()
+    code = cli.main(["stage", "--external-dir", str(ext), "--staging-dir", str(staging)])
+    out = capsys.readouterr()
+    _assert_messages(out.out + "\n" + out.err, case)
+    assert code == 0, f"the exit code of stage is unchanged by a refused file (got {code})"
+    with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
+        staged = list(csv.DictReader(fh))
+    assert _sheet_rows(staged) == []
+    # Scannable: the accepted file B's `ok` (ids[25]) and the accepted current sheet's `ok` rows (ids[:10], none of
+    # which the refused file marks `wrong`) still approve per dish (AC-11-83 Other files, AC-11-56 Owner review / Fail);
+    # the dishes the refused file marks `wrong` (ids[20:23]) get nothing.
+    owner = {r["dish_id"] for r in _owner_rows(staged)}
+    assert owner == ({ids[25], *ids[:10]} if case == "scannable" else set())
+    assert not owner & set(ids[20:24])
+
+
+@pytest.mark.parametrize("case", ["scannable", "not_utf8"])
+def test_384_gate_notes_hold_each_refused_file(monkeypatch, tmp_path, case):
+    """AC-11-83 Messages: the run report's gate step holds, per refused file, `status` refused, `reason`,
+    `review_id` (its sha256), `wrong_blocking` and `unscannable`."""
+    _, d, ids = _msg_setup(monkeypatch, tmp_path, case)
+    _, _, step = _gate83(monkeypatch, d, _pd_state([_pd_dish(i) for i in ids]))
+    per = step.notes["review_files"][R83_A]
+    assert per["status"] == "refused" and "refus" in per["reason"].lower(), per
+    assert per["review_id"] == _sha(d / R83_A), per
+    assert per.get("unscannable") is (case == "not_utf8"), per
+    if case == "scannable":
+        assert per.get("wrong_blocking") == 3, per
+    else:
+        assert "wrong_blocking" in per, per
+
+
+@pytest.mark.parametrize("case", ["scannable", "not_utf8"])
+def test_384_status_prints_each_refused_file_and_exits_1(monkeypatch, tmp_path, capsys, case):
+    """AC-11-83 Messages (Tests 9): `python -m flavor_pipeline.composition_draft status` prints the same lines as the
+    run (name, reason, blocking count or "cannot be scanned", the fix line, the sheet-wide line) and exits 1."""
+    ext, _, _ = _msg_setup(monkeypatch, tmp_path, case)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    capsys.readouterr()
+    code = _cd().main(["status", "--external-dir", str(ext)])
+    out = capsys.readouterr()
+    assert code == 1
+    _assert_messages(out.out + "\n" + out.err, case)

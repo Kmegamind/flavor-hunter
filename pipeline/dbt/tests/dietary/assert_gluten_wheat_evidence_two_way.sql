@@ -1,13 +1,19 @@
 {{ config(severity='error') }}
--- AC-11-81, AC-11-13 (#327) [safety]: wheat evidence in the gluten status, checked both ways on the catalog model
--- (int_dietary_derived, grammar from stg_catalog__dishes) and the draft model (int_dietary_derived_draft, grammar
--- from int_composition_draft). A grammar item has a wheat match when a `term` of the seed `wheat_evidence` occurs in
--- its lexicon-normalised text outside every `exception` occurrence (AC-11-80, macro phrase_hit); only items that are
--- not explicitly `"optional": true` count, and the hidden-ingredient note never counts. Lists:
---   1. a `gluten_free` row labelled `unknown` with a non-optional wheat match that is not `not_compatible` from
---      `ingredients`;
---   2. a `gluten_free` row from `ingredients` without a non-optional wheat match, or whose labelled status is not
---      `unknown`.
+-- AC-11-81, AC-11-13 (#327, rewritten for #376, #379: "wheat match" became "gluten evidence match") [safety]: gluten
+-- evidence in the gluten status, checked both ways on the catalog model (int_dietary_derived, grammar from
+-- stg_catalog__dishes) and the draft model (int_dietary_derived_draft, grammar from int_composition_draft).
+-- A grammar item has a gluten evidence match (AC-11-80) when
+--   (a) a `term` of the seed `wheat_evidence` occurs in its lexicon-normalised text outside every occurrence of an
+--       evidence exception (macro phrase_hit), or
+--   (b) it has a soy-sauce match (AC-11-85): a `sauce_term` occurs outside every evidence exception, and either the
+--       whole normalised text is that sauce term or a `sauce_context` row occurs in the same text.
+-- The evidence exceptions are the seed's `exception` rows plus the `exception` entries of the lexicon's `gluten` rule
+-- (raw.ingredient_lexicon). Only items that are not explicitly `"optional": true` count, and the hidden-ingredient
+-- note never counts. Lists:
+--   1. a `gluten_free` row labelled `unknown` with a non-optional gluten evidence match that is not
+--      `not_compatible` from `ingredients`;
+--   2. a `gluten_free` row from `ingredients` without a non-optional gluten evidence match, or whose labelled status
+--      is not `unknown`.
 -- Select only; Postgres 15 compatible.
 with seed as (
     select kind, phrase
@@ -18,10 +24,21 @@ terms as (
     select phrase from seed where kind = 'term'
 ),
 
+sauce_terms as (
+    select phrase from seed where kind = 'sauce_term'
+),
+
+sauce_contexts as (
+    select phrase from seed where kind = 'sauce_context'
+),
+
 exceptions as (
     select coalesce(array_agg(phrase), '{}'::text[]) as exc
-    from seed
-    where kind = 'exception'
+    from (
+        select phrase from seed where kind = 'exception'
+        union
+        select term from {{ source('raw', 'ingredient_lexicon') }} where key = 'gluten' and kind = 'exception'
+    ) as e
 ),
 
 grammars as (
@@ -42,12 +59,29 @@ items as (
       and not coalesce(e.item -> 'optional' = 'true'::jsonb, false)
 ),
 
-wheat as (
+term_match as (
     select distinct i.model, i.dish_id
     from items as i
     cross join exceptions as x
     cross join terms as t
     where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+),
+
+soy_sauce_match as (
+    select distinct i.model, i.dish_id
+    from items as i
+    cross join exceptions as x
+    cross join sauce_terms as t
+    where {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+      and (array_to_string(i.w, ' ') = t.phrase
+           or exists (select 1 from sauce_contexts as c
+                      where exists (select 1 from {{ phrase_spans('i.w', 'c.phrase') }} as o)))
+),
+
+evidence as (
+    select model, dish_id from term_match
+    union
+    select model, dish_id from soy_sauce_match
 ),
 
 derived as (
@@ -61,17 +95,17 @@ derived as (
 )
 
 select d.model, d.dish_id, d.status, d.source, d.labelled_status,
-       'unknown gluten label with a required wheat match is not not_compatible from ingredients' as problem
+       'unknown gluten label with a required gluten evidence match is not not_compatible from ingredients' as problem
 from derived as d
-join wheat as w on w.model = d.model and w.dish_id = d.dish_id
+join evidence as w on w.model = d.model and w.dish_id = d.dish_id
 where d.labelled_status = 'unknown'
   and not (d.status = 'not_compatible' and d.source = 'ingredients')
 
 union all
 
 select d.model, d.dish_id, d.status, d.source, d.labelled_status,
-       'gluten status from ingredients without a required wheat match on an unknown label'
+       'gluten status from ingredients without a required gluten evidence match on an unknown label'
 from derived as d
-left join wheat as w on w.model = d.model and w.dish_id = d.dish_id
+left join evidence as w on w.model = d.model and w.dish_id = d.dish_id
 where d.source = 'ingredients'
   and (w.dish_id is null or d.labelled_status is distinct from 'unknown')

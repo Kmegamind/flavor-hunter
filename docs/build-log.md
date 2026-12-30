@@ -2549,3 +2549,121 @@ kept an ingredient out of to individual human review.
 `pipeline/tests/test_expansion_rules_load.py`, `docs/features/11-data-model.md` (AC-11-72 to AC-11-77), PR #386 (merge
 `e6d4e20`); follow-ups #388. The live figures and the 40-row sheet come from the coordinator's run record
 (2026-12-29), not a file in this repo.
+
+---
+
+## 74 · 2026-12-29 · Named wheat now says "not gluten-free", and a live run blocked by its own orphaned session (#327)
+Area: data engineering, product
+
+**Q: What was the situation?**
+Draft compositions name wheat (noodles, wrappers, breading), but only shellfish, egg and soy turned a named ingredient
+into `not_compatible`. A dish listing wheat noodles kept `gluten_free = unknown`.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The data said "we don't know" where it did know. Nobody was at risk, because `unknown` already hides a dish from
+gluten-free users, but the status was imprecise. The fix touches the eligibility core, so it had to move rows only in
+the strict direction and leave every draft hash (and so every owner approval) unchanged. On the live step, a dropped
+connection then left a session on the server holding a table lock.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+The wheat phrase list could go in the ingredient lexicon, in SQL, or in a dbt seed. A lexicon exception would also
+have suppressed gluten lexicon matches, which loosens safety, and SQL would split the data across code. We chose a
+seed, `wheat_evidence.csv`: one term and six exceptions (such as buckwheat and gluten-free wheat starch), no
+migration. Only the word `wheat` counts; other gluten grains are a follow-up (#376).
+
+**Q: What changed? (before → after, with numbers)**
+- Dry run on a local copy of live (ICU, Postgres 17): 566 pass and 8 warnings on `main`'s build → 569 pass, 8
+  warnings, 0 errors. The only changes were `gluten_free` `unknown` → `not_compatible`: 8 catalog rows and 62 draft
+  rows. 0 rows more permissive, 0 changes outside `gluten_free`, the set of gluten-only visible dishes unchanged
+  (1,168 → 1,168, set difference 0), 0 changed `draft_sha256`. 14 of the 20 sampled flipped dishes are Asian. A first
+  attempt failed because the comparison snapshot used a `draft_sha256` column, which a dbt leak check flags.
+- Live, run 1 (backup `pr385-20261229T193449Z`): dbt passed, then the connection dropped (SSL EOF) at step 5, before
+  publish; public tables unchanged.
+- Run 2: `marts.dim_dish` hit the 2-minute statement timeout (122 s against 2.5 s normally). Run 1's orphaned session
+  (idle in transaction, through Supavisor) still held a lock on the table, and live had
+  `idle_in_transaction_session_timeout = 0`. The session had closed by the time the owner ran the terminate query
+  (no row matched); a read-only check found no locks.
+- Run 3 (fresh backup `pr385-20261229T204127Z`): 569 pass, 8 warnings, 0 errors. `gluten_free` `not_compatible`
+  900 → 908, `unknown` 353 → 345, `compatible` 1,168 unchanged; the dish sets of every other rule and status are
+  identical (md5). The new seed table has 1 term and 6 exceptions.
+
+**Q: How would I describe it in one line?**
+Tightened a food-safety data rule with proofs that no dish became more visible, and traced a failed production rerun
+to a lock held by an orphaned database session.
+
+**Evidence:** `data/seed/dietary/wheat_evidence.csv`, `pipeline/dbt/macros/composition.sql`,
+`pipeline/tests/test_wheat_evidence.py`, `docs/features/11-data-model.md` (AC-11-13, AC-11-80 to AC-11-82), PR #385
+(merge `379d5e5`); follow-ups #387, #389, #393. The dry-run and live figures come from the coordinator's run record
+(2026-12-29), not a file in this repo.
+
+## 75 · 2026-12-29 · A broken review file can no longer make the owner's "wrong" disappear (#384)
+Area: data engineering, product
+
+**Q: What was the situation?**
+The owner spot-checks drafted dish compositions in review files. The gate refused a file with any malformed row, and a
+refused file was then ignored entirely, including its `wrong` verdicts.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An input check that rejected bad data also dropped a safety signal inside it: another sheet's pass could approve a
+dish the owner had rejected. The safety review of PR #381 found the gap, which is older than that PR.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+A refused file now stops the sheet-wide pass, and its `wrong` rows still block their dishes (at every hash when the
+hash cell is bad). If the file cannot be scanned at all, the run writes no approval of any kind. Accepted files'
+per-dish `ok` rows still load, except blocked dishes. Recording the refused rows in the database was not done: it would
+have made the broken file's id expected (AC-11-68), so fixing the file would stop every later run. The accepted cost is
+that the block lasts only while the file stays in the folder.
+
+**Q: What changed? (before → after, with numbers)**
+- Before: a refused file's `wrong` rows blocked nothing. After: they block, and `status` and `sheet` exit 1.
+- New tests: 46 failed and 1 passed before the code; the test file then passed 112 of 112 in the correctness review,
+  after two test change requests. CI 12 of 12 green.
+- Dry run on a local copy of live (Postgres 17, JIT off, ICU en-US): dbt 569 pass, 8 warnings, 0 errors.
+- Live (backup `pr392-20261229T205409Z`, no migration): the post-check matches the dry run. Catalog 2,306 and
+  `relabel_pending` 162; `gluten_free` `compatible` 1,168, `not_compatible` 908, `unknown` 345; approvals 89; owner
+  verdict rows 103; no refused files. Publish replaced 8 app tables (58,906 rows); 0 sessions idle in transaction.
+
+**Q: How would I describe it in one line?**
+Made a human-review gate fail closed, so a malformed input file can no longer hide a reviewer's rejection.
+
+**Evidence:** `pipeline/src/flavor_pipeline/composition_draft.py`, `pipeline/tests/test_composition_draft_review.py`,
+`docs/features/11-data-model.md` (AC-11-83), PR #392 (merge `a017aab`); follow-up #390. The dry-run, live and CI
+figures come from the coordinator's run record (2026-12-29), not a file in this repo.
+
+## 76 · 2026-12-29 · The owner's 33-row review sheet goes live: 25 dishes appear, 8 stay hidden (#373)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The owner had marked a sheet of 33 drafted dish compositions (AC-11-56): 25 `ok`, 8 `wrong`. The sheet is git-ignored,
+so loading it changes no tracked file, but the live-run script runs only from an open PR whose required checks are green.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A load of human labels had no code change to ride on. The first attempt used a docs-only PR; CI skips the code jobs for
+those, and the live script refused the skipped checks, so nothing was written. The CI test shards had also drifted apart.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Keep the guard as it is and give the PR a real change that cannot alter the build: refreshed pytest shard durations.
+PR #395 carried that change and a rule in `docs/process/live-dry-run.md`: cut such a PR from current `main`, and all its
+required checks must run.
+
+**Q: What changed? (before → after, with numbers)**
+- Shards (6,033 local seconds measured): 1,218 to 1,814 s per shard → about 1,508 s each. CI shard times after the
+  change: 12.0, 14.1, 16.0 and 16.5 minutes (estimate 14, limit 30).
+- Dry run on a Postgres 17 copy of live: the 33 rows sit under 1 new review id; the 8 `wrong` dishes stay
+  `relabel_pending`; 0 approvals on a wrong hash; 25 dishes switched, matching the 25 `ok`. The only status changes were
+  `unknown` → `not_compatible` on the newly visible dishes (gluten 18, soy 11, egg 8, shellfish 2).
+- Live (backup `pr395-20261229T212404Z`), post-check identical to the dry run: visible dishes 2,306 → 2,331,
+  `relabel_pending` 162 → 137, approvals 89 → 114, owner verdict rows 103 → 136. `gluten_free`: `compatible` 1,168,
+  `not_compatible` 926, `unknown` 327. dbt: 569 pass, 8 warnings, 0 errors.
+- The PR had to merge `main` again because docs were pushed to `main` while it was open. Lesson: hold every push to
+  `main`, docs included, while a live vehicle PR is open.
+- 4 of the 8 `wrong` rows come from one expansion rule that adds wheat flour for batter although the dish states a
+  potato-starch batter. The fix (`retired_adds` and a conditional add, AC-11-73) is planned in the #373 fix round.
+
+**Q: How would I describe it in one line?**
+Shipped a batch of human-reviewed food labels to production through a guarded release path, and traced half of the
+rejected rows to a single over-broad expansion rule.
+
+**Evidence:** `pipeline/tests/shards.json`, `docs/process/live-dry-run.md`, `docs/features/11-data-model.md`
+(AC-11-56, AC-11-73), PR #395 (merge `22f06ff`). The sheet, dry-run, live and CI figures come from the coordinator's
+run record (2026-12-29), not a file in this repo.
