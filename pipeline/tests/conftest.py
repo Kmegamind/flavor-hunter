@@ -145,6 +145,23 @@ def popularity_delivery(tmp_path: Path):
     return make_popularity_delivery(tmp_path / "popdelivery")
 
 
+def block_database_url(monkeypatch, tmp_path: Path) -> None:
+    """#420 (AC-11-104 When it happens (1)): no database URL is configured from here on in this test: DATABASE_URL is
+    unset and the repo's `.env` is replaced by a file that does not exist. CI sets DATABASE_URL in the pipeline jobs
+    and a developer's checkout can hold a `.env`, so a test of the no-URL path (`status` reads both, like the gate)
+    must block both."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    missing = tmp_path / "no-database-url.env"
+    assert not missing.exists()
+    monkeypatch.setattr("flavor_pipeline.database.DOTENV", missing)
+
+
+@pytest.fixture
+def no_database_url(monkeypatch, tmp_path):
+    """`block_database_url` for the whole test."""
+    block_database_url(monkeypatch, tmp_path)
+
+
 @pytest.fixture
 def fixtures() -> Path:
     return FIXTURES
