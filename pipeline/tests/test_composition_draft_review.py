@@ -47,7 +47,7 @@ from pathlib import Path
 import draft_scenario as sc
 import psycopg
 import pytest
-from conftest import STAGING_FIXTURES, make_relabel_delivery
+from conftest import STAGING_FIXTURES, block_database_url, make_relabel_delivery
 from psycopg import sql
 from test_composition_draft_per_dish import FAKE_URL as PD_URL
 from test_composition_draft_per_dish import NEW as PD_NEW
@@ -1720,7 +1720,7 @@ def test_384_status_prints_each_refused_file_and_exits_1(monkeypatch, tmp_path, 
     """AC-11-83 Messages (Tests 9): `python -m flavor_pipeline.composition_draft status` prints the same lines as the
     run (name, reason, blocking count or "cannot be scanned", the fix line, the sheet-wide line) and exits 1."""
     ext, _, _ = _msg_setup(monkeypatch, tmp_path, case)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = _cd().main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
@@ -1805,7 +1805,7 @@ def test_fu392_status_exits_1_on_a_refused_file_at_an_early_return(monkeypatch, 
     if path == "drafts_file_without_removed_by_rule":
         _fu_drafts_without_removed_column(d, _pd_ids())
     _refused83(d, "unmarked_row", monkeypatch)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = cd.main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
@@ -1885,7 +1885,7 @@ def test_fu392_stage_and_status_report_a_non_utf8_current_sheet(monkeypatch, tmp
     assert R83_FIX_MSG_UNSCANNABLE in text  # AC-11-83 Messages: the fix line of an unscannable file
     with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
         assert list(csv.DictReader(fh)) == []
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     capsys.readouterr()
     code = cd.main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()

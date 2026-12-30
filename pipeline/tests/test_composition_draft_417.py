@@ -14,8 +14,15 @@ sheet or a review file in the folder (AC-11-104 Rule):
 - (e) nothing is decided from `drafts.csv`: the same result with it present, deleted, or without `removed_by_rule`,
   and no AC-11-77 waiting counts;
 - (f) with a database URL, a failed draft read other than "the draft models do not exist yet" (an undefined-table
-  error, SQLSTATE 42P01, naming a draft model) makes `stage` and `all` exit non-zero; `all` stops before migrate,
-  load, `dbt build` and publish.
+  error, SQLSTATE 42P01, naming a draft model, with the expected-id connection working) makes `stage` and `all` exit
+  non-zero; `all` stops before migrate, load, `dbt build` and publish. The carve-out is reported: status
+  `draft_not_built` and one line naming the relation in the notes, the run report and the printed output; `all`
+  then goes on to migrate. With the host down too, a missing draft model stops the run (fails closed).
+- (1) `status` without `--database-url` reads DATABASE_URL and the repo's `.env` as the gate does; the no-URL tests
+  block both (`conftest.block_database_url`), since CI sets DATABASE_URL.
+
+The undefined-column carve-out (SQLSTATE 42703) and the built-schema check need a real database: they live in
+test_composition_draft_gate.py (#420 section), on the built fixture database.
 
 Order: AC-11-68 Refusal wins when the expected review ids are readable. Control: with the database (`state_from_db`
 returns the same dishes) nothing changes.
@@ -31,6 +38,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from conftest import block_database_url
 
 from flavor_pipeline import composition_draft as cd
 
@@ -56,7 +64,15 @@ DRAFTS_OK, DRAFTS_DELETED, DRAFTS_NO_REMOVED = "drafts_present", "drafts_deleted
 VARIANTS = [(PLAIN, DRAFTS_OK), (SCANNABLE, DRAFTS_OK), (UNSCANNABLE, DRAFTS_OK), (PLAIN, DRAFTS_DELETED),
             (PLAIN, DRAFTS_NO_REMOVED)]
 WAYS = ["no_url", "db_up", "db_down"]
-DRAFT_MODEL_MISSING = 'relation "intermediate.int_composition_draft" does not exist'
+DRAFT_MODEL = "intermediate.int_composition_draft"
+DRAFT_MODEL_MISSING = f'relation "{DRAFT_MODEL}" does not exist'
+NOT_BUILT = "draft_not_built"  # AC-11-104 (f): the status of the not-built-yet carve-out
+
+
+def _read_failed() -> psycopg.Error:
+    """A failed draft read that is not the not-built-yet carve-out (AC-11-104 (2), (f)): the default of `db_up` and
+    `db_down` in the (a)-(e) tests, whose status is `database_required` in both ways."""
+    return psycopg.OperationalError("server closed the connection unexpectedly (fixture)")
 
 
 def _current(i: str) -> str:
@@ -153,7 +169,7 @@ def _without_db_state(monkeypatch, way: str, expected: dict | None = None,
         monkeypatch.setattr(cd, "state_from_db", _raiser(AssertionError("state_from_db called without a URL")))
         monkeypatch.setattr(psycopg, "connect", _raiser(AssertionError("connection opened without a URL")))
         return None
-    monkeypatch.setattr(cd, "state_from_db", _raiser(state_error or psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING)))
+    monkeypatch.setattr(cd, "state_from_db", _raiser(state_error or _read_failed()))
     if way == "db_up":
         monkeypatch.setattr(psycopg, "connect", lambda *a, **k: _FakeConn())
         monkeypatch.setattr(cd, "expected_review_ids", lambda conn: dict(expected or {}))
@@ -271,7 +287,7 @@ def test_status_without_a_database_url_prints_database_required(monkeypatch, tmp
     ext = tmp_path / "external"
     _folder(ext, file_1)
     _without_db_state(monkeypatch, "no_url")
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: neither DATABASE_URL nor .env (AC-11-104 (1))
     capsys.readouterr()
     code = cd.main(["status", "--external-dir", str(ext)])
     out = capsys.readouterr()
@@ -283,6 +299,55 @@ def test_status_without_a_database_url_prints_database_required(monkeypatch, tmp
         assert code == 1, text
         assert any(REVIEW_1 in ln and "refus" in ln.lower() for ln in text.splitlines()), text
         assert FIX_MSG in text, text
+
+
+ENV_URL = "postgresql://from-environment.invalid/none"
+DOTENV_URL = "postgresql://from-dotenv.invalid/none"
+FLAG_URL = "postgresql://from-flag.invalid/none"
+
+
+@pytest.mark.parametrize("source", ["environment", "dotenv", "flag_over_environment"])
+def test_status_without_the_flag_reads_database_url_like_the_gate(monkeypatch, tmp_path, capsys, source):
+    """AC-11-104 When it happens (1), #420 review finding 1: `status` without `--database-url` reads DATABASE_URL from
+    the environment, else from the repo's `.env`, as the gate does (cli `_gate_database_url`); a flag still wins. With
+    that URL it reads the drafts from the database (stubbed here): no `database_required` line, the gate decides as
+    with the database, and the with-database lines (expected review ids) are printed."""
+    ext = tmp_path / "external"
+    _folder(ext)
+    block_database_url(monkeypatch, tmp_path)
+    argv = ["status", "--external-dir", str(ext)]
+    if source == "environment":
+        monkeypatch.setenv("DATABASE_URL", ENV_URL)
+        want = ENV_URL
+    elif source == "dotenv":
+        dotenv = tmp_path / "dotenv-fixture"
+        dotenv.write_text(f"DATABASE_URL={DOTENV_URL}\n", encoding="utf-8")
+        monkeypatch.setattr("flavor_pipeline.database.DOTENV", dotenv)
+        want = DOTENV_URL
+    else:
+        monkeypatch.setenv("DATABASE_URL", ENV_URL)
+        argv += ["--database-url", FLAG_URL]
+        want = FLAG_URL
+    read_from: list[str] = []
+
+    def _state(url):
+        read_from.append(url)
+        return _db_state()
+
+    monkeypatch.setattr(cd, "state_from_db", _state)
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: _FakeConn())
+    monkeypatch.setattr(cd, "expected_review_ids", lambda conn: {})
+    monkeypatch.setattr(cd, "standing_approvals_on_wrong", lambda conn: 0)
+    monkeypatch.setattr(cd, "refused_wrong_counts", lambda conn: None)
+    capsys.readouterr()
+    code = cd.main(argv)
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert read_from and set(read_from) == {want}, \
+        f"{source}: status must read the drafts from {want} (AC-11-104 (1)); state_from_db got {read_from}\n{text}"
+    assert STATUS not in text, f"{source}: `database_required` although a database URL is configured\n{text}"
+    assert "expected review ids:" in text, text
+    assert code == 0, text
 
 
 # ------------------------------------------------------------------ `stage` without and with a database URL
@@ -306,13 +371,41 @@ def _staged(staging: Path, name: str) -> list[dict[str, str]]:
         return list(csv.DictReader(fh))
 
 
-def _assert_staged_without_approvals(staging: Path) -> None:
-    """AC-11-104 (a), (c): 0 approval rows staged, the verdict rows of both files and the sheet staged."""
+def _gate_notes(staging: Path) -> dict:
+    """The composition gate's notes as the run report (dq_report.json) holds them."""
+    rep = json.loads((staging / "dq_report.json").read_text(encoding="utf-8"))
+    gates = [s for s in rep["steps"] if s.get("step") == "composition_draft_gate"]
+    assert len(gates) == 1, [s.get("step") for s in rep["steps"]]
+    return gates[0]["notes"]
+
+
+def _assert_staged_without_approvals(staging: Path, status: str = STATUS) -> None:
+    """AC-11-104 (a), (c): 0 approval rows staged, the verdict rows of both files and the sheet staged; the run
+    report holds the gate's status (`database_required`, or `draft_not_built` in the (f) carve-out)."""
     assert _staged(staging, "composition_draft_approvals.csv") == []
     got = {(r["dish_id"], r["draft_sha256"], r["verdict"], r["review_file"])
            for r in _staged(staging, "composition_owner_reviews.csv")}
     assert got == ALL_VERDICTS, sorted(got ^ ALL_VERDICTS)
-    assert STATUS in (staging / "dq_report.json").read_text(encoding="utf-8"), "run report lacks database_required"
+    assert _gate_notes(staging).get("status") == status, f"run report: gate status is not {status}"
+
+
+def not_built_line(notes: dict, *names: str) -> str | None:
+    """AC-11-104 (f): the carve-out's line in the gate's notes: a sentence (not the bare name) naming every one of
+    `names` (the relation, and the column for 42703); None when there is none."""
+    for v in notes.values():
+        if isinstance(v, str) and all(n in v for n in names) and v.strip() not in names:
+            return v
+    return None
+
+
+def assert_not_built_reported(notes: dict, report_notes: dict, printed: str, *names: str) -> None:
+    """AC-11-104 (f): status `draft_not_built`, and one line naming `names` in the notes, the run report and the
+    printed output (the same line)."""
+    assert notes.get("status") == NOT_BUILT, f"status is not {NOT_BUILT}: {notes}"
+    line = not_built_line(notes, *names)
+    assert line, f"no line naming {names} in the gate's notes: {notes}"
+    assert line in printed, f"the line naming {names} is not printed: {line!r}\n{printed[-3000:]}"
+    assert not_built_line(report_notes, *names) == line, f"the run report lacks the line naming {names}"
 
 
 def test_stage_without_a_database_url_stages_verdicts_and_no_approvals(monkeypatch, tmp_path, capsys):
@@ -354,20 +447,72 @@ def test_f_stage_with_a_url_stops_when_the_draft_read_fails(monkeypatch, tmp_pat
     _assert_staged_without_approvals(staging)
 
 
+DB_DOWN_STOP_ERRORS = {
+    "draft_model_missing_42P01": lambda: psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING),
+    "draft_model_column_missing_42703": lambda: psycopg.errors.UndefinedColumn(
+        "column d.flavour_grammar_relabel does not exist"),
+}
+
+
+@pytest.mark.parametrize("error", sorted(DB_DOWN_STOP_ERRORS))
+def test_f_stage_with_the_host_down_stops_even_on_a_missing_draft_model(monkeypatch, tmp_path, capsys, error):
+    """AC-11-104 (f) fails closed (#420 review item 6 (ii)): the carve-out holds only while the expected-id connection
+    works. A draft read naming a missing draft model (42P01) or a missing column (42703) while every connection fails
+    is a database fault: `stage` prints the `database_required` line and exits non-zero, still staging 0 approval
+    rows and the verdict rows."""
+    _without_db_state(monkeypatch, "db_down", state_error=DB_DOWN_STOP_ERRORS[error]())
+    capsys.readouterr()
+    code, staging = _stage(monkeypatch, tmp_path, FAKE_URL)
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code != 0, f"db_down/{error}: stage must exit non-zero (AC-11-104 (f))\n{text[-3000:]}"
+    assert any(_is_required_line(ln) for ln in text.splitlines()), f"no `database_required` line:\n{text[-3000:]}"
+    _assert_staged_without_approvals(staging)
+
+
+def test_f_gate_with_the_host_down_and_a_missing_draft_model_is_database_required(monkeypatch, tmp_path):
+    """AC-11-104 (b), (f): a missing draft model with every connection failing is not the carve-out: status
+    `database_required`, no approval row, the verdict rows returned."""
+    d = _folder(tmp_path)
+    url = _without_db_state(monkeypatch, "db_down", state_error=psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING))
+    approvals, verdicts, _, step = cd.gate_all(d, url)
+    assert approvals == []
+    assert step.notes.get("status") == STATUS, step.notes
+    assert _verdict_keys(verdicts) == ALL_VERDICTS
+
+
+def test_f_gate_with_a_missing_draft_model_reports_draft_not_built(monkeypatch, tmp_path):
+    """AC-11-104 (f) carve-out, reported: an undefined-table error (42P01) naming a draft model with the host up gives
+    status `draft_not_built` (not `database_required`), no approval row of either kind, the verdict rows returned as
+    (c) says, and a line in the notes naming the relation."""
+    d = _folder(tmp_path)
+    url = _without_db_state(monkeypatch, "db_up", state_error=psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING))
+    approvals, verdicts, _, step = cd.gate_all(d, url)
+    assert approvals == [], [(r["dish_id"], r["approval_kind"]) for r in approvals]
+    assert step.notes.get("status") == NOT_BUILT, step.notes
+    assert not_built_line(step.notes, DRAFT_MODEL), f"no line naming {DRAFT_MODEL} in the notes: {step.notes}"
+    assert _verdict_keys(verdicts) == ALL_VERDICTS
+
+
 def test_f_stage_with_a_url_goes_on_when_the_draft_model_does_not_exist(monkeypatch, tmp_path, capsys):
     """AC-11-104 (f) carve-out: an undefined-table error (42P01) naming a draft model (a fresh database before its
-    first `dbt build`) keeps exit 0, with 0 approval rows and the verdict rows staged."""
+    first `dbt build`) keeps exit 0, with 0 approval rows and the verdict rows staged. It is reported, never
+    swallowed: status `draft_not_built`, and one line naming the relation in the notes, the run report and the
+    printed output."""
     _without_db_state(monkeypatch, "db_up", state_error=psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING))
     capsys.readouterr()
     code, staging = _stage(monkeypatch, tmp_path, FAKE_URL)
     out = capsys.readouterr()
-    assert code == 0, (out.out + out.err)[-3000:]
-    _assert_staged_without_approvals(staging)
+    text = out.out + "\n" + out.err
+    assert code == 0, text[-3000:]
+    _assert_staged_without_approvals(staging, status=NOT_BUILT)
+    notes = _gate_notes(staging)
+    assert_not_built_reported(notes, notes, text, DRAFT_MODEL)
 
 
-def test_f_all_with_a_url_stops_before_the_database_steps(monkeypatch, tmp_path, capsys):
-    """AC-11-104 (f): `flavor-pipeline all` with `db_up` and a failed draft read (dropped connection) exits non-zero
-    and never calls migrate, load, `dbt build` or publish."""
+def _all(monkeypatch, tmp_path, capsys, way: str, state_error: Exception) -> tuple[int, list[str], str]:
+    """`flavor-pipeline all --skip-fetch --offline --database-url FAKE_URL` on the AC-11-104 folder with every
+    database step replaced by a recorder; returns (exit code, the steps called in order, printed output)."""
     from test_composition_owner_reviews import _ext as _stage_ext
 
     from flavor_pipeline import cli
@@ -391,17 +536,42 @@ def test_f_all_with_a_url_stops_before_the_database_steps(monkeypatch, tmp_path,
     monkeypatch.setattr(rpt, "write_dq_report", _rec("dq report", tmp_path / "dq.md"))
     monkeypatch.setattr(rpt, "export_marts", _rec("export marts", {}))
     monkeypatch.setattr(rpt, "write_run_report", _rec("run report", tmp_path / "run_report.md"))
-    _without_db_state(monkeypatch, "db_up", state_error=STOP_ERRORS["dropped_connection"]())
+    _without_db_state(monkeypatch, way, state_error=state_error)
     ext = _stage_ext(tmp_path)
     _folder(ext)
     capsys.readouterr()
     code = cli.main(["all", "--skip-fetch", "--offline", "--external-dir", str(ext), "--staging-dir",
                      str(tmp_path / "staging"), "--database-url", FAKE_URL])
     out = capsys.readouterr()
-    text = out.out + "\n" + out.err
-    assert code != 0, f"all must exit non-zero (AC-11-104 (f))\n{text[-3000:]}"
-    assert not {"migrate", "load", "dbt build", "publish"} & set(calls), f"database steps ran: {calls}"
+    return code, calls, out.out + "\n" + out.err
+
+
+DB_STEPS = ("migrate", "load", "dbt build", "publish")
+
+
+@pytest.mark.parametrize("way", ["db_up", "db_down"])
+def test_f_all_with_a_url_stops_before_the_database_steps(monkeypatch, tmp_path, capsys, way):
+    """AC-11-104 (f): `flavor-pipeline all` with a failed draft read (dropped connection), with the host up or down
+    (#420 review item 6 (iv)), exits non-zero and never calls migrate, load, `dbt build` or publish."""
+    code, calls, text = _all(monkeypatch, tmp_path, capsys, way, STOP_ERRORS["dropped_connection"]())
+    assert code != 0, f"{way}: all must exit non-zero (AC-11-104 (f))\n{text[-3000:]}"
+    assert not set(DB_STEPS) & set(calls), f"{way}: database steps ran: {calls}"
     assert any(_is_required_line(ln) for ln in text.splitlines()), f"no `database_required` line:\n{text[-3000:]}"
+
+
+def test_f_all_on_a_fresh_database_goes_on_to_migrate(monkeypatch, tmp_path, capsys):
+    """AC-11-104 (f) carve-out, Unchanged with the database (#420 review item 6 (iii)): `all` on a fresh database (the
+    draft read names a missing draft model, 42P01, with the host up) approves nothing in its stage step and goes on:
+    migrate, load, `dbt build` and publish run in that order and the run exits 0; the stage step reports
+    `draft_not_built` with a line naming the relation."""
+    code, calls, text = _all(monkeypatch, tmp_path, capsys, "db_up",
+                             psycopg.errors.UndefinedTable(DRAFT_MODEL_MISSING))
+    assert code == 0, f"all must go on past the carve-out (AC-11-104 (f))\n{calls}\n{text[-3000:]}"
+    ran = [c for c in calls if c in DB_STEPS]
+    assert ran == list(DB_STEPS), f"database steps after the carve-out: {calls}"
+    notes = _gate_notes(tmp_path / "staging")
+    assert_not_built_reported(notes, notes, text, DRAFT_MODEL)
+    assert _staged(tmp_path / "staging", "composition_draft_approvals.csv") == []
 
 
 # ------------------------------------------------------------------ control: with the database, nothing changes

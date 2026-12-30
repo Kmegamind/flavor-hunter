@@ -20,6 +20,7 @@ import csv
 from pathlib import Path
 
 import pytest
+from conftest import block_database_url
 
 from flavor_pipeline import composition_draft as cd
 
@@ -216,7 +217,7 @@ def test_status_command_prints_the_refusal_and_exits_non_zero(monkeypatch, tmp_p
         empty.mkdir()
         monkeypatch.setenv("PATH", str(empty))
         monkeypatch.setattr(cd.shutil, "which", lambda *a, **k: None)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    block_database_url(monkeypatch, tmp_path)  # #420: `status` reads DATABASE_URL and .env (AC-11-104 (1))
     try:
         code = cd.main(["status", "--external-dir", str(tmp_path / "external")])
     except SystemExit as e:  # argparse-style exits are fine; any other exception is a traceback

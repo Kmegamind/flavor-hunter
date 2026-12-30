@@ -31,6 +31,7 @@ Synthetic fixture data only.
 import csv
 import json
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -1240,3 +1241,124 @@ def test_a_draft_changed_off_the_sheet_before_the_gate_gets_no_approval_and_does
         assert all(src[x] == "catalog" for x in approved - {target})
     finally:
         _drop(base["admin"], name)
+
+
+# ------------------------------------------------------------------ #420 AC-11-104 (f): not built yet, built schema
+# The undefined-column carve-out (42703) and the built-schema check on a real database: the error message is the one
+# Postgres writes, so the tests assume nothing about how the gate maps it to a relation. The 42P01 carve-out with a
+# stubbed read and the stop cases are in test_composition_draft_417.py; its folder and helpers are reused here.
+
+
+def _rename_column(url: str, table: str, column: str) -> None:
+    """A built relation without `column` (renamed away): the state of a live database before the `dbt build` of a PR
+    whose gate reads a column that only that build creates (AC-11-104 When it happens (2))."""
+    schema, name = table.split(".")
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(sql.SQL("alter table {}.{} rename column {} to {}").format(
+            sql.Identifier(schema), sql.Identifier(name), sql.Identifier(column),
+            sql.Identifier(f"{column}_not_built")))
+
+
+def _read_error(url: str) -> psycopg.Error:
+    """The error the gate's drafts read raises on `url` (the test's precondition)."""
+    cd = _cd()
+    with pytest.raises(psycopg.Error) as e:
+        cd.state_from_db(url)
+    return e.value
+
+
+@pytest.fixture
+def clone420(base):
+    name, url = _new_db(base["admin"], "c420", template=base["name"])
+    try:
+        yield url
+    finally:
+        _drop(base["admin"], name)
+
+
+def test_420_built_schema_draft_read_triggers_no_carve_out(base, sheet, tmp_path):
+    """AC-11-104 (f) Built-schema check: after a full `dbt build` on the CI fixture database the gate's drafts read
+    raises neither 42P01 nor 42703, and the gate on a folder with a sheet reports neither `draft_not_built` nor
+    `database_required` nor `database_unavailable`. A typo in a relation or column name the gate reads cannot hide
+    behind the carve-out."""
+    cd = _cd()
+    try:
+        cd.state_from_db(base["url"])
+    except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn) as e:
+        pytest.fail(f"the drafts read raised {type(e).__name__} ({e.sqlstate}) on a built schema: {e}")
+    d = _copy_dir(sheet[0], tmp_path / cd.DRAFT_DIR)
+    _, step = cd.gate(d, database_url=base["url"])
+    assert step.notes.get("status") not in ("draft_not_built", "database_required"), step.notes
+    assert "database_unavailable" not in step.notes, step.notes
+
+
+def test_420_undefined_column_on_a_draft_model_is_draft_not_built(clone420, monkeypatch, tmp_path, capsys):
+    """AC-11-104 (f) carve-out for 42703: a built `marts.dim_dish` (a draft model) without a column the drafts read
+    selects. `flavor-pipeline stage` exits 0 and stages 0 approval rows and the verdict rows; the gate's status is
+    `draft_not_built`, and one line naming the relation and the column is in the notes, the run report and the
+    printed output."""
+    from test_composition_draft_417 import (
+        _assert_staged_without_approvals,
+        _gate_notes,
+        _stage,
+        assert_not_built_reported,
+    )
+
+    relation, column = "marts.dim_dish", "flavour_grammar_relabel"
+    _rename_column(clone420, relation, column)
+    err = _read_error(clone420)
+    assert isinstance(err, psycopg.errors.UndefinedColumn), f"precondition: expected 42703, got {err.sqlstate}: {err}"
+    capsys.readouterr()
+    code, staging = _stage(monkeypatch, tmp_path, clone420)
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code == 0, f"a missing column on a draft model must not stop stage (AC-11-104 (f))\n{text[-3000:]}"
+    _assert_staged_without_approvals(staging, status="draft_not_built")
+    notes = _gate_notes(staging)
+    assert_not_built_reported(notes, notes, text, relation, column)
+
+
+def test_420_undefined_column_outside_the_draft_models_stops(clone420, monkeypatch, tmp_path, capsys):
+    """AC-11-104 (f): a missing column on a relation outside the draft-model set (here the migration-built
+    `raw.composition_owner_reviews`, which the drafts read also reads) is not the carve-out: `stage` prints the
+    `database_required` line and exits non-zero, still staging 0 approval rows and the verdict rows."""
+    from test_composition_draft_417 import _assert_staged_without_approvals, _is_required_line, _stage
+
+    _rename_column(clone420, "raw.composition_owner_reviews", "verdict")
+    err = _read_error(clone420)
+    assert isinstance(err, psycopg.errors.UndefinedColumn), f"precondition: expected 42703, got {err.sqlstate}: {err}"
+    capsys.readouterr()
+    code, staging = _stage(monkeypatch, tmp_path, clone420)
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code != 0, f"a missing column outside the draft models must stop stage (AC-11-104 (f))\n{text[-3000:]}"
+    assert any(_is_required_line(ln) for ln in text.splitlines()), f"no `database_required` line:\n{text[-3000:]}"
+    _assert_staged_without_approvals(staging)
+
+
+def test_420_fresh_database_missing_draft_model_is_draft_not_built(test_db, monkeypatch, tmp_path, capsys):
+    """AC-11-104 (f) carve-out for 42P01 on a real fresh database (migrated, never built): `stage` exits 0, stages
+    0 approval rows and the verdict rows, status `draft_not_built`, and one line naming the missing draft model (the
+    relation Postgres names) in the notes, the run report and the printed output."""
+    from test_composition_draft_417 import (
+        _assert_staged_without_approvals,
+        _gate_notes,
+        _stage,
+        assert_not_built_reported,
+    )
+
+    cd = _cd()
+    migrate(test_db)
+    err = _read_error(test_db)
+    assert isinstance(err, psycopg.errors.UndefinedTable), f"precondition: expected 42P01, got {err.sqlstate}: {err}"
+    m = re.search(r'relation "([^"]+)" does not exist', err.diag.message_primary or str(err))
+    relation = m.group(1) if m else None
+    assert relation in cd.DRAFT_MODELS, f"precondition: {err} names no draft model"
+    capsys.readouterr()
+    code, staging = _stage(monkeypatch, tmp_path, test_db)
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code == 0, text[-3000:]
+    _assert_staged_without_approvals(staging, status="draft_not_built")
+    notes = _gate_notes(staging)
+    assert_not_built_reported(notes, notes, text, relation)
