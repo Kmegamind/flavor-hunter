@@ -1760,7 +1760,9 @@ def test_fu392_early_return_reports_each_refused_file(monkeypatch, tmp_path, pat
     assert step.notes.get("status") == R83_STATUS, step.notes
     lines = cd.refused_file_lines(step.notes)
     assert any(R83_A in ln and "refus" in ln.lower() for ln in lines), lines
-    assert any(R83_FIX_MSG in ln for ln in lines), lines
+    # AC-11-83 Messages (as merged with Batch B): an unscannable file gets the "don't delete it" fix line
+    fix = R83_FIX_MSG_UNSCANNABLE if case == "not_utf8" else R83_FIX_MSG
+    assert any(fix in ln for ln in lines), lines
 
 
 @pytest.mark.parametrize("path", FU_EARLY)
@@ -1845,7 +1847,7 @@ def test_fu392_stage_and_status_report_a_non_utf8_current_sheet(monkeypatch, tmp
     text = out.out + "\n" + out.err
     assert code == 0, f"the exit code of stage is unchanged by a refused file (got {code})\n{text[-3000:]}"
     assert any(cd.SHEET_FILE in ln and R83_UNSCANNABLE_MSG in ln for ln in text.splitlines()), text[-3000:]
-    assert R83_FIX_MSG in text
+    assert R83_FIX_MSG_UNSCANNABLE in text  # AC-11-83 Messages: the fix line of an unscannable file
     with (staging / "composition_draft_approvals.csv").open(newline="", encoding="utf-8") as fh:
         assert list(csv.DictReader(fh)) == []
     monkeypatch.delenv("DATABASE_URL", raising=False)
