@@ -12,16 +12,26 @@ _SPECIAL = str.maketrans({"ß": "ss", "đ": "d", "Đ": "d", "ı": "i", "ø": "o"
                           "’": "'", "‘": "'"})
 
 
-def norm(s: str | None) -> str:
-    """Lower-case, strip diacritics and punctuation, '&' -> 'and', collapse spaces."""
+def fold(s: str | None) -> str:
+    """The character steps of `norm` (special letters, diacritics, lower-case, '&' -> ' and ', apostrophes
+    dropped), before punctuation becomes spaces: norm(s) == words(fold(s))."""
     if not s:
         return ""
     s = s.translate(_SPECIAL)
     s = unicodedata.normalize("NFKD", s)
     s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    s = s.replace("&", " and ").replace("'", "")
-    s = re.sub(r"[^\w]+", " ", s).replace("_", " ")
+    return s.replace("&", " and ").replace("'", "")
+
+
+def words(folded: str) -> str:
+    """The last step of `norm` on folded text: every run of non-word characters (and '_') -> one space, trimmed."""
+    s = re.sub(r"[^\w]+", " ", folded).replace("_", " ")
     return re.sub(r"\s+", " ", s).strip()
+
+
+def norm(s: str | None) -> str:
+    """Lower-case, strip diacritics and punctuation, '&' -> 'and', collapse spaces."""
+    return words(fold(s))
 
 
 def key(s: str | None) -> str:

@@ -72,16 +72,17 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import lexicon as lx
 from flavor_pipeline.database import REPO_ROOT
-from flavor_pipeline.normalize import norm
+from flavor_pipeline.normalize import fold, norm, words
 from flavor_pipeline.quality import Step
 
 SOURCE = "composition_draft"
@@ -269,16 +270,87 @@ def _load_rules(path: Path) -> ExpansionRules:
     return tuple(out)
 
 
+# AC-11-103 (#410) [safety]: list items. A text an expansion rule reads splits into list items at every separator
+# character (not a letter, digit, combining mark, space, tab, hyphen or apostrophe) and at the whole separator words
+# below; an exception shields its trigger only where its occurrence lies within one list item. The SQL twin is the
+# macro list_item_ids (pipeline/dbt/macros/composition.sql).
+SEPARATOR_WORDS = frozenset({"and", "or", "with", "plus"})
+_JOINERS = frozenset(" \t-\u2010\u2011'\u2018\u2019")
+
+
+def _is_separator(c: str) -> bool:
+    return c not in _JOINERS and unicodedata.category(c)[0] not in "LNM"
+
+
+@lru_cache(maxsize=65536)
+def list_items(text: str | None) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split runs on
+    the folded text (norm's character steps, so '&' is already the word 'and'), at separator characters; a separator
+    word is an item of its own. Should the words ever differ from `norm(text)`, every word is its own item (an
+    exception of several words then never applies: fail closed)."""
+    n = norm(text)
+    folded = fold(text)
+    pieces, cur = [], []
+    for c in folded:
+        if _is_separator(c):
+            pieces.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    pieces.append("".join(cur))
+    ws: list[str] = []
+    ids: list[int] = []
+    item = 0
+    for piece in pieces:
+        item += 1
+        for w in words(piece).split():
+            if w in SEPARATOR_WORDS:
+                ws.append(w)
+                ids.append(item + 1)
+                item += 2
+            else:
+                ws.append(w)
+                ids.append(item)
+    if " ".join(ws) != n:  # cannot happen (separators are non-word characters); fail closed if it does
+        ws, ids = n.split(), list(range(len(n.split())))
+    ranges: dict[int, tuple[int, int]] = {}
+    pos = 0
+    for w, i in zip(ws, ids, strict=True):
+        ranges[i] = (ranges.get(i, (pos, pos))[0], pos + len(w))
+        pos += len(w) + 1
+    return n, tuple(ranges.values())
+
+
+def _within_item(span: tuple[int, int], items: Sequence[tuple[int, int]]) -> bool:
+    return any(a <= span[0] and span[1] <= b for a, b in items)
+
+
+def _found_in_items(text: str | None, terms: Sequence[str], exceptions: Sequence[str]) -> list[str]:
+    """Normalised `terms` occurring in `text` (raw) outside every occurrence of the normalised `exceptions` that lies
+    within one list item (AC-11-103); trigger matching itself is the lexicon matching, unchanged."""
+    n, items = list_items(text)
+    if not n:
+        return []
+    shields = [(s, e) for _, s, e in lx._spans(n, exceptions) if _within_item((s, e), items)]
+    return sorted({t for t, s, e in lx._spans(n, terms) if not any(a <= s and e <= b for a, b in shields)})
+
+
+def _exception_in_item(text: str | None, exception: str) -> bool:
+    """The normalised `exception` has an occurrence within one list item of `text` (raw)."""
+    n, items = list_items(text)
+    return bool(exception) and any(_within_item((s, e), items) for _, s, e in lx._spans(n, (exception,)))
+
+
 def expand_texts(texts: Sequence[str | None], rules: ExpansionRules) -> list[str]:
     """The texts plus every ingredient an `item` expansion rule adds for a trigger they name (whole words, plurals),
-    outside the rule's exceptions (AC-11-56: the item rules also expand the description texts)."""
+    outside the rule's exceptions within one list item (AC-11-56: the item rules also expand the description texts;
+    AC-11-103)."""
     out = [t or "" for t in texts]
     for text in list(out):
-        t = norm(text)
-        if not t:
+        if not norm(text):
             continue
         for r in rules:
-            if r.scope == SCOPE_ITEM and lx._found(t, (norm(r.trigger),), [norm(x) for x in r.exceptions]):
+            if r.scope == SCOPE_ITEM and _found_in_items(text, (norm(r.trigger),), [norm(x) for x in r.exceptions]):
                 out.extend(r.adds)
     return out
 
@@ -371,8 +443,9 @@ def hidden_found(ingredients: Sequence[str], lex: dict) -> list[str]:
 
 
 def _occurs(texts: Sequence[str], phrase: str, exceptions: Sequence[str]) -> bool:
-    """The normalised phrase occurs in one of the normalised texts outside every exception occurrence."""
-    return bool(phrase) and any(lx._found(t, (phrase,), exceptions) for t in texts)
+    """The normalised phrase occurs in one of the (raw) texts outside every exception occurrence that lies within
+    one list item (AC-11-103)."""
+    return bool(phrase) and any(_found_in_items(t, (phrase,), exceptions) for t in texts)
 
 
 def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[str | None],
@@ -384,7 +457,8 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
     removal dish, AC-11-77). `rules` are the loaded rules (raw.draft_expansion_rules, as dbt expands the drafts),
     `file_rules` the rules file's entries (their `retired_adds`). The texts a rule's scope reads: an `item` rule the
     relabel grammar items, a `description` rule the description texts (canonical name, variant_label, `<variant>`
-    id part, version_note). Matching is the lexicon matching (whole words, plurals).
+    id part, version_note). Matching is the lexicon matching (whole words, plurals); an exception applies only within
+    one list item (AC-11-103).
 
     - an ingredient of a rule's `adds` that no expanded draft item names, where the trigger occurs in those texts
       only inside an occurrence of one of its exceptions: `<ingredient> (exception "<phrase>" of <scope> rule
@@ -396,9 +470,9 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
       and no expanded draft item names: `<ingredient> (name corrected: "<delivered>" -> "<corrected>")`.
 
     Entries sorted (by ingredient, then rule) and joined by `; `; blank when there are none."""
-    items_n = [t for t in (norm(x or "") for x in grammar_items) if t]
-    desc_n = [t for t in (norm(x or "") for x in descriptions) if t]
-    draft_n = [t for t in (norm(x or "") for x in draft_items) if t]
+    items_n = [x for x in grammar_items if x and norm(x)]  # raw texts: list items need the separators (AC-11-103)
+    desc_n = [x for x in descriptions if x and norm(x)]
+    draft_n = [x for x in draft_items if x and norm(x)]
 
     def named(ingredient: str) -> bool:
         return _occurs(draft_n, norm(ingredient), ())
@@ -410,7 +484,7 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
         if not exc or not _occurs(texts, trig, ()) or _occurs(texts, trig, exc):
             continue
         shields = [x for x, xn in zip(r.exceptions, exc, strict=True)
-                   if xn and lx._found(xn, (trig,), ()) and _occurs(texts, xn, ())]
+                   if xn and lx._found(xn, (trig,), ()) and any(_exception_in_item(t, xn) for t in texts)]
         for a in r.adds:
             if not named(a):
                 for x in shields or list(r.exceptions):
