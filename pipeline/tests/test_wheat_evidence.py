@@ -5,9 +5,9 @@ AC-11-86, AC-11-87, AC-11-55 (no draft_sha256 changes).
 Three parts:
 
 - The seed file `data/seed/dietary/wheat_evidence.csv` (dbt seed `wheat_evidence`, schema `seeds`; the #327 name is
-  kept, D1): its 105 rows in four kinds (17 `term`, 2 `sauce_term`, 18 `sauce_context`, 68 `exception`), its
-  data-source rules, `seed-paths`, all columns text, the lexicon file unchanged and no SQL, Python or TypeScript
-  naming a gluten evidence phrase.
+  kept, D1): its 106 rows in four kinds (18 `term`, 2 `sauce_term`, 18 `sauce_context`, 68 `exception`; #399 added
+  `wheaten`, AC-11-93), its data-source rules, `seed-paths`, all columns text, the lexicon file changed only by
+  `wheaten` (1.2.0) and no SQL, Python or TypeScript naming a gluten evidence phrase.
 - One throwaway database (`fh_test_*`): the staging fixtures, invented catalog dishes (CATALOG, inserted into
   `raw.catalog_dishes`, every rule labelled `unknown` unless the case says otherwise) and the synthetic relabel
   delivery of draft_scenario.py plus invented pending dishes (DRAFT), then one `dbt build` and the publish. Checks the
@@ -17,7 +17,8 @@ Three parts:
   written on 2026-12-29 by `test_write_before_snapshot` below from commit 3a85cdc, the #327 code, with
   FH_WRITE_BEFORE_SNAPSHOT=1): every catalog and draft dietary row, every draft_sha256 and every published status.
   After Batch B the only changes allowed are rows going from `unknown` (label) to `not_compatible` (ingredients),
-  exactly where the Python reference finds a required match, and no draft_sha256 changes.
+  exactly where the Python reference finds a required match, and (since #399, AC-11-94) labelled `omit_on_request`
+  rows with a required match going to `not_compatible` (ingredients); no draft_sha256 changes.
 
 The reference matchers are the Python lexicon matcher (flavor_pipeline.lexicon, matching rules 1-3): for gluten over
 the seed file's own rows plus the lexicon's gluten exceptions (`gluten_evidence`), for the other twelve rules
@@ -27,6 +28,7 @@ item, AC-11-90 and AC-11-91, nut_sesame_reference.py; #394). Synthetic data only
 
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import json
@@ -58,8 +60,30 @@ REPO = HERE.parents[1]
 SEED_FILE = REPO / "data" / "seed" / "dietary" / "wheat_evidence.csv"
 LEXICON_FILE = REPO / "data" / "seed" / "ingredient_lexicon.json"
 EXPANSION_FILE = REPO / "data" / "seed" / "draft_expansion_rules.json"
-# sha256 of data/seed/ingredient_lexicon.json on main before #327 (commit 1631884): AC-11-80 leaves it unchanged
+# sha256 of data/seed/ingredient_lexicon.json version 1.1.0 (main before #327, commit 1631884, unchanged until #399).
+# AC-11-93 (#399): the lexicon becomes 1.2.0, and the only difference from 1.1.0 is the gluten term `wheaten` and the
+# version; LEXICON_1_1_0_FILE is a byte copy of 1.1.0 (checked against this sha256) for that comparison.
 LEXICON_SHA256 = "f4b8ca167f7c6bd6ce1cda74397609185ad7adee5ad057ca2d5c0d6bfce4941a"
+LEXICON_1_1_0_FILE = HERE / "fixtures" / "lexicon_1_1_0" / "ingredient_lexicon.json"
+
+
+def assert_lexicon_is_1_1_0_plus_wheaten() -> None:
+    """AC-11-93: data/seed/ingredient_lexicon.json is version 1.2.0 and equals 1.1.0 (parsed) except that the
+    `gluten` rule's `terms` also hold `wheaten` (once) and `version` is 1.2.0; nothing else changes."""
+    assert hashlib.sha256(LEXICON_1_1_0_FILE.read_bytes()).hexdigest() == LEXICON_SHA256, "the 1.1.0 copy changed"
+    old = json.loads(LEXICON_1_1_0_FILE.read_text(encoding="utf-8"))
+    new = json.loads(LEXICON_FILE.read_text(encoding="utf-8"))
+    assert old["version"] == "1.1.0"
+    assert new["version"] == "1.2.0"
+    terms = new["rules"]["gluten"]["terms"]
+    assert terms.count("wheaten") == 1, "`wheaten` must be one `terms` entry of the gluten rule"
+    assert [t for t in terms if t != "wheaten"] == old["rules"]["gluten"]["terms"]
+    rest_new = copy.deepcopy(new)
+    rest_old = copy.deepcopy(old)
+    for doc in (rest_new, rest_old):
+        doc.pop("version")
+        doc["rules"]["gluten"]["terms"] = [t for t in doc["rules"]["gluten"]["terms"] if t != "wheaten"]
+    assert rest_new == rest_old, "the lexicon changed in more than the `wheaten` term and the version"
 BEFORE_FILE = HERE / "fixtures" / "wheat_evidence" / "before_batch_b.json"
 SEED_NODE = "seed.flavor_hunter.wheat_evidence"
 SEED_TEST = "assert_wheat_evidence_seed_valid"
@@ -72,6 +96,7 @@ GATE = "assert_no_compatible_with_required_lexicon_hit"
 TERMS_327 = {"wheat"}
 EXCEPTIONS_327 = {"gluten free wheat", "wheat free", "without wheat", "no wheat", "non wheat", "saracen wheat"}
 TERMS_85 = {"shoyu"}
+TERMS_93 = {"wheaten"}  # AC-11-93 (#399)
 SAUCE_TERMS_85 = {"soy", "soya"}
 SAUCE_CONTEXTS_85 = {"sauce", "brine", "glaze", "glazed", "tare", "marinade", "marinated", "braise", "braised",
                      "braising", "dressing", "dip", "dipping", "baste", "seasoning", "seasoned", "light soy",
@@ -91,13 +116,14 @@ EXCEPTIONS_84 = {"rice flour", "corn flour", "chickpea flour", "gram flour", "al
                  "tapioca flour", "potato flour", "cassava flour", "buckwheat flour", "sorghum flour", "millet flour",
                  "teff flour", "manioc flour", "maize flour", "yam flour", "plantain flour", "banana flour",
                  "soybean flour", "soy flour", "millet couscous"}
-SPEC_ROWS = ({("term", p) for p in TERMS_327 | TERMS_85 | TERMS_86}
+SPEC_ROWS = ({("term", p) for p in TERMS_327 | TERMS_85 | TERMS_86 | TERMS_93}
              | {("sauce_term", p) for p in SAUCE_TERMS_85}
              | {("sauce_context", p) for p in SAUCE_CONTEXTS_85}
              | {("exception", p) for p in EXCEPTIONS_327 | EXCEPTIONS_85 | EXCEPTIONS_86 | EXCEPTIONS_84})
-# AC-11-80 counts (rewritten for #387: 105 rows, 68 exceptions; before 84 rows, 47 exceptions)
-SPEC_COUNTS = {"term": 17, "sauce_term": 2, "sauce_context": 18, "exception": 68}
-SPEC_TOTAL = 105
+# AC-11-80 counts (rewritten for #399: 106 rows, 18 terms; #387: 105 rows, 17 terms, 68 exceptions; before 84 rows,
+# 47 exceptions)
+SPEC_COUNTS = {"term": 18, "sauce_term": 2, "sauce_context": 18, "exception": 68}
+SPEC_TOTAL = 106
 KINDS = tuple(SPEC_COUNTS)
 
 STATUS_COLUMNS = {
@@ -115,6 +141,8 @@ SIX_RULES = ("pork_free", "halal", "fish_free", "dairy_free", "vegetarian", "veg
 NUT_SESAME = tuple(NUT_SESAME_RULES)  # AC-11-90 (#394): peanut_free, tree_nut_free, sesame_free
 CATALOG_TEMPLATE = "T-9/ref"  # a China main with a country code
 NC = "not_compatible"
+# AC-11-13, AC-11-94 (#399): the labelled statuses that required ingredient evidence turns into not_compatible
+EVIDENCE_LABELS = ("unknown", "omit_on_request")
 
 
 def _item(ingredient: str, optional: bool = False) -> dict:
@@ -202,16 +230,17 @@ for _n, _text in enumerate(SOY_NON_MATCHES, 20):
     _case(f"T-S{_n:02d}/ref", _g([_text]), _gl(KEPT_G))
 _case("T-S40/ref", _g(["rice"], [_item("soy sauce", optional=True)]), _gl(KEPT_G))  # optional
 _case("T-S41/ref", _g(["rice"]), _gl(KEPT_G), risks="May contain soy sauce.")  # the note only
-# labelled rows (AC-11-85 Labelled rows, D6): kept; the warn test lists compatible / omit_on_request ones
+# labelled rows (AC-11-85 Labelled rows, D6): a labelled compatible is kept and listed by the warn test; a labelled
+# omit_on_request with a required soy-sauce match becomes not_compatible from ingredients (AC-11-94, #399; test
+# change: before #399 T-S43 was kept as omit_on_request and listed by the warn test)
 _case("T-S42/ref", _g(["soy glaze"]), _gl(_kept("gluten_free", "compatible")), labels={"gluten_free": "compatible"})
-_case("T-S43/ref", _g(["light soy"]), _gl(_kept("gluten_free", "omit_on_request")),
-      labels={"gluten_free": "omit_on_request"})
+_case("T-S43/ref", _g(["light soy"]), _gl(_flip("light soy")), labels={"gluten_free": "omit_on_request"})
 _case("T-S44/ref", _g(["tamari"]), _gl(_kept("gluten_free", "compatible")), labels={"gluten_free": "compatible"})
 # a row corrected through the #128 path of dishes.csv (label not_compatible, label_version v2.0.4-draft) loads as
 # not_compatible from the label and is not listed by the warn test
 _case("T-S45/ref", _g(["soy glaze"]), _gl(_kept("gluten_free", NC)), labels={"gluten_free": NC},
       columns={"label_version": "v2.0.4-draft"})
-WARN_LISTED = {"T-S42/ref", "T-S43/ref"}
+WARN_LISTED = {"T-S42/ref"}  # AC-11-85 rewritten for #399: published compatible rows only (T-S43 flips)
 
 # --- #376 gluten grains and flour (AC-11-86)
 GRAIN_MATCHES = ("pearl barley", "rye bread", "spelt flour", "durum wheat semolina", "bulgur", "pearl couscous",
@@ -437,8 +466,8 @@ def _required_items(grammar) -> list[str]:
 
 
 def test_seed_file_has_the_rows_of_the_spec():
-    """AC-11-80, AC-11-84, AC-11-85, AC-11-86: columns kind, phrase, note; 105 rows (17 term, 2 sauce_term,
-    18 sauce_context, 68 exception), exactly the listed phrases."""
+    """AC-11-80, AC-11-84, AC-11-85, AC-11-86, AC-11-93: columns kind, phrase, note; 106 rows (18 term with
+    `wheaten`, 2 sauce_term, 18 sauce_context, 68 exception), exactly the listed phrases."""
     rows = _seed_rows()
     with SEED_FILE.open(newline="", encoding="utf-8") as f:
         header = csv.DictReader(f).fieldnames
@@ -532,9 +561,10 @@ def test_dbt_project_reads_the_seed_folder_with_text_columns():
     assert types == {"kind": "text", "phrase": "text", "note": "text"}
 
 
-def test_ingredient_lexicon_file_is_unchanged():
-    """AC-11-80: the ingredient lexicon (AC-11-17) does not change."""
-    assert hashlib.sha256(LEXICON_FILE.read_bytes()).hexdigest() == LEXICON_SHA256
+def test_ingredient_lexicon_file_changes_only_by_wheaten():
+    """AC-11-80, AC-11-93 (#399; before: "the ingredient lexicon does not change"): the lexicon is 1.1.0 plus the
+    gluten term `wheaten`, version 1.2.0."""
+    assert_lexicon_is_1_1_0_plus_wheaten()
 
 
 def test_expansion_rules_file_has_no_new_trigger():
@@ -798,7 +828,7 @@ def test_clean_build_passes(built):
 
 
 def test_seed_table_has_the_rows_of_the_spec_as_text(url, built):
-    """AC-11-80: `dbt build` loads the seed into seeds.wheat_evidence: 105 rows with the per-kind counts, all
+    """AC-11-80: `dbt build` loads the seed into seeds.wheat_evidence: 106 rows with the per-kind counts, all
     text."""
     assert built["results"].get(SEED_NODE, {}).get("status") == "success", "dbt seed wheat_evidence did not run"
     got = set(_rows(url, "select kind, phrase from seeds.wheat_evidence"))
@@ -838,9 +868,10 @@ def _query_test(url: str, test_name: str) -> list[dict]:
 
 
 def test_warn_test_lists_the_labelled_soy_sauce_rows(url, built):
-    """AC-11-85 Labelled rows (D6): the warn-severity test lists exactly the labelled compatible / omit_on_request
-    gluten rows with a required soy-sauce match (dish id, status, label_version, item), changes no status, and does
-    not fail the build; tamari and a corrected not_compatible row are not listed."""
+    """AC-11-85 Labelled rows (D6, rewritten for #399): the warn-severity test lists exactly the labelled gluten rows
+    with a required soy-sauce match whose published status is compatible (dish id, status, label_version, item),
+    changes no status, and does not fail the build; tamari, a corrected not_compatible row and a labelled
+    omit_on_request that AC-11-94 turned into not_compatible (T-S43) are not listed."""
     node = next((n for uid, n in built["nodes"].items() if uid.split(".")[-1] == WARN_TEST), None)
     assert node is not None, f"dbt test {WARN_TEST} is not in the manifest"
     assert node["config"]["severity"].lower() == "warn"
@@ -871,16 +902,17 @@ def test_catalog_row(url, dish_id, rule):
 
 @pytest.mark.parametrize("rule", ["gluten_free", *LEXICON_EVIDENCE])
 def test_catalog_rows_match_the_python_reference(url, rule):
-    """AC-11-13 [safety]: every catalog row of an evidence rule labelled unknown is not_compatible from ingredients
-    exactly when a required grammar item gives that rule's evidence (Python reference), derived_from = those items
-    sorted and joined by '; '; a labelled status is kept. Covers the seed fixture dishes too."""
+    """AC-11-13, AC-11-94 [safety]: every catalog row of an evidence rule labelled unknown or omit_on_request (#399)
+    is not_compatible from ingredients exactly when a required grammar item gives that rule's evidence (Python
+    reference), derived_from = those items sorted and joined by '; '; any other labelled status is kept. Covers the
+    seed fixture dishes too."""
     grammars = dict(_rows(url, "select dish_id, flavour_grammar from staging.stg_catalog__dishes"))
     bad = []
     for (d, r), (status, source, derived_from, labelled) in _derived(url, "int_dietary_derived").items():
         if r != rule:
             continue
         hits = sorted({i for i in _required_items(grammars.get(d)) if evidence(i, rule)})
-        if labelled == "unknown" and hits:
+        if labelled in EVIDENCE_LABELS and hits:
             if (status, source, derived_from) != (NC, "ingredients", "; ".join(hits)):
                 bad.append((d, (status, source, derived_from), hits))
         elif source == "ingredients" or (labelled != "unknown" and (status, source) != (labelled, "label")):
@@ -912,7 +944,7 @@ def test_draft_rows_match_the_python_reference(url, rule):
         if r != rule:
             continue
         hits = {i for i in _required_items(grammars[d]) if evidence(i, rule)}
-        if labelled == "unknown" and hits:
+        if labelled in EVIDENCE_LABELS and hits:
             ok = (status, source) == (NC, "ingredients") and set((derived_from or "").split("; ")) == hits
         else:
             ok = (status, source) != ("not_compatible", "ingredients") and (
@@ -949,36 +981,56 @@ def _changes(before_rows: dict, after_rows: dict) -> dict[tuple[str, str], tuple
 
 @pytest.mark.parametrize("model", ["catalog", "draft"])
 def test_only_unknown_rows_change_and_only_to_not_compatible(url, before, model):
-    """AC-11-13 [safety]: against the build of the same scenario before Batch B, every changed row goes from unknown
-    (label) to not_compatible (ingredients): none moves toward compatible; none in soy, egg or shellfish (their
+    """AC-11-13, AC-11-94 [safety]: against the build of the same scenario before Batch B, every changed row goes from
+    unknown (label), or from omit_on_request (label) with a required evidence item (#399), to not_compatible
+    (ingredients): none moves toward compatible; none in soy, egg or shellfish (their
     evidence is unchanged); peanut, tree nut and sesame change since #394 (AC-11-90); and the changed rows are
     exactly where the Python reference finds new evidence."""
     after = _snapshot(url)[model]
     changes = _changes(before[model], after)
-    wrong = {k: v for k, v in changes.items() if v != ("unknown|label", "not_compatible|ingredients")
-             or k[1] in ("soy_free", "egg_free", "shellfish_free")}
+    # AC-11-94 (#399): a labelled omit_on_request with required evidence also becomes not_compatible (any rule);
+    # whether the item really gives evidence is checked against the Python reference below
+    omit_flips = {k for k, v in changes.items() if v == ("omit_on_request|label", "not_compatible|ingredients")}
+    wrong = {k: v for k, v in changes.items() if k not in omit_flips and (
+        v != ("unknown|label", "not_compatible|ingredients") or k[1] in ("soy_free", "egg_free", "shellfish_free"))}
     assert wrong == {}
     assert changes, "Batch B must change some fixture rows"
-    changed_rules = {r for _, r in changes}
+    changed_rules = {r for k, r in changes if (k, r) not in omit_flips}
     assert changed_rules <= {"gluten_free", *SIX_RULES, *NUT_SESAME}
+    query = ("select dish_id, flavour_grammar from staging.stg_catalog__dishes" if model == "catalog"
+             else "select dish_id, flavour_grammar_draft from intermediate.int_composition_draft")
+    grammars = dict(_rows(url, query))
+    assert [(d, r) for d, r in omit_flips if not any(evidence(i, r) for i in _required_items(grammars.get(d)))] == []
     if model == "catalog":
         expected_flips = {(d, r) for d, case in CATALOG.items() for r, e in case[4].items()
-                          if e[1] == "ingredients" and before["catalog"][d][r] == "unknown|label"}
+                          if e[1] == "ingredients" and before["catalog"][d][r] in ("unknown|label",
+                                                                                 "omit_on_request|label")}
         assert expected_flips <= set(changes)
 
 
+# AC-11-95 3 (d), 07 AC-07-03, AC-07-04: who sees a dish with one rule. For Vegetarian, Vegan and No pork an
+# `omit_on_request` dish is shown with the "Ask for it without..." note; for the 9 allergens and Halal it is hidden.
+NOTE_RULES = ("vegetarian", "vegan", "pork_free")
+
+
+def visible_statuses(rule: str) -> tuple[str, ...]:
+    return ("compatible", "omit_on_request") if rule in NOTE_RULES else ("compatible",)
+
+
 def test_published_visibility_is_unchanged_per_rule(published, before):
-    """AC-11-13, AC-11-89 (d) [safety]: for each of the 13 rules the dishes visible to a user with only that rule
-    (published compatible or omit_on_request, 07 AC-07-03) are the same; published rows change only from unknown to
-    not_compatible; no dish changes source."""
+    """AC-11-13, AC-11-89 (d), AC-11-95 3 (d) [safety]: for each of the 13 rules the dishes visible to a user with
+    only that rule (07 AC-07-03, AC-07-04: compatible, plus omit_on_request for Vegetarian, Vegan and No pork) are the
+    same, except a dish whose omit_on_request flipped to not_compatible in one of those three rules (AC-11-94, #399;
+    none in this scenario); published rows change only from unknown or omit_on_request to not_compatible; no dish
+    changes source."""
     after = _snapshot(published)
-    visible = ("compatible", "omit_on_request")
-    for rule in RULE_ORDER:
-        b = {d for d, rs in before["published"].items() if rs.get(rule) in visible}
-        a = {d for d, rs in after["published"].items() if rs.get(rule) in visible}
-        assert a == b, rule
     changes = _changes(before["published"], after["published"])
-    assert changes and set(changes.values()) == {("unknown", NC)}
+    for rule in RULE_ORDER:
+        b = {d for d, rs in before["published"].items() if rs.get(rule) in visible_statuses(rule)}
+        a = {d for d, rs in after["published"].items() if rs.get(rule) in visible_statuses(rule)}
+        flipped = {d for (d, r), v in changes.items() if r == rule and v == ("omit_on_request", NC)}
+        assert a == b - flipped, rule
+    assert changes and set(changes.values()) <= {("unknown", NC), ("omit_on_request", NC)}
     assert after["sources"] == before["sources"]
 
 
@@ -995,6 +1047,7 @@ def test_export_gives_the_engine_the_flipped_statuses(published, tmp_path):
     by_id = {d["dish_id"]: d for d in doc["dishes"]}
     assert by_id[WHEAT_DISH]["dietary"]["gluten_free"] == NC
     assert by_id[SOY_SAUCE_DISH]["dietary"]["gluten_free"] == NC
+    assert by_id["T-S43/ref"]["dietary"]["gluten_free"] == NC  # labelled omit_on_request, AC-11-94 (#399)
     assert by_id[BARLEY_DISH]["dietary"]["gluten_free"] == NC
     for rule in ("pork_free", "halal", "vegetarian", "vegan"):
         assert by_id[CHORIZO_DISH]["dietary"][rule] == NC, rule

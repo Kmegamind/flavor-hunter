@@ -269,29 +269,32 @@ def test_raw_ingredient_lexicon_rejects_unknown_kind(test_db):
 # A gluten lexicon exception that contains a gluten evidence term must also be a seed exception. Lexicon matching
 # rule 3 ignores a gluten term inside a gluten `exception`, and the gluten evidence of AC-11-80 also reads the
 # lexicon's gluten exceptions, so an unlisted exception with an evidence term would hide a required gluten ingredient
-# from AC-11-09 and AC-11-81. This file test reads the lexicon file and the `term` and `exception` rows of the seed
-# file data/seed/dietary/wheat_evidence.csv (the file, not the table), before any database step; the dbt test
+# from AC-11-09 and AC-11-81. This file test reads the lexicon file and the `term`, `sauce_term` (#399) and
+# `exception` rows of the seed file data/seed/dietary/wheat_evidence.csv (the file, not the table), before any
+# database step; the dbt test
 # `assert_gluten_lexicon_exception_no_wheat` does the same on the tables.
 
 AC84_SEED = lx.REPO_ROOT / "data" / "seed" / "dietary" / "wheat_evidence.csv"
 
 
 def _ac84_seed(path=AC84_SEED) -> dict[str, list[str]]:
-    """The `term` and `exception` phrases of a wheat evidence seed file."""
+    """The `term`, `sauce_term` and `exception` phrases of a wheat evidence seed file (`sauce_term` added for #399,
+    AC-11-84 rewritten)."""
     import csv
 
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    return {k: [r["phrase"] for r in rows if r["kind"] == k] for k in ("term", "exception")}
+    return {k: [r["phrase"] for r in rows if r["kind"] == k] for k in ("term", "sauce_term", "exception")}
 
 
 def _ac84_offending(data: dict, seed: dict[str, list[str]] | None = None) -> list[str]:
-    """The gluten exceptions of a lexicon (parsed JSON) that contain a seed `term` as whole words with the plural
-    endings (matching rules 1 and 2) and are not, as the same exact text, a seed `exception` row."""
+    """The gluten exceptions of a lexicon (parsed JSON) that contain a seed `term` or `sauce_term` as whole words with
+    the plural endings (matching rules 1 and 2) and are not, as the same exact text, a seed `exception` row."""
     seed = seed if seed is not None else _ac84_seed()
     listed = set(seed["exception"])
+    words = list(seed["term"]) + list(seed.get("sauce_term", []))
     return sorted(exc for exc in data["rules"]["gluten"].get("exceptions", [])
-                  if lx._found(norm(exc), seed["term"], []) and exc not in listed)
+                  if lx._found(norm(exc), words, []) and exc not in listed)
 
 
 def _ac84_seed_copy(tmp_path, drop: tuple[str, str] | None = None, add: tuple[str, str] | None = None):
@@ -331,11 +334,18 @@ def test_ac84_every_gluten_exception_with_an_evidence_term_is_a_seed_exception()
     ("barley noodle", True),  # every seed term counts, not only `wheat`
     ("wheatgrass", False),  # `wheat` inside a longer word is not the word
     ("taro noodle", False),  # no evidence term
-    ("soy noodle", False),  # `soy` is a `sauce_term`, not a `term`
+    # #399 (AC-11-84 rewritten): sauce terms count too; before #399 `soy noodle` was allowed
+    ("soy noodle", True),
+    ("soy glaze", True),
+    ("soya sauce", True),
+    ("Soy Glaze", True),  # normalised before matching (rule 1)
+    ("soybean paste", False),  # the one word `soybean` is not the sauce term `soy`
+    ("wheaten starch", True),  # AC-11-93: `wheaten` is a seed `term`, covered like every other term
 ])
 def test_ac84_file_check_refuses_an_unlisted_evidence_exception_on_a_copy(exception, refused):
     """AC-11-84 Tests: on a copy of the lexicon file with one added gluten exception, the check refuses
-    `wheat starch noodle` and `wheat free noodle` (not seed rows) and allows exceptions with no evidence term."""
+    `wheat starch noodle` and `wheat free noodle` (not seed rows), `soy glaze`, `soya sauce` and `wheaten starch`
+    (#399), and allows exceptions with no evidence term or sauce term (`soybean paste`)."""
     data = copy.deepcopy(_raw())
     excs = data["rules"]["gluten"].setdefault("exceptions", [])
     if exception not in excs:
@@ -356,6 +366,47 @@ def test_ac84_file_check_refuses_buckwheat_flour_removed_from_a_seed_copy(tmp_pa
     exactly `buckwheat flour` (it contains the term `flour` and is a lexicon gluten exception)."""
     seed = _ac84_seed(_ac84_seed_copy(tmp_path, drop=("exception", "buckwheat flour")))
     assert _ac84_offending(_raw(), seed) == ["buckwheat flour"]
+
+
+def test_ac84_file_check_refuses_soy_flour_removed_from_a_seed_copy(tmp_path):
+    """AC-11-84 Tests (#399) [safety]: removing `soy flour` from a copy of the seed file makes the check refuse
+    exactly `soy flour` (it then shields the sauce term `soy` without a seed row)."""
+    seed = _ac84_seed(_ac84_seed_copy(tmp_path, drop=("exception", "soy flour")))
+    assert _ac84_offending(_raw(), seed) == ["soy flour"]
+    # the sauce term alone is enough: with `flour` taken out of the word list `soy flour` is still refused
+    assert _ac84_offending(_raw(), {**seed, "term": [t for t in seed["term"] if t != "flour"]}) == ["soy flour"]
+
+
+def test_ac84_word_list_includes_the_sauce_terms_of_the_seed():
+    """AC-11-84 (#399): the check reads the seed's `sauce_term` rows (today `soy`, `soya`), not a fixed word."""
+    seed = _ac84_seed()
+    assert sorted(seed["sauce_term"]) == ["soy", "soya"]
+    data = copy.deepcopy(_raw())
+    data["rules"]["gluten"]["exceptions"].append("soy glaze")
+    assert _ac84_offending(data) == ["soy glaze"]
+    assert _ac84_offending(data, {**seed, "sauce_term": []}) == []
+
+
+# ---------------------------------------------------------------- AC-11-93 (#399): `wheaten`
+
+
+def test_wheaten_is_a_gluten_lexicon_term_and_version_is_1_2_0(lex):
+    """AC-11-93: `wheaten` is a `terms` entry of the lexicon's `gluten` rule and the version is 1.2.0."""
+    assert "wheaten" in lex["rules"]["gluten"]["terms"]
+    assert lex["version"] == "1.2.0"
+
+
+@pytest.mark.parametrize("ingredient", ["wheaten corn flour", "wheaten cornflour", "Wheaten Corn Flour",
+                                        "wheaten bread"])
+def test_wheaten_items_match_gluten(lex, ingredient):
+    """AC-11-93: the shared lexicon (AC-11-09 gate, AC-11-14, AC-11-15, recipe checker) sees `wheaten`, although
+    `corn flour` is a gluten exception that hides `flour`."""
+    assert "gluten" in lx.match_rules(ingredient, lex)
+
+
+def test_corn_flour_alone_is_still_no_gluten_match(lex):
+    """AC-11-93 Non-matches: `corn flour` alone stays inside its gluten exception."""
+    assert "gluten" not in lx.match_rules("corn flour", lex)
 
 
 def test_ac84_word_list_equals_the_wheat_seed_terms(tmp_path):

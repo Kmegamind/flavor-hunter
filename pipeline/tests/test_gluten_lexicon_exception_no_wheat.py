@@ -6,7 +6,9 @@ The error-severity dbt test `assert_gluten_lexicon_exception_no_wheat` reads the
 row per gluten exception that contains a seed `term` as whole words with the plural endings (lexicon matching rules 1
 and 2) and is not, as the same exact text, a seed `exception` row. It passes on today's lexicon and seed, fails on a
 fixture lexicon with an added gluten exception `wheat starch noodle` (or `wheat free noodle`) that is not a seed row,
-and fails when `buckwheat flour` is removed from the seed copy.
+and fails when `buckwheat flour` is removed from the seed copy. Since #399 (AC-11-84 rewritten) it also reads the
+seed's `sauce_term` rows (`soy`, `soya`): `soy glaze`, `soya sauce`, `soy noodle` and `wheaten starch` fail unless
+they are seed rows, removing `soy flour` from the seed copy fails, and `soybean paste` passes.
 
 One throwaway database per test (`fh_test_*`): migrate, load the staging fixtures (which loads the lexicon file),
 `dbt seed` the wheat evidence seed, then `dbt test` on the one test. The full `dbt build` of test_wheat_evidence.py
@@ -174,15 +176,47 @@ def test_one_row_per_offending_exception(lexdb):
     assert _exceptions_of(_offending(lexdb)) == ["wheat free noodle", "wheat starch noodle"]
 
 
-@pytest.mark.parametrize("phrase", ["wheatgrass", "taro noodle", "soy noodle"])
+@pytest.mark.parametrize("phrase", ["wheatgrass", "taro noodle", "soybean paste"])
 def test_passes_with_an_exception_that_has_no_evidence_term(lexdb, phrase):
-    """AC-11-84: an exception with no seed `term` as a whole word passes without a seed row (`wheat` inside
-    `wheatgrass` is not the word; `soy` is a `sauce_term`, not a `term`)."""
+    """AC-11-84: an exception with no seed `term` or `sauce_term` as a whole word passes without a seed row (`wheat`
+    inside `wheatgrass` is not the word; the one word `soybean` is not the sauce term `soy`, #399). Before #399 this
+    list held `soy noodle`; since AC-11-84 covers sauce terms it is refused (test below)."""
     _test_file()
     _add_gluten_exceptions(lexdb, phrase)
     code, status = _run(lexdb)
     assert status == "pass", (_by_name(TEST), _offending(lexdb))
     assert code == 0
+
+
+# ---------------------------------------------------------------- #399: sauce terms and `wheaten` (AC-11-84, AC-11-93)
+
+
+@pytest.mark.parametrize("phrase", ["soy glaze", "soya sauce", "soy noodle", "wheaten starch"])
+def test_fails_on_a_fixture_lexicon_with_an_unlisted_sauce_term_or_wheaten_exception(lexdb, phrase):
+    """AC-11-84 Tests (#399) [safety]: a fixture lexicon with an added gluten exception that contains a `sauce_term`
+    (`soy`, `soya`) or the `wheaten` term of AC-11-93, and is not a seed `exception` row, fails the test with one row
+    for that exception. `soy glaze` would hide a soy-sauce match from the evidence of AC-11-81 and the warn test of
+    AC-11-85; `wheaten starch` is covered like every other `term` once `wheaten` is a seed term."""
+    _test_file()
+    _add_gluten_exceptions(lexdb, phrase)
+    code, status = _run(lexdb)
+    assert status == "fail", (phrase, _by_name(TEST))
+    assert code != 0
+    assert _exceptions_of(_offending(lexdb)) == [phrase]
+
+
+def test_fails_when_soy_flour_is_removed_from_the_seed_copy(lexdb):
+    """AC-11-84 Tests (#399) [safety]: removing the seed row `soy flour` fails the test with one row, `soy flour` (it
+    shields the sauce term `soy`, and the term `flour`, without a seed row)."""
+    _test_file()
+    with psycopg.connect(lexdb, autocommit=True) as c:
+        removed = c.execute("delete from seeds.wheat_evidence where kind = 'exception' and phrase = 'soy flour'"
+                            ).rowcount
+    assert removed == 1, "`soy flour` must be a seed exception row (AC-11-84 Seed rows)"
+    code, status = _run(lexdb)
+    assert status == "fail", _by_name(TEST)
+    assert code != 0
+    assert _exceptions_of(_offending(lexdb)) == ["soy flour"]
 
 
 def test_reads_the_seed_terms_not_a_fixed_word(lexdb):
