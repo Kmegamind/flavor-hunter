@@ -42,7 +42,8 @@ encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {#- True when the normalised phrase `phrase` occurs in `words` outside every occurrence of the normalised phrases of
     `exceptions` (text[]): an occurrence inside an exception occurrence is ignored (lexicon matching rule 3). With
     `items` (int[], macro list_item_ids of the same text) an exception occurrence applies only when its words lie in
-    one list item (AC-11-103, #410: the expansion rules); the phrase itself is matched as before. -#}
+    one list item (AC-11-103, #410: the expansion rules; AC-11-105, #412: the lexicon, evidence exceptions); the
+    phrase itself is matched as before. -#}
 {% macro phrase_hit(words, phrase, exceptions, items=none) -%}
 exists (
     select 1
@@ -111,8 +112,11 @@ exists (
        trigger or an added ingredient, each `adds` ingredient is appended to the rule's `tier`.
     3. Hidden forms in names: when the canonical name, label or `<variant>` part names a hidden form
        (raw.ingredient_lexicon) of egg, shellfish or soy (only these three: the step is unchanged by AC-11-87, so no
-       draft_sha256 changes; the other rules with ingredient evidence, AC-11-13, have no hidden-form step) and no draft
-       item (after steps 1 and 2) names a term or hidden form of that rule, that rule's ingredient (`egg`,
+       draft_sha256 changes; the other rules with ingredient evidence, AC-11-13, have no hidden-form step; the rule's
+       exceptions shield the hidden form in a name only within one list item, AC-11-105, #412) and no draft item
+       (after steps 1 and 2) names a term or hidden form of that rule (the exceptions shield there wherever they lie,
+       as before #412: list items would make an item name the rule more often and so add less, the choice of AC-11-103
+       Description-rule check), that rule's ingredient (`egg`,
        `shellfish`, `soy`, each a term of its rule) is appended to `body`, so the draft status becomes
        not_compatible. Other rules' hidden forms in a name add nothing (the label-composition check flags them).
     Each new item is `{"ingredient": ..., "drives": []}` (not optional; no prominence: nothing is guessed), ordered by
@@ -221,7 +225,7 @@ exists (
                 join {{ source('raw', 'ingredient_lexicon') }} as l
                   on l.key = h.rule_key and l.kind = 'hidden_form'
                 where d.kind in ('name', 'label', 'variant')
-                  and {{ phrase_hit('d.w', 'l.term', 'h.exc') }})
+                  and {{ phrase_hit('d.w', 'l.term', 'h.exc', 'd.iw') }})
           and not exists (
                 select 1
                 from after_descs as x
@@ -352,8 +356,9 @@ texts as (
 ),
 
 words as (
-    select t.text_id, string_to_array({{ lexicon_norm('t.ingredient') }}, ' ') as w
+    select t.text_id, x.w, {{ list_item_ids('t.ingredient', 'x.w') }} as iw
     from texts as t
+    cross join lateral (select string_to_array({{ lexicon_norm('t.ingredient') }}, ' ') as w) as x
 ),
 
 lexicon as (
@@ -364,11 +369,13 @@ lexicon as (
     where kind in ('term', 'hidden_form', 'may_contain', 'exception')
 ),
 
--- every run of n consecutive words (1 <= n <= longest term), as [first, last] word positions
+-- every run of n consecutive words (1 <= n <= longest term), as [first, last] word positions; one_item: its words lie
+-- in one list item (AC-11-103 list items of the original text)
 ngrams as (
     select w.text_id, s.first_word, s.first_word + n.n - 1 as last_word,
            array_to_string(w.w[s.first_word:s.first_word + n.n - 2], ' ') as head,  -- words before the last
-           w.w[s.first_word + n.n - 1] as last
+           w.w[s.first_word + n.n - 1] as last,
+           w.iw[s.first_word] = w.iw[s.first_word + n.n - 1] as one_item
     from words as w
     cross join generate_series(1, (select max(n_words) from lexicon)) as n (n)
     cross join lateral generate_series(1, coalesce(array_length(w.w, 1), 0) - n.n + 1) as s (first_word)
@@ -377,20 +384,20 @@ ngrams as (
 
 -- what the run would be without a plural ending on its last word
 forms as (
-    select text_id, first_word, last_word, head, last as base, '' as ending from ngrams
+    select text_id, first_word, last_word, one_item, head, last as base, '' as ending from ngrams
     union all
-    select text_id, first_word, last_word, head, left(last, -1), 's' from ngrams
+    select text_id, first_word, last_word, one_item, head, left(last, -1), 's' from ngrams
     where last like '_%s'
     union all
-    select text_id, first_word, last_word, head, left(last, -2), 'es' from ngrams
+    select text_id, first_word, last_word, one_item, head, left(last, -2), 'es' from ngrams
     where last like '_%es'
     union all
-    select text_id, first_word, last_word, head, left(last, -3) || 'y', 'ies' from ngrams
+    select text_id, first_word, last_word, one_item, head, left(last, -3) || 'y', 'ies' from ngrams
     where last like '_%ies'
 ),
 
 occurrences as (
-    select distinct f.text_id, f.first_word, f.last_word, l.kind, l.rule_key, l.term
+    select distinct f.text_id, f.first_word, f.last_word, f.one_item, l.kind, l.rule_key, l.term
     from forms as f
     join lexicon as l
       on l.term = case when f.head = '' then f.base else f.head || ' ' || f.base end
@@ -399,13 +406,15 @@ occurrences as (
           or (not l.is_y_plural and f.ending in ('s', 'es')))
 ),
 
+-- lexicon matching rule 3 with AC-11-105 (#412) [safety]: an exception occurrence shields a term only when its words
+-- lie in one list item of the original text (macro list_item_ids, AC-11-103); one that spans a separator shields nothing
 hits as (
     select o.*
     from occurrences as o
     where o.kind in ('term', 'hidden_form', 'may_contain')
       and not exists (
           select 1 from occurrences as x
-          where x.kind = 'exception' and x.text_id = o.text_id and x.rule_key = o.rule_key
+          where x.kind = 'exception' and x.one_item and x.text_id = o.text_id and x.rule_key = o.rule_key
             and x.first_word <= o.first_word and o.last_word <= x.last_word)
 )
 
@@ -422,6 +431,36 @@ select
 from hits as h
 join texts as t using (text_id)
 group by t.text_id, t.dish_id, t.origin, t.grammar_part, t.position, t.ingredient, t.is_optional, h.rule_key
+{%- endmacro %}
+
+{#- AC-11-91 with AC-11-105 (#412) [safety]: true when the text with words `words` (text[]) and list items `items`
+    (int[], macro list_item_ids) holds a definite lexicon match of rule `rule_key` (a `term` or `hidden_form` of
+    raw.ingredient_lexicon, outside every occurrence of the rule's `exceptions` that lies within one list item) that no
+    free-from phrase of the rule stops. `free_from` is a relation (rule_key, phrase: lexicon-normalised). A phrase
+    occurrence stops a match only when the phrase's words lie in one list item and the match's words lie in that same
+    list item; a spanning phrase stops nothing, and a match in another list item or spanning a separator still counts.
+    The Python reference is pipeline/tests/list_item_reference.py (free_from_evidence). -#}
+{% macro definite_match_not_stopped(words, items, rule_key, free_from) -%}
+exists (
+    select 1
+    from {{ source('raw', 'ingredient_lexicon') }} as dm_l
+    cross join lateral {{ phrase_spans(words, 'dm_l.term') }} as dm_o
+    where dm_l.key = {{ rule_key }} and dm_l.kind in ('term', 'hidden_form')
+      and not exists (
+          select 1
+          from {{ source('raw', 'ingredient_lexicon') }} as dm_x
+          cross join lateral {{ phrase_spans(words, 'dm_x.term') }} as dm_xo
+          where dm_x.key = {{ rule_key }} and dm_x.kind = 'exception'
+            and dm_xo.first_word <= dm_o.first_word and dm_o.last_word <= dm_xo.last_word
+            and ({{ items }})[dm_xo.first_word] = ({{ items }})[dm_xo.last_word])
+      and not exists (
+          select 1
+          from {{ free_from }} as dm_f
+          cross join lateral {{ phrase_spans(words, 'dm_f.phrase') }} as dm_fo
+          where dm_f.rule_key = {{ rule_key }}
+            and ({{ items }})[dm_fo.first_word] = ({{ items }})[dm_fo.last_word]
+            and ({{ items }})[dm_o.first_word] = ({{ items }})[dm_fo.first_word]
+            and ({{ items }})[dm_o.last_word] = ({{ items }})[dm_fo.first_word]))
 {%- endmacro %}
 
 {#- Final dietary status per dish and rule: the steps of int_dietary_derived (documented there). Reads `labels`
@@ -453,12 +492,14 @@ evidence as (
     group by dish_id, rule_key
 ),
 
--- AC-11-90, AC-11-91 (#394) [safety]: peanut, tree nut and sesame evidence is a required definite lexicon match (the
--- `hits` rows above, the same as the nine rules of AC-11-87) in a grammar item whose own text holds none of that
--- rule's free-from phrases. The phrases come only from the dbt seed `nut_sesame_evidence` (kind `free_from`) and are
--- matched by the lexicon matching (macros lexicon_norm and phrase_spans: whole words, plural s / es on the last
--- word). A free-from phrase stops this evidence only; it never removes a lexicon hit, so the implied and LLM steps
--- (any_hit) and the AC-11-09 gate see the item as before. nut_sesame_hits = the matching items, sorted, joined by '; '.
+-- AC-11-90, AC-11-91 (#394), AC-11-105 (#412) [safety]: peanut, tree nut and sesame evidence is a required definite
+-- lexicon match (the `hits` rows above, the same as the nine rules of AC-11-87) that no free-from phrase of that rule
+-- stops: a phrase occurrence stops only the definite matches whose words lie in its own list item, and only when its
+-- own words lie in one list item (macro definite_match_not_stopped). The phrases come only from the dbt seed
+-- `nut_sesame_evidence` (kind `free_from`) and are matched by the lexicon matching (macros lexicon_norm and
+-- phrase_spans: whole words, plural s / es on the last word). A free-from phrase stops this evidence only; it never
+-- removes a lexicon hit, so the implied and LLM steps (any_hit) and the AC-11-09 gate see the item as before.
+-- nut_sesame_hits = the matching items, sorted, joined by '; '.
 nut_sesame_free_from as (
     select rule as rule_key, {{ lexicon_norm('phrase') }} as phrase
     from {{ ref('nut_sesame_evidence') }}
@@ -471,13 +512,10 @@ nut_sesame as (
     select h.dish_id, h.rule_key, string_agg(distinct h.ingredient, '; ' order by h.ingredient) as nut_sesame_hits
     from {{ hits }} as h
     cross join lateral (select string_to_array({{ lexicon_norm('h.ingredient') }}, ' ') as w) as x
+    cross join lateral (select {{ list_item_ids('h.ingredient', 'x.w') }} as iw) as y
     where h.rule_key in ('peanut', 'treenut', 'sesame')
       and h.origin = 'grammar' and h.match_class = 'definite' and not h.is_optional
-      and not exists (
-          select 1
-          from nut_sesame_free_from as f
-          cross join lateral {{ phrase_spans('x.w', 'f.phrase') }} as o
-          where f.rule_key = h.rule_key)
+      and {{ definite_match_not_stopped('x.w', 'y.iw', 'h.rule_key', 'nut_sesame_free_from') }}
     group by h.dish_id, h.rule_key
 ),
 
@@ -486,9 +524,10 @@ nut_sesame as (
 -- exception) and the lexicon's `gluten` exceptions (raw.ingredient_lexicon); none is named here. A grammar item that
 -- is not explicitly `"optional": true` has a gluten evidence match when
 --   (a) a `term` occurs in its lexicon-normalised text (whole words, plural s / es) outside every evidence exception
---       occurrence (macro phrase_hit), or
---   (b) it has a soy-sauce match: a `sauce_term` occurs outside every evidence exception, and either the whole
---       normalised text is that sauce term or a `sauce_context` row occurs in the same text.
+--       occurrence that lies within one list item (macro phrase_hit with list_item_ids, AC-11-105, #412), or
+--   (b) it has a soy-sauce match: a `sauce_term` occurs outside every evidence exception (within one list item, the
+--       same), and either the whole normalised text is that sauce term or a `sauce_context` row occurs in the same
+--       text.
 -- The evidence exceptions only stop this evidence; they never touch the lexicon hits above. The hidden-ingredient
 -- note never counts. gluten_hits = the matching items, sorted, joined by '; '.
 gluten_seed as (
@@ -534,7 +573,7 @@ gluten_item_texts as (
 ),
 
 gluten_items as materialized (
-    select i.*
+    select i.*, {{ list_item_ids('i.ingredient', 'i.w') }} as iw
     from gluten_item_texts as i
     cross join gluten_first_words as f
     where i.w && f.words
@@ -546,11 +585,11 @@ gluten as (
     cross join gluten_exceptions as x
     where exists (
             select 1 from gluten_seed as t
-            where t.kind = 'term' and {{ phrase_hit('i.w', 't.phrase', 'x.exc') }})
+            where t.kind = 'term' and {{ phrase_hit('i.w', 't.phrase', 'x.exc', 'i.iw') }})
        or exists (
             select 1 from gluten_seed as t
             where t.kind = 'sauce_term'
-              and {{ phrase_hit('i.w', 't.phrase', 'x.exc') }}
+              and {{ phrase_hit('i.w', 't.phrase', 'x.exc', 'i.iw') }}
               and (array_to_string(i.w, ' ') = t.phrase
                    or exists (select 1 from gluten_seed as c
                               where c.kind = 'sauce_context'

@@ -1,12 +1,12 @@
 {
   "$schema": "./ingredient_lexicon.schema.json",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "source": "flavor_hunter_lexicon",
   "description": "Ingredient lexicon shared by the pipeline, the recipe checker (feature 08) and the eligibility tests (feature 07). Hand-curated: edit this file only, and bump `version` on every change.",
   "matching": [
     "1. Normalise the ingredient text and every term the same way (pipeline: flavor_pipeline.normalize.norm): map special letters (ß->ss, đ->d, ı->i, ø->o, æ->ae, ł->l, œ->oe, þ->th), Unicode NFKD, drop combining marks, lower-case, '&' -> ' and ', drop apostrophes, every run of characters that are not letters or digits -> one space, trim.",
     "2. A term matches when it occurs as whole words, optionally followed by the plural ending 's' or 'es'; a term ending in consonant + 'y' matches 'y' or 'ies' (anchovy, anchovies).",
-    "3. A term occurrence that lies inside an occurrence of one of the same rule's `exceptions` (matched the same way) is ignored: `oyster mushroom` does not count as `oyster`, but `butter and peanut butter` still matches `butter`. Each exception contains exactly one of its rule's terms.",
+    "3. A term occurrence that lies inside an occurrence of one of the same rule's `exceptions` (matched the same way) is ignored, but only when every word of that exception occurrence lies in one list item of the ingredient text (list items: AC-11-103, split on the original text before normalisation; an exception occurrence that spans a list separator shields nothing, AC-11-105): `oyster mushroom` does not count as `oyster`, `oyster, mushroom` does, and `butter and peanut butter` still matches `butter`. Each exception contains exactly one of its rule's terms.",
     "4. `terms` and `hidden_forms` are definite: the ingredient contains what the rule excludes. `may_contain` means it often does: never evidence of compatible, and the recipe checker shows 'Check the label'.",
     "5. Ingredient evidence can only make a dish less compatible; it never sets a status to compatible."
   ],

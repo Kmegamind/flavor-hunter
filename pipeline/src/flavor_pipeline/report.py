@@ -389,6 +389,9 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
 
         out += ["", "## Draft composition: per-dish reviews waiting (AC-11-77)", "",
                 *(f"- {line}" for line in waiting_lines(cw))]
+        if cw.get("name_held") is not None:  # #412 (AC-11-106 Counts): 0 is printed
+            out.append(f"- Name-held dishes still relabel_pending (AC-11-106; switch only by a per-dish owner ok): "
+                       f"{cw['name_held']:,}")
     return "\n".join(out) + "\n"
 
 
