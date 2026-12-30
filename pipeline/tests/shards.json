@@ -40,6 +40,7 @@
     "test_native_names.py": 218.3,
     "test_no_migrate.py": 0.5,
     "test_normalize.py": 0.0,
+    "test_nut_sesame_evidence.py": 360.0,
     "test_origin_draft.py": 0.0,
     "test_origins.py": 0.0,
     "test_parallel_migrate.py": 1.4,

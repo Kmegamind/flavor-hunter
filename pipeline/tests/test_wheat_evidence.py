@@ -20,8 +20,9 @@ Three parts:
   exactly where the Python reference finds a required match, and no draft_sha256 changes.
 
 The reference matchers are the Python lexicon matcher (flavor_pipeline.lexicon, matching rules 1-3): for gluten over
-the seed file's own rows plus the lexicon's gluten exceptions (`gluten_evidence`), for the other nine rules
-`lexicon.match_rules` (a definite match). Synthetic data only (T-W*, T-S*, T-G*, T-E* ids).
+the seed file's own rows plus the lexicon's gluten exceptions (`gluten_evidence`), for the other twelve rules
+`lexicon.match_rules` (a definite match; for peanut, tree nut and sesame also no free-from phrase of the rule in the
+item, AC-11-90 and AC-11-91, nut_sesame_reference.py; #394). Synthetic data only (T-W*, T-S*, T-G*, T-E* ids).
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ import draft_scenario as sc
 import psycopg
 import pytest
 from conftest import STAGING_FIXTURES, make_relabel_delivery
+from nut_sesame_reference import NUT_SESAME_RULES, nut_sesame_evidence
 from psycopg import sql
 from test_relabel_catalog_safety import _admin_url, _relabel
 
@@ -97,12 +99,13 @@ STATUS_COLUMNS = {
     "fish_free": "fish_status", "pork_free": "pork_status", "halal": "halal_status",
     "shellfish_free": "shellfish_status", "egg_free": "egg_status", "soy_free": "soy_status",
 }
-# AC-11-13: the nine rules whose evidence is a definite lexicon match, with their lexicon keys
+# AC-11-13: the twelve rules whose evidence is a definite lexicon match, with their lexicon keys (peanut, tree nut and
+# sesame added by AC-11-90, #394: their evidence also needs no free-from phrase of the rule in the item, AC-11-91)
 LEXICON_EVIDENCE = {"shellfish_free": "shellfish", "egg_free": "egg", "soy_free": "soy", "pork_free": "pork",
                     "halal": "halal", "fish_free": "fish", "dairy_free": "dairy", "vegetarian": "veg",
-                    "vegan": "vegan"}
+                    "vegan": "vegan", **NUT_SESAME_RULES}
 SIX_RULES = ("pork_free", "halal", "fish_free", "dairy_free", "vegetarian", "vegan")  # AC-11-87
-NO_EVIDENCE = ("peanut_free", "tree_nut_free", "sesame_free")  # AC-11-13
+NUT_SESAME = tuple(NUT_SESAME_RULES)  # AC-11-90 (#394): peanut_free, tree_nut_free, sesame_free
 CATALOG_TEMPLATE = "T-9/ref"  # a China main with a country code
 NC = "not_compatible"
 
@@ -252,8 +255,10 @@ _case("T-E22/ref", _g(["smoked pork"]),
       {"pork_free": _kept("pork_free", "variant_only"), "halal": _kept("halal", NC),
        "vegetarian": _flip("smoked pork"), "vegan": _flip("smoked pork")},
       labels={"pork_free": "variant_only", "halal": NC})
-# peanut, tree nut and sesame stay without evidence (AC-11-13, D4)
-_case("T-E23/ref", _g(["roasted peanuts", "cashews", "sesame seeds"]), {r: _kept(r) for r in NO_EVIDENCE})
+# peanut, tree nut and sesame now get evidence too (AC-11-90, #394; before: "stay without evidence", AC-11-13, D4)
+_case("T-E23/ref", _g(["roasted peanuts", "cashews", "sesame seeds"]),
+      {"peanut_free": _flip("roasted peanuts"), "tree_nut_free": _flip("cashews"),
+       "sesame_free": _flip("sesame seeds")})
 
 WHEAT_DISH = "T-W01/ref"
 NO_WHEAT_DISH = "T-W11/ref"
@@ -394,7 +399,9 @@ def wheat_match(text: str, terms: list[str], exceptions: list[str]) -> bool:
 
 def lexicon_evidence(text: str, rule: str) -> bool:
     """AC-11-87, AC-11-13: a definite match (term or hidden form outside the rule's exceptions) of the rule's
-    lexicon."""
+    lexicon; for peanut, tree nut and sesame also no free-from phrase of the rule in the text (AC-11-90, AC-11-91)."""
+    if rule in NUT_SESAME_RULES:
+        return nut_sesame_evidence(text, rule)
     return LEXICON_EVIDENCE[rule] in lx.match_rules(text, _lex())
 
 
@@ -873,13 +880,6 @@ def test_catalog_rows_match_the_python_reference(url, rule):
     assert bad == []
 
 
-@pytest.mark.parametrize("rule", NO_EVIDENCE)
-def test_no_evidence_rules_never_come_from_ingredients(url, rule):
-    """AC-11-13 (D4): peanut, tree nut and sesame have no ingredient evidence, catalog and draft."""
-    for table in ("int_dietary_derived", "int_dietary_derived_draft"):
-        assert [k for k, v in _derived(url, table).items() if k[1] == rule and v[1] == "ingredients"] == []
-
-
 # ---------------------------------------------------------------- draft rows
 
 
@@ -942,17 +942,17 @@ def _changes(before_rows: dict, after_rows: dict) -> dict[tuple[str, str], tuple
 @pytest.mark.parametrize("model", ["catalog", "draft"])
 def test_only_unknown_rows_change_and_only_to_not_compatible(url, before, model):
     """AC-11-13 [safety]: against the build of the same scenario before Batch B, every changed row goes from unknown
-    (label) to not_compatible (ingredients): none moves toward compatible; none in soy, egg, shellfish, peanut,
-    tree nut or sesame (their evidence is unchanged or absent); and the changed rows are exactly where the Python
-    reference finds new evidence."""
+    (label) to not_compatible (ingredients): none moves toward compatible; none in soy, egg or shellfish (their
+    evidence is unchanged); peanut, tree nut and sesame change since #394 (AC-11-90); and the changed rows are
+    exactly where the Python reference finds new evidence."""
     after = _snapshot(url)[model]
     changes = _changes(before[model], after)
     wrong = {k: v for k, v in changes.items() if v != ("unknown|label", "not_compatible|ingredients")
-             or k[1] in ("soy_free", "egg_free", "shellfish_free", *NO_EVIDENCE)}
+             or k[1] in ("soy_free", "egg_free", "shellfish_free")}
     assert wrong == {}
     assert changes, "Batch B must change some fixture rows"
     changed_rules = {r for _, r in changes}
-    assert changed_rules <= {"gluten_free", *SIX_RULES}
+    assert changed_rules <= {"gluten_free", *SIX_RULES, *NUT_SESAME}
     if model == "catalog":
         expected_flips = {(d, r) for d, case in CATALOG.items() for r, e in case[4].items()
                           if e[1] == "ingredients" and before["catalog"][d][r] == "unknown|label"}
