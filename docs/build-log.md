@@ -3029,3 +3029,45 @@ reported exception for not-yet-built models.
 **Evidence:** `docs/features/11-data-model.md` (AC-11-104), `pipeline/tests/test_composition_draft_417.py`,
 `pipeline/tests/test_composition_draft_gate.py`, `docs/process/live-dry-run.md`, PR #423 (merge `30aac0e`),
 follow-ups #425. Test and review results come from the handoff files and the PR text, not a file in this repo.
+
+## 86 · 2026-12-30 · The norm guard now lists what is allowed, not what is forbidden (#418, PR #426)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The pipeline matches dietary terms twice: in Python (`norm`) and in SQL (`lexicon_norm`). The two read some characters
+differently, such as unusual spaces in a list of ingredients. PR #426 made both decide list separators from one
+generated Unicode table, and added a publish gate for stored texts the two sides could read differently.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The gate started as a list of forbidden characters, and the safety review found gaps in that list three times: it
+checked only one direction (one side joins, the other splits), it tested each character only between two letters (not
+next to a space or at the start or end of a text), and it missed lookalike letters that change a word's letters
+without changing where it breaks. A letter class that follows the database's Unicode tables was a second risk: an
+older database could split words where Python did not.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Widening the forbidden list again was the reviewer's suggested fix. We turned it into an allow-set instead: a guarded
+text must be NFC and hold only printable ASCII plus 488 Latin letters (U+00C0-024F and U+1E00-1EFF whose NFD is one
+ASCII letter plus marks, where Python and SQL agree in all five tested positions). Everything else is refused, and the
+data-quality report names the dish, field, code point and position. A test also fails the build if the database does
+not know a letter Python knows, and CI's Postgres now starts with ICU `en-US`, as live does.
+
+**Q: What changed? (before → after, with numbers)**
+- Separator handling: SQL and Python split unusual spaces differently → one generated class, with every code point
+  compared in tests.
+- Guard: a deny-list that the review broke three times → an allow-set. The safety re-check compared about 9.9 million
+  texts built from the allowed characters and found 0 Python/SQL differences.
+- Guard test file at the last fix: 196 failed and 132 passed before it, 328 passed after it.
+- Dry run on a copy of live: 588 PASS, 8 WARN, 0 ERROR.
+- Live run, post-check equal to the dry run: `relabel_pending` dishes 139 → 120, approvals 114 → 133, owner review
+  rows 136 → 158; catalog 2,348 dishes; visible dishes per dietary rule unchanged; 0 dishes that were already in the
+  catalog changed.
+- Merged and live 2026-12-30 (merge `18fa9f5`). No migration.
+
+**Q: How would I describe it in one line?**
+Replaced a repeatedly bypassed character deny-list with a generated allow-set publish gate, checked for SQL/Python
+agreement on about 9.9 million texts with 0 differences.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-103), `pipeline/src/flavor_pipeline/unicode_classes.py`,
+`pipeline/tests/test_norm_guard_418.py`, `pipeline/tests/test_composition_draft_418.py`, PR #426. Review results come
+from the handoff files; dry-run and live numbers come from the coordinator's live-run report, not a file in this repo.
