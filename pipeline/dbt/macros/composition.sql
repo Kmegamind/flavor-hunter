@@ -386,6 +386,34 @@ evidence as (
     group by dish_id, rule_key
 ),
 
+-- AC-11-90, AC-11-91 (#394) [safety]: peanut, tree nut and sesame evidence is a required definite lexicon match (the
+-- `hits` rows above, the same as the nine rules of AC-11-87) in a grammar item whose own text holds none of that
+-- rule's free-from phrases. The phrases come only from the dbt seed `nut_sesame_evidence` (kind `free_from`) and are
+-- matched by the lexicon matching (macros lexicon_norm and phrase_spans: whole words, plural s / es on the last
+-- word). A free-from phrase stops this evidence only; it never removes a lexicon hit, so the implied and LLM steps
+-- (any_hit) and the AC-11-09 gate see the item as before. nut_sesame_hits = the matching items, sorted, joined by '; '.
+nut_sesame_free_from as (
+    select rule as rule_key, {{ lexicon_norm('phrase') }} as phrase
+    from {{ ref('nut_sesame_evidence') }}
+    where kind = 'free_from'
+      and rule in ('peanut', 'treenut', 'sesame')
+      and coalesce(trim(phrase), '') <> ''
+),
+
+nut_sesame as (
+    select h.dish_id, h.rule_key, string_agg(distinct h.ingredient, '; ' order by h.ingredient) as nut_sesame_hits
+    from {{ hits }} as h
+    cross join lateral (select string_to_array({{ lexicon_norm('h.ingredient') }}, ' ') as w) as x
+    where h.rule_key in ('peanut', 'treenut', 'sesame')
+      and h.origin = 'grammar' and h.match_class = 'definite' and not h.is_optional
+      and not exists (
+          select 1
+          from nut_sesame_free_from as f
+          cross join lateral {{ phrase_spans('x.w', 'f.phrase') }} as o
+          where f.rule_key = h.rule_key)
+    group by h.dish_id, h.rule_key
+),
+
 -- AC-11-80, AC-11-81, AC-11-85, AC-11-86 (#327, #376, #379) [safety]: gluten's ingredient evidence is a gluten
 -- evidence match only. Every list comes from the dbt seed `wheat_evidence` (kinds term, sauce_term, sauce_context,
 -- exception) and the lexicon's `gluten` exceptions (raw.ingredient_lexicon); none is named here. A grammar item that
@@ -495,6 +523,7 @@ decided as (
         l.source_column,
         e.required_hits,
         gl.gluten_hits,
+        ns.nut_sesame_hits,
         coalesce(e.any_hit, false) as any_hit,
         coalesce(s.is_structure_known, false) as is_structure_known,
         im.implied_from,
@@ -507,6 +536,9 @@ decided as (
                             'dairy_free', 'vegetarian', 'vegan')
                  and e.required_hits is not null
                 then 'ingredients'
+            -- AC-11-90, AC-11-91 (#394): peanut, tree nut and sesame, outside items with a free-from phrase
+            when l.rule in ('peanut_free', 'tree_nut_free', 'sesame_free') and ns.nut_sesame_hits is not null
+                then 'ingredients'
             when l.rule = 'gluten_free' and gl.gluten_hits is not null then 'ingredients'
             when im.implied_from is not null and s.is_structure_known and e.any_hit is null then 'implied'
             when df.dish_id is null and ll.status = 'not_compatible' then 'llm_draft'
@@ -516,6 +548,8 @@ decided as (
     from labels as l
     left join evidence as e on e.dish_id = l.dish_id and e.rule_key = l.rule_key
     left join gluten as gl on gl.dish_id = l.dish_id and l.rule = 'gluten_free'
+    left join nut_sesame as ns on ns.dish_id = l.dish_id and ns.rule_key = l.rule_key
+        and l.rule in ('peanut_free', 'tree_nut_free', 'sesame_free')
     left join structure as s on s.dish_id = l.dish_id
     left join implied as im on im.dish_id = l.dish_id and im.rule = l.rule
     left join llm as ll on ll.dish_id = l.dish_id and ll.rule = l.rule and l.status = 'unknown'
@@ -533,7 +567,10 @@ select
     end as status,
     source,
     case source
-        when 'ingredients' then case when rule = 'gluten_free' then gluten_hits else required_hits end
+        when 'ingredients' then case
+            when rule = 'gluten_free' then gluten_hits
+            when rule in ('peanut_free', 'tree_nut_free', 'sesame_free') then nut_sesame_hits
+            else required_hits end
         when 'implied' then implied_from
         when 'llm_draft' then llm_label_version
         else source_column

@@ -1,11 +1,13 @@
 {{ config(severity='error') }}
--- AC-07-08, AC-11-13, AC-11-87 (#391) [safety]: the nine rules with lexicon ingredient evidence (shellfish, egg, soy,
--- pork, halal, fish, dairy, vegetarian, vegan; gluten has its own test, assert_gluten_wheat_evidence_two_way) are
--- checked both ways on the catalog model (int_dietary_derived; hits int_dietary_ingredient_hits) and the draft model
--- (int_dietary_derived_draft; hits recomputed here from the draft grammar with the same macro
--- dietary_ingredient_hits). A required definite match is a grammar item (not explicitly `"optional": true`, never
--- the hidden-ingredient note) whose lexicon match class is `definite` (a term or hidden form outside the rule's
--- exceptions; may_contain never counts). Lists:
+-- AC-07-08, AC-11-13, AC-11-87 (#391), AC-11-90 and AC-11-91 (#394) [safety]: the twelve rules with lexicon ingredient
+-- evidence (shellfish, egg, soy, pork, halal, fish, dairy, vegetarian, vegan, peanut, tree nut, sesame; gluten has its
+-- own test, assert_gluten_wheat_evidence_two_way) are checked both ways on the catalog model (int_dietary_derived;
+-- hits int_dietary_ingredient_hits) and the draft model (int_dietary_derived_draft; hits recomputed here from the
+-- draft grammar with the same macro dietary_ingredient_hits). A required definite match is a grammar item (not
+-- explicitly `"optional": true`, never the hidden-ingredient note) whose lexicon match class is `definite` (a term or
+-- hidden form outside the rule's exceptions; may_contain never counts) and, for peanut, tree nut and sesame only,
+-- whose text holds none of that rule's free-from phrases (the dbt seed nut_sesame_evidence, AC-11-91; lexicon
+-- matching rules 1 and 2: macros lexicon_norm and phrase_spans). Lists:
 --   1. a row labelled `unknown` with a required definite match that is not `not_compatible` from `ingredients`;
 --   2. a row from `ingredients` without a required definite match, or whose labelled status is not `unknown`;
 --   3. a row labelled `unknown` without a required definite match whose status is not one of: `unknown` (label),
@@ -15,7 +17,16 @@
 with rule_keys (rule, rule_key) as (
     values ('shellfish_free', 'shellfish'), ('egg_free', 'egg'), ('soy_free', 'soy'), ('pork_free', 'pork'),
            ('halal', 'halal'), ('fish_free', 'fish'), ('dairy_free', 'dairy'), ('vegetarian', 'veg'),
-           ('vegan', 'vegan')
+           ('vegan', 'vegan'), ('peanut_free', 'peanut'), ('tree_nut_free', 'treenut'), ('sesame_free', 'sesame')
+),
+
+-- AC-11-91: free-from phrases apply to these three lexicon keys only (a broken seed row can never silence another rule)
+free_from as (
+    select rule as rule_key, phrase
+    from {{ ref('nut_sesame_evidence') }}
+    where kind = 'free_from'
+      and rule in ('peanut', 'treenut', 'sesame')
+      and coalesce(trim(phrase), '') <> ''
 ),
 
 draft_dishes as (
@@ -28,14 +39,29 @@ draft_hits as (
     {{ dietary_ingredient_hits('draft_dishes') }}
 ),
 
-required_hit as (
-    select distinct 'catalog'::text as model, dish_id, rule_key
+definite_hits as (
+    select distinct 'catalog'::text as model, dish_id, rule_key, ingredient
     from {{ ref('int_dietary_ingredient_hits') }}
     where origin = 'grammar' and match_class = 'definite' and not is_optional
     union
-    select distinct 'draft', dish_id, rule_key
+    select distinct 'draft', dish_id, rule_key, ingredient
     from draft_hits
     where origin = 'grammar' and match_class = 'definite' and not is_optional
+),
+
+hit_words as (
+    select model, dish_id, rule_key, string_to_array({{ lexicon_norm('ingredient') }}, ' ') as w
+    from definite_hits
+),
+
+required_hit as (
+    select distinct h.model, h.dish_id, h.rule_key
+    from hit_words as h
+    where not exists (
+        select 1
+        from free_from as f
+        cross join lateral {{ phrase_spans('h.w', 'f.phrase') }} as o
+        where f.rule_key = h.rule_key)
 ),
 
 derived as (

@@ -43,6 +43,10 @@ seeds:
     # Checked by tests/dietary/assert_wheat_evidence_seed_valid.sql; read by macro dietary_derived.
     wheat_evidence:
       +column_types: {kind: text, phrase: text, note: text}
+    # #394 (AC-11-91): the free-from phrases that stop peanut, tree nut and sesame evidence; all text, no migration.
+    # Checked by tests/dietary/assert_nut_sesame_evidence_seed_valid.sql; read by macro dietary_derived.
+    nut_sesame_evidence:
+      +column_types: {rule: text, kind: text, phrase: text, note: text}
 
 data_tests:
   flavor_hunter:

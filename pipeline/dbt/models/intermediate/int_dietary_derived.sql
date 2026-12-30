@@ -9,7 +9,10 @@
 --      gluten (AC-11-80, AC-11-81, AC-11-85, AC-11-86): a required grammar ingredient with a gluten evidence match
 --      (the dbt seed `wheat_evidence`: a term, or a soy-sauce match, outside the evidence exceptions) sets
 --      `not_compatible` (source `ingredients`, derived_from = those items only). No other gluten word gives
---      evidence. Peanut, tree nut and sesame have no ingredient evidence.
+--      evidence.
+--      peanut / tree nut / sesame (AC-11-90, AC-11-91, #394): a required grammar ingredient with a definite match of
+--      the rule's lexicon sets `not_compatible` (source `ingredients`), unless that item's own text holds one of the
+--      rule's free-from phrases (the dbt seed `nut_sesame_evidence`). Only `unknown` changes.
 --   3. `compatible` implied by a definition (source `implied`, Q26): vegan compatible => dairy, egg, shellfish;
 --      vegetarian compatible => shellfish; legacy fish compatible (no fish and no shellfish) => shellfish.
 --      Applied only when the dish's ingredient structure is fully known and nothing in it or in its hidden-risk

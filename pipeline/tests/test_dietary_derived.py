@@ -16,6 +16,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+from nut_sesame_reference import NUT_SESAME_RULES, free_from_stops
 
 from flavor_pipeline import cli
 from flavor_pipeline import lexicon as lx
@@ -24,9 +25,10 @@ from flavor_pipeline.normalize import norm
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# AC-11-13, AC-11-87 (#391): the nine rules whose ingredient evidence is a definite lexicon match
+# AC-11-13, AC-11-87 (#391), AC-11-90 (#394): the twelve rules whose ingredient evidence is a definite lexicon match
+# (for peanut, tree nut and sesame only in an item without a free-from phrase of the rule, AC-11-91)
 NEW_RULES = {"shellfish_free": "shellfish", "egg_free": "egg", "soy_free": "soy", "pork_free": "pork", "halal": "halal",
-             "fish_free": "fish", "dairy_free": "dairy", "vegetarian": "veg", "vegan": "vegan"}
+             "fish_free": "fish", "dairy_free": "dairy", "vegetarian": "veg", "vegan": "vegan", **NUT_SESAME_RULES}
 # target rule -> rules whose `compatible` implies it (Q26)
 IMPLIED_BY = {
     "dairy_free": ("vegan",),
@@ -145,7 +147,8 @@ def _reference(url: str) -> dict[tuple[str, str], tuple[str, str]]:
             if status != "unknown":
                 out[d, rule] = (status, "label")
                 continue
-            definite = [i for i, opt in ings or [] if not opt and key in _definite(i)]
+            definite = [i for i, opt in ings or [] if not opt and key in _definite(i)
+                        and not (rule in NUT_SESAME_RULES and free_from_stops(i, key))]
             if rule in NEW_RULES and definite:
                 out[d, rule] = ("not_compatible", "ingredients")
                 continue
@@ -242,3 +245,46 @@ def test_confirmed_soy_sauce_correction_loads_as_not_compatible(seed_db):
     assert rows == [("not_compatible", "label", "not_compatible")]
     assert _query(seed_db, "select label_version from staging.stg_catalog__dishes "
                            "where dish_id = 'SEA-PH-026/ref'") == [("v2.0.4-draft",)]
+
+
+# #394 performance rule (owner, 2026-12-29, after the live timeout): every new or changed dbt node runs in under 10 s
+# on the seed catalog with statement_timeout = '2min'. int_dietary_ingredient_hits is not listed: #394 should not need
+# to change it (it already finds every definite match; free-from is applied downstream), and it alone takes 5.6 s on the
+# seed catalog (14.3 s under `pytest -n 6` load, 2026-12-29), so add it here if the implementation does change it.
+TIMED_394 = ("nut_sesame_evidence", "int_dietary_derived", "int_dietary_derived_draft",
+             "assert_new_rules_unknown_unless_evidence", "assert_nut_sesame_evidence_seed_valid",
+             "assert_ingredient_evidence_names_its_items")
+
+
+def test_issue_394_dbt_nodes_run_under_10_s_on_the_seed_catalog(seed_db, monkeypatch):
+    """AC-11-90, AC-11-91 (owner performance rule): the seed nut_sesame_evidence, the changed dietary models
+    (int_dietary_derived, int_dietary_derived_draft) and the new or changed dbt tests
+    (the twelve-rule test, the seed test, the derived_from test, and any other test on the seed) each finish in
+    under 10 s on the seed catalog, with statement_timeout = '2min' on every dbt connection."""
+    import json
+
+    from flavor_pipeline.dbt import target_dir
+
+    monkeypatch.setenv("PGOPTIONS", "-c statement_timeout=120000")
+
+    def results() -> dict[str, dict]:
+        doc = json.loads((target_dir() / "run_results.json").read_text(encoding="utf-8"))
+        return {r["unique_id"]: r for r in doc["results"]}
+
+    timed: dict[str, dict] = {}
+    run_dbt(["seed", "--select", "nut_sesame_evidence"], seed_db)
+    timed |= results()
+    run_dbt(["run", "--select", "+int_dietary_derived_draft", "+int_dietary_derived"], seed_db)
+    timed |= results()
+    run_dbt(["test", "--select", "nut_sesame_evidence", "assert_new_rules_unknown_unless_evidence",
+             "assert_ingredient_evidence_names_its_items"], seed_db)
+    timed |= results()
+    by_name = {uid.split(".")[-1]: r for uid, r in timed.items()}
+    missing = [n for n in TIMED_394 if n not in by_name]
+    assert missing == [], f"dbt nodes did not run: {missing}"
+    on_seed = [r for uid, r in timed.items() if uid.startswith("test.") and "nut_sesame_evidence" in uid]
+    checked = [by_name[n] for n in TIMED_394] + on_seed
+    failed = [(r["unique_id"], r["status"]) for r in checked if r["status"] not in ("success", "pass")]
+    assert failed == []
+    slow = [(r["unique_id"], round(r["execution_time"], 2)) for r in checked if r["execution_time"] >= 10]
+    assert slow == []
