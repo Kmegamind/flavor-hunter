@@ -5,8 +5,11 @@ docs/build-log.md).
 """
 
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
 from typing import Any
+
+from flavor_pipeline.io import write_json
 
 
 @dataclass
@@ -80,6 +83,17 @@ class QualityReport:
             sd["n_dropped"] = s.n_dropped
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "QualityReport":
+        """The report `to_dict` wrote (dq_report.json), read back so a later step can add to it."""
+        own = {f.name for f in fields(cls)} - {"steps", "duplicates"}
+        step_keys = {f.name for f in fields(Step)}
+        dup_keys = {f.name for f in fields(Duplicate)}
+        return cls(**{k: v for k, v in d.items() if k in own},
+                   steps=[Step(**{k: v for k, v in s.items() if k in step_keys}) for s in d.get("steps", [])],
+                   duplicates=[Duplicate(**{k: v for k, v in x.items() if k in dup_keys})
+                               for x in d.get("duplicates", [])])
+
     def to_markdown(self) -> str:
         out = [f"# Data-quality report · run {self.run_id}", "",
                f"Started {self.started_at} · finished {self.finished_at}", "", "## Inputs", ""]
@@ -125,3 +139,13 @@ def _fmt_input(meta: Any) -> str:
 def _short(v: Any, limit: int = 300) -> str:
     s = str(v)
     return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def write_report(report: QualityReport, staging_dir: Path) -> None:
+    d = report.to_dict()
+    md = report.to_markdown()
+    write_json(staging_dir / "dq_report.json", d)
+    (staging_dir / "dq_report.md").write_text(md, encoding="utf-8")
+    hist = staging_dir / "reports"
+    write_json(hist / f"dq_{report.run_id}.json", d)
+    (hist / f"dq_{report.run_id}.md").write_text(md, encoding="utf-8")

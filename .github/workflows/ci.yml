@@ -230,6 +230,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # throwaway container, not a secret
           POSTGRES_DB: flavor_hunter
+          # ICU like live (AC-11-103 (d), #418): bookworm's glibc carries Unicode 14 tables and fails the alnum check.
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=en-US --locale=en_US.utf8
         ports:
           - 5432:5432
         options: >-
@@ -282,6 +284,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # throwaway container, not a secret
           POSTGRES_DB: flavor_hunter
+          # ICU like live (AC-11-103 (d), #418): bookworm's glibc carries Unicode 14 tables and fails the alnum check.
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=en-US --locale=en_US.utf8
         ports:
           - 5432:5432
         options: >-
@@ -334,6 +338,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # throwaway container, not a secret
           POSTGRES_DB: flavor_hunter
+          # ICU like live (AC-11-103 (d), #418): bookworm's glibc carries Unicode 14 tables and fails the alnum check.
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=en-US --locale=en_US.utf8
         ports:
           - 5432:5432
         options: >-

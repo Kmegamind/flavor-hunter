@@ -5,7 +5,6 @@ import logging
 import time
 from collections import Counter
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import (
@@ -22,11 +21,11 @@ from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
 from flavor_pipeline.fetch import worldcuisines as wc_fetch
 from flavor_pipeline.fetch.http import Sleep, Transport, urllib_transport
-from flavor_pipeline.io import sha256_file, utc_now, write_csv, write_json
+from flavor_pipeline.io import sha256_file, utc_now, write_csv
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS, build_candidates
 from flavor_pipeline.match import native as wd_native
-from flavor_pipeline.quality import QualityReport, Step
+from flavor_pipeline.quality import QualityReport, Step, write_report
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
 from flavor_pipeline.staging import worldcuisines as st_wc
@@ -275,19 +274,21 @@ def review_file_refusal(report: QualityReport) -> str | None:
     return None
 
 
+def database_required_stop(report: QualityReport) -> str | None:
+    """#420 (AC-11-104 (f)) [safety]: with a database URL, the composition gate's `database_required` line when its
+    draft read failed for any reason other than the not-built-yet carve-out (the caller stops the run), else None.
+    The carve-out's status is `draft_not_built` (the run goes on). The gate sets `draft_read_stops_run` only when a
+    URL was given; without a URL the run goes on (AC-11-104 (d))."""
+    for s in report.steps:
+        if (s.step == "composition_draft_gate" and s.notes.get("status") == composition_draft.DATABASE_REQUIRED
+                and s.notes.get("draft_read_stops_run", False) is not False):
+            return str(s.notes.get("database_required") or composition_draft.DATABASE_REQUIRED_MSG)
+    return None
+
+
 def refused_review_lines(report: QualityReport) -> list[str]:
     """#384 (AC-11-83 Messages): the composition gate's lines for each refused review file (empty when none)."""
     for s in report.steps:
         if s.step == "composition_draft_gate":
             return composition_draft.refused_file_lines(s.notes)
     return []
-
-
-def write_report(report: QualityReport, staging_dir: Path) -> None:
-    d = report.to_dict()
-    md = report.to_markdown()
-    write_json(staging_dir / "dq_report.json", d)
-    (staging_dir / "dq_report.md").write_text(md, encoding="utf-8")
-    hist = staging_dir / "reports"
-    write_json(hist / f"dq_{report.run_id}.json", d)
-    (hist / f"dq_{report.run_id}.md").write_text(md, encoding="utf-8")

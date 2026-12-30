@@ -26,11 +26,15 @@ pass, approved only by a per-dish owner `ok` on its current draft.
      the sample, never cut, then the capped groups in the free slots up to `--max-rows` (SHEET_MAX_ROWS, 10):
      `removed_add`, then `flagged`, each in the capped order (`capped_order`, #373). Rows: `removed_add`, then
      `flagged`, then the rest. Preamble lines (counts, both kinds of `wrong`, the hidden forms per rule) come first.
-   - `drafts.csv`: every pending dish's current draft, its flags and its `removed_by_rule`, so the gate can run
-     without a database.
+   - `drafts.csv`: every pending dish's current draft, its flags and its `removed_by_rule`: the sheet's snapshot
+     (AC-11-56 Fail). The gate never decides from it without a database (AC-11-104).
    The command prints counts only. `status` prints the gate's counts and the waiting counts of AC-11-77.
-2. `gate(draft_dir, database_url=None)`, called by `flavor-pipeline run` / `stage`; with a database it re-runs the
-   label-composition check on the current drafts. It writes approval rows (APPROVAL_COLUMNS) of two kinds:
+2. `gate(draft_dir, database_url=None)`, called by `flavor-pipeline run` / `stage`; it reads the current drafts from
+   the database and re-runs the label-composition check on them. [safety] Without the database state (no URL, or the
+   draft read failed) and with a sheet or review file in the folder it approves nothing (status DATABASE_REQUIRED,
+   or DRAFT_NOT_BUILT when a draft model or one of its columns is not built yet, #420, AC-11-104); the verdict rows
+   are still staged. With a database it writes approval rows (APPROVAL_COLUMNS) of
+   two kinds:
    - `owner_review`, per dish (the one per-dish rule, #355): every owner review file (git-ignored path, `#` comment
      lines, columns dish_id, draft_sha256, verdict, note, one row per dish, 64 lowercase hex, ok|wrong; else that
      file is refused) and the marked current sheet: an `ok` row whose hash equals the dish's current draft_sha256
@@ -72,7 +76,6 @@ import re
 import shutil
 import subprocess
 import sys
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -81,8 +84,9 @@ from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import lexicon as lx
+from flavor_pipeline import unicode_classes as uc
 from flavor_pipeline.database import REPO_ROOT
-from flavor_pipeline.normalize import fold, norm, words
+from flavor_pipeline.normalize import norm
 from flavor_pipeline.quality import Step
 
 SOURCE = "composition_draft"
@@ -169,10 +173,48 @@ UNSCANNABLE_MSG = "cannot be scanned: no approval written this run"
 # unscannable one records nothing, so deleting it would drop its block
 FIX_FILE_MSG = "fix this file; its wrong rows are recorded and keep blocking (AC-11-88)"
 FIX_FILE_UNSCANNABLE_MSG = "fix this file, don't delete it: it cannot be scanned, so nothing from it is recorded"
-SHEET_WIDE_NEEDS_DATABASE = "sheet_wide_needs_database"
-SHEET_WIDE_NEEDS_DATABASE_MSG = ("sheet-wide pass did not run: it needs the database state, and the gate read "
-                                 "drafts.csv (no database URL, or the draft read failed) (AC-11-104); no `sheet` "
-                                 "approval row was written; run again with the database")
+# [safety] #420 (AC-11-104): without the database state (no URL, or the draft read failed) the gate approves nothing
+DATABASE_REQUIRED = "database_required"
+DATABASE_REQUIRED_MSG = ("database_required: the gate could not read the current drafts from the database (no "
+                         "database URL, or the draft read failed), so no approval row was written this run; the "
+                         "verdict rows are still staged, and the approvals are decided on the next run with the "
+                         "database (AC-11-104)")
+# #420 (AC-11-104 (f)): the dbt models `state_from_db` reads (the draft models). An undefined-table error (42P01)
+# naming one of them, or an undefined column (42703) of one of them (DRAFT_MODEL_COLUMNS), is a draft model not built
+# yet (a fresh database, or a column only a later `dbt build` adds): the run goes on, status DRAFT_NOT_BUILT. Any
+# other failed draft read (connection, permission, an undefined table or column not of a draft model, any other
+# error) stops `run`, `stage` and `all`. The
+# raw.* tables it reads are created by migrations, not by `dbt build`, and are not listed.
+DRAFT_MODELS = frozenset({
+    "marts.dim_dish",
+    "intermediate.int_composition_draft",
+    "intermediate.int_dish_ingredients_draft",
+    "intermediate.int_dietary_derived_draft",
+    "intermediate.int_composition_draft_delivered",
+})
+_UNDEFINED_RELATION = re.compile(r'relation "([^"]+)" does not exist')
+# #420 (AC-11-104 (f), 42703 carve-out): per draft model, the aliases the drafts read (`state_from_connection`,
+# `_name_corrections`) writes before its columns ("" = an unqualified column) and the columns it reads there. Postgres
+# names the alias, not the table, in an undefined-column error; this map turns it into the relation, and the catalog
+# then confirms the relation exists and lacks the column. Keep it in step with those queries (the built-schema test
+# fails on a typo either way).
+DRAFT_MODEL_COLUMNS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "marts.dim_dish": (frozenset({"d", "c"}), frozenset({
+        "dish_id", "concept_id", "canonical_name", "variant_label", "version_note", "country_code", "country_source",
+        "region", "meal_role", "pop_global", "is_common_version", "flavour_grammar_relabel", "source"})),
+    "intermediate.int_composition_draft": (frozenset({"x"}), frozenset({
+        "dish_id", "label_version", "draft_sha256", "is_structure_known"})),
+    "intermediate.int_dish_ingredients_draft": (frozenset({""}), frozenset({
+        "dish_id", "tier", "ingredient", "is_optional", "position"})),
+    "intermediate.int_dietary_derived_draft": (frozenset({""}), frozenset({"dish_id", "rule", "status"})),
+    "intermediate.int_composition_draft_delivered": (frozenset({""}), frozenset({
+        "dish_id", "delivered_canonical_name", "canonical_name", "delivered_variant_label", "variant_label",
+        "flavour_grammar_delivered"})),
+}
+# Postgres's undefined-column messages: `column d.x does not exist`, `column "x" does not exist`
+_UNDEFINED_COLUMN = re.compile(r'^column (?:([A-Za-z_][\w$]*)\.([A-Za-z_][\w$]*)|"([^"]+)") does not exist$')
+# AC-11-104 (f): the status of the not-built-yet carve-out (the run goes on, approving nothing)
+DRAFT_NOT_BUILT = "draft_not_built"
 SHEET_WIDE_NOT_RUN_MSG = ("sheet-wide pass did not run: a review file in the draft folder is refused (AC-11-83); "
                           "no `sheet` approval row was written")
 GROUP_COMMON, GROUP_SAMPLE = "common", "sample"
@@ -274,49 +316,59 @@ def _load_rules(path: Path) -> ExpansionRules:
     return tuple(out)
 
 
-# AC-11-103 (#410) [safety]: list items. A text an expansion rule reads splits into list items at every separator
-# character (not a letter, digit, combining mark, space, tab, hyphen or apostrophe) and at the whole separator words
-# below; an exception shields its trigger only where its occurrence lies within one list item. The SQL twin is the
-# macro list_item_ids (pipeline/dbt/macros/composition.sql).
+# AC-11-103 (#410, #418) [safety]: list items. A text an expansion rule reads splits into list items at every
+# separator character of the ORIGINAL text (unicode_classes.is_separator: not a letter, number or mark, except space,
+# tab, hyphens, apostrophes and `&`) and at the whole separator words below; an exception shields its trigger only
+# where its occurrence lies within one list item. The SQL twin is the macro list_item_ids
+# (pipeline/dbt/macros/composition.sql), whose character classes are generated from the same definitions.
 SEPARATOR_WORDS = frozenset({"and", "or", "with", "plus"})
-_JOINERS = frozenset(" \t-\u2010\u2011'\u2018\u2019")
 
 
+@lru_cache(maxsize=65536)
 def _is_separator(c: str) -> bool:
-    return c not in _JOINERS and unicodedata.category(c)[0] not in "LNM"
+    return uc.is_separator(c)
+
+
+@lru_cache(maxsize=65536)
+def _norm_gap(c: str) -> bool:
+    return uc.norm_gap(c)
 
 
 @lru_cache(maxsize=65536)
 def list_items(text: str | None) -> tuple[str, tuple[tuple[int, int], ...]]:
-    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split runs on
-    the folded text (norm's character steps, so '&' is already the word 'and'), at separator characters; a separator
-    word is an item of its own. Should the words ever differ from `norm(text)`, every word is its own item (an
-    exception of several words then never applies: fail closed)."""
+    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split reads the
+    original text's characters; a separator word is an item of its own. Fail closed, every word its own item (an
+    exception of several words then never applies), when the text holds a character SQL `lexicon_norm` and `norm`
+    may normalise differently (SQL = Python (c)) or when the words of the pieces are not `norm(text)`."""
     n = norm(text)
-    folded = fold(text)
-    pieces, cur = [], []
-    for c in folded:
-        if _is_separator(c):
-            pieces.append("".join(cur))
-            cur = []
-        else:
-            cur.append(c)
-    pieces.append("".join(cur))
+    src = text or ""
     ws: list[str] = []
     ids: list[int] = []
-    item = 0
-    for piece in pieces:
-        item += 1
-        for w in words(piece).split():
-            if w in SEPARATOR_WORDS:
-                ws.append(w)
-                ids.append(item + 1)
-                item += 2
+    if any(_norm_gap(c) for c in src):
+        ws = n.split()
+        ids = list(range(len(ws)))
+    else:
+        pieces, cur = [], []
+        for c in src:
+            if _is_separator(c):
+                pieces.append("".join(cur))
+                cur = []
             else:
-                ws.append(w)
-                ids.append(item)
-    if " ".join(ws) != n:  # cannot happen (separators are non-word characters); fail closed if it does
-        ws, ids = n.split(), list(range(len(n.split())))
+                cur.append(c)
+        pieces.append("".join(cur))
+        item = 0
+        for piece in pieces:
+            item += 1
+            for w in norm(piece).split():
+                if w in SEPARATOR_WORDS:
+                    ws.append(w)
+                    ids.append(item + 1)
+                    item += 2
+                else:
+                    ws.append(w)
+                    ids.append(item)
+        if " ".join(ws) != n:
+            ws, ids = n.split(), list(range(len(n.split())))
     ranges: dict[int, tuple[int, int]] = {}
     pos = 0
     for w, i in zip(ws, ids, strict=True):
@@ -516,7 +568,8 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
 
 @dataclass
 class State:
-    """The pending dishes' current drafts (from the database, or from drafts.csv without one)."""
+    """The pending dishes' current drafts, from the database. #420 (AC-11-104): drafts.csv is read into a State only
+    when the folder has no sheet and no review file (AC-11-68 Nothing to gate), where the gate approves nothing."""
     dishes: list[dict[str, Any]]  # dish_id, label_version, draft_sha256, is_structure_known, country_ok, is_common
     flagged: dict[str, list[str]]  # dish_id -> label_warn terms (flagged dishes only)
     owner_approved: set[str] = field(default_factory=set)  # a matching owner_review approval is already loaded
@@ -525,7 +578,8 @@ class State:
     from_database: bool = False
     # #335 (AC-11-76, AC-11-77): dish_id -> its non-blank removed_by_rule text (removal dishes only)
     removed: dict[str, str] = field(default_factory=dict)
-    # a drafts.csv without the removed_by_rule column: the removal dishes are unknown, so the gate approves nothing
+    # a drafts.csv without the removed_by_rule column (read only with nothing to gate, #420): the removal dishes are
+    # unknown
     removed_unknown: bool = False
     # #373 (AC-11-76 Missing model): a name correction applies to a pending dish but
     # intermediate.int_composition_draft_delivered is missing, so its removals are unknown (removed_unknown is set)
@@ -679,6 +733,61 @@ def state_from_db(url: str) -> State:
 
     with psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT) as conn:
         return state_from_connection(conn)
+
+
+def missing_draft_model(e: BaseException) -> str | None:
+    """#420 (AC-11-104 (f) carve-out): the draft model (DRAFT_MODELS) an undefined-table error (SQLSTATE 42P01)
+    names, else None. Fail closed: any other error class, a message naming no relation, or a relation not in
+    DRAFT_MODELS gives None (the run stops)."""
+    import psycopg
+
+    if not isinstance(e, psycopg.errors.UndefinedTable):
+        return None
+    diag = getattr(e, "diag", None)
+    text = (getattr(diag, "message_primary", None) if diag is not None else None) or str(e)
+    m = _UNDEFINED_RELATION.search(text)
+    return m.group(1) if m and m.group(1) in DRAFT_MODELS else None
+
+
+def missing_draft_column(e: BaseException, conn) -> tuple[str, str] | None:
+    """#420 (AC-11-104 (f) carve-out for 42703): (draft model, column) when `e` is an undefined-column error (SQLSTATE
+    42703) of the drafts read and the column belongs to a relation in DRAFT_MODELS, else None. Postgres names the
+    query's alias, not the table, so the alias and column are looked up in DRAFT_MODEL_COLUMNS, and the catalog
+    (`conn`, a working connection to the same database) must confirm that the relation exists and lacks the column.
+    Fail closed: any other error class, an unparsable message, an alias or column the drafts read does not use on a
+    draft model, a relation that has the column, or a failed catalog read gives None (the run stops)."""
+    import psycopg
+
+    if not isinstance(e, psycopg.errors.UndefinedColumn):
+        return None
+    diag = getattr(e, "diag", None)
+    text = ((getattr(diag, "message_primary", None) if diag is not None else None) or str(e)).strip()
+    m = _UNDEFINED_COLUMN.match(text)
+    if not m:
+        return None
+    alias, column = (m.group(1), m.group(2)) if m.group(2) else ("", m.group(3))
+    candidates = sorted(rel for rel, (aliases, columns) in DRAFT_MODEL_COLUMNS.items()
+                        if alias in aliases and column in columns)
+    try:
+        for rel in candidates:
+            exists, has_column = conn.execute(
+                "select to_regclass(%s) is not null, exists (select 1 from pg_attribute where attrelid = "
+                "to_regclass(%s) and attname = %s and attnum > 0 and not attisdropped)",
+                (rel, rel, column)).fetchone()
+            if exists and not has_column:
+                return rel, column
+    except psycopg.Error:
+        return None
+    return None
+
+
+def draft_not_built_line(relation: str, column: str | None = None) -> str:
+    """AC-11-104 (f): the one line that reports the not-built-yet carve-out (notes, run report, printed output)."""
+    what = (f"the draft model {relation} has no column {column} yet" if column
+            else f"the draft model {relation} does not exist yet")
+    return (f"{DRAFT_NOT_BUILT}: {what} (it is built by `dbt build`), so the gate could not read the current drafts "
+            "and no approval row was written this run; the verdict rows are still staged, the run goes on, and the "
+            "approvals are decided on the next run after `dbt build` (AC-11-104 (f))")
 
 
 # ---------------------------------------------------------------- the owner's verdicts in the database (#334)
@@ -1538,22 +1647,31 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     `notes["review_files"]`, the waiting counts of AC-11-77 in `notes["waiting"]`. `sheet` rows: after a complete,
     unchanged sheet with every row of the uncapped groups and zero `wrong` (the sheet-wide pass), every pending dish
     not on the sheet that is neither flagged nor a removal dish, whose draft is the one the sheet was written for,
-    with a known structure and a country, and no `wrong` on its current hash. A drafts.csv without the
-    removed_by_rule column approves nothing. Under one key (dish_id, review_id) an
-    `owner_review` row wins over a `sheet` row. With `database_url` the drafts and the label-composition check are
-    read and run on the current database; without it, from drafts.csv of the last `sheet` command.
+    with a known structure and a country, and no `wrong` on its current hash. Under one key (dish_id, review_id) an
+    `owner_review` row wins over a `sheet` row. The drafts and the label-composition check are read and run on the
+    current database (`database_url`).
 
-    [safety] #417 (AC-11-104): when the state comes from drafts.csv (no `database_url`, or the draft read raised a
-    psycopg error), the gate cannot see the database's `wrong` verdicts or voided approvals, so it fails closed: no
-    `sheet` row (status SHEET_WIDE_NEEDS_DATABASE with a current sheet and no refused file), and no `owner_review` row
-    for a dish with a `wrong` on any hash in any review file or the sheet (counted under `blocked_by_wrong`)."""
+    [safety] #420 (AC-11-104): without the database state (no `database_url`, or the draft read raised a psycopg
+    error) and with a sheet or review file in the folder, the gate approves nothing: no approval row of either kind,
+    status DATABASE_REQUIRED (also over REVIEW_FILE_REFUSED), the DATABASE_REQUIRED_MSG line in the notes and printed,
+    no waiting counts; the verdict rows and refused-wrong rows are still returned, and each refused file is still in
+    `notes["review_files"]`. drafts.csv is never read then. AC-11-68 Refusal (expected ids readable) is checked first
+    and wins. With `database_url`, `notes["draft_read_stops_run"]` tells the caller whether the run must stop
+    (AC-11-104 (f)): False only in the not-built-yet carve-out, when the draft read failed with an undefined-table
+    error naming one of DRAFT_MODELS (`missing_draft_model`) or an undefined-column error the catalog confirms on one
+    of them (`missing_draft_column`), and the expected-id read did not fail. The carve-out's status is
+    DRAFT_NOT_BUILT (instead of DATABASE_REQUIRED) with its `draft_not_built_line` in the notes and printed; it too
+    writes no approval row."""
     draft_dir = Path(draft_dir)
     sheet_path = draft_dir / SHEET_FILE
     paths = review_files(draft_dir)
     to_gate = sheet_path.exists() or bool(paths)
     notes: dict[str, Any] = {}
     st: State | None = None
-    state_from_database = False  # #417 (AC-11-104): set only when state_from_db returned the gate's state
+    read_error: BaseException | None = None  # #420 (AC-11-104 (f)): the failed draft read's error
+    # #420 (AC-11-104 (f)): (draft model, missing column or None) when a failed draft read is the not-built-yet case
+    not_built: tuple[str, str | None] | None = None
+    expected_failed = False  # #420 (AC-11-104 (f)): the expected-id connection failed too
     # ---- every owner review file, then the marked current sheet (a review file once marked); read before the
     # expected-id check, which needs to know which files the gate refuses (#383, AC-11-68 Present but refused)
     reviews = [read_review(p) for p in paths]
@@ -1566,16 +1684,23 @@ def gate_all(draft_dir: Path, database_url: str | None = None
         if to_gate:
             try:
                 st = state_from_db(database_url)
-                state_from_database = True
                 expected = st.expected_ids
-            except psycopg.Error as e:  # e.g. no draft models yet: the drafts file of the last `sheet` command
+            except psycopg.Error as e:  # [safety] AC-11-104: the gate then approves nothing (below)
                 notes["database_unavailable"] = type(e).__name__
+                read_error = e
+                model = missing_draft_model(e)
+                not_built = (model, None) if model else None
         if expected is None:
             try:
                 with psycopg.connect(database_url, connect_timeout=CONNECT_TIMEOUT) as conn:
                     expected = expected_review_ids(conn)
+                    if read_error is not None and not_built is None:
+                        # AC-11-104 (f) 42703: the catalog confirms the column is missing from a draft model
+                        column = missing_draft_column(read_error, conn)
+                        not_built = column if column else None
             except psycopg.Error as e:  # no database: `load` repeats the check (AC-11-68 Load)
                 notes["database_unavailable"] = type(e).__name__
+                expected_failed = True
         if expected is not None and not to_gate:  # AC-11-68 Nothing to gate (the weekly run): no check, no refusal
             notes["expected_review_ids_not_checked"] = len(expected)
         elif expected is not None:
@@ -1589,14 +1714,39 @@ def gate_all(draft_dir: Path, database_url: str | None = None
                     notes["unreadable_review_files"] = unreadable
                 return [], [], [], Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
             notes["expected_review_ids_found"] = len(expected)
-    if st is None:
-        st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
     rows: list[dict[str, Any]] = []
     approved_at = datetime.now(UTC).isoformat(timespec="seconds")
     verdict_rows = _verdict_rows(decided, approved_at)
     notes["verdict_rows"] = len(verdict_rows)
     refused_rows = _refused_wrong_rows(decided, approved_at)
     notes["refused_wrong_rows"] = len(refused_rows)
+    if to_gate and st is None:
+        # [safety] #420 (AC-11-104 (a)-(e)): without the database state (no URL, or the draft read failed) the gate
+        # writes no approval row of either kind and decides nothing from drafts.csv; the verdict and refused-wrong
+        # rows are still staged, and each refused file is still reported (AC-11-83 Messages)
+        refused_files = [rv for rv in decided if rv.refused]
+        if refused_files:
+            notes["review_files"] = {rv.path.name: _refused_entry(rv) for rv in refused_files}
+        # AC-11-104 (f): with a URL, every failed draft read stops `run`, `stage` and `all`, except the not-built-yet
+        # carve-out: an undefined table (42P01) or column (42703) of a draft model, with no other connection failure
+        # in this gate. The carve-out is reported (status DRAFT_NOT_BUILT and its line), never swallowed.
+        carve_out = bool(database_url and not_built and not expected_failed)
+        if database_url:
+            notes["draft_read_stops_run"] = not carve_out
+        if carve_out and not_built:
+            line = draft_not_built_line(*not_built)
+            notes["draft_not_built"] = line
+            print(line)
+            notes["status"] = DRAFT_NOT_BUILT
+        else:
+            notes["database_required"] = DATABASE_REQUIRED_MSG
+            print(DATABASE_REQUIRED_MSG)
+            notes["status"] = DATABASE_REQUIRED
+        return [], verdict_rows, refused_rows, Step(SOURCE, "composition_draft_gate", 0, 0, notes=notes)
+    if st is None:
+        # #420: reached only with nothing to gate (no sheet, no review file; AC-11-68 Nothing to gate), so `decided` is
+        # empty and no approval row can follow; drafts.csv only gives this path its old statuses and counts
+        st = _state_from_drafts_file(draft_dir / DRAFTS_FILE)
 
     def result(status: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Step]:
         notes["status"] = status
@@ -1630,7 +1780,7 @@ def gate_all(draft_dir: Path, database_url: str | None = None
         return early("removed_unknown_delivered_model_missing")
     if st.removed_unknown:
         # [safety] #335 (AC-11-77): a drafts.csv written before the removed_by_rule column cannot tell the removal
-        # dishes apart, so nothing is approved from it; write a new sheet (`sheet`) or run with a database
+        # dishes apart (reached only with nothing to gate, #420); write a new sheet (`sheet`)
         return early("drafts_file_without_removed_by_rule")
     notes["not_approved_flagged"] = len(st.flagged)
     notes["not_approved_removal"] = len(st.removed)
@@ -1641,13 +1791,6 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     # ---- per-dish approvals; a `wrong` row in the database blocks too (#334, AC-11-67 Block (1))
     # #384 (AC-11-83 Wrong rows still block): a refused file's or refused sheet's `wrong` rows block too
     wrong_h = _wrong_hashes(decided, st) | st.wrong_db
-    if not state_from_database:
-        # [safety] #417 (AC-11-104 (b)): without the database state a `wrong` on any hash of a dish blocks the dish
-        # at its current hash (a refused file's scannable `wrong` rows count, AC-11-83)
-        wrong_any = {dish_id for rv in decided if rv.refused is None
-                     for dish_id, (_h, verdict) in rv.rows.items() if verdict == "wrong"}
-        wrong_any |= {dish_id for rv in decided if rv.refused for dish_id, _h in rv.blocking_wrong}
-        wrong_h |= {(i, by_id[i]["draft_sha256"]) for i in wrong_any if i in by_id}
     per_file: dict[str, dict[str, Any]] = {}
     for rv in decided:
         if rv.refused:
@@ -1689,11 +1832,6 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     # ---- the sheet
     if not sheet_path.exists():
         return result("spot_check_missing" if not reviews else "owner_review_only")
-    if not state_from_database:
-        # [safety] #417 (AC-11-104 (a)): the sheet-wide pass needs the database state; no `sheet` row
-        notes["sheet_wide"] = SHEET_WIDE_NEEDS_DATABASE_MSG
-        print(SHEET_WIDE_NEEDS_DATABASE_MSG)
-        return result(SHEET_WIDE_NEEDS_DATABASE)
     sheet_sha = hashlib.sha256(sheet_path.read_bytes()).hexdigest()
     verdicts = {r.get("dish_id", ""): (r.get("verdict") or "").strip().lower() for r in sheet}
     g = groups(st, reviews)
@@ -1846,9 +1984,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         from flavor_pipeline.config import load_config
         args.external_dir = load_config().external_dir
     d = Path(args.external_dir) / DRAFT_DIR
-    if args.cmd == "status":
-        return _status(d, args.database_url)
     from flavor_pipeline.database import resolve_database_url
+
+    if args.cmd == "status":
+        # #420 (AC-11-104 When it happens (1)): the URL as the gate resolves it (cli `_gate_database_url`): the flag,
+        # else DATABASE_URL, else the repo's `.env`; none configured -> without the database state
+        try:
+            url: str | None = resolve_database_url(args.database_url)
+        except LookupError:
+            url = None
+        return _status(d, url)
 
     try:
         _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed, args.max_rows)
