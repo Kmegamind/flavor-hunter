@@ -172,8 +172,10 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
     most 2 review rounds per PR; a round-2 finding blocks only for dietary safety, data loss or a user-visible bug in
     the PR's own feature, otherwise it goes to `docs/known-issues.md` with an issue link and the PR merges.
     Known issues and the Later milestone never hold dietary-safety or data-loss items: those go to the current sprint.
-    A PR's leftover findings go into at most one issue, "PR #N follow-ups", with a checklist (owner, 2026-12-27);
-    a dietary-safety or data-loss item still gets its own issue in the current sprint.
+    A PR's leftover findings go into the one rolling issue "Review follow-ups (non-blocking)" (#429) as a dated
+    checklist section, not a new issue per PR; a finding on a file the next PR already touches is fixed in that PR
+    instead; a finding with dietary-safety or data-loss impact never goes into #429: it gets its own [safety] issue
+    in the current sprint (coordinator default 2026-12-30; replaces "PR #N follow-ups", owner 2026-12-27).
   - Hang rule: an agent silent for 15 minutes gets a ping; no answer within 5 more, stop it and restart it with a
     narrower brief. Nobody holds the local Supabase stack lock during work that does not need the stack.
   - Docs sync: after every 10 merged PRs, one docs PR checks the feature ACs, DESIGN, CLAUDE.md, decisions and known
@@ -201,7 +203,7 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
      RLS, auth, `scripts/live/`, AI prompts and AI rate limits), use one reviewer and one review round: design + a11y
      if the change is visual, otherwise correctness. Skip the spec-writer when the issue's ACs are already frozen on `main` (the test-writer
      works from them). A finding blocks only for a user-visible bug in the PR's own feature or data loss; anything
-     else goes to the PR's follow-ups issue and the PR merges. If the diff turns out to touch a dietary path, the issue
+     else goes to the rolling follow-ups issue and the PR merges. If the diff turns out to touch a dietary path, the issue
      goes back to the full path with reviewer-safety required; dietary-path PRs keep the full review unchanged.
   2. Repeated questions mean a spec gap: when one issue needs a second product or spec question, stop answering one at
      a time. Find the spec doc that left both open, send the coordinator one message listing the gaps, and have the
