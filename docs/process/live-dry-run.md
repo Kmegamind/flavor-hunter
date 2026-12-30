@@ -24,7 +24,7 @@ session writes down, in the coordinator's HANDOFF file:
    2026-12-29, against the 30-minute job limit). CI minutes are up to about 0.8 x the projected local seconds / 60
    (PR #398: a 1,508-second shard took 19.6 min), so 1,330 s is about 17 min. A PR that adds or grows a test file
    re-measures it and recomputes before pushing; if any shard would pass 20 min in CI, add a shard or split the file
-   first. Dry run and live run: about 2 min for the build each (`flavor-pipeline all`, 577 dbt nodes on 2026-12-29);
+   first. Dry run about 2 min, live run about 8 min for the build (`flavor-pipeline all`, 577 dbt nodes on 2026-12-29);
    a run that takes three times its estimate is stopped and investigated, not restarted.
 2. **Pre-flight, so a run does not fail on setup.** The PR worktree contains `origin/main` (step 5); it holds the
    git-ignored inputs (`data/external/wikidata/`, `worldcuisines/`, `composition_draft/` equal to the main checkout's);
@@ -33,9 +33,11 @@ session writes down, in the coordinator's HANDOFF file:
    `int_draft_relations_outside_intermediate` fails on them, as it did in #385's first dry run).
 3. **Live's statement timeout on scratch.** Live cancels any statement after 2 minutes (`statement_timeout`
    120000, read on 2026-12-29), so the scratch database gets `alter database <scratch> set statement_timeout = '2min'`
-   right after it is created. Live runs about twice as slow as scratch: the slowest dbt node of the dry run, times 2,
-   must stay under half of live's timeout (that is, under 30 s on scratch), and a node a PR adds stays under 10 s on
-   the seed catalog. Batch B's first live run (#397, 2026-12-29) stopped on a test that took 139 s on a scratch copy
+   right after it is created. Live runs up to about 4 times as slow as scratch per node (#394 on 2026-12-30:
+   `int_dietary_ingredient_hits` 6.4 s on scratch, 23.0 s on live; the whole build 1m17s on scratch, 7m12s on live).
+   Every dry-run node, times 4, must stay under half of live's timeout, that is under 15 s on scratch. A node over
+   15 s goes live only if the previous live run's `pipeline/dbt/target/run_results.json` shows it under 60 s there, or
+   after it is made faster. A node a PR adds stays under 10 s on the seed catalog. Batch B's first live run (#397, 2026-12-29) stopped on a test that took 139 s on a scratch copy
    without this timeout.
 
 ## Steps
