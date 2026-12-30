@@ -2853,3 +2853,40 @@ row corrected, nothing newly visible to any user).
 `data/seed/ingredient_lexicon.json`, `pipeline/tests/test_omit_on_request_evidence.py`,
 `docs/features/11-data-model.md` (AC-11-84, AC-11-93 to AC-11-95), PR #403 (merge `c795339`). Live, dry-run and CI
 timing figures come from the coordinator's run record, not a file in this repo.
+
+## 81 · 2026-12-30 · The owner's eight rejected rows are fixed, and a later "wrong" now voids an older approval (#373, PR #405)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The owner had marked 8 of 33 drafted compositions `wrong` (rows 7, 8, 9, 11, 13, 14, 22 and 29; entry 76). Those
+dishes stayed `relabel_pending`, hidden from every user. The causes were in the drafting rules and in one delivered
+dish name, not in single rows.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The batter rule added wheat flour to batters stated as potato starch, a roux, a demi-glace and crispy fried onions
+added none, and "teriyaki" in a delivered name added soy. Review then found that restoring an earlier draft could
+bring back an older approval, although the owner had rejected the dish since.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+- Rules 1.3.0: `batter` and `battered` no longer add wheat flour when the batter names potato starch, sweet potato
+  starch, rice flour or cornstarch; `roux`, `demi glace` and crispy fried onion add it.
+- Relabel corrections 1.1.0 renames EA-JP-N001/ref to "Salmon shioyaki" (owner Q2). Bibim naengmyeon keeps wheat
+  (owner Q1) and goes on the next sheet again.
+- New "Later wrong" rule (AC-11-67): an approval is void when a later `wrong` verdict exists for the dish. It also
+  hid two dishes that were visible, Tantanmen and Melanzane; the coordinator default (a) was to accept that.
+
+**Q: What changed? (before → after, with numbers)**
+- `relabel_pending`: 137 → 139. Visible catalog: 2,331 → 2,329.
+- The 2,329 dishes that stayed are byte-identical (one combined md5, before equals after).
+- Visible dishes per rule: unchanged for all 12 rules. Approvals 114 and owner reviews 136: unchanged.
+- Live 2026-12-30 16:46Z (backup `pr373-20261230T163459Z`), after a dry run on a copy of live. dbt: 584 pass,
+  8 warnings, 0 errors.
+- Review: safety CHANGES in round 1, PASS in round 2; correctness PASS.
+
+**Q: How would I describe it in one line?**
+Turned a reviewer's rejected rows into corrected drafting rules and a fail-closed approval rule in a live food
+catalog, with every other published dish proven byte-identical.
+
+**Evidence:** `data/seed/draft_expansion_rules.json`, `data/seed/relabel_corrections.json`,
+`docs/features/11-data-model.md` (AC-11-67, AC-11-96 to AC-11-101), PR #405 (merge `ce9ed76`). Owner verdicts, live
+and dry-run figures come from the coordinator's run record, not a file in this repo.
