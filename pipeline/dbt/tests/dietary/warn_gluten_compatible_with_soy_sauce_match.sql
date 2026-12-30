@@ -30,7 +30,21 @@ exceptions as (
     ) as e
 ),
 
-items as (
+-- Speed only (same rows): an occurrence of a sauce term starts with its first word, written exactly or (one-word
+-- phrase) with its plural ending, so an item holding none of these words cannot match and is skipped before the
+-- matcher runs.
+sauce_first_words as (
+    select coalesce(array_agg(distinct f.word), '{}'::text[]) as words
+    from sauce_terms as t
+    cross join lateral (
+        select split_part(t.phrase, ' ', 1) as word
+        union all
+        select v from unnest(array[t.phrase || 's', t.phrase || 'es', left(t.phrase, -1) || 'ies']) as v
+        where t.phrase not like '% %'
+    ) as f
+),
+
+all_items as (
     select
         s.dish_id,
         s.label_version,
@@ -43,6 +57,13 @@ items as (
         case when jsonb_typeof(p.value) = 'array' then p.value else '[]'::jsonb end) as e (item)
     where jsonb_typeof(e.item -> 'ingredient') = 'string'
       and not coalesce(e.item -> 'optional' = 'true'::jsonb, false)
+),
+
+items as materialized (
+    select i.*
+    from all_items as i
+    cross join sauce_first_words as f
+    where i.w && f.words
 ),
 
 matches as (
