@@ -12,11 +12,17 @@ models:
       - unique:
           arguments: {column_name: concept_id}
           config: {where: "is_common_version"}
+      # AC-11-103 (d), review B1 (#418) [safety]: the database knows every Python letter and digit (a check of the
+      # database itself; attached here so the publish gates run it)
+      - database_alnum_matches_unicode:
+          name: assert_database_alnum_matches_unicode
     description: >
       One row per catalog dish: names, place, meal role, course group, the 17 flavour/texture dimensions (0..1),
       the flavour grammar, derived attributes (numbing, practicality) and native-name candidates. The app loads it
       as `dishes`. Dietary statuses are in dish_dietary, ingredients one per row in dish_ingredients.
     columns:
+      - name: hidden_ingredient_risks
+        data_tests: [norm_guard_free]  # AC-11-103 guard (#418)
       - name: dish_id
         data_tests:
           - unique
@@ -363,7 +369,7 @@ models:
       - name: position
         data_tests: [not_null]
       - name: ingredient
-        data_tests: [not_null]
+        data_tests: [not_null, norm_guard_free]  # AC-11-103 guard (#418)
       - name: ingredient_norm
         data_tests: [not_null]
       - name: prominence

@@ -5,7 +5,6 @@ import logging
 import time
 from collections import Counter
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import (
@@ -22,11 +21,11 @@ from flavor_pipeline.fetch import count_rows
 from flavor_pipeline.fetch import wikidata as wd_fetch
 from flavor_pipeline.fetch import worldcuisines as wc_fetch
 from flavor_pipeline.fetch.http import Sleep, Transport, urllib_transport
-from flavor_pipeline.io import sha256_file, utc_now, write_csv, write_json
+from flavor_pipeline.io import sha256_file, utc_now, write_csv
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS, build_candidates
 from flavor_pipeline.match import native as wd_native
-from flavor_pipeline.quality import QualityReport, Step
+from flavor_pipeline.quality import QualityReport, Step, write_report
 from flavor_pipeline.staging import catalog as st_catalog
 from flavor_pipeline.staging import wikidata as st_wd
 from flavor_pipeline.staging import worldcuisines as st_wc
@@ -293,13 +292,3 @@ def refused_review_lines(report: QualityReport) -> list[str]:
         if s.step == "composition_draft_gate":
             return composition_draft.refused_file_lines(s.notes)
     return []
-
-
-def write_report(report: QualityReport, staging_dir: Path) -> None:
-    d = report.to_dict()
-    md = report.to_markdown()
-    write_json(staging_dir / "dq_report.json", d)
-    (staging_dir / "dq_report.md").write_text(md, encoding="utf-8")
-    hist = staging_dir / "reports"
-    write_json(hist / f"dq_{report.run_id}.json", d)
-    (hist / f"dq_{report.run_id}.md").write_text(md, encoding="utf-8")

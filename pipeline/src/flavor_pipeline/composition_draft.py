@@ -76,7 +76,6 @@ import re
 import shutil
 import subprocess
 import sys
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -85,8 +84,9 @@ from pathlib import Path
 from typing import Any
 
 from flavor_pipeline import lexicon as lx
+from flavor_pipeline import unicode_classes as uc
 from flavor_pipeline.database import REPO_ROOT
-from flavor_pipeline.normalize import fold, norm, words
+from flavor_pipeline.normalize import norm
 from flavor_pipeline.quality import Step
 
 SOURCE = "composition_draft"
@@ -316,49 +316,59 @@ def _load_rules(path: Path) -> ExpansionRules:
     return tuple(out)
 
 
-# AC-11-103 (#410) [safety]: list items. A text an expansion rule reads splits into list items at every separator
-# character (not a letter, digit, combining mark, space, tab, hyphen or apostrophe) and at the whole separator words
-# below; an exception shields its trigger only where its occurrence lies within one list item. The SQL twin is the
-# macro list_item_ids (pipeline/dbt/macros/composition.sql).
+# AC-11-103 (#410, #418) [safety]: list items. A text an expansion rule reads splits into list items at every
+# separator character of the ORIGINAL text (unicode_classes.is_separator: not a letter, number or mark, except space,
+# tab, hyphens, apostrophes and `&`) and at the whole separator words below; an exception shields its trigger only
+# where its occurrence lies within one list item. The SQL twin is the macro list_item_ids
+# (pipeline/dbt/macros/composition.sql), whose character classes are generated from the same definitions.
 SEPARATOR_WORDS = frozenset({"and", "or", "with", "plus"})
-_JOINERS = frozenset(" \t-\u2010\u2011'\u2018\u2019")
 
 
+@lru_cache(maxsize=65536)
 def _is_separator(c: str) -> bool:
-    return c not in _JOINERS and unicodedata.category(c)[0] not in "LNM"
+    return uc.is_separator(c)
+
+
+@lru_cache(maxsize=65536)
+def _norm_gap(c: str) -> bool:
+    return uc.norm_gap(c)
 
 
 @lru_cache(maxsize=65536)
 def list_items(text: str | None) -> tuple[str, tuple[tuple[int, int], ...]]:
-    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split runs on
-    the folded text (norm's character steps, so '&' is already the word 'and'), at separator characters; a separator
-    word is an item of its own. Should the words ever differ from `norm(text)`, every word is its own item (an
-    exception of several words then never applies: fail closed)."""
+    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split reads the
+    original text's characters; a separator word is an item of its own. Fail closed, every word its own item (an
+    exception of several words then never applies), when the text holds a character SQL `lexicon_norm` and `norm`
+    may normalise differently (SQL = Python (c)) or when the words of the pieces are not `norm(text)`."""
     n = norm(text)
-    folded = fold(text)
-    pieces, cur = [], []
-    for c in folded:
-        if _is_separator(c):
-            pieces.append("".join(cur))
-            cur = []
-        else:
-            cur.append(c)
-    pieces.append("".join(cur))
+    src = text or ""
     ws: list[str] = []
     ids: list[int] = []
-    item = 0
-    for piece in pieces:
-        item += 1
-        for w in words(piece).split():
-            if w in SEPARATOR_WORDS:
-                ws.append(w)
-                ids.append(item + 1)
-                item += 2
+    if any(_norm_gap(c) for c in src):
+        ws = n.split()
+        ids = list(range(len(ws)))
+    else:
+        pieces, cur = [], []
+        for c in src:
+            if _is_separator(c):
+                pieces.append("".join(cur))
+                cur = []
             else:
-                ws.append(w)
-                ids.append(item)
-    if " ".join(ws) != n:  # cannot happen (separators are non-word characters); fail closed if it does
-        ws, ids = n.split(), list(range(len(n.split())))
+                cur.append(c)
+        pieces.append("".join(cur))
+        item = 0
+        for piece in pieces:
+            item += 1
+            for w in norm(piece).split():
+                if w in SEPARATOR_WORDS:
+                    ws.append(w)
+                    ids.append(item + 1)
+                    item += 2
+                else:
+                    ws.append(w)
+                    ids.append(item)
+        if " ".join(ws) != n:
+            ws, ids = n.split(), list(range(len(n.split())))
     ranges: dict[int, tuple[int, int]] = {}
     pos = 0
     for w, i in zip(ws, ids, strict=True):
