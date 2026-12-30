@@ -122,6 +122,12 @@ REFUSED_WRONGS_FILE = "composition_refused_wrongs.csv"
 REFUSED_WRONGS_COLUMNS = ["dish_id", "marked_sha256", "refused_file_sha256", "review_file", "refusal_reason",
                           "recorded_at", "source"]
 REFUSED_WRONGS_TABLE = "raw.composition_refused_wrongs"
+# #373 (AC-11-76): the drafts built from the delivered (uncorrected) names
+DELIVERED_MODEL = "intermediate.int_composition_draft_delivered"
+DELIVERED_MODEL_MISSING_MSG = (
+    "removed_unknown: a name correction applies to a pending dish but intermediate.int_composition_draft_delivered "
+    "is missing, so its removed_by_rule is unknown; nothing is approved and no sheet is written: run `dbt build` "
+    "first (AC-11-76)")
 # a null-hash ("any hash") row blocks until raw.composition_owner_reviews holds a row for the dish recorded later
 _REFUSED_BLOCKING_SQL = """
     select r.dish_id, r.marked_sha256
@@ -443,6 +449,9 @@ class State:
     removed: dict[str, str] = field(default_factory=dict)
     # a drafts.csv without the removed_by_rule column: the removal dishes are unknown, so the gate approves nothing
     removed_unknown: bool = False
+    # #373 (AC-11-76 Missing model): a name correction applies to a pending dish but
+    # intermediate.int_composition_draft_delivered is missing, so its removals are unknown (removed_unknown is set)
+    delivered_model_missing: bool = False
     # #334 (AC-11-67 Block): (dish_id, draft_sha256) of every `wrong` row in raw.composition_owner_reviews
     wrong_db: set[tuple[str, str]] = field(default_factory=set)
     # #334 (AC-11-68): review id -> recorded review_file of every review id the database expects in the draft folder
@@ -498,15 +507,17 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
         statuses.setdefault(dish_id, {})[rule] = status
     rules = _db_rules(conn)
     file_rules = load_expansion_rules()
-    corrected = _name_corrections(conn)
-    current ={d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
+    named_corrections = _name_corrections(conn)
+    model_missing = named_corrections is None
+    corrected = named_corrections or {}
+    current = {d["dish_id"]: (d["label_version"], d["draft_sha256"]) for d in dishes}
     # #390 (AC-11-88 Block (1), (2)): a blocking row of raw.composition_refused_wrongs counts as a `wrong` row; an
     # unreleased any-hash row blocks the dish at its current hash
     wrong_db = db_wrong_hashes(conn) | refused_blocked_hashes(conn, {i: h for i, (_, h) in current.items()})
     # an approval on a hash with a `wrong` row is no approval (AC-11-67 Block (4))
-    owner_approved = {dish_id for dish_id, lv, h in conn.execute(
-        "select dish_id, label_version, draft_sha256 from raw.composition_draft_approvals "
-        "where approval_kind = %s", (KIND_OWNER,)) if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
+    # #373 (AC-11-67 Later wrong): an approval with a `wrong` of its dish (any hash) recorded later is no approval
+    owner_approved = {dish_id for dish_id, lv, h in conn.execute(_owner_approvals_query(conn), (KIND_OWNER,))
+                      if current.get(dish_id) == (lv, h) and (dish_id, h) not in wrong_db}
     flagged: dict[str, list[str]] = {}
     removed: dict[str, str] = {}
     for d in dishes:
@@ -524,17 +535,19 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
                                file_rules, corrected.get(d["dish_id"], ()))
         if text:
             removed[d["dish_id"]] = text
+    model_missing = model_missing and _has_name_correction(conn, [d["dish_id"] for d in dishes])
     return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, removed=removed,
+                 removed_unknown=model_missing, delivered_model_missing=model_missing,
                  wrong_db=wrong_db, expected_ids=expected_review_ids(conn))
 
 
-def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]]:
+def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]] | None:
     """#373 (AC-11-76, AC-11-98): dish_id -> (delivered text, corrected text, items of the draft built from the
     delivered name and label) for every pending dish whose applied correction changed its canonical_name or
     variant_label (dbt intermediate.int_composition_draft_delivered). The name pair is shown when the name changed,
-    else the label pair. Empty before the model exists."""
-    if not _has_table(conn, "intermediate.int_composition_draft_delivered"):
-        return {}
+    else the label pair. None when the model does not exist (the caller fails closed, AC-11-76 Missing model)."""
+    if not _has_table(conn, DELIVERED_MODEL):
+        return None
     out: dict[str, list[tuple[str, str, list[str]]]] = {}
     for dish_id, dn, cn, dl, cl, grammar in conn.execute(
             """select dish_id, delivered_canonical_name, canonical_name, delivered_variant_label, variant_label,
@@ -543,6 +556,16 @@ def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]]:
         delivered, now = (dn, cn) if (dn or "") != (cn or "") else (dl, cl)
         out[dish_id] = [(delivered or "", now or "", _grammar_items(grammar))]
     return out
+
+
+def _has_name_correction(conn, pending: Sequence[str]) -> bool:
+    """#373 (AC-11-76 Missing model): raw.relabel_corrections sets a canonical_name or variant_label for one of the
+    pending dishes. Fail closed: an entry that would leave the delivered text unchanged counts too."""
+    if not pending or not _has_table(conn, "raw.relabel_corrections"):
+        return False
+    return bool(conn.execute(
+        "select exists (select 1 from raw.relabel_corrections where dish_id = any(%s) "
+        "and (canonical_name is not null or variant_label is not null))", (list(pending),)).fetchone()[0])
 
 
 def _grammar_items(grammar: Any) -> list[str]:
@@ -569,6 +592,28 @@ def state_from_db(url: str) -> State:
 
 def _has_table(conn, name: str) -> bool:
     return conn.execute("select to_regclass(%s)", (name,)).fetchone()[0] is not None
+
+
+_LATER_WRONG_OWNER = ("exists (select 1 from raw.composition_owner_reviews as lw_o where lw_o.dish_id = a.dish_id "
+                      "and lw_o.verdict = 'wrong' and lw_o.recorded_at > a.approved_at)")
+_LATER_WRONG_REFUSED = ("exists (select 1 from raw.composition_refused_wrongs as lw_r where lw_r.dish_id = a.dish_id "
+                        "and lw_r.recorded_at > a.approved_at)")
+
+
+def _owner_approvals_query(conn):
+    """The loaded `owner_review` approvals (dish_id, label_version, draft_sha256) that #373 (AC-11-67 Later wrong
+    [safety]) does not void: no `wrong` of the dish, at any hash, recorded strictly later than `a.approved_at` (a
+    `wrong` row of raw.composition_owner_reviews or any row of raw.composition_refused_wrongs); equal times: the
+    approval counts. The Python twin of the dbt macro approval_voided_by_later_wrong; a table that does not exist yet
+    holds no `wrong`. Parameter: the approval kind."""
+    from psycopg import sql
+
+    voids = [sql.SQL(_LATER_WRONG_OWNER)] if _has_table(conn, VERDICT_TABLE) else []
+    if _has_table(conn, REFUSED_WRONGS_TABLE):
+        voids.append(sql.SQL(_LATER_WRONG_REFUSED))
+    voided = sql.SQL(" or ").join(voids) if voids else sql.SQL("false")
+    return sql.SQL("select a.dish_id, a.label_version, a.draft_sha256 from raw.composition_draft_approvals as a "
+                   "where a.approval_kind = %s and not ({})").format(voided)
 
 
 def db_wrong_hashes(conn) -> set[tuple[str, str]]:
@@ -706,6 +751,11 @@ class ReviewFileMissing(ValueError):
         self.missing = missing
         self.unreadable = list(unreadable)
         super().__init__(refusal_message(missing, self.unreadable))
+
+
+class DeliveredModelMissing(ValueError):
+    """#373 (AC-11-76 Missing model): a name correction applies to a pending dish but its delivered-name draft model
+    is missing; `sheet` writes nothing."""
 
 
 class ReviewFileRefused(ValueError):
@@ -1141,6 +1191,8 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
         raise ValueError(f"--max-rows must be at least 1 (got {max_rows})")
     lex = lx.load_lexicon()
     st = state_from_db(url)
+    if st.delivered_model_missing:  # [safety] #373 (AC-11-76 Missing model): write no sheet
+        raise DeliveredModelMissing(DELIVERED_MODEL_MISSING_MSG)
     # AC-11-68 Refusal: with a sheet or a review file in the folder, an expected review id no file has stops the
     # command before anything is written; so does one whose every file the gate refuses (#383, Present but refused)
     if has_reviews_or_sheet(draft_dir):
@@ -1464,6 +1516,11 @@ def gate_all(draft_dir: Path, database_url: str | None = None
 
     if st is None:
         return early("no_drafts")
+    if st.delivered_model_missing:
+        # [safety] #373 (AC-11-76 Missing model): a corrected name's removals are unknown; approve nothing
+        notes["removed_unknown"] = DELIVERED_MODEL_MISSING_MSG
+        print(DELIVERED_MODEL_MISSING_MSG)
+        return early("removed_unknown_delivered_model_missing")
     if st.removed_unknown:
         # [safety] #335 (AC-11-77): a drafts.csv written before the removed_by_rule column cannot tell the removal
         # dishes apart, so nothing is approved from it; write a new sheet (`sheet`) or run with a database
@@ -1676,7 +1733,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         _, c = _write_sheet(args.database_url or resolve_database_url(), d, args.seed, args.max_rows)
-    except (ReviewFileMissing, ReviewFileRefused) as e:  # AC-11-68, AC-11-83: neither the sheet nor drafts.csv
+    # AC-11-68, AC-11-83, AC-11-76 Missing model: neither the sheet nor drafts.csv
+    except (ReviewFileMissing, ReviewFileRefused, DeliveredModelMissing) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     kind = "next sheet" if c["next_sheet"] else "sheet 1"

@@ -32,6 +32,22 @@ models:
     columns:
       - name: dish_id
         data_tests: [unique, not_null]
+      - name: delivered_canonical_name
+        description: >
+          #373 (AC-11-76): the delivered canonical name before the corrections of AC-11-60; read only by
+          int_composition_draft_delivered. Null rate 0.
+        data_tests:
+          - not_null:
+              config:
+                severity: error
+      - name: delivered_variant_label
+        description: >
+          #373 (AC-11-76): the delivered variant_label before the corrections of AC-11-60, null where blank (never an
+          empty string); read only by int_composition_draft_delivered.
+        data_tests:
+          - not_empty_string:
+              config:
+                severity: error
 
   - name: stg_relabel__flavour_sources
     description: raw.relabel_flavour_sources, one row per dish id (the newest rubric version, AC-11-50).

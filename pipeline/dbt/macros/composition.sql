@@ -10,6 +10,18 @@
 encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {%- endmacro %}
 
+{#- #373 (AC-11-67 Later wrong [safety]): true when the approval of dish `dish_id` with time `approved_at` is voided:
+    a `wrong` of that dish, at any hash, was recorded strictly later (a `wrong` verdict row of
+    raw.composition_owner_reviews, or any row of raw.composition_refused_wrongs, released or not). Equal times (one
+    gate run): the approval counts. The one SQL form of the rule, for stg_catalog__dishes (valid_approvals) and the
+    dbt test assert_no_switch_on_wrong_verdict; the gate's Python twin is composition_draft._owner_approvals_query. -#}
+{% macro approval_voided_by_later_wrong(dish_id, approved_at) -%}
+(exists (select 1 from {{ source('raw', 'composition_owner_reviews') }} as lw_o
+         where lw_o.dish_id = {{ dish_id }} and lw_o.verdict = 'wrong' and lw_o.recorded_at > {{ approved_at }})
+ or exists (select 1 from {{ source('raw', 'composition_refused_wrongs') }} as lw_r
+            where lw_r.dish_id = {{ dish_id }} and lw_r.recorded_at > {{ approved_at }}))
+{%- endmacro %}
+
 {#- The occurrences [first_word, last_word] of one lexicon-normalised phrase `phrase` (text) in `words` (text[], the
     words of a lexicon-normalised text): the lexicon matching of AC-11-51 (matching rule 2): whole words, the last
     word optionally followed by 's' or 'es'; a phrase ending in consonant + 'y' matches 'y' or 'ies'. A FROM item. -#}

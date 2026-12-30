@@ -22,4 +22,5 @@ join {{ ref('stg_relabel__dishes') }} as r on r.dish_id = d.dish_id
 join {{ source('raw_seed', 'relabel_corrections') }} as k on k.dish_id = d.dish_id
 where d.source = 'flavor_hunter_relabel'
   and ((k.canonical_name is not null and r.delivered_canonical_name is distinct from r.canonical_name)
-       or (k.variant_label is not null and r.delivered_variant_label is distinct from r.variant_label))
+       or (k.variant_label is not null
+           and r.delivered_variant_label is distinct from {{ blank_to_null('r.variant_label') }}))

@@ -87,7 +87,7 @@ select
     _loaded_at as loaded_at,
     -- #373 (AC-11-76): the delivered (uncorrected) name and label, read only by int_composition_draft_delivered
     r.canonical_name as delivered_canonical_name,
-    r.variant_label as delivered_variant_label
+    {{ blank_to_null('r.variant_label') }} as delivered_variant_label
 from ranked as r
 left join corrections as k on k.dish_id = r.dish_id
 where r.version_rank = 1
