@@ -297,6 +297,16 @@ def database_required_stop(report: QualityReport) -> str | None:
     return None
 
 
+def claude_gate_lines(report: QualityReport) -> tuple[list[str], bool]:
+    """#436 (AC-11-110 Unrecordable `wrong`) [safety]: the Claude label gate's "unrecordable wrong rows: N" line and
+    one reason line per row, and True when N > 0 (the caller stops the run: `run` / `stage` exit 1, `all` stops
+    before migrate). ([], False) when the gate did not run."""
+    for s in report.steps:
+        if s.step == "claude_label_gate":
+            return claude_labels.unrecordable_lines(s.notes), s.notes.get("status") == claude_labels.UNRECORDABLE
+    return [], False
+
+
 def refused_review_lines(report: QualityReport) -> list[str]:
     """#384 (AC-11-83 Messages): the composition gate's lines for each refused review file (empty when none)."""
     for s in report.steps:
