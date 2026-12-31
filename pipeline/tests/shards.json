@@ -51,6 +51,7 @@
     "test_migrate.py": 1.9,
     "test_native_draft.py": 0.0,
     "test_native_names.py": 218.3,
+    "test_nfc_parity_424.py": 53.0,
     "test_no_migrate.py": 0.5,
     "test_norm_guard_418.py": 130.9,
     "test_normalize.py": 0.0,
