@@ -901,3 +901,113 @@ def test_w15_a_wrong_with_a_mistyped_label_version_is_recorded_and_not_counted(s
     _load_gate_files(clone, tmp_path / "s", tmp_path / "l")
     assert cs.rows(clone, "select dish_id, rule from raw.dietary_label_reviews where label_version = %s and "
                           "verdict = 'wrong'", (TYPO,)) == [(tnf[1]["dish_id"], "tree_nut_free")]
+
+
+# ---- (u7): a cell that normalises to `wrong` in a record the gate does not record as a `wrong` (#436 round 2)
+# AC-11-110 Unrecordable `wrong` (u7), tests (w16) to (w23), coordinator default 2026-12-31 after reviewer-safety B1
+# and M1. Extra case (coordinator decision 2026-12-31): a `note` cell `wrong` on an `ok` row also stops the run.
+
+ZWSP = "\u200b"
+# variant -> what the file does; the target row is rows[1]
+U7_VARIANTS = ("w16_Verdict_header", "w17_comma_space", "w18_blank_line", "w19_extra_column", "w20_two_verdicts",
+               "note_wrong")
+
+
+def _q(cell: str) -> str:
+    cell = str(cell)
+    return '"' + cell.replace('"', '""') + '"' if any(x in cell for x in ',"\n') else cell
+
+
+def _u7_text(pre: list[str], header: list[str], rows: list[dict], variant: str | None,
+             mark_wrong: bool = True) -> tuple[str, int]:
+    """The review file text of one (u7) variant (or the plain file for None) and the editor line number of rows[1].
+    With `mark_wrong` rows[1] holds the `wrong` the variant hides; without it every row stays as given."""
+    header = list(header)
+    rows = [dict(r) for r in rows]
+    if variant == "w19_extra_column":
+        header = [c for c in header if c != "note"]  # verdict is the last column, so a shift pushes it out
+    if mark_wrong:
+        if variant == "note_wrong":
+            rows[1].update(verdict="ok", note="wrong")
+        else:
+            rows[1]["verdict"] = "wrong"
+    labels = ["Verdict" if (variant == "w16_Verdict_header" and c == "verdict") else c for c in header]
+    sep = ", " if variant == "w17_comma_space" else ","
+    lines = list(pre)
+    if variant == "w18_blank_line":
+        lines.append("\n")
+    if variant == "w20_two_verdicts":
+        labels.append("verdict")
+    lines.append(sep.join(_q(c) for c in labels) + "\n")
+    for i, r in enumerate(rows):
+        cells = [_q(r.get(c, "")) for c in header]
+        if variant == "w19_extra_column" and i == 1:  # an unquoted comma inside dish_id
+            cells[header.index("dish_id")] = r["dish_id"] + ",x"
+        if variant == "w20_two_verdicts":
+            cells.append("ok")  # the second verdict column: `wrong` then `ok`
+        lines.append(sep.join(cells) + "\n")
+    return "".join(lines), len(pre) + (variant == "w18_blank_line") + 1 + 2
+
+
+@pytest.mark.parametrize("variant", U7_VARIANTS)
+def test_w16_to_w20_a_hidden_wrong_cell_stops_stage_without_a_database(variant, tmp_path, monkeypatch, capsys):
+    """AC-11-110 (u7), tests (w16) to (w20) and the `note` case: a record not recorded as a `wrong` with a cell that
+    normalises to `wrong` (header `Verdict`, `, ` separators, a blank line before the header, `wrong` pushed into an
+    extra column, two verdict columns `wrong` then `ok`, `wrong` in the note of an `ok` row): `stage` writes staging,
+    exits 1, stages no approval, status unrecordable_wrongs, "unrecordable wrong rows: 1" and a (u7) reason line with
+    the file name and the editor line number, also in the run report."""
+    ext = _ext(tmp_path)
+    text, line = _u7_text(OPENING, list(SHEET_COLUMNS), _synthetic_rows(), variant)
+    (ext / "claude_dietary_labels" / DAMAGED).write_text(text, encoding="utf-8")
+    staging = tmp_path / "staging"
+    code, out = _cli("stage", ext, staging, capsys, monkeypatch, tmp_path)
+    _assert_stopped(code, out, staging, 1, [(DAMAGED, "u7", line)])
+
+
+def test_w21_a_wrong_followed_by_a_zero_width_space_is_recorded(base, sheet, tmp_path, monkeypatch, capsys):
+    """AC-11-110 (w21): `wrong` followed by U+200B in the verdict column of a well-formed row is a recorded `wrong`:
+    N = 0, the `wrong` staged with verdict `wrong`, its batch not approved; the other rule's file approves."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    tnf[1]["verdict"] = "wrong" + ZWSP
+    ext = _ext(tmp_path)
+    _write_review(ext / "claude_dietary_labels" / DAMAGED, pre, header, tnf)
+    _write_review(ext / "claude_dietary_labels" / APPROVABLE, pre, header, egg)
+    code, text = _cli("stage", ext, tmp_path / "s", capsys, monkeypatch, tmp_path, url=base["url"])
+    assert code == 0, text[-3000:]
+    _assert_count(text, 0, "output")
+    reviews = _staged(tmp_path / "s", REVIEWS_STAGING)
+    assert (tnf[1]["dish_id"], "tree_nut_free", cs.V1, "wrong") in {
+        (r["dish_id"], r["rule"], r["label_version"], r["verdict"]) for r in reviews}, "the `wrong` was not recorded"
+    assert _approved(_staged(tmp_path / "s", APPROVALS_STAGING)) == {"egg_free"}
+
+
+def test_w22_a_note_that_only_contains_the_word_is_not_counted(base, sheet, tmp_path, monkeypatch, capsys):
+    """AC-11-110 (w22), negative: a note cell `wrong answer` on an `ok` row of a complete file is not counted (N = 0)
+    and that file's batch approves."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    tnf[1]["note"] = "wrong answer"
+    ext = _ext(tmp_path)
+    _write_review(ext / "claude_dietary_labels" / DAMAGED, pre, header, tnf)
+    _write_review(ext / "claude_dietary_labels" / APPROVABLE, pre, header, egg)
+    code, text = _cli("stage", ext, tmp_path / "s", capsys, monkeypatch, tmp_path, url=base["url"])
+    assert code == 0, text[-3000:]
+    _assert_count(text, 0, "output")
+    assert _approved(_staged(tmp_path / "s", APPROVALS_STAGING)) == {"tree_nut_free", "egg_free"}
+
+
+@pytest.mark.parametrize("variant", U7_VARIANTS[:3])
+def test_w23_header_variants_never_approve_after_the_wrong_is_removed(variant, base, sheet, tmp_path):
+    """AC-11-110 (w23): the files of (w16) to (w18) with every row `ok` (the `wrong` removed) still approve nothing:
+    the header is still refused (header variants are never accepted). The same rows in a plain file approve."""
+    claude = _claude()
+    pre, header, _, egg = _sheet_parts(sheet)
+    plain = tmp_path / "plain" / "claude_dietary_labels"
+    plain.mkdir(parents=True)
+    (plain / APPROVABLE).write_text(_u7_text(pre, header, egg, None, mark_wrong=False)[0], encoding="utf-8")
+    _, control, _ = claude.gate(plain, database_url=base["url"])
+    assert {a["rule"] for a in control} == {"egg_free"}, "fixture: the plain file must approve"
+    label_dir = tmp_path / "variant" / "claude_dietary_labels"
+    label_dir.mkdir(parents=True)
+    (label_dir / APPROVABLE).write_text(_u7_text(pre, header, egg, variant, mark_wrong=False)[0], encoding="utf-8")
+    _, approvals, _ = claude.gate(label_dir, database_url=base["url"])
+    assert approvals == [], f"{variant}: a header variant approved {[a['rule'] for a in approvals]}"
