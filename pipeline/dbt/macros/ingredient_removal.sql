@@ -1,5 +1,5 @@
-{#- AC-11-112 (#428) [safety]: checks (1) to (3) of a row of the seed relabel_ingredient_removals, on lexicon_norm
-    words (AC-11-51). Returns null for a row that only leaves words out, else the first problem:
+{#- AC-11-112 (#428) [safety]: checks (1) to (3), (5) and (6) of a row of the seed relabel_ingredient_removals
+    (lexicon_norm words, AC-11-51). Returns null for a row that only cuts one run out of `item`, else the first problem:
     (1) `remove` does not occur in `item` (or is blank);
     (3) `remove` still occurs in `corrected_item`;
     (2) the words of `corrected_item` are not the words of `item` with exactly one contiguous run left out, where the

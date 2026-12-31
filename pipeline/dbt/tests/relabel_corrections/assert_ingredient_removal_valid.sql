@@ -2,7 +2,7 @@
 {%- set gap_char -%}('^(?:' || {{ list_separator_class() }} || '|[ ' || chr(9) || '])$'){%- endset -%}
 {%- set gap_any -%}('(?:' || {{ list_separator_class() }} || '|[ ' || chr(9) || '])'){%- endset %}
 -- AC-11-112 (#428) [safety]: every row of the seed relabel_ingredient_removals
--- (data/seed/dietary/relabel_ingredient_removals.csv) only leaves words out of one delivered grammar item. One row per
+-- (data/seed/dietary/relabel_ingredient_removals.csv) only cuts one run out of one delivered grammar item. One row per
 -- problem, on lexicon_norm words (AC-11-51):
 --   (1) `remove` is blank or does not occur in `item`;
 --   (2) the words of `corrected_item` are not the words of `item` with one contiguous run left out that holds exactly
