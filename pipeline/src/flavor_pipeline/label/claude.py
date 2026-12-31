@@ -759,6 +759,8 @@ class ReviewFile:
         # the header is the first record after the `#` lines, as written (a blank line there is an empty header);
         # header variants (`Verdict`, `, ` separators) are never accepted, so such a file never approves
         header = records[0][1] if records else []
+        if records:  # (u7) also the record read as the header: a deleted header line makes a `wrong` row the header
+            self._scan_u7(records[0][0], header)
         rows = []  # (row, its raw cells) as csv.DictReader reads them: blank records skipped, a repeated column
         for line, cells in records[1:]:  # keeps its last cell, cells past the header width dropped from the row
             if not cells:
