@@ -1011,3 +1011,54 @@ def test_w23_header_variants_never_approve_after_the_wrong_is_removed(variant, b
     (label_dir / APPROVABLE).write_text(_u7_text(pre, header, egg, variant, mark_wrong=False)[0], encoding="utf-8")
     _, approvals, _ = claude.gate(label_dir, database_url=base["url"])
     assert approvals == [], f"{variant}: a header variant approved {[a['rule'] for a in approvals]}"
+
+
+# ---- (u7) scans the record read as the header too (#436 round 2, reviewer-safety B2; spec 53d28cc)
+
+
+def _headerless_text(pre: list[str], header: list[str], rows: list[dict]) -> str:
+    """A review file whose header line was deleted: the `#` lines, then the data rows; rows[0] is read as the
+    header."""
+    return "".join(pre) + "".join(",".join(_q(r.get(c, "")) for c in header) + "\n" for r in rows)
+
+
+def test_b2_a_deleted_header_with_a_wrong_first_row_stops_stage_without_a_database(tmp_path, monkeypatch, capsys):
+    """AC-11-110 (u7), B2: the header line deleted, the first data row (read as the header, editor line 2 after one
+    `#` line) is a `wrong`: "unrecordable wrong rows: 1", a (u7) reason line with the file name and line 2, exit 1,
+    no approval staged, also in the run report."""
+    rows = _synthetic_rows()
+    rows[0]["verdict"] = "wrong"
+    ext = _ext(tmp_path)
+    (ext / "claude_dietary_labels" / DAMAGED).write_text(_headerless_text(OPENING, list(SHEET_COLUMNS), rows),
+                                                         encoding="utf-8")
+    staging = tmp_path / "staging"
+    code, out = _cli("stage", ext, staging, capsys, monkeypatch, tmp_path)
+    _assert_stopped(code, out, staging, 1, [(DAMAGED, "u7", len(OPENING) + 1)])
+
+
+def test_b2_a_normal_header_is_not_counted(tmp_path, monkeypatch, capsys):
+    """AC-11-110 (u7), B2 negative: scanning the header record does not count a normal file's header: an all-`ok`
+    file with the usual header gives "unrecordable wrong rows: 0" and exit 0 (no database URL)."""
+    ext = _ext(tmp_path)
+    _write_review(ext / "claude_dietary_labels" / DAMAGED, OPENING, list(SHEET_COLUMNS), _synthetic_rows())
+    code, out = _cli("stage", ext, tmp_path / "staging", capsys, monkeypatch, tmp_path)
+    assert code == 0, out[-3000:]
+    _assert_count(out, 0, "output")
+
+
+def test_b2_a_deleted_header_wrong_blocks_an_approvable_file_of_the_same_batch(base, sheet, tmp_path):
+    """AC-11-110 (u7), B2: next to a complete, all-`ok` file of the same batch (V1, egg_free) that approves on its
+    own (checked first), a headerless file whose first data row is a `wrong` of that batch leaves 0 approval rows and
+    status unrecordable_wrongs."""
+    claude = _claude()
+    pre, header, _, egg = _sheet_parts(sheet)
+    label_dir = tmp_path / "external" / "claude_dietary_labels"
+    _write_review(label_dir / APPROVABLE, pre, header, egg)
+    _, control, _ = claude.gate(label_dir, database_url=base["url"])
+    assert {a["rule"] for a in control} == {"egg_free"}, "fixture: the egg_free file must approve on its own"
+    damaged = [dict(r) for r in egg]
+    damaged[0]["verdict"] = "wrong"
+    (label_dir / DAMAGED).write_text(_headerless_text(pre, header, damaged), encoding="utf-8")
+    _, approvals, step = claude.gate(label_dir, database_url=base["url"])
+    assert approvals == [], f"approved {[(a['label_version'], a['rule']) for a in approvals]}"
+    assert step.notes.get("status") == UNRECORDABLE, step.notes.get("status")
