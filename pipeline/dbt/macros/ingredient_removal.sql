@@ -4,7 +4,7 @@
     (3) `remove` still occurs in `corrected_item`;
     (2) the words of `corrected_item` are not the words of `item` with exactly one contiguous run left out, where the
         run holds one occurrence of `remove` and otherwise only the separator words and, or, with, plus (AC-11-103).
-    Read by the error test assert_ingredient_removal_valid and by stg_relabel__dishes, which applies only rows this
+    Read by stg_relabel__dishes (the error test assert_ingredient_removal_valid is written independently), which applies only rows this
     returns null for (the stricter direction: an invalid row leaves the delivered text). Check (4), the exact item in
     that tier of the delivered grammar, is in the test; staging replaces only exact matches. Postgres 15 compatible.
     #435, the raw-text checks on the original text (code points compared exactly, no normalisation):
