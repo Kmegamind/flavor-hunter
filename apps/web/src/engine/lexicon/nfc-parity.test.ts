@@ -35,12 +35,25 @@ describe("AC-11-113 Tests 1: words", () => {
 // special letters BEFORE its NFKD step, so it reads the NFD spelling as "ae" / "o" and the NFC spelling as "\u00e6" /
 // "\u00f8" (found by the test writer of issue 424; Python `fold` does the same). AC-11-113 Rule asks
 // norm(t) = norm(NFC(t)) for every t.
-const SPECIAL_COMPOSED = ["\u01e2", "\u01e3", "\u01fc", "\u01fd", "\u01fe", "\u01ff"];
+// Since spec 1f39d26 (AC-11-113 Where, test 1) the special-letter map runs after NFKD: both spellings give ae / o.
+const SPECIAL_WANT: readonly [string, string][] = [
+  ["\u01e2", "ae"], ["\u01e3", "ae"], ["\u01fc", "ae"], ["\u01fd", "ae"], ["\u01fe", "o"], ["\u01ff", "o"],
+];
+// AC-11-113 Where: the five compatibility forms whose NFKD is a special letter
+const COMPAT_WANT: readonly [string, string][] = [
+  ["\u{1d2d}", "ae"], ["\u{10783}", "ae"], ["\u{a7f9}", "oe"], ["\u{107a2}", "o"], ["\u{1d6a4}", "i"],
+];
 
 describe("AC-11-113 Rule: every code point", () => {
-  it.each(SPECIAL_COMPOSED)("norm reads the composed special letter %s like its NFD spelling", (letter) => {
+  it.each(SPECIAL_WANT)("norm reads the composed special letter %s like its NFD spelling (%s)", (letter, want) => {
     const text = `smo${letter}rrebrod`;
     expect(norm(nfd(text))).toBe(norm(text));
+    expect(norm(text)).toBe(`smo${want}rrebrod`);
+  });
+
+  it.each(COMPAT_WANT)("norm folds the compatibility form %s to %s", (char, want) => {
+    expect(norm(char)).toBe(want);
+    expect(norm(`egg ${char} egg`)).toBe(`egg ${want} egg`);
   });
 
   it("norm(NFD(c)) = norm(c) for every code point c whose NFD differs from c", () => {

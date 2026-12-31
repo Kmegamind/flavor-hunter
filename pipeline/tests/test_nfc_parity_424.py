@@ -6,8 +6,10 @@ side is apps/web/src/engine/lexicon/nfc-parity.test.ts).
   database), Python `norm` and the Python model of the SQL macro (`unicode_classes.sql_norm_model`); SQL
   `lexicon_fold` and Python `fold` give one output for both spellings.
 - Rule on every code point (Python): `norm(NFD(c)) = norm(c)`. It fails before #424 on six letters (U+01E2, U+01E3,
-  U+01FC to U+01FF) because `fold` maps the special letters before NFKD; the Where sentence "no code change" for
-  Python and TypeScript misses them (spec gap, .agent-handoff/424/tests.md).
+  U+01FC to U+01FF) because `fold` maps the special letters before NFKD; since spec 1f39d26 the map runs after NFKD
+  (Where). Tests 1 (six letters): `ae` / `o` in Python for both spellings, the letter itself in SQL for both; the
+  five compatibility forms of Where fold to `ae`, `ae`, `oe`, `o`, `i`; `fold` changes on exactly these eleven code
+  points; Tests 6: all eleven stay `norm_gap` and in NORM_GUARD.
 - Tests 2 (SQL paths): the hidden-forms-in-names step of `draft_expand` (AC-11-55) on an NFD canonical name "Bun mam
   tom" and its NFC twin (`shellfish` appended through the hidden form `mam tom`, shellfish `not_compatible` through
   `dietary_derived`); a fixture `description` rule triggered by `creme fraiche` in an NFD `version_note`; the warn
@@ -269,7 +271,9 @@ def db424(tmp_path_factory):
         tmp = Path(tempfile.mkdtemp(dir=tmp_path_factory.getbasetemp()))
         q_norm, q_drafts, q_hits, q_derived = _dbt_compiled(url, inline, tmp / "inline").split(SPLIT.strip())
         models = _compile_models(url, tmp / "models")
-        texts = [*PAIR_TEXTS, *(f(s) for s in PROPERTY_TEXTS for f in (nfd, nfc)), FAIL_CLOSED_NFD, FAIL_CLOSED_NFC]
+        texts = [*PAIR_TEXTS, *(f(s) for s in PROPERTY_TEXTS for f in (nfd, nfc)), FAIL_CLOSED_NFD, FAIL_CLOSED_NFC,
+                 *(f(f"smo{x}rrebrod") for x in SPECIAL_COMPOSED for f in (nfd, nfc))]
+        texts = list(dict.fromkeys(texts))
         out: dict = {}
         with psycopg.connect(url, autocommit=True) as c:
             c.execute("set jit = off")
@@ -366,15 +370,71 @@ def test_424_sql_lexicon_norm_reads_both_spellings_alike(db424, pair, want):
 # `fold` maps the special letters BEFORE its NFKD step, so it reads the NFD spelling as "ae" / "o" and the NFC spelling
 # as U+00E6 / U+00F8 (found by the test writer of #424 on every code point; the same in TypeScript `norm`).
 # AC-11-113 Rule asks fold(t) = fold(NFC(t)) for every t.
+# Since spec 1f39d26 (AC-11-113 Where, test 1): the special-letter map runs after NFKD, so both spellings give `ae`
+# or `o`.
 SPECIAL_COMPOSED = ("\u01e2", "\u01e3", "\u01fc", "\u01fd", "\u01fe", "\u01ff")
+SPECIAL_WANT = {"\u01e2": "ae", "\u01e3": "ae", "\u01fc": "ae", "\u01fd": "ae", "\u01fe": "o", "\u01ff": "o"}
+# AC-11-113 Where: the five compatibility forms whose NFKD is a special letter; their fold changes too
+COMPAT_WANT = {"\U00001d2d": "ae", "\U00010783": "ae", "\U0000a7f9": "oe", "\U000107a2": "o", "\U0001d6a4": "i"}
+ELEVEN = (*SPECIAL_COMPOSED, *COMPAT_WANT)
 
 
 @pytest.mark.parametrize("letter", SPECIAL_COMPOSED, ids=_id)
 def test_424_python_reads_a_composed_special_letter_like_its_nfd(letter):
-    """Rule [safety]: Python `norm` and `fold` of "smo" + X + "rrebrod" are the same for X and its NFD spelling
-    (U+01E2, U+01E3, U+01FC to U+01FF: AE or O WITH STROKE plus a mark)."""
+    """Rule, Tests 1 (six letters) [safety]: Python `norm` and `fold` of "smo" + X + "rrebrod" are the same for X and
+    its NFD spelling (U+01E2, U+01E3, U+01FC to U+01FF: AE or O WITH STROKE plus a mark), `ae` or `o` in place of X."""
     text = f"smo{letter}rrebrod"
     assert (norm(nfd(text)), fold(nfd(text))) == (norm(text), fold(text))
+    assert norm(text) == f"smo{SPECIAL_WANT[letter]}rrebrod"
+
+
+@pytest.mark.parametrize("letter", SPECIAL_COMPOSED, ids=_id)
+def test_424_sql_norm_model_keeps_a_special_composed_letter_in_both_spellings(letter):
+    """Where (SQL keeps the six letters, the #422 gap): the model of SQL `lexicon_norm` gives the letter itself,
+    lower-cased, for X and its NFD spelling."""
+    text = f"smo{letter}rrebrod"
+    want = f"smo{letter.lower()}rrebrod"
+    assert (uc.sql_norm_model(text), uc.sql_norm_model(nfd(text))) == (want, want)
+
+
+@pytest.mark.parametrize("letter", SPECIAL_COMPOSED, ids=_id)
+def test_424_sql_lexicon_norm_keeps_a_special_composed_letter_in_both_spellings(db424, letter):
+    """Tests 1 (six letters, SQL): the real `lexicon_norm` gives the letter itself, lower-cased, for X and its NFD
+    spelling (SQL meets the Rule; SQL against Python on these letters is #422)."""
+    text = f"smo{letter}rrebrod"
+    want = f"smo{letter.lower()}rrebrod"
+    assert (db424["norm"][text][0], db424["norm"][nfd(text)][0]) == (want, want)
+
+
+@pytest.mark.parametrize(("char", "want"), list(COMPAT_WANT.items()), ids=_id)
+def test_424_python_folds_the_five_compatibility_forms(char, want):
+    """Tests 1, Where: U+1D2D and U+10783 give `ae`, U+A7F9 `oe`, U+107A2 `o`, U+1D6A4 `i` (their NFKD is a special
+    letter, mapped after NFKD)."""
+    assert norm(char) == want
+    assert norm(f"egg {char} egg") == f"egg {want} egg"
+
+
+def _fold_map_first(s: str) -> str:
+    """Python `fold` before #424: special-letter map, then NFKD (the old order), as a reference."""
+    from flavor_pipeline.normalize import _SPECIAL
+
+    s = unicodedata.normalize("NFKD", s.translate(_SPECIAL))
+    return "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", " and ").replace("'", "")
+
+
+def test_424_python_fold_changes_exactly_on_the_eleven_code_points():
+    """Where: the new order changes Python `fold` of exactly the six letters and the five compatibility forms;
+    every other code point folds as before."""
+    changed = {g for g in range(1, uc.MAX_CP + 1) if not 0xD800 <= g <= 0xDFFF
+               and fold(chr(g)) != _fold_map_first(chr(g))}
+    assert sorted(changed) == sorted(ord(c) for c in ELEVEN), [f"U+{g:04X}" for g in sorted(changed)]
+
+
+@pytest.mark.parametrize("char", ELEVEN, ids=_id)
+def test_424_the_eleven_stay_norm_gap_and_guarded(char):
+    """Tests 6, Unchanged: each of the eleven code points is still a `norm_gap` character and in NORM_GUARD."""
+    assert uc.norm_gap(char)
+    assert not uc.guard_passes(char)
 
 
 def test_424_python_norm_ignores_the_normalisation_form_on_every_code_point():
