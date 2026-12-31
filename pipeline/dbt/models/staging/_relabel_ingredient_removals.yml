@@ -3,8 +3,8 @@ version: 2
 # #428 (AC-11-112) [safety]: the per-dish ingredient removals of relabel grammar items
 # (data/seed/dietary/relabel_ingredient_removals.csv), applied in stg_relabel__dishes. Every test here is error
 # severity (the project default): null rate 0, no blank value, (dish_id, tier, item) unique, closed tier and
-# decided_by. The row checks (1) to (4) are the singular test assert_ingredient_removal_valid (error; checks (1) to
-# (3) in macro ingredient_removal_problem); a row whose dish id the relabel does not have is listed by the singular
+# decided_by. The row checks (1) to (6) are the singular test assert_ingredient_removal_valid (error; checks (1) to
+# (3), (5) and (6) in macro ingredient_removal_problem); a row whose dish id the relabel does not have is listed by the singular
 # test assert_warn_ingredient_removal_skipped (warn).
 
 seeds:

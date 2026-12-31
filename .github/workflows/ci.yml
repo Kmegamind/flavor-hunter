@@ -241,6 +241,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # JIT off on every connection, like live (docs/process/live-dry-run.md). With JIT on, Postgres 15 compiled each
+      # heavy dbt test query, and a dbt build took 53 s instead of 10 s (#435 timed five shards out at 30 min).
+      PGOPTIONS: "-c jit=off"
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
       # Database tests must run here, not skip.
       FH_REQUIRE_DB_TESTS: "1"
@@ -301,6 +304,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # JIT off on every connection, like live (docs/process/live-dry-run.md). With JIT on, Postgres 15 compiled each
+      # heavy dbt test query, and a dbt build took 53 s instead of 10 s (#435 timed five shards out at 30 min).
+      PGOPTIONS: "-c jit=off"
       # Staging = the committed fixture CSVs.
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
     steps:
@@ -355,6 +361,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flavor_hunter
+      # JIT off on every connection, like live (docs/process/live-dry-run.md). With JIT on, Postgres 15 compiled each
+      # heavy dbt test query, and a dbt build took 53 s instead of 10 s (#435 timed five shards out at 30 min).
+      PGOPTIONS: "-c jit=off"
       # Fallback staging = committed fixture CSVs; every seed-catalog step below passes its own --staging-dir.
       FH_STAGING_DIR: pipeline/tests/fixtures/staging
     steps:
