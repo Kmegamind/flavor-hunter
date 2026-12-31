@@ -22,6 +22,9 @@ Three parts:
   `relabel_pending`; broken seed copies fail the error tests; a row for an absent dish id is skipped and listed by the
   warn test.
 
+#435 adds the raw-text checks (5) and (6) of AC-11-112: invented cases, each run through the staging macro and the
+error test, the two agreeing (section "raw text" at the end).
+
 Open question Q1 of the #428 spec (confirmed by the coordinator 2026-12-30): an absent dish id is skipped with a warn
 test; tests named `test_q1_...`. Synthetic fixture data only.
 """
@@ -798,3 +801,131 @@ def test_q1_row_for_an_absent_dish_is_skipped_and_listed_by_the_warn_test(clone,
     assert (_by_name(results, VALID_TEST) or {}).get("status") == "pass", _by_name(results, VALID_TEST)
     assert code == 0
     assert {r.get("dish_id") for r in _query_test(clone, SKIP_TEST)} == {ABSENT}
+
+
+# ------------------------------------------------------------------------------- raw text, checks (5) and (6) (#435)
+#
+# AC-11-112 Raw text and Tests of #435 [safety]: each case is an invented pending dish of concept EA-CN-007 (a copy of
+# the fixture row EA-CN-007/clear_bone_broth in raw.relabel_dishes, its first accent item replaced by the case's
+# `item`, so check (4) holds) and one seed row (`remove` = "oyster sauce"). Every case runs through both the macro
+# ingredient_removal_problem (the row is applied or not in the view stg_relabel__dishes) and the error test
+# assert_ingredient_removal_valid (the problems it lists for the row), and the two must agree. The valid cases and
+# the invalid cases are put on two clones of the built scenario, so the error test can be seen to pass on the first.
+
+P2, P5, P6 = "(2)", "(5)", "(6)"
+RT_REMOVE = "oyster sauce"
+# case -> (item, corrected_item, the problems the error test lists: none for a valid row)
+RAW_TEXT_CASES: dict[str, tuple[str, str, set[str]]] = {
+    # 1. valid, applied (the live row is checked separately, on DISH, with no row from the test)
+    "1_joining_word_before": ("dip with oyster sauce, scallion", "dip, scallion", set()),
+    "1_joining_word_after_at_start": ("oyster sauce and scallion", "scallion", set()),
+    "1_at_the_end": ("scallion, oyster sauce", "scallion", set()),
+    # 2. invalid by (5), each passing (1) to (3) on words
+    "2_comma_dropped_elsewhere": ("chili oil, garlic, oyster sauce, scallion", "chili oil garlic, scallion", {P5}),
+    "2_semicolon_added": (ITEM, "sesame-oil garlic dip with scallion; and cilantro", {P5}),
+    "2_two_runs_removed": ("dip with oyster sauce, scallion, cilantro", "dip with scallion cilantro", {P5}),
+    "2_separator_changed_next_to_run": ("dip with oyster sauce, scallion", "dip; scallion", {P5}),
+    "2_two_joining_words": ("dip with oyster sauce and scallion", "dip scallion", {P5}),
+    "2_case_change": ("Dip with oyster sauce, scallion", "dip with scallion", {P5}),
+    # 3. invalid by (5) (a), a token cut, and (5) (b), two tokens joined (that one also fails (2))
+    "3a_token_cut": ("oyster sauce-glazed pork, scallion", "-glazed pork, scallion", {P5}),
+    "3b_tokens_joined": ("dip with oyster sauce,scallion", "dip withscallion", {P2, P5}),
+    # 4. invalid by (6): one run ", oyster sauce," removed, but two list items merge (AC-11-91, AC-11-105)
+    "4_list_items_merged": ("peanut sauce, oyster sauce, peanut-free noodles", "peanut sauce peanut-free noodles",
+                            {P6}),
+}
+RT_DISH = {case: f"EA-CN-007/rt435_{n:02d}" for n, case in enumerate(RAW_TEXT_CASES, start=1)}
+
+
+def _rt_grammar(item: str) -> dict:
+    g = json.loads(json.dumps(DISH_GRAMMAR))
+    g["accent"][0]["ingredient"] = item
+    return g
+
+
+def _raw_text_run(built, cases: list[str]) -> dict:
+    """On a clone of the built scenario: add the cases' dishes to raw and their rows to the seed table, then read the
+    staging view and run the error test once. Returns the staging accent item per dish, the problems the error test
+    lists per (dish_id, item) and the dbt test status and exit code."""
+    name, url = _new_db(built["admin"], "rm435", template=built["name"])
+    try:
+        _require_seed_table(url)
+        with psycopg.connect(url, autocommit=True) as c:
+            for case in cases:
+                item, corrected, _ = RAW_TEXT_CASES[case]
+                c.execute("drop table if exists pg_temp.rt_row")
+                c.execute("create temp table rt_row as select * from raw.relabel_dishes "
+                          "where dish_id = %s and rubric_version = 'v2.4'", (DISH,))
+                assert c.execute("update rt_row set dish_id = %s, flavour_grammar = %s::jsonb",
+                                 (RT_DISH[case], json.dumps(_rt_grammar(item)))).rowcount == 1
+                c.execute("insert into raw.relabel_dishes select * from rt_row")
+                c.execute(f"insert into {SEED_TABLE} ({', '.join(COLUMNS)}) values "
+                          f"(%s, 'accent', %s, %s, %s, 'coordinator', '2026-12-30', '#435', %s)",
+                          (RT_DISH[case], item, RT_REMOVE, corrected, f"Invented #435 test case {case}"))
+        dishes = [DISH, *(RT_DISH[c] for c in cases)]
+        stg = {d: g["accent"][0]["ingredient"] for d, g in _rows(
+            url, "select dish_id, flavour_grammar from staging.stg_relabel__dishes where dish_id = any(%s)",
+            (dishes,))}
+        code = run_dbt(["test", "--select", VALID_TEST], url)
+        status = (_by_name(_results(), VALID_TEST) or {}).get("status")
+        problems: dict[tuple[str, str], set[str]] = {}
+        for r in _query_test(url, VALID_TEST):
+            m = re.match(r"\(\d\)", r.get("problem") or "")
+            problems.setdefault((r["dish_id"], r["item"]), set()).add(m.group(0) if m else r.get("problem"))
+        return {"stg": stg, "problems": problems, "status": status, "code": code}
+    finally:
+        _drop(built["admin"], name)
+
+
+@pytest.fixture(scope="module")
+def raw_text(built):
+    """AC-11-112 Tests of #435: the valid cases on one clone, the invalid cases on another."""
+    assert built["code"] == 0, "the clean build must pass before the raw-text cases can prove anything"
+    valid = [c for c, (_, _, p) in RAW_TEXT_CASES.items() if not p]
+    invalid = [c for c, (_, _, p) in RAW_TEXT_CASES.items() if p]
+    return {"valid": _raw_text_run(built, valid), "invalid": _raw_text_run(built, invalid)}
+
+
+def test_raw_text_live_row_stays_valid_and_applied(raw_text):
+    """AC-11-112 Raw text (the 2026-12-30 row stays valid), Tests of #435 case 1 [safety]: with no row from the test,
+    the live row EA-CN-007/clear_bone_broth is applied in staging and the error test lists nothing for it (R =
+    "oyster sauce, ", A = "sesame-oil garlic dip with ", B = "scallion and cilantro")."""
+    run = raw_text["valid"]
+    assert run["stg"][DISH] == CORRECTED, run["stg"][DISH]
+    assert (DISH, ITEM) not in run["problems"], run["problems"]
+
+
+def test_raw_text_error_test_passes_on_the_valid_cases(raw_text):
+    """AC-11-112 Tests of #435 case 1: with only valid rows (the live row and the three valid cases) the error test
+    passes, so the build does not stop."""
+    run = raw_text["valid"]
+    assert run["problems"] == {}, run["problems"]
+    assert run["status"] == "pass" and run["code"] == 0, (run["status"], run["code"])
+
+
+def test_raw_text_error_test_fails_on_the_invalid_cases(raw_text):
+    """AC-11-112 Valid row, Tests of #435 cases 2 to 4 [safety]: with the invalid rows the error-severity test fails,
+    so the build and publish stop (AC-11-08)."""
+    run = raw_text["invalid"]
+    assert run["status"] == "fail" and run["code"] != 0, (run["status"], run["code"])
+
+
+@pytest.mark.parametrize("case", list(RAW_TEXT_CASES))
+def test_raw_text_case_macro_and_error_test_agree(raw_text, case):
+    """AC-11-112 Raw text (5) and (6), Where, Tests of #435 [safety]: a valid row is applied in stg_relabel__dishes
+    (macro ingredient_removal_problem) and the error test lists nothing for it; an invalid row is not applied (the
+    delivered text stays) and the error test lists exactly the expected problems ((5), (6); the token-join case also
+    (2))."""
+    item, corrected, expected = RAW_TEXT_CASES[case]
+    run = raw_text["invalid" if expected else "valid"]
+    dish = RT_DISH[case]
+    assert dish in run["stg"], f"{case}: {dish} is not in stg_relabel__dishes"
+    got = run["problems"].get((dish, item), set())
+    applied = run["stg"][dish] == corrected
+    if expected:
+        assert got == expected, f"{case}: error test lists {sorted(got)}, expected {sorted(expected)}"
+        assert run["stg"][dish] == item, (f"{case}: macro applied an invalid row (staging item "
+                                          f"{run['stg'][dish]!r}, delivered {item!r})")
+    else:
+        assert got == set(), f"{case}: error test lists {sorted(got)} for a valid row"
+        assert applied, f"{case}: valid row not applied (staging item {run['stg'][dish]!r})"
