@@ -31,6 +31,29 @@ sources:
           (supabase/migrations/20261230100000_dietary_claude_labels.sql), never by `flavor-pipeline load`. Empty
           until a delivery is loaded. The verdicts and batch approvals are in source `raw` (loaded by `load`).
 
+seeds:
+  - name: claude_label_evidence
+    description: >
+      #431 (AC-11-109): the evidence-check word lists of the Claude dietary labels (subject words per rule, absence,
+      source and doubt words), one word or phrase per row. Read by int_dietary_claude_labels and by
+      flavor_pipeline/label/claude.py.
+    columns:
+      - name: list
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [subject, absence, source, doubt]}
+      - name: rule
+        description: The rule of a `subject` word; blank for the other lists.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [vegetarian, vegan, halal, pork_free, dairy_free, egg_free, fish_free,
+                                   shellfish_free, tree_nut_free, peanut_free, gluten_free, soy_free, sesame_free]}
+      - name: word
+        data_tests: [not_null]
+      - name: note
+        data_tests: [not_null]
+
 models:
   - name: int_dietary_labels
     description: >
@@ -98,6 +121,12 @@ models:
         data_tests: [not_null]
       - name: input_sha256
         data_tests: [not_null]
+      - name: lexicon_hit_rules
+        data_tests: [not_null]
+      - name: is_switched
+        data_tests: [not_null]
+      - name: hidden_ingredient_risks
+        description: The dish's hidden-ingredient note; null when it has none.
 
   - name: int_dietary_ingredient_hits
     description: >

@@ -769,6 +769,12 @@ claude_prerequisites (rule, prerequisites, level) as (
            ('vegan', array['vegetarian', 'dairy_free', 'fish_free', 'pork_free', 'shellfish_free', 'egg_free'], 3)
 ),
 
+-- only the dishes with a Claude row past (a) to (d) and (f) go through the levels: with no stored or no gated
+-- rows this step costs almost nothing (the other dishes keep their `pre` rows unchanged)
+claude_dishes as materialized (
+    select distinct dish_id from claude_ok
+),
+
 -- level 0: every Claude `not_compatible`, and every Claude `compatible` of a rule without prerequisites
 claude_level0 as (
     select
@@ -782,6 +788,7 @@ claude_level0 as (
         case when k.status = 'not_compatible' or (k.status = 'compatible' and q.rule is null) then k.status
              else p.status end as final_status
     from pre as p
+    join claude_dishes as d on d.dish_id = p.dish_id
     left join claude_ok as k on k.dish_id = p.dish_id and k.rule = p.rule
     left join claude_prerequisites as q on q.rule = p.rule
 ),
@@ -824,6 +831,6 @@ select
     p.required_hits,
     p.has_any_lexicon_hit
 from pre as p
-join claude_level3 as c on c.dish_id = p.dish_id and c.rule = p.rule
+left join claude_level3 as c on c.dish_id = p.dish_id and c.rule = p.rule
 {%- endif %}
 {%- endmacro %}

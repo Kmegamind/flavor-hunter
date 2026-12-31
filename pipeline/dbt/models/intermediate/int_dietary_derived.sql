@@ -1,4 +1,7 @@
-{{ config(schema='intermediate', materialized='table') }}
+-- #431: `set local jit = off` (this transaction only), as int_composition_draft (#355): on Postgres 15 with JIT on
+-- (CI) JIT compiling this query took longer than running it (seed catalog: 2.8 s with JIT, 0.7 s without; main
+-- before #431: 1.9 s with JIT); results do not change, and live runs with jit = off.
+{{ config(schema='intermediate', materialized='table', pre_hook='set local jit = off') }}
 -- Final dietary status per dish and rule (#16, #96; AC-11-13, AC-11-14, AC-11-15, AC-07-08, AC-07-09).
 -- Safety stance: derivation only fills `unknown`, and only when the evidence is clear; the one exception is a
 -- labelled `omit_on_request`, which step 2's evidence turns into `not_compatible` (AC-11-94, #399: the strict

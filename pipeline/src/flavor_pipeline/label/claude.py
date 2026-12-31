@@ -190,21 +190,21 @@ COMPOSITION_MODELS = ("intermediate.int_composition_draft", "intermediate.int_co
 
 def _switched_removed(conn, dish_ids: Sequence[str]) -> dict[str, str]:
     """removed_by_rule (AC-11-76) of switched relabel-era dishes: the exception and `retired_adds` entries of the
-    loaded expansion rules on the relabel grammar and the description texts, against the dish's catalog grammar
-    (its approved draft). Only non-blank texts."""
+    loaded expansion rules on the dish's catalog grammar (its approved draft, which keeps every delivered item) and
+    its description texts. Never reads the relabel grammar (AC-11-43). Only non-blank texts."""
     if not dish_ids:
         return {}
     rules = cd._db_rules(conn)
     file_rules = cd.load_expansion_rules()
     out: dict[str, str] = {}
-    for dish_id, name, label, note, relabel, grammar in conn.execute(
-            """select dish_id, canonical_name, variant_label, version_note, flavour_grammar_relabel, flavour_grammar
-                 from staging.stg_catalog__dishes
-                where source = 'flavor_hunter_relabel' and is_draft_approved and dish_id = any(%s)""",
+    for dish_id, name, label, note, grammar in conn.execute(
+            """select dish_id, canonical_name, variant_label, version_note, flavour_grammar
+                 from marts.dim_dish
+                where source = 'catalog' and dish_id = any(%s)""",
             (list(dish_ids),)):
         descriptions = (name, label, dish_id.split("/", 1)[1] if "/" in dish_id else "", note)
-        text = cd.removed_by_rule(cd._grammar_items(relabel), descriptions, cd._grammar_items(grammar), rules,
-                                  file_rules)
+        items = cd._grammar_items(grammar)
+        text = cd.removed_by_rule(items, descriptions, items, rules, file_rules)
         if text:
             out[dish_id] = text
     return out

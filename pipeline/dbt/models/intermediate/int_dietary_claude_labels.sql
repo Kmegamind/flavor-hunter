@@ -63,14 +63,44 @@ relabel_era as (
     from {{ ref('stg_catalog__dishes') }} as d
     left join {{ ref('int_composition_draft') }} as x on x.dish_id = d.dish_id
     where d.source = 'flavor_hunter_relabel'
+      and d.dish_id in (select l.dish_id from stored as l)
 ),
 
 reviews as (
     select * from {{ source('raw', 'dietary_label_reviews') }}
 ),
 
-approvals as (
-    select * from {{ source('raw', 'dietary_label_batch_approvals') }}
+-- the gate, once per batch (label_version, rule), not per row. A review file's rows behind an approval:
+-- n_ok `ok` rows, and n_stale rows whose label hash is no longer the stored row's (AC-11-110 Gate, AC-11-67)
+review_files as (
+    select
+        v.label_version,
+        v.rule,
+        v.review_id,
+        count(*) filter (where v.verdict = 'ok') as n_ok,
+        count(*) filter (where s.dish_id is null) as n_stale
+    from reviews as v
+    left join stored as s
+      on s.dish_id = v.dish_id and s.rule = v.rule and s.label_version = v.label_version
+     and s.label_sha256 = v.label_sha256
+    group by v.label_version, v.rule, v.review_id
+),
+
+-- approved: an approval row whose review file has at least n_checked recorded `ok` rows for the batch (an approval
+-- row without them approves nothing, #431 safety review round 1) and no row whose label hash changed
+approved_batches as (
+    select distinct a.label_version, a.rule
+    from {{ source('raw', 'dietary_label_batch_approvals') }} as a
+    join review_files as f on f.label_version = a.label_version and f.rule = a.rule and f.review_id = a.review_id
+    where f.n_ok >= greatest(a.n_checked, 1)
+      and f.n_stale = 0
+),
+
+-- blocked: any recorded `wrong` on the batch (AC-11-110 Block)
+blocked_batches as (
+    select distinct label_version, rule
+    from reviews
+    where verdict = 'wrong'
 )
 
 select
@@ -102,38 +132,9 @@ select
     coalesce(r.is_switched, false) as is_switched,
     r.current_input_sha256,
     coalesce(c.input_sha256 = r.current_input_sha256, false) as is_input_current,
-    exists (
-        select 1
-        from approvals as a
-        where a.label_version = c.label_version
-          and a.rule = c.rule
-          -- the review behind the approval is recorded: at least n_checked `ok` rows of that review file for the
-          -- batch; an approval row without them approves nothing (AC-11-110 Gate, #431 safety review round 1)
-          and (select count(*)
-               from reviews as o
-               where o.review_id = a.review_id
-                 and o.rule = a.rule
-                 and o.label_version = a.label_version
-                 and o.verdict = 'ok') >= greatest(a.n_checked, 1)
-          -- an `ok` counts only while the label hash is unchanged (AC-11-110 Gate, AC-11-67)
-          and not exists (
-              select 1
-              from reviews as v
-              where v.review_id = a.review_id
-                and v.rule = a.rule
-                and v.label_version = a.label_version
-                and not exists (
-                    select 1
-                    from stored as s
-                    where s.dish_id = v.dish_id
-                      and s.rule = v.rule
-                      and s.label_version = v.label_version
-                      and s.label_sha256 = v.label_sha256))) as is_batch_approved,
-    exists (
-        select 1
-        from reviews as v
-        where v.label_version = c.label_version
-          and v.rule = c.rule
-          and v.verdict = 'wrong') as is_batch_blocked
+    ab.rule is not null as is_batch_approved,
+    bb.rule is not null as is_batch_blocked
 from checked as c
 left join relabel_era as r on r.dish_id = c.dish_id
+left join approved_batches as ab on ab.label_version = c.label_version and ab.rule = c.rule
+left join blocked_batches as bb on bb.label_version = c.label_version and bb.rule = c.rule

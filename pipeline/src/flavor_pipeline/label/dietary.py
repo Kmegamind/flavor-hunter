@@ -69,32 +69,13 @@ SHEET_COLUMNS = ["rule", "dish_id", "canonical_name", "place", "region", "ingred
                  "llm_status", "llm_reason", "verdict", "note"]
 VERDICTS = ("ok", "wrong")
 
-# One written definition per rule. The DeepSeek path above uses the three of RULES; the Claude labels of the
-# relabel-era dishes (#431, AC-11-107 Who labels; flavor_pipeline/label/claude.py) use all 13. The fish rule keeps its
-# legacy meaning, no fish and no shellfish (07 AC-07-09); halal follows Open question 10 of
-# docs/features/11-data-model.md (stricter: no meat or poultry at all).
+# One written definition per rule. The DeepSeek path above uses the three of RULES (written here); the Claude labels
+# of the relabel-era dishes (#431, AC-11-107 Who labels; flavor_pipeline/label/claude.py) use all 13: the other ten
+# live in the seed data/seed/dietary/claude_rule_definitions.json (data, so pipeline code names no evidence or
+# free-from phrase, AC-11-80, AC-11-91).
+RULE_DEFINITIONS_SEED = (Path(__file__).resolve().parents[4] / "data" / "seed" / "dietary"
+                         / "claude_rule_definitions.json")
 RULE_DEFINITIONS = {
-    "vegetarian": (
-        "Vegetarian: no meat, poultry, fish or shellfish in any form, including hidden forms such as meat or bone "
-        "stock, fish sauce, shrimp paste, oyster sauce, dashi, anchovy, lard, tallow, gelatin and other animal "
-        "fats. Dairy, egg and honey are allowed."),
-    "vegan": (
-        "Vegan: no animal product in any form: no meat, poultry, fish or shellfish, no dairy (milk, butter, ghee, "
-        "cream, cheese, yogurt, whey), no egg and no honey, including hidden forms such as stock, fish sauce, "
-        "shrimp paste, oyster sauce, lard, gelatin, egg noodles and egg wash."),
-    "halal": (
-        "Halal (Claude labels, Open question 10): no meat or poultry at all (how an animal was slaughtered cannot "
-        "be known), no pork or lard in any form, and no alcohol (wine, beer, spirits, rice wine, mirin, cooking "
-        "wine). A dish with any meat or poultry is unknown, never compatible."),
-    "pork_free": (
-        "Pork-free: no pork in any form, including ham, bacon, lard, pork fat, pork stock, chorizo and other "
-        "pork sausages, char siu and pork-based fillings."),
-    "dairy_free": (
-        "Dairy-free: no milk from any animal in any form, including butter, ghee, cream, cheese, yogurt, whey, "
-        "casein, condensed milk and milk powder. Coconut milk and other plant milks are allowed."),
-    "fish_free": (
-        "Fish-free (legacy meaning): no fish and no shellfish in any form, including hidden forms such as fish "
-        "sauce, anchovy, bonito flakes, dashi, fish stock, shrimp paste, dried shrimp, oyster sauce and XO sauce."),
     "shellfish_free": (
         "Shellfish-free: no crustaceans (shrimp, prawn, crab, lobster, crayfish, krill) and no molluscs (clam, "
         "mussel, oyster, scallop, squid, octopus, cuttlefish, snail, abalone) in any form, including hidden forms "
@@ -105,19 +86,7 @@ RULE_DEFINITIONS = {
     "soy_free": (
         "Soy-free: no soybean in any form, including hidden forms such as soy sauce, tamari, tofu, tempeh, miso, "
         "doenjang, gochujang, natto, edamame, yuba, soy milk, hoisin and other soybean pastes, and soy lecithin."),
-    "tree_nut_free": (
-        "Tree-nut-free: no tree nut in any form (almond, cashew, walnut, pecan, pistachio, hazelnut, macadamia, "
-        "Brazil nut, pine nut, chestnut), including nut butters, nut oils, nut flours, marzipan, praline and pesto "
-        "made with nuts. Coconut and peanut are not tree nuts here (peanut has its own rule)."),
-    "peanut_free": (
-        "Peanut-free: no peanut (groundnut) in any form, including peanut oil, peanut butter, satay and peanut "
-        "sauces, crushed peanuts as a garnish and peanut flour."),
-    "gluten_free": (
-        "Gluten-free: no wheat, barley, rye or spelt in any form (flour, noodles, bread, breadcrumbs, couscous, "
-        "bulgur, seitan, semolina, malt), and no soy sauce or other sauce brewed with wheat."),
-    "sesame_free": (
-        "Sesame-free: no sesame in any form, including sesame seeds, sesame oil, tahini, sesame paste, gomasio and "
-        "breads or buns topped with sesame."),
+    **json.loads(RULE_DEFINITIONS_SEED.read_text(encoding="utf-8"))["definitions"],
 }
 
 Messages = list[dict[str, str]]
