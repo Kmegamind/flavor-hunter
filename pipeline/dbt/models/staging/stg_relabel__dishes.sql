@@ -13,7 +13,7 @@
 -- #428 (AC-11-112) [safety]: the one correction of a grammar item is an ingredient removal of the dbt seed
 -- relabel_ingredient_removals (data/seed/dietary/relabel_ingredient_removals.csv): in flavour_grammar, every item of
 -- the row's tier whose `ingredient` equals the row's `item` exactly gets `ingredient` = `corrected_item`; its
--- prominence, drives, optional flag and position stay, and nothing else changes. Only rows that pass checks (1) to (3)
+-- prominence, drives, optional flag and position stay, and nothing else changes. Only rows that pass checks (1) to (3), (5) and (6)
 -- of macro ingredient_removal_problem apply (an invalid row leaves the delivered text and fails the error test
 -- assert_ingredient_removal_valid); a row for a dish id the relabel does not have changes nothing (warn test
 -- assert_warn_ingredient_removal_skipped). Raw keeps the delivered text; delivered_flavour_grammar carries it for
