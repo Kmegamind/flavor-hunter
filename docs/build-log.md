@@ -3071,3 +3071,143 @@ agreement on about 9.9 million texts with 0 differences.
 **Evidence:** `docs/features/11-data-model.md` (AC-11-103), `pipeline/src/flavor_pipeline/unicode_classes.py`,
 `pipeline/tests/test_norm_guard_418.py`, `pipeline/tests/test_composition_draft_418.py`, PR #426. Review results come
 from the handoff files; dry-run and live numbers come from the coordinator's live-run report, not a file in this repo.
+
+## 87 · 2026-12-30 · A wrong ingredient is removed by a recorded, per-dish correction (#428, PR #434)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+The owner marked a hot pot draft `wrong`: its dipping sauce named oyster sauce, which the dish should not have. The
+phrase came from the delivered relabel text itself (an LLM relabeller's output), not from any of our rules.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+Delivered data had no correction path for one ingredient: editing the raw row would lose what was delivered, and no
+rule could remove a phrase. A correction that can reword text could also quietly loosen a dietary status.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+We added a dbt seed, `relabel_ingredient_removals.csv`, one row per decided removal (dish, tier, exact item, phrase,
+corrected item, who, when, why). Raw stays unchanged and the removal is applied in staging. Error tests stop the build
+on a row that does more than cut the phrase. The dish gets a new draft hash and stays hidden until the owner gives a
+per-dish `ok` (AC-11-112).
+
+**Q: What changed? (before → after, with numbers)**
+- Oyster sauce in the dish's accent dip: present → removed (1 removal row).
+- On the test fixture, only that dish's `shellfish_free` draft status moves `not_compatible` → `unknown`; the other 12
+  statuses are unchanged, and no catalog dish changes.
+- New tests: 46 failed and 9 passed before the code; the file passed 52 tests at review.
+- Merged 2026-12-30 (merge `04310da`), live the same day, no migration. The first `live_run.py` call refused: the
+  branch did not contain `origin/main` after a docs push. Merging `main` into the branch fixed it, and `CLAUDE.md` now
+  says not to push docs to `main` while a live-run PR waits (the rule reached `main` with PR #432).
+
+**Q: How would I describe it in one line?**
+Added an auditable, build-enforced way to remove one wrong ingredient from delivered data without editing raw.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-112), `data/seed/dietary/relabel_ingredient_removals.csv`,
+`pipeline/tests/test_ingredient_removals.py`, PR #434. Test and review results come from the handoff files; the live
+run comes from the coordinator's report, not a file in this repo.
+
+## 88 · 2026-12-31 · An ingredient exception or "free from" phrase works only inside its own list item (#412, PR #433)
+Area: data engineering, data quality
+
+**Q: What was the situation?**
+An exception such as `oyster mushroom` stops `oyster` from counting as shellfish. After the matching ignored
+punctuation, an exception could span two list items, so "Oyster, mushroom stir fry" lost its shellfish evidence.
+A read-only measurement had found 0 exposed catalog rows (6 spanning cases, all blocked by other evidence).
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The same matching runs in three languages (Python, dbt SQL and TypeScript in the recipe checker), so one rule had to
+give the same answer in all three. The first safety review found they did not: a lone surrogate character split a list
+item in Python but not in TypeScript, letting an exception shield across it there.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Exceptions and free-from phrases now apply only within one list item, using the list-item definition of AC-11-103
+(AC-11-105). The TypeScript split reads a table generated from the Python classes instead of JavaScript's own Unicode
+classes. We also held back pending dishes whose names fail the text guard from the sheet-wide approval (AC-11-106).
+
+**Q: What changed? (before → after, with numbers)**
+- Lexicon 1.2.0 → 1.3.0; only matching rule 3 changed.
+- New Python list-item tests: 233 failed and 146 passed before the code; 383 passed after it.
+- The list split was being recomputed for every word run. Computing it once per text, only where needed, took
+  `int_dietary_derived` from 10.79 s to 0.91 s on a copy of live. On the seed catalog,
+  `int_dietary_ingredient_hits` went 6.39 s (main) → 23.05 s (first version) → 8.63 s, with identical output rows
+  (17,570 and 29,081 in the two compared tables).
+- Merged and live 2026-12-31 (merge `e18e8c6`) with 0 catalog changes. No migration.
+
+**Q: How would I describe it in one line?**
+Scoped dietary-term exceptions to one list item across Python, SQL and TypeScript, and cut a slow model from 10.79 s
+to 0.91 s without changing its output.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-105, AC-11-106), `pipeline/tests/test_lexicon_list_items_412.py`,
+`apps/web/src/engine/lexicon/list-items.test.ts`, PR #433. Test, review and seed-catalog timing results come from the
+handoff files; the live-copy timing and live result come from the coordinator's report, not a file in this repo.
+
+## 89 · 2026-12-31 · Removals may only cut one run, and CI now runs with JIT off like live (#435, PR #437)
+Area: data engineering, platform
+
+**Q: What was the situation?**
+The check on ingredient removals (entry 87) compared normalised words, so a corrected item could also change
+punctuation. Dropping a comma can merge two list items and stretch an exception across them. Separately, CI's pipeline
+jobs began to run into their 30-minute limit.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+A validation that runs on normalised text cannot see the change it is meant to forbid. In CI, the test database ran
+with Postgres JIT on while live runs with it off, so CI measured a slower engine than the one we ship to.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Two checks were added: the corrected item must equal the item with exactly one run cut out, compared code point by
+code point, and the cut must not merge or split list items (AC-11-112 (5), (6)). The staging macro and the error test
+were written separately and must agree. For CI, we set `PGOPTIONS "-c jit=off"` on the three pipeline jobs, matching
+live, and left the shard and per-node time limits unchanged.
+
+**Q: What changed? (before → after, with numbers)**
+- New invalid cases: 8 failed (the row was applied) and 59 tests passed before the code; 67 passed after it.
+- The safety review ran 30 adversarial rows: the macro and the error test agreed on every one.
+- Fixture `dbt build` on Postgres 15: 53 s with JIT on → 10 s with JIT off. Five shards had hit the 30-minute limit;
+  after the change the six shards took about 8 to 13 minutes.
+- Dry run on a copy of live: 609 PASS, 8 WARN, 0 ERROR; 0 changes. Merged 2026-12-31 (merge `7a798f8`); no live step.
+  The next live run (entry 90) was the first to enforce the two checks, and they passed.
+
+**Q: How would I describe it in one line?**
+Closed a text-rewrite gap with two independently written byte-level checks, and fixed CI timeouts by matching the
+production database's JIT setting (53 s → 10 s build).
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-112), `pipeline/tests/test_ingredient_removals.py`,
+`.github/workflows/ci.yml`, PR #437. Test and review results come from the handoff files; dry-run numbers and CI
+timings come from the PR text, the CI run and the coordinator's report, not a file in this repo.
+
+## 90 · 2026-12-31 · Claude-drafted dietary labels, gated by two passes and an owner spot check (#431, PR #432)
+Area: data science, data engineering
+
+**Q: What was the situation?**
+Dishes added by the relabel had many dietary rules still `unknown`, so they were hidden from anyone with those rules.
+The earlier plan was to label with a paid API model.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+An LLM label can make a dish visible to someone it could harm, so labels need provenance, a tie to the exact input the
+labeller saw, a measured error bound and a way to remove them. An approval must not carry over to rows nobody sampled.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Owner decision: Claude drafts the labels, with no API call or spend. A dish is `compatible` for a rule only if two
+independent passes agree and both name evidence, and the owner spot-checks 10 `compatible` rows per rule. One `wrong`
+blocks that rule's batch (AC-11-107 to AC-11-111). Each label stores a hash of its input, computed by one Python
+function, and the loader refuses a whole delivery on a mismatch. The first safety review found that a second delivery
+under the same label version could inherit an earlier approval; the loader now refuses that.
+
+**Q: What changed? (before → after, with numbers)**
+- Live migrations 51 → 52 (`20261230100000`, table `raw.dietary_claude_labels`). Merged and live 2026-12-31 (merge
+  `9fcfef9`); live `dbt build` 632 PASS, 8 WARN, 0 ERROR, and the post-check equalled the dry run.
+- Labels published: 0 → 0. This step built the path only; visible dishes per rule are unchanged.
+- Waiting to be labelled: 231 input dishes (111 of them already switched into the catalog), 1,960 rule rows.
+- Catalog stayed at 2,348 dishes with 120 pending, 133 approvals and 158 owner review rows.
+- CI shards on the merged head took 9.8 to 22.9 minutes, against an estimate of 10 to 16. Each test worker was
+  building its own copy of the module databases; `--dist loadgroup` with an `xdist_group` per Claude label module
+  builds them once per shard. Lesson: estimate a new database-heavy test file under the CI worker count, not from its
+  serial time.
+
+**Q: How would I describe it in one line?**
+Built an LLM labelling path for safety data with double labelling, a human spot check with a stated error bound, input
+hashing and fail-closed loading, shipped to production with 0 unreviewed labels applied.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-107 to AC-11-111),
+`supabase/migrations/20261230100000_dietary_claude_labels.sql`, `data/seed/dietary/claude_label_evidence.csv`,
+`pipeline/tests/test_claude_labels_gate.py`, PR #432. Review results come from the handoff files; live numbers come
+from the PR's live comment and the CI run, not a file in this repo.
