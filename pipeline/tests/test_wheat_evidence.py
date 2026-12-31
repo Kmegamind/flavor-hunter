@@ -40,6 +40,7 @@ from functools import cache
 from pathlib import Path
 
 import draft_scenario as sc
+import list_item_reference as lr
 import psycopg
 import pytest
 from conftest import STAGING_FIXTURES, make_relabel_delivery
@@ -68,13 +69,20 @@ LEXICON_1_1_0_FILE = HERE / "fixtures" / "lexicon_1_1_0" / "ingredient_lexicon.j
 
 
 def assert_lexicon_is_1_1_0_plus_wheaten() -> None:
-    """AC-11-93: data/seed/ingredient_lexicon.json is version 1.2.0 and equals 1.1.0 (parsed) except that the
-    `gluten` rule's `terms` also hold `wheaten` (once) and `version` is 1.2.0; nothing else changes."""
+    """AC-11-93, AC-11-105 Where it applies 4 (#412): data/seed/ingredient_lexicon.json is version 1.3.0 and equals
+    1.1.0 (parsed) except that the `gluten` rule's `terms` also hold `wheaten` (once, #399), `version` is 1.3.0 and
+    `matching` rule 3 says the shield applies only within one list item and cites AC-11-105 (#412); nothing else
+    changes (no term, hidden form, may-contain entry, exception or skip synonym)."""
     assert hashlib.sha256(LEXICON_1_1_0_FILE.read_bytes()).hexdigest() == LEXICON_SHA256, "the 1.1.0 copy changed"
     old = json.loads(LEXICON_1_1_0_FILE.read_text(encoding="utf-8"))
     new = json.loads(LEXICON_FILE.read_text(encoding="utf-8"))
     assert old["version"] == "1.1.0"
-    assert new["version"] == "1.2.0"
+    assert new["version"] == "1.3.0"
+    assert len(new["matching"]) == len(old["matching"])
+    assert new["matching"][2] != old["matching"][2] and "AC-11-105" in new["matching"][2], (
+        "matching rule 3 must cite AC-11-105 (the shield applies only within one list item)")
+    assert "list item" in new["matching"][2]
+    assert [m for i, m in enumerate(new["matching"]) if i != 2] == [m for i, m in enumerate(old["matching"]) if i != 2]
     terms = new["rules"]["gluten"]["terms"]
     assert terms.count("wheaten") == 1, "`wheaten` must be one `terms` entry of the gluten rule"
     assert [t for t in terms if t != "wheaten"] == old["rules"]["gluten"]["terms"]
@@ -82,6 +90,7 @@ def assert_lexicon_is_1_1_0_plus_wheaten() -> None:
     rest_old = copy.deepcopy(old)
     for doc in (rest_new, rest_old):
         doc.pop("version")
+        doc.pop("matching")
         doc["rules"]["gluten"]["terms"] = [t for t in doc["rules"]["gluten"]["terms"] if t != "wheaten"]
     assert rest_new == rest_old, "the lexicon changed in more than the `wheaten` term and the version"
 BEFORE_FILE = HERE / "fixtures" / "wheat_evidence" / "before_batch_b.json"
@@ -413,18 +422,15 @@ def wheat_lists() -> tuple[list[str], list[str]]:
 
 
 def soy_sauce_match(text: str, lists: dict[str, list[str]] | None = None) -> bool:
-    """AC-11-85: a sauce term outside every evidence exception, and the whole text is that sauce term or a sauce
-    context occurs in the same text."""
-    lists = lists or evidence_lists()
-    t = norm(text)
-    found = lx._found(t, lists["sauce_term"], lists["exception"])
-    return bool(found) and (t in found or bool(lx._spans(t, lists["sauce_context"])))
+    """AC-11-85: a sauce term outside every evidence exception (an exception shields only within one list item,
+    AC-11-105, #412), and the whole text is that sauce term or a sauce context occurs in the same text."""
+    return lr.soy_sauce_match(text, lists or evidence_lists())
 
 
 def gluten_evidence(text: str, lists: dict[str, list[str]] | None = None) -> bool:
-    """AC-11-80: (a) a term outside every evidence exception, or (b) a soy-sauce match."""
-    lists = lists or evidence_lists()
-    return bool(lx._found(norm(text), lists["term"], lists["exception"])) or soy_sauce_match(text, lists)
+    """AC-11-80: (a) a term outside every evidence exception (within one list item, AC-11-105), or (b) a soy-sauce
+    match."""
+    return lr.gluten_evidence(text, lists or evidence_lists())
 
 
 def wheat_match(text: str, terms: list[str], exceptions: list[str]) -> bool:
@@ -434,11 +440,12 @@ def wheat_match(text: str, terms: list[str], exceptions: list[str]) -> bool:
 
 
 def lexicon_evidence(text: str, rule: str) -> bool:
-    """AC-11-87, AC-11-13: a definite match (term or hidden form outside the rule's exceptions) of the rule's
-    lexicon; for peanut, tree nut and sesame also no free-from phrase of the rule in the text (AC-11-90, AC-11-91)."""
+    """AC-11-87, AC-11-13: a definite match (term or hidden form outside the rule's exceptions, an exception shielding
+    only within one list item, AC-11-105) of the rule's lexicon; for peanut, tree nut and sesame also no free-from
+    phrase of the rule in the same list item (AC-11-90, AC-11-91, AC-11-105)."""
     if rule in NUT_SESAME_RULES:
         return nut_sesame_evidence(text, rule)
-    return LEXICON_EVIDENCE[rule] in lx.match_rules(text, _lex())
+    return LEXICON_EVIDENCE[rule] in lr.match_rules(text, _lex())
 
 
 def evidence(text: str, rule: str) -> bool:
@@ -562,8 +569,8 @@ def test_dbt_project_reads_the_seed_folder_with_text_columns():
 
 
 def test_ingredient_lexicon_file_changes_only_by_wheaten():
-    """AC-11-80, AC-11-93 (#399; before: "the ingredient lexicon does not change"): the lexicon is 1.1.0 plus the
-    gluten term `wheaten`, version 1.2.0."""
+    """AC-11-80, AC-11-93 (#399; before: "the ingredient lexicon does not change"), AC-11-105 (#412): the lexicon is
+    1.1.0 plus the gluten term `wheaten` and the matching rule 3 text, version 1.3.0."""
     assert_lexicon_is_1_1_0_plus_wheaten()
 
 

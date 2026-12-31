@@ -1,6 +1,8 @@
 """Spot check of the draft composition of the relabel_pending dishes, and its gate (#264, AC-11-55, AC-11-56 [safety]).
 
-The draft composition is the delivered relabel grammar of each relabel_pending dish after the expansion rules of
+The draft composition is the delivered relabel grammar of each relabel_pending dish, less the reviewed ingredient
+removals of `data/seed/dietary/relabel_ingredient_removals.csv` (dbt seed, applied in stg_relabel__dishes, AC-11-112,
+#428), after the expansion rules of
 `data/seed/draft_expansion_rules.json` (`item` and `description` rules) and the hidden-form step (dbt
 `intermediate.int_composition_draft`, macro draft_expand, AC-11-55); its draft ingredient and dietary rows are built
 by the same macros as the catalog rows. Nothing here calls an LLM.
@@ -20,12 +22,13 @@ pass, approved only by a per-dish owner `ok` on its current draft.
      Next sheet (any owner review file REVIEW_GLOB is in the folder): only dishes without a matching approval:
      (1) the commons; (2) the sample, drawn as above and also leaving out approved dishes and group (3); (3)
      `changed_draft` (a reviewed dish whose draft changed since), `wrong_fixed` (a dish of a `wrong` row, whatever its
-     hash) and `flagged` (a flagged pending dish). On every sheet also `removed_add` (#335, AC-11-77): a pending dish
-     whose `removed_by_rule` (AC-11-76: an ingredient an exception, a `retired_adds` name or a corrected name kept
-     out of its draft) is not blank. The sheet holds the uncapped groups (commons, `changed_draft`, `wrong_fixed`) and
-     the sample, never cut, then the capped groups in the free slots up to `--max-rows` (SHEET_MAX_ROWS, 10):
-     `removed_add`, then `flagged`, each in the capped order (`capped_order`, #373). Rows: `removed_add`, then
-     `flagged`, then the rest. Preamble lines (counts, both kinds of `wrong`, the hidden forms per rule) come first.
+     hash) and `flagged` (a flagged pending dish). On every sheet also `removed_add` (#335, AC-11-77): a pending
+     dish whose `removed_by_rule` (AC-11-76: an ingredient an exception, a `retired_adds` name or a corrected name
+     kept out of its draft, or an ingredient removal of AC-11-112, #428) is not blank. The sheet holds the uncapped
+     groups (commons, `changed_draft`, `wrong_fixed`) and the sample, never cut, then the capped groups in the free
+     slots up to `--max-rows` (SHEET_MAX_ROWS, 10): `removed_add`, then `flagged`, each in the capped order
+     (`capped_order`, #373). Rows: `removed_add`, then `flagged`, then the rest. Preamble lines (counts, both kinds
+     of `wrong`, the hidden forms per rule) come first.
    - `drafts.csv`: every pending dish's current draft, its flags and its `removed_by_rule`: the sheet's snapshot
      (AC-11-56 Fail). The gate never decides from it without a database (AC-11-104).
    The command prints counts only. `status` prints the gate's counts and the waiting counts of AC-11-77.
@@ -76,10 +79,11 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import cache, lru_cache
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +102,11 @@ DRAFTS_FILE = "drafts.csv"
 REVIEW_GLOB = "spot_check_composition_owner_reviewed_*.csv"
 REVIEW_FILE = "spot_check_composition_owner_reviewed_2026-12-27.csv"
 EXPANSION_RULES_PATH = REPO_ROOT / "data" / "seed" / "draft_expansion_rules.json"
+# #428 (AC-11-112, AC-11-76): the per-dish ingredient removals; the file `dbt build` seeds, read from the checkout so
+# the removed_by_rule kind needs no database table before the build (AC-11-104)
+INGREDIENT_REMOVALS_PATH = REPO_ROOT / "data" / "seed" / "dietary" / "relabel_ingredient_removals.csv"
+INGREDIENT_REMOVAL_COLUMNS = ("dish_id", "tier", "item", "remove", "corrected_item", "decided_by", "decided_on",
+                              "issue", "reason")
 SAMPLE_SIZE = 10  # owner decision 2026-12-26; the owner may ask for a larger sheet
 # AC-11-77 (#335; default 10 since #373, the data-labelling rule of CLAUDE.md, before 20): `sheet --max-rows` default;
 # the capped groups fill the slots up to it
@@ -316,79 +325,20 @@ def _load_rules(path: Path) -> ExpansionRules:
     return tuple(out)
 
 
-# AC-11-103 (#410, #418) [safety]: list items. A text an expansion rule reads splits into list items at every
-# separator character of the ORIGINAL text (unicode_classes.is_separator: not a letter, number or mark, except space,
-# tab, hyphens, apostrophes and `&`) and at the whole separator words below; an exception shields its trigger only
-# where its occurrence lies within one list item. The SQL twin is the macro list_item_ids
-# (pipeline/dbt/macros/composition.sql), whose character classes are generated from the same definitions.
-SEPARATOR_WORDS = frozenset({"and", "or", "with", "plus"})
-
-
-@lru_cache(maxsize=65536)
-def _is_separator(c: str) -> bool:
-    return uc.is_separator(c)
-
-
-@lru_cache(maxsize=65536)
-def _norm_gap(c: str) -> bool:
-    return uc.norm_gap(c)
-
-
-@lru_cache(maxsize=65536)
-def list_items(text: str | None) -> tuple[str, tuple[tuple[int, int], ...]]:
-    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split reads the
-    original text's characters; a separator word is an item of its own. Fail closed, every word its own item (an
-    exception of several words then never applies), when the text holds a character SQL `lexicon_norm` and `norm`
-    may normalise differently (SQL = Python (c)) or when the words of the pieces are not `norm(text)`."""
-    n = norm(text)
-    src = text or ""
-    ws: list[str] = []
-    ids: list[int] = []
-    if any(_norm_gap(c) for c in src):
-        ws = n.split()
-        ids = list(range(len(ws)))
-    else:
-        pieces, cur = [], []
-        for c in src:
-            if _is_separator(c):
-                pieces.append("".join(cur))
-                cur = []
-            else:
-                cur.append(c)
-        pieces.append("".join(cur))
-        item = 0
-        for piece in pieces:
-            item += 1
-            for w in norm(piece).split():
-                if w in SEPARATOR_WORDS:
-                    ws.append(w)
-                    ids.append(item + 1)
-                    item += 2
-                else:
-                    ws.append(w)
-                    ids.append(item)
-        if " ".join(ws) != n:
-            ws, ids = n.split(), list(range(len(n.split())))
-    ranges: dict[int, tuple[int, int]] = {}
-    pos = 0
-    for w, i in zip(ws, ids, strict=True):
-        ranges[i] = (ranges.get(i, (pos, pos))[0], pos + len(w))
-        pos += len(w) + 1
-    return n, tuple(ranges.values())
-
-
-def _within_item(span: tuple[int, int], items: Sequence[tuple[int, int]]) -> bool:
-    return any(a <= span[0] and span[1] <= b for a, b in items)
+# AC-11-103 (#410, #418) [safety]: list items. An exception of an expansion rule shields its trigger only where its
+# occurrence lies within one list item. The one Python split lives in `lexicon` (shared with the lexicon matching of
+# AC-11-105, #412); the SQL twin is the macro list_item_ids (pipeline/dbt/macros/composition.sql).
+SEPARATOR_WORDS = lx.SEPARATOR_WORDS
+_is_separator = lx._is_separator
+_norm_gap = lx._norm_gap
+list_items = lx.list_items
+_within_item = lx.within_item
 
 
 def _found_in_items(text: str | None, terms: Sequence[str], exceptions: Sequence[str]) -> list[str]:
     """Normalised `terms` occurring in `text` (raw) outside every occurrence of the normalised `exceptions` that lies
     within one list item (AC-11-103); trigger matching itself is the lexicon matching, unchanged."""
-    n, items = list_items(text)
-    if not n:
-        return []
-    shields = [(s, e) for _, s, e in lx._spans(n, exceptions) if _within_item((s, e), items)]
-    return sorted({t for t, s, e in lx._spans(n, terms) if not any(a <= s and e <= b for a, b in shields)})
+    return lx._found(text, terms, exceptions)
 
 
 def _exception_in_item(text: str | None, exception: str) -> bool:
@@ -455,11 +405,11 @@ def sample_rows(candidates: Sequence[dict[str, Any]], n: int, seed: int) -> list
 def _terms_found(text: str, lex: dict) -> set[str]:
     """Every lexicon term found in the text (rule terms, hidden forms and may-contain terms outside the rule's
     exceptions; skip synonyms; numbing terms): the term set of the AC-11-51 label-composition check."""
-    t = norm(text or "")
-    if not t:
+    t = text or ""
+    if not norm(t):
         return set()
     found: set[str] = set()
-    for entry in lex["rules"].values():
+    for entry in lex["rules"].values():  # rule exceptions apply within one list item (AC-11-105)
         found |= set(lx._found(t, (*entry["terms"], *entry["hidden_forms"], *entry["may_contain"]),
                                entry["exceptions"]))
     found |= set(lx._found(t, (s for canon, syns in lex["skip_synonyms"].items() for s in (canon, *syns)), ()))
@@ -493,7 +443,7 @@ def hidden_found(ingredients: Sequence[str], lex: dict) -> list[str]:
         if rule in ALL_TERMS_FLAGGED:
             terms += entry["terms"]
         for ing in ingredients:
-            for term in lx._found(norm(ing or ""), terms, entry["exceptions"]):
+            for term in lx._found(ing or "", terms, entry["exceptions"]):  # within one list item (AC-11-105)
                 out.add(f"{term} ({rule})")
     return sorted(out)
 
@@ -507,7 +457,8 @@ def _occurs(texts: Sequence[str], phrase: str, exceptions: Sequence[str]) -> boo
 def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[str | None],
                     draft_items: Sequence[str | None], rules: ExpansionRules,
                     file_rules: ExpansionRules = (),
-                    corrected: Sequence[tuple[str, str, Sequence[str | None]]] = ()) -> str:
+                    corrected: Sequence[tuple[str, str, Sequence[str | None]]] = (),
+                    ingredient_removals: Sequence[tuple[str, str, str, str]] = ()) -> str:
     """AC-11-76 (#335) [safety]: each ingredient a rule did not add to this dish because of an exception or a retired
     name, for the reviewer only (it sets no status, flag or group by itself; a non-blank value makes the dish a
     removal dish, AC-11-77). `rules` are the loaded rules (raw.draft_expansion_rules, as dbt expands the drafts),
@@ -523,7 +474,10 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
       expanded draft item names: `<ingredient> (retired from <scope> rule "<trigger>")`;
     - (#373, AC-11-98) for each `corrected` (delivered text, corrected text, items of the draft built from the
       delivered name and label: dbt intermediate.int_composition_draft_delivered), every ingredient that draft names
-      and no expanded draft item names: `<ingredient> (name corrected: "<delivered>" -> "<corrected>")`.
+      and no expanded draft item names: `<ingredient> (name corrected: "<delivered>" -> "<corrected>")`;
+    - (#428, AC-11-112) for each applied `ingredient_removals` row of the dish (remove, item, corrected_item, issue),
+      the `remove` phrase when no expanded draft item names it:
+      `<remove> (ingredient removed, <issue>: "<item>" -> "<corrected_item>")`.
 
     Entries sorted (by ingredient, then rule) and joined by `; `; blank when there are none."""
     items_n = [x for x in grammar_items if x and norm(x)]  # raw texts: list items need the separators (AC-11-103)
@@ -561,6 +515,10 @@ def removed_by_rule(grammar_items: Sequence[str | None], descriptions: Sequence[
         for a in dict.fromkeys(x for x in delivered_items if x and norm(x)):
             if not named(a):
                 entries.add((a, delivered, "name", f'{a} (name corrected: "{delivered}" -> "{corrected_text}")'))
+    for remove, item, corrected_item, issue in ingredient_removals:
+        if norm(remove) and not named(remove):
+            entries.add((remove, item, "removal",
+                         f'{remove} (ingredient removed, {issue}: "{item}" -> "{corrected_item}")'))
     return "; ".join(text for *_, text in sorted(entries))
 
 
@@ -592,6 +550,8 @@ class State:
     # pending dish's current draft that AC-11-67 Later wrong voids (and no standing approval of the same draft); empty
     # without a database
     voided_approvals: set[tuple[str, str, str]] = field(default_factory=set)
+    # #412 (AC-11-106 [safety]): the name-held pending dishes (name_held): never sampled, never given a `sheet` row
+    name_held: set[str] = field(default_factory=set)
 
     def voided(self, dish_id: str) -> bool:
         """AC-11-102: the dish's loaded approval of its current draft is voided by AC-11-67 Later wrong."""
@@ -605,6 +565,14 @@ class State:
     def eligible(self, dish_id: str) -> bool:
         d = self.by_id.get(dish_id)
         return bool(d and d["is_structure_known"] and d["country_ok"])
+
+
+def name_held(*texts: str | None) -> bool:
+    """AC-11-106 (#412) [safety]: one of the name texts (canonical_name, variant_label, version_note, as read from the
+    database; a null passes) holds a character the norm guard's allow set refuses (`unicode_classes.guard_passes`,
+    AC-11-103 Guard: the one definition, not copied) or differs from its NFC form. Read on the original text."""
+    return any(t is not None and (not all(uc.guard_passes(c) for c in t) or unicodedata.normalize("NFC", t) != t)
+               for t in texts)
 
 
 def _country_ok(d: dict[str, Any]) -> bool:
@@ -622,7 +590,8 @@ def _db_rules(conn) -> ExpansionRules:
 
 def state_from_connection(conn, lex: dict | None = None) -> State:
     """The pending dishes, their drafts, the label-composition check on them (AC-11-56) and their removed_by_rule
-    (AC-11-76: the loaded rules and the `retired_adds` of the rules file at EXPANSION_RULES_PATH)."""
+    (AC-11-76: the loaded rules and the `retired_adds` of the rules file at EXPANSION_RULES_PATH; #428, AC-11-112: the
+    applied rows of the ingredient removals file at INGREDIENT_REMOVALS_PATH)."""
     lex = lex or lx.load_lexicon()
     cur = conn.execute(
         """select d.dish_id, d.concept_id, d.canonical_name, d.variant_label, d.version_note, d.country_code,
@@ -648,6 +617,7 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
         statuses.setdefault(dish_id, {})[rule] = status
     rules = _db_rules(conn)
     file_rules = load_expansion_rules()
+    removals = load_ingredient_removals()
     named_corrections = _name_corrections(conn)
     model_missing = named_corrections is None
     corrected = named_corrections or {}
@@ -667,7 +637,10 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
               if current.get(dish_id) == (lv, h)} - standing
     flagged: dict[str, list[str]] = {}
     removed: dict[str, str] = {}
+    held: set[str] = set()
     for d in dishes:
+        if name_held(d["canonical_name"], d["variant_label"], d["version_note"]):  # AC-11-106 (#412)
+            held.add(d["dish_id"])
         d["is_common"] = bool(d["is_common_version"] and d["concept_has_catalog"])
         d["country_ok"] = _country_ok(d)
         d["is_structure_known"] = bool(d["is_structure_known"])
@@ -678,14 +651,17 @@ def state_from_connection(conn, lex: dict | None = None) -> State:
             flagged[d["dish_id"]] = warn
         descriptions = (d["canonical_name"], d["variant_label"],
                         d["dish_id"].split("/", 1)[1] if "/" in d["dish_id"] else "", d["version_note"])
-        text = removed_by_rule(_grammar_items(d.pop("flavour_grammar_relabel", None)), descriptions, names, rules,
-                               file_rules, corrected.get(d["dish_id"], ()))
+        grammar = _grammar(d.pop("flavour_grammar_relabel", None))
+        text = removed_by_rule(_grammar_items(grammar), descriptions, names, rules, file_rules,
+                               corrected.get(d["dish_id"], ()),
+                               applied_removals(removals.get(d["dish_id"], ()), grammar))
         if text:
             removed[d["dish_id"]] = text
     model_missing = model_missing and _has_name_correction(conn, [d["dish_id"] for d in dishes])
     return State(dishes, flagged, owner_approved, ingredients, statuses, from_database=True, removed=removed,
                  removed_unknown=model_missing, delivered_model_missing=model_missing,
-                 wrong_db=wrong_db, expected_ids=expected_review_ids(conn), voided_approvals=voided)
+                 wrong_db=wrong_db, expected_ids=expected_review_ids(conn), voided_approvals=voided,
+                 name_held=held)
 
 
 def _name_corrections(conn) -> dict[str, list[tuple[str, str, list[str]]]] | None:
@@ -715,17 +691,57 @@ def _has_name_correction(conn, pending: Sequence[str]) -> bool:
         "and (canonical_name is not null or variant_label is not null))", (list(pending),)).fetchone()[0])
 
 
-def _grammar_items(grammar: Any) -> list[str]:
-    """The ingredient texts of a relabel grammar ({tier: [{ingredient, ...}]}, jsonb or its text)."""
+def _grammar(grammar: Any) -> dict:
+    """A relabel grammar ({tier: [{ingredient, ...}]}) from jsonb or its text; {} when it is not an object."""
     if isinstance(grammar, str):
         try:
             grammar = json.loads(grammar)
         except json.JSONDecodeError:
-            return []
-    if not isinstance(grammar, dict):
-        return []
-    return [i["ingredient"] for items in grammar.values() if isinstance(items, list)
-            for i in items if isinstance(i, dict) and isinstance(i.get("ingredient"), str)]
+            return {}
+    return grammar if isinstance(grammar, dict) else {}
+
+
+def _tier_items(grammar: Any, tier: str) -> list[str]:
+    items = _grammar(grammar).get(tier)
+    return [i["ingredient"] for i in items if isinstance(i, dict) and isinstance(i.get("ingredient"), str)] \
+        if isinstance(items, list) else []
+
+
+def _grammar_items(grammar: Any) -> list[str]:
+    """The ingredient texts of a relabel grammar ({tier: [{ingredient, ...}]}, jsonb or its text)."""
+    return [i for tier in _grammar(grammar) for i in _tier_items(grammar, tier)]
+
+
+def load_ingredient_removals(path: Path | None = None) -> dict[str, list[dict[str, str]]]:
+    """#428 (AC-11-112, AC-11-76): dish_id -> its rows of the ingredient removals file (the dbt seed
+    relabel_ingredient_removals, read from the checkout). A missing file has no rows; a file without the columns of
+    AC-11-112 is refused (ValueError), so a removal is never silently left unshown."""
+    p = Path(INGREDIENT_REMOVALS_PATH if path is None else path)
+    if not p.exists():
+        return {}
+    with p.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        missing = [c for c in INGREDIENT_REMOVAL_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ValueError(f"{p.name}: missing columns {missing} (AC-11-112)")
+        out: dict[str, list[dict[str, str]]] = {}
+        for r in reader:
+            out.setdefault((r["dish_id"] or "").strip(), []).append(r)
+    return out
+
+
+def applied_removals(rows: Sequence[dict[str, str]], grammar: Any) -> list[tuple[str, str, str, str]]:
+    """#428 (AC-11-112 Shown to the owner): (remove, item, corrected_item, issue) of each row stg_relabel__dishes
+    applied to this grammar (the dish's current relabel grammar, after the removals): the row's tier holds
+    `corrected_item` and no longer holds `item` (exact texts, as the staging model replaces them). A row that did not
+    apply (an absent or stale item, or an invalid row, which the error test assert_ingredient_removal_valid stops)
+    shows nothing."""
+    out = []
+    for r in rows:
+        items = _tier_items(grammar, r["tier"])
+        if r["corrected_item"] in items and r["item"] not in items:
+            out.append((r["remove"], r["item"], r["corrected_item"], r["issue"]))
+    return out
 
 
 def state_from_db(url: str) -> State:
@@ -1329,7 +1345,8 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     `wrong_fixed`: every dish of a `wrong` row, whatever its hash, or of a voided approval, unless approved since.
     `changed_draft`: a reviewed dish whose reviewed hash differs from its current draft. `flagged`: flagged
     non-common pending dishes. `removed` (#335, AC-11-77): removal dishes without an approval, on sheet 1 too; never
-    in the sample pool."""
+    in the sample pool. Name-held dishes (#412, AC-11-106) are never in the sample pool either; they stay in every
+    other group they belong to."""
     by_id = st.by_id
     readable = [rv for rv in reviews if rv.refused is None]
     # #334 (AC-11-67 Block (1), (2)): a `wrong` row in the database counts as one in a review file
@@ -1358,7 +1375,8 @@ def groups(st: State, reviews: Sequence[Review]) -> Groups:
     removed = {i for i in st.removed if i in by_id} - approved  # on every sheet (AC-11-77)
     wrong -= approved
     changed -= approved | wrong
-    leave_out = commons | approved | changed | wrong | flagged | set(st.flagged) | set(st.removed)
+    leave_out = (commons | approved | changed | wrong | flagged | set(st.flagged) | set(st.removed)
+                 | st.name_held)  # [safety] AC-11-106: a name-held dish is never sampled
     pool = [d["dish_id"] for d in st.dishes if d["dish_id"] not in leave_out and not d["is_common"]]
     return Groups(commons, pool, changed, wrong, flagged, approved, removed)
 
@@ -1489,6 +1507,9 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
             f"wrong_fixed {len(g.wrong)}, removed_add {len(g.removed & on_sheet)}, "
             f"flagged {len(g.flagged & on_sheet)}; seed {seed}; {len(st.dishes)} pending dishes.",
         ]
+    pre.append(f"# Name-held pending dishes (AC-11-106: a canonical name, variant_label or version_note outside the "
+               f"norm guard's allow set or not NFC): {len(st.name_held)}; this sheet's sheet-wide pass does not switch "
+               "them and they are never sampled; each switches only by a per-dish owner ok on its current draft.")
     pre += [
         f"# Sheet size (AC-11-77): up to {max_rows} rows; the commons, changed_draft, wrong_fixed and sample rows are "
         "never cut; the removal and flagged dishes fill the free slots and each needs its own ok.",
@@ -1528,7 +1549,8 @@ def _write_sheet(url: str, draft_dir: Path, seed: int,
               "removed_rows": len(g.removed & on_sheet), "removed_left": len(removal - on_sheet),
               "max_rows": max_rows, "free_slots": free, "owner_approved": len(g.approved), "next_sheet": bool(reviews),
               "structure_unknown": sum(1 for d in st.dishes if not d["is_structure_known"]),
-              "without_country": sum(1 for d in st.dishes if not d["country_ok"])}
+              "without_country": sum(1 for d in st.dishes if not d["country_ok"]),
+              "name_held": len(st.name_held)}
     return sheet, counts
 
 
@@ -1553,7 +1575,9 @@ def _waiting(st: State, reviews: Sequence[Review], sheet_ids: set[str]) -> dict[
     # every flagged pending dish counts, on sheet 1 too (where the flagged group is not drawn)
     flagged = {i for i in st.flagged if i in by_id and not by_id[i]["is_common"]} - g.approved - removal
     return {"removal_waiting": len(removal), "removal_not_on_sheet": len(removal - sheet_ids),
-            "flagged_waiting": len(flagged), "flagged_not_on_sheet": len(flagged - sheet_ids)}
+            "flagged_waiting": len(flagged), "flagged_not_on_sheet": len(flagged - sheet_ids),
+            # #412 (AC-11-106 Counts): name-held dishes still relabel_pending (the run report prints it)
+            "name_held": len(st.name_held & set(by_id))}
 
 
 def waiting_lines(w: dict[str, int]) -> list[str]:
@@ -1868,12 +1892,16 @@ def gate_all(draft_dir: Path, database_url: str | None = None
     # (#355) every dish on the sheet is decided per dish above, and a dish whose current draft any review file marks
     # `wrong` gets no `sheet` row
     snapshot = _snapshot_hashes(draft_dir / DRAFTS_FILE)
-    structure_unknown = no_country = changed_since_sheet = marked_wrong = 0
+    structure_unknown = no_country = changed_since_sheet = marked_wrong = held = 0
     on_sheet = set(ids)
     for d in st.dishes:
         # [safety] a flagged or a removal dish (AC-11-77) never gets a `sheet` row, on the sheet or not
         if (d["dish_id"] in st.flagged or d["dish_id"] in st.removed or d["dish_id"] in per_dish
                 or d["dish_id"] in on_sheet):
+            continue
+        # [safety] #412 (AC-11-106): nor does a name-held dish; it switches only by a per-dish owner ok
+        if d["dish_id"] in st.name_held:
+            held += 1
             continue
         if (d["dish_id"], d["draft_sha256"]) in wrong_h:
             marked_wrong += 1
@@ -1889,7 +1917,8 @@ def gate_all(draft_dir: Path, database_url: str | None = None
             continue
         rows.append(_row(d, KIND_SHEET, sheet_sha, approved_at))
     notes.update(not_approved_structure_unknown=structure_unknown, not_approved_without_country=no_country,
-                 not_approved_changed_since_sheet=changed_since_sheet, not_approved_marked_wrong=marked_wrong)
+                 not_approved_changed_since_sheet=changed_since_sheet, not_approved_marked_wrong=marked_wrong,
+                 not_approved_name_held=held)
     return result("approved")
 
 

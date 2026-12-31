@@ -255,6 +255,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: pipeline/uv.lock
 
+      # AC-11-105 Tests 9 (#412): test_lexicon_list_items_412.py runs the generated TypeScript table with node (plain
+      # TypeScript, type stripping); no npm install is needed
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
       - name: Install dependencies
         run: uv sync --project pipeline --locked
 

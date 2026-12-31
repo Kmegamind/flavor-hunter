@@ -6,8 +6,9 @@
 -- draft grammar with the same macro dietary_ingredient_hits). A required definite match is a grammar item (not
 -- explicitly `"optional": true`, never the hidden-ingredient note) whose lexicon match class is `definite` (a term or
 -- hidden form outside the rule's exceptions; may_contain never counts) and, for peanut, tree nut and sesame only,
--- whose text holds none of that rule's free-from phrases (the dbt seed nut_sesame_evidence, AC-11-91; lexicon
--- matching rules 1 and 2: macros lexicon_norm and phrase_spans). Lists:
+-- that no free-from phrase of that rule stops (the dbt seed nut_sesame_evidence, AC-11-91; lexicon matching rules 1
+-- and 2: macros lexicon_norm and phrase_spans; a phrase stops only the matches in its own list item, AC-11-105, #412:
+-- macro definite_match_not_stopped, shared with dietary_derived). Lists:
 --   1. a row labelled `unknown` with a required definite match that is not `not_compatible` from `ingredients`;
 --   1b. a row labelled `omit_on_request` with a required definite match that is not `not_compatible` from
 --      `ingredients` (AC-11-94, #399);
@@ -26,7 +27,7 @@ with rule_keys (rule, rule_key) as (
 
 -- AC-11-91: free-from phrases apply to these three lexicon keys only (a broken seed row can never silence another rule)
 free_from as (
-    select rule as rule_key, phrase
+    select rule as rule_key, {{ lexicon_norm('phrase') }} as phrase
     from {{ ref('nut_sesame_evidence') }}
     where kind = 'free_from'
       and rule in ('peanut', 'treenut', 'sesame')
@@ -54,18 +55,17 @@ definite_hits as (
 ),
 
 hit_words as (
-    select model, dish_id, rule_key, string_to_array({{ lexicon_norm('ingredient') }}, ' ') as w
-    from definite_hits
+    select h.model, h.dish_id, h.rule_key, x.w, {{ list_item_ids('h.ingredient', 'x.w') }} as iw
+    from definite_hits as h
+    cross join lateral (select string_to_array({{ lexicon_norm('h.ingredient') }}, ' ') as w) as x
 ),
 
+-- the nine rules: any required definite match; peanut, tree nut, sesame: one that no free-from phrase stops
 required_hit as (
     select distinct h.model, h.dish_id, h.rule_key
     from hit_words as h
-    where not exists (
-        select 1
-        from free_from as f
-        cross join lateral {{ phrase_spans('h.w', 'f.phrase') }} as o
-        where f.rule_key = h.rule_key)
+    where h.rule_key not in ('peanut', 'treenut', 'sesame')
+       or {{ definite_match_not_stopped('h.w', 'h.iw', 'h.rule_key', 'free_from') }}
 ),
 
 derived as (

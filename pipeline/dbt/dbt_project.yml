@@ -10,8 +10,8 @@ model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 # Reference data that is ours to publish lives in data/seed/ (CC BY 4.0). Only these folders are dbt seed folders
-# (places; dietary: the wheat evidence list of AC-11-80, #327); the catalog CSV in data/seed/catalog/ is loaded by
-# the Python pipeline instead.
+# (places; dietary: the wheat evidence list of AC-11-80, #327, and the ingredient removals of AC-11-112, #428); the
+# catalog CSV in data/seed/catalog/ is loaded by the Python pipeline instead.
 seed-paths: ["../../data/seed/places", "../../data/seed/dietary"]
 target-path: target
 clean-targets: [target, logs]
@@ -51,6 +51,11 @@ seeds:
     # place of the lists: flavor_pipeline/label/claude.py reads the same file; read by int_dietary_claude_labels.
     claude_label_evidence:
       +column_types: {list: text, rule: text, word: text, note: text}
+    # #428 (AC-11-112): per-dish ingredient removals of relabel grammar items; no migration. Tests in
+    # models/staging/_relabel_ingredient_removals.yml; applied in stg_relabel__dishes.
+    relabel_ingredient_removals:
+      +column_types: {dish_id: text, tier: text, item: text, remove: text, corrected_item: text, decided_by: text,
+                      decided_on: date, issue: text, reason: text}
 
 data_tests:
   flavor_hunter:

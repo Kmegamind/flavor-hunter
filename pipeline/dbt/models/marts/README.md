@@ -69,7 +69,7 @@ Keys: `dish_id` (text, e.g. `EA-JP-044/ref`) joins every dish mart; `country_cod
 | `numbing` | smallint | yes | #258 (AC-11-42): the relabel's numbing, 0, 1 or 2; null when not delivered. `numbing_level` above is unchanged and is what the personal limits read |
 | `eaten_with` | jsonb | yes | #258 (AC-11-42): JSON array of what the dish is eaten with; null when not delivered |
 | `flavour_sources` | jsonb | yes | #258 (AC-11-42): one object with the 16 flavour-source families, each 0..1; null when not delivered |
-| `flavour_grammar_relabel` | jsonb | yes | #258 (AC-11-43): the relabel's flavour grammar, display only; never read by `dish_ingredients`, the dietary models or the limits; null when not delivered |
+| `flavour_grammar_relabel` | jsonb | yes | #258 (AC-11-43): the relabel's flavour grammar, after the ingredient removals of AC-11-112 (#428, seed `relabel_ingredient_removals`; `raw.relabel_dishes` keeps the delivered text), display only; never read by the catalog `dish_ingredients`, the dietary models or the limits; for a `relabel_pending` dish it is the input of the draft composition (AC-11-55); null when not delivered |
 | `version_note` | text | yes | #258 (AC-11-44): the relabel's note on this version; null when not delivered or empty (never `''`) |
 | `pop_global` | float8 | no | #259 (AC-11-42): popularity 0..1 from the pop-v1 load (`stg_popularity__dishes`). No data → 0.05 with `pop_source` `none` (every dish before the first load). A version row the file does not list inherits its concept's row (the concept's common version first) |
 | `pop_source` | text | no | #259: `wikimedia`, `wikimedia_parent_x0.8` or `none` |

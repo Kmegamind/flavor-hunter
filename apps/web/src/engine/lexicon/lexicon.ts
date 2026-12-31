@@ -4,6 +4,8 @@
 // (norm, whole-word terms with plurals, exceptions, skip groups, numbing terms). Pure: no I/O.
 import rawLexicon from "../../../../../data/seed/ingredient_lexicon.json";
 
+import { charClass, isNormGap } from "./unicode-classes.generated";
+
 export interface LexiconRule {
   readonly label: string;
   readonly status_column: string;
@@ -83,10 +85,86 @@ function spans(text: string, terms: Iterable<string>): [string, number, number][
   return out;
 }
 
-/** Distinct terms occurring in `text` (normalised here) outside every occurrence of an exception, sorted. */
+// AC-11-103 List items 2: the separator words (whole words after `norm`; `&` becomes `and` there).
+const SEPARATOR_WORDS: ReadonlySet<string> = new Set(["and", "or", "with", "plus"]);
+
+const words = (s: string): string[] => s.split(" ").filter((w) => w !== "");
+
+/**
+ * AC-11-103 and AC-11-105 (issue 412) [safety]: `norm(text)` and the [start, end) ranges of its list items in it, equal
+ * to Python's `flavor_pipeline.lexicon.list_items`. The split reads the ORIGINAL text's code points through the
+ * table generated from `flavor_pipeline.unicode_classes` (never JavaScript's Unicode property classes): it ends an
+ * item at every separator character and around every separator word. Fail closed, every word its own item, when the
+ * text holds a `norm_gap` character or when the words of the pieces are not the words of `norm(text)`.
+ */
+export function listItems(text: string | null | undefined): { readonly norm: string; readonly items: [number, number][] } {
+  const n = norm(text);
+  const src = text ?? "";
+  let ws: string[] = [];
+  let ids: number[] = [];
+  let failClosed = false;
+  const pieces: string[] = [];
+  let cur = "";
+  for (const c of src) {
+    const cp = c.codePointAt(0)!;
+    if (isNormGap(cp)) {
+      failClosed = true;
+      break;
+    }
+    if (charClass(cp) === "separator") {
+      pieces.push(cur);
+      cur = "";
+    } else {
+      cur += c;
+    }
+  }
+  pieces.push(cur);
+  if (!failClosed) {
+    let item = 0;
+    for (const piece of pieces) {
+      item += 1;
+      for (const w of words(norm(piece))) {
+        ws.push(w);
+        if (SEPARATOR_WORDS.has(w)) {
+          ids.push(item + 1);
+          item += 2;
+        } else {
+          ids.push(item);
+        }
+      }
+    }
+    failClosed = ws.join(" ") !== n;
+  }
+  if (failClosed) {
+    ws = words(n);
+    ids = ws.map((_, i) => i);
+  }
+  const ranges = new Map<number, [number, number]>();
+  let pos = 0;
+  ws.forEach((w, i) => {
+    const start = ranges.get(ids[i])?.[0] ?? pos;
+    ranges.set(ids[i], [start, pos + w.length]);
+    pos += w.length + 1;
+  });
+  return { norm: n, items: [...ranges.values()] };
+}
+
+/**
+ * Distinct terms occurring in `text` (normalised here) outside every occurrence of an exception that lies within one
+ * list item (matching rule 3 with AC-11-105 [safety]: an exception occurrence that spans a separator shields nothing),
+ * sorted.
+ */
 export function findTerms(text: string, terms: Iterable<string>, exceptions: Iterable<string> = []): string[] {
-  const t = norm(text);
-  const shields = spans(t, exceptions);
+  const excs = [...exceptions];
+  let t: string;
+  let shields: [string, number, number][] = [];
+  if (excs.length > 0) {
+    const { norm: n, items } = listItems(text);
+    t = n;
+    shields = spans(t, excs).filter(([, a, b]) => items.some(([x, y]) => x <= a && b <= y));
+  } else {
+    t = norm(text);
+  }
   const found = new Set<string>();
   for (const [term, s, e] of spans(t, terms)) {
     if (!shields.some(([, a, b]) => a <= s && e <= b)) found.add(term);
