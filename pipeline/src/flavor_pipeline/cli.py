@@ -136,15 +136,29 @@ def _gate_database_url(cfg: Config, args: argparse.Namespace) -> str | None:
 def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
     """Run fetch + staging. False when staging is incomplete because a fetch group failed without fallback, when
     the composition gate refused because a review file the database knows is missing (#334, AC-11-68), or when its
-    draft read failed with a database URL configured (#420, AC-11-104 (f))."""
+    draft read failed with a database URL configured (#420, AC-11-104 (f)), or when the Claude label gate found a
+    `wrong` it cannot record (#436, AC-11-110 Unrecordable `wrong`)."""
     from flavor_pipeline.report import write_run_report
-    from flavor_pipeline.run import database_required_stop, refused_review_lines, review_file_refusal, run
+    from flavor_pipeline.run import (
+        claude_gate_lines,
+        database_required_stop,
+        refused_review_lines,
+        review_file_refusal,
+        run,
+    )
 
     rep = run(cfg, refresh=getattr(args, "refresh", False), offline=getattr(args, "offline", False),
               skip_fetch=skip_fetch, database_url=_gate_database_url(cfg, args))
     print(rep.to_markdown())
     print(f"staging written to {cfg.staging_dir}")
     print(f"run report written to {write_run_report(cfg)}")
+    # [safety] #436 (AC-11-110 Unrecordable `wrong`): the count on every gate run; with N > 0 the gate approved no
+    # batch, the staging files are written, then `run` / `stage` exit 1 and `all` stops before migrate
+    claude_lines, claude_stop = claude_gate_lines(rep)
+    if claude_lines:
+        print(claude_lines[0])
+    for line in claude_lines[1:]:
+        print(f"error: {line}", file=sys.stderr)
     # #384 (AC-11-83 Messages): a refused review file is reported; the exit code is unchanged, so the per-dish
     # approvals of accepted files still load
     for line in refused_review_lines(rep):
@@ -162,6 +176,10 @@ def _stage(cfg: Config, args: argparse.Namespace, skip_fetch: bool) -> bool:
         return False
     if not _fetch_ok(rep.fetch_failures):
         print(f"error: staging is incomplete for {rep.incomplete_sources}; re-run to retry the failed groups",
+              file=sys.stderr)
+        return False
+    if claude_stop:
+        print(f"error: {claude_lines[0]}; stopped: the Claude label gate approved no batch (AC-11-110)",
               file=sys.stderr)
         return False
     return True

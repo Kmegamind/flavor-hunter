@@ -302,6 +302,9 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
     for f in OUT.values():
         p = cfg.staging_dir / f
         staging[f] = {"rows": dq["outputs"].get(f), "sha256": sha256_file(p) if p.exists() else None}
+    # #436 (AC-11-110 Unrecordable `wrong`): the Claude label gate's count and reason lines (None: the gate did not run)
+    claude_gate = next((s.get("notes") or {} for s in dq.get("steps", []) if s.get("step") == "claude_label_gate"),
+                       None)
     return {
         "run_id": dq["run_id"], "started_at": dq["started_at"], "finished_at": utc_now(),
         "catalog": {"csv": dq["inputs"].get("catalog_csv"),
@@ -315,6 +318,10 @@ def build_run_report(cfg: "Config", *, marts: dict[str, dict[str, Any]] | None =
         "composition_switch": composition_switch,
         "composition_waiting": composition_waiting,
         "retired_popularity": retired_popularity,
+        "claude_label_gate": None if claude_gate is None else {
+            "status": claude_gate.get("status"),
+            "unrecordable_wrong_rows": len(claude_gate.get("unrecordable") or []),
+            "unrecordable": list(claude_gate.get("unrecordable") or [])},
         "outputs_sha256": outputs_fingerprint(staging, marts),
     }
 
@@ -363,6 +370,12 @@ def render_run_report_markdown(rep: dict[str, Any]) -> str:
         out += ["## Mart exports", "", "Not built in this run (it stopped before the database).", ""]
     else:
         out += _hash_table(f"Mart exports ({MART_EXPORT_DIR}/)", rep["marts"])
+    cg = rep.get("claude_label_gate")
+    if cg is not None:  # #436 (AC-11-110 Unrecordable `wrong`): the count (also 0) and one line per row, no dish name
+        from flavor_pipeline.label.claude import unrecordable_lines
+
+        out += ["## Claude dietary label gate (AC-11-110)", "", f"- Gate status: {cg.get('status')}",
+                *(f"- {line}" for line in unrecordable_lines(cg)), ""]
     out += ["## Database", "", f"- dbt build exit code: {rep['dbt_build_exit_code']}"]
     if rep["published"]:
         out.append(f"- Published: {len(rep['published'])} app tables, {sum(rep['published'].values()):,} rows")

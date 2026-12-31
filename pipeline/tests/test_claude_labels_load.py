@@ -469,6 +469,109 @@ def test_a_pair_no_longer_unknown_is_loaded_and_counted(db, base, tmp_path, caps
     assert re.search(r"no longer[^\n]*\b1\b|\b1\b[^\n]*no longer", out, re.I), out
 
 
+# ------------------------------------------------------------------------------------------------ retired versions
+# #436, AC-11-108 Loader (rewritten 2026-12-31, coordinator default: stricter only) [safety]: a label_version with no
+# stored row but a row in raw.dietary_label_reviews or raw.dietary_label_batch_approvals is retired and refused.
+
+TYPO = "claude-2026-12-30.l"  # a mistyped version name a `wrong` review row was recorded under (AC-11-110 w15)
+V3 = "claude-2027-01-02.1"
+
+
+def _retired(version: str) -> str:
+    return (rf"label_version '?{re.escape(version)}'? has review or approval rows but no stored label rows: a retired "
+            r"label_version cannot be used again; deliver under a new label_version; nothing was loaded")
+
+
+def _side_tables(url: str) -> tuple[list[tuple], list[tuple]]:
+    return (cs.rows(url, "select dish_id, rule, label_version, label_sha256, verdict, review_id "
+                         "from raw.dietary_label_reviews order by 1, 2, 3, 6"),
+            cs.rows(url, "select label_version, rule, review_id, n_checked from raw.dietary_label_batch_approvals "
+                         "order by 1, 2, 3"))
+
+
+def _assert_retired_refused(db, files, version: str, capsys) -> None:
+    before, side = _table(db), _side_tables(db)
+    code, out, err = _run(db, *files, capsys)
+    assert code == 1, f"accepted (exit {code}): {out[-500:]}"
+    assert re.search(_retired(version), err), f"stderr lacks the retired-version message: {err[-800:]}"
+    assert _table(db) == before, "no row may be written"
+    assert _side_tables(db) == side, "reviews and approvals unchanged"
+
+
+def test_r1_a_replaced_version_delivered_again_word_for_word_is_refused(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r1): V1 delivered and approved, every V1 pair replaced under V2, then the V1 files delivered
+    again word for word: refused with the retired-version message; the V2 rows and the V1 approval stay."""
+    v1 = make_delivery(tmp_path / "d1", base)
+    assert _run(db, *v1, capsys)[0] == 0
+    cs.insert_approvals(db, cs.V1, ("tree_nut_free",), review_id="b" * 64)
+    assert _run(db, *make_delivery(tmp_path / "d2", base, version=cs.V2), capsys)[0] == 0
+    assert {r[7] for r in _table(db)} == {cs.V2}, "fixture: every V1 pair replaced under V2"
+    _assert_retired_refused(db, v1, cs.V1, capsys)
+
+
+def test_r2_a_replaced_version_with_a_new_pair_is_refused(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r2): as (r1), with one pair added to the second V1 delivery: refused."""
+    first = _inputs_rows(base, dishes=DISHES[:2])
+    assert _run(db, *make_delivery(tmp_path / "d1", base, inputs=first), capsys)[0] == 0
+    cs.insert_approvals(db, cs.V1, ("tree_nut_free",), review_id="b" * 64)
+    assert _run(db, *make_delivery(tmp_path / "d2", base, inputs=first, version=cs.V2), capsys)[0] == 0
+    assert {r[7] for r in _table(db)} == {cs.V2}
+    _assert_retired_refused(db, make_delivery(tmp_path / "d3", base), cs.V1, capsys)  # DISHES[:2] + DISHES[2]
+
+
+def test_r3_a_version_with_only_a_wrong_review_row_is_refused(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r3), AC-11-110 (w15): a version that has only a recorded `wrong` review row (no stored row,
+    no approval) is refused."""
+    cs.insert_review(db, {"dish_id": DISHES[0], "rule": "tree_nut_free", "label_version": TYPO,
+                          "label_sha256": "0" * 64}, "wrong")
+    _assert_retired_refused(db, make_delivery(tmp_path / "d", base, version=TYPO), TYPO, capsys)
+    assert _table(db) == []
+
+
+def test_r4_a_version_with_only_an_approval_row_is_refused(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r4): a version that has only an approval row is refused."""
+    cs.insert_approvals(db, V3, ("egg_free",), review_id="e" * 64)
+    _assert_retired_refused(db, make_delivery(tmp_path / "d", base, version=V3), V3, capsys)
+    assert _table(db) == []
+
+
+def test_r5_a_version_never_seen_is_accepted(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r5): a version in none of the three tables is accepted, also while other versions have
+    review and approval rows."""
+    cs.insert_review(db, {"dish_id": DISHES[0], "rule": "tree_nut_free", "label_version": TYPO,
+                          "label_sha256": "0" * 64}, "wrong")
+    cs.insert_approvals(db, V3, ("egg_free",), review_id="e" * 64)
+    code, _, err = _run(db, *make_delivery(tmp_path / "d", base, version=cs.V2), capsys)
+    assert code == 0, err
+    assert _table(db) and {r[7] for r in _table(db)} == {cs.V2}
+
+
+def test_r6_a_version_with_stored_rows_redelivered_byte_for_byte_is_accepted(db, base, tmp_path, capsys):
+    """AC-11-108 Loader (r6): the retired check does not fire while stored rows exist: a version with stored rows,
+    an approval and an `ok` review row, delivered again byte for byte, is accepted and nothing changes."""
+    files = make_delivery(tmp_path / "d", base)
+    assert _run(db, *files, capsys)[0] == 0
+    stored = next(r for r in _table(db))
+    cs.insert_review(db, {"dish_id": stored[0], "rule": stored[1], "label_version": cs.V1,
+                          "label_sha256": stored[8]}, "ok")
+    cs.insert_approvals(db, cs.V1, (stored[1],), review_id="b" * 64)
+    before, side = _table(db), _side_tables(db)
+    code, _, err = _run(db, *files, capsys)
+    assert code == 0, err
+    assert _table(db) == before and _side_tables(db) == side
+
+
+@pytest.mark.parametrize("table", ["raw.dietary_label_reviews", "raw.dietary_label_batch_approvals"])
+def test_a_missing_review_or_approval_table_is_a_named_error(db, base, tmp_path, capsys, table):
+    """AC-11-108 Loader: without raw.dietary_label_reviews or raw.dietary_label_batch_approvals the loader cannot
+    check for a retired version: it refuses with an error naming the table and writes nothing."""
+    cs.execute(db, f"alter table {table} rename to {table.split('.')[1]}_gone")
+    code, out, err = _run(db, *make_delivery(tmp_path / "d", base), capsys)
+    assert code == 1, f"accepted (exit {code}): {out[-500:]}"
+    assert table in err, f"stderr does not name {table}: {err[-500:]}"
+    assert _table(db) == []
+
+
 def test_flavor_pipeline_load_keeps_the_label_rows(db, base, tmp_path, capsys):
     """AC-11-108: raw.dietary_claude_labels is written only by load-claude-labels; `flavor-pipeline load` (truncate +
     COPY of the staging tables) keeps its rows."""

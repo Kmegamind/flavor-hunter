@@ -36,6 +36,7 @@ import math
 import random
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
@@ -468,7 +469,8 @@ def load_claude_labels(url: str, labels: Path, manifest: Path, inputs: Path) -> 
     them, AC-11-107 (c))."""
     _, rows, _ = check_delivery(labels, manifest, inputs)
     with _connect(url) as conn:
-        _require(conn, LABELS_TABLE, INPUTS_MODEL)
+        # [safety] #436 (AC-11-108 Loader): the review and approval tables are needed for the retired-version check
+        _require(conn, LABELS_TABLE, INPUTS_MODEL, REVIEWS_TABLE, APPROVALS_TABLE)
         model = {d: (set(r), sw, note) for d, r, sw, note in conn.execute(
             "select dish_id, rules_to_label, is_switched, hidden_ingredient_risks "
             "from intermediate.int_dietary_label_inputs")}
@@ -509,7 +511,17 @@ def load_claude_labels(url: str, labels: Path, manifest: Path, inputs: Path) -> 
                         f"label_version {version!r} already has stored rows and the row {key} differs from the "
                         "stored one: a changed row needs a new label_version (AC-11-108, AC-11-110); nothing was "
                         "loaded")
-        no_longer = sum(1 for r in rows if r["rule"] not in scope[r["dish_id"]])
+        elif version is not None and conn.execute(
+                f"select exists (select 1 from {REVIEWS_TABLE} where label_version = %s) "  # noqa: S608  constants
+                f"or exists (select 1 from {APPROVALS_TABLE} where label_version = %s)",
+                (version, version)).fetchone()[0]:
+            # [safety] #436 (AC-11-108 Loader, coordinator default 2026-12-31: stricter only): a label_version with
+            # review or approval rows but no stored row is retired (its rows were replaced under a newer version, or
+            # a review file named it); delivering under it again could revive an old approval or meet an old `wrong`
+            raise ClaudeLabelError(
+                f"label_version {version!r} has review or approval rows but no stored label rows: a retired "
+                "label_version cannot be used again; deliver under a new label_version; nothing was loaded")
+        no_longer =sum(1 for r in rows if r["rule"] not in scope[r["dish_id"]])
         cols = ", ".join((*CSV_COLUMNS, "label_sha256", "source"))
         updates = ", ".join(f"{c} = excluded.{c}" for c in (*CSV_COLUMNS[2:], "label_sha256", "source"))
         changed = " or ".join(f"t.{c} is distinct from excluded.{c}" for c in (*CSV_COLUMNS[2:], "label_sha256",
@@ -674,34 +686,126 @@ def write_sheet(url: str, label_dir: Path, seed: int = DEFAULT_SEED) -> tuple[Pa
 
 
 # ---------------------------------------------------------------- the gate (AC-11-110 Recording, Gate, Block)
+# [safety] #436 (AC-11-110 Unrecordable `wrong`): a `wrong` the gate cannot store stops the run and approves nothing
+UNRECORDABLE = "unrecordable_wrongs"
+UNRECORDABLE_REASONS = {
+    "u1": "a `wrong` with a blank dish_id cannot be recorded",
+    "u2": "a `wrong` with a blank label_version cannot be recorded",
+    "u3": "a `wrong` whose rule is not one of the rule ids cannot be recorded",
+    "u4": "a `wrong` in a refused file cannot be recorded",
+    "u5": "a second `wrong` for the same dish_id and rule under another label_version cannot be recorded (one row "
+          "per dish_id and rule per file)",
+    "u6": "the file is not valid UTF-8 text, so its `wrong` rows cannot be read: it counts as one unrecordable row",
+    "u7": "a cell reads `wrong` but the row is not recorded as a `wrong` (a stray cell, a shifted or repeated column, "
+          "or a file refused for its header)",
+}
+REVIEW_KEY_COLUMNS = ("label_version", "rule", "dish_id", "label_sha256", "verdict")
+
+
+def _trimmable(ch: str) -> bool:
+    return ch.isspace() or unicodedata.category(ch) in ("Zs", "Cf")
+
+
+def normalise_cell(value: str | None) -> str:
+    """AC-11-110 (round 2): a review cell trimmed of whitespace and of Zs / Cf characters (U+200B, U+FEFF, ...) at
+    both ends, then lowercased; used for the `verdict` read and the (u7) scan."""
+    s = value or ""
+    start, end = 0, len(s)
+    while start < end and _trimmable(s[start]):
+        start += 1
+    while end > start and _trimmable(s[end - 1]):
+        end -= 1
+    return s[start:end].lower()
+
+
 class ReviewFile:
+    """One review file. `rows`: its rows (empty for a refused file), verdict normalised (normalise_cell), every
+    other cell stripped, each with `_line` (the row's first line as an editor shows it: `#` lines and the header
+    counted). `unrecordable`: the `wrong` rows the gate cannot store (AC-11-110 Unrecordable `wrong`, (u1) to (u7)),
+    as {file, line, case[, reason]}."""
+
     def __init__(self, path: Path):
         self.path = Path(path)
         data = self.path.read_bytes()
         self.review_id = hashlib.sha256(data).hexdigest()
         self.refused: str | None = None
         self.rows: list[dict[str, str]] = []
-        if _git_would_commit(self.path):
-            self.refused = "a path git would commit"
-            return
+        self.unrecordable: list[dict[str, Any]] = []
+        git = _git_would_commit(self.path)
         try:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
-            self.refused = "not UTF-8 text"
+            self.refused = "a path git would commit" if git else "not UTF-8 text"
+            self._unrecordable(None, "u6")
             return
         lines = text.splitlines(keepends=True)
         i = 0
         while i < len(lines) and lines[i].startswith("#"):
             i += 1
-        reader = csv.DictReader(io.StringIO("".join(lines[i:])))
-        header = reader.fieldnames or []
-        missing = [c for c in ("label_version", "rule", "dish_id", "label_sha256", "verdict") if c not in header]
-        if missing:
-            self.refused = f"missing columns {missing}"
+        # every record with its first line as an editor shows it; csv.reader yields [] for a blank line, so a record
+        # starts on the line after the previous record ended
+        reader = csv.reader(io.StringIO("".join(lines[i:])))
+        records: list[tuple[int, list[str]]] = []
+        try:
+            end = 0
+            for cells in reader:
+                records.append((i + end + 1, cells))
+                end = reader.line_num
+        except csv.Error as e:  # [safety] a file the gate cannot parse may hide a `wrong`: one unrecordable row
+            self.refused = f"not readable as CSV ({e})"
+            self._unrecordable(None, "u6", f"the file cannot be parsed as CSV ({e}), so its `wrong` rows cannot be "
+                                           "read: it counts as one unrecordable row")
             return
-        self.rows = [{k: (v or "").strip() for k, v in r.items() if isinstance(k, str)} for r in reader]
-        for r in self.rows:
-            r["verdict"] = r["verdict"].lower()
+        # the header is the first record after the `#` lines, as written (a blank line there is an empty header);
+        # header variants (`Verdict`, `, ` separators) are never accepted, so such a file never approves
+        header = records[0][1] if records else []
+        if records:  # (u7) also the record read as the header: a deleted header line makes a `wrong` row the header
+            self._scan_u7(records[0][0], header)
+        rows = []  # (row, its raw cells) as csv.DictReader reads them: blank records skipped, a repeated column
+        for line, cells in records[1:]:  # keeps its last cell, cells past the header width dropped from the row
+            if not cells:
+                continue
+            r = {k: v.strip() for k, v in zip(header, cells, strict=False)}
+            r.update({k: "" for k in header if k not in r})
+            r["_line"] = line
+            if "verdict" in r:
+                r["verdict"] = normalise_cell(r["verdict"])
+            rows.append((r, cells))
+        missing = [c for c in REVIEW_KEY_COLUMNS if c not in header]
+        if git:
+            self.refused = "a path git would commit"
+        elif missing:
+            self.refused = f"missing columns {missing}"
+        if self.refused:
+            for r, cells in rows:
+                if r.get("verdict") == "wrong":  # (u4) every `wrong` of a refused file
+                    self._unrecordable(r["_line"], "u4")
+                else:
+                    self._scan_u7(r["_line"], cells)
+            return
+        self.rows = [r for r, _ in rows]
+        recorded: dict[tuple[str, str], str] = {}  # (dish_id, rule) -> label_version of the `wrong` marked() keeps
+        for r, cells in rows:
+            if r["verdict"] != "wrong":
+                self._scan_u7(r["_line"], cells)
+            elif not r["dish_id"]:
+                self._unrecordable(r["_line"], "u1")
+            elif not r["label_version"]:
+                self._unrecordable(r["_line"], "u2")
+            elif r["rule"] not in RULES:
+                self._unrecordable(r["_line"], "u3")
+            elif recorded.setdefault((r["dish_id"], r["rule"]), r["label_version"]) != r["label_version"]:
+                self._unrecordable(r["_line"], "u5")
+
+    def _scan_u7(self, line: int, cells: Sequence[str]) -> None:
+        """(u7) a record not recorded as a `wrong` with any cell (any column, a cell past the header width, a
+        repeated column) that normalises to exactly `wrong`."""
+        if any(normalise_cell(c) == "wrong" for c in cells):
+            self._unrecordable(line, "u7")
+
+    def _unrecordable(self, line: int | None, case: str, reason: str | None = None) -> None:
+        self.unrecordable.append({"file": self.path.name, "line": line, "case": case,
+                                  **({"reason": reason} if reason else {})})
 
     @staticmethod
     def valid(r: dict[str, str]) -> bool:
@@ -716,7 +820,9 @@ class ReviewFile:
 
     def marked(self) -> list[dict[str, str]]:
         """The well-formed marked rows, one per (dish_id, rule) (a `wrong` wins), plus every `wrong` whose only flaw
-        is a malformed label_sha256 cell, recorded with MALFORMED_HASH so it keeps blocking its batch."""
+        is a malformed label_sha256 cell, recorded with MALFORMED_HASH so it keeps blocking its batch. Of two `wrong`
+        rows of one (dish_id, rule) the first is kept; a second under another label_version is counted as
+        unrecordable (u5), which stops the run (AC-11-110 Unrecordable `wrong`)."""
         out: dict[tuple[str, str], dict[str, str]] = {}
         for r in self.rows:
             if (r["verdict"] == "wrong" and r["dish_id"] and r["label_version"] and r["rule"] in RULES
@@ -724,7 +830,7 @@ class ReviewFile:
                 r = {**r, "label_sha256": MALFORMED_HASH}
             if r["verdict"] in VERDICTS and self.valid(r):
                 key = (r["dish_id"], r["rule"])
-                if key not in out or r["verdict"] == "wrong":
+                if key not in out or (r["verdict"] == "wrong" and out[key]["verdict"] != "wrong"):
                     out[key] = r
         return list(out.values())
 
@@ -750,7 +856,9 @@ def gate(label_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
     (git-ignored paths only), review_id = the file's sha256. Gate, per file and batch (label_version, rule R): an
     approval only with the database, when every row of the file is marked, R has at least min(K, candidates of R)
     rows, every R row's label_sha256 equals the stored row and that row is still a candidate, and no R row is
-    `wrong`. Block: a batch with a `wrong` in any file of this run or recorded in the database is never approved."""
+    `wrong`. Block: a batch with a `wrong` in any file of this run or recorded in the database is never approved.
+    Unrecordable `wrong` (#436): while any `wrong` row cannot be stored (ReviewFile.unrecordable), no batch is
+    approved, status `unrecordable_wrongs`; the recordable verdict rows are still returned."""
     label_dir = Path(label_dir)
     files = sorted(label_dir.glob(REVIEW_GLOB)) if label_dir.is_dir() else []
     now = utc_now()
@@ -772,7 +880,13 @@ def gate(label_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
     approvals: list[dict[str, Any]] = []
     status = "no_review_file" if not files else "approved_none"
     batches: dict[str, str] = {}
-    if files and not database_url:
+    # [safety] #436 (AC-11-110 Unrecordable `wrong`): a `wrong` the gate cannot store would block only during this
+    # run, so while any is left the run approves no batch at all (with or without a database URL) and stops
+    unrecordable = [u for rv in reviews_in for u in rv.unrecordable]
+    notes.update(unrecordable_wrong_rows=len(unrecordable), unrecordable=unrecordable)
+    if unrecordable:
+        status = UNRECORDABLE
+    elif files and not database_url:
         status = "database_required"
     elif files:
         try:
@@ -811,6 +925,21 @@ def gate(label_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
                  requirement=f"a rule's `compatible` labels apply only after min({K}, candidates) checked rows with "
                              f"0 wrong; {upper_bound_text(K)} (95 % upper bound)")
     return verdicts, approvals, Step(SOURCE, "claude_label_gate", len(verdicts), len(approvals), notes=notes)
+
+
+def unrecordable_lines(notes: Mapping[str, Any]) -> list[str]:
+    """AC-11-110 Unrecordable `wrong`: "unrecordable wrong rows: N" (also for N = 0), then one line per row: the file
+    name, the line as an editor shows it (not for (u6)), the case tag and the reason. Never a dish name."""
+    rows = list(notes.get("unrecordable") or [])
+    out = [f"unrecordable wrong rows: {len(rows)}"]
+    for u in rows:
+        where = u["file"] if u.get("line") is None else f"{u['file']} line {u['line']}"
+        reason = u.get("reason") or UNRECORDABLE_REASONS.get(u["case"], "cannot be recorded")
+        out.append(f"{where} ({u['case']}): {reason}")
+    if rows:
+        out.append("no batch is approved while a `wrong` cannot be recorded: fix the cells or the file (AC-11-110) "
+                   "and run again")
+    return out
 
 
 # ---------------------------------------------------------------- the report (AC-11-111)
