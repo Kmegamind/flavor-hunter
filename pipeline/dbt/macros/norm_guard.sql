@@ -1,8 +1,8 @@
 {#- AC-11-103 Guard (#418, coordinator decision 2026-12-30; review B2; an allow set since safety re-check round 2b,
     coordinator default 2026-12-30) [safety]: the rows whose `column_name` holds a character of NORM_GUARD (macro
     norm_guard_class, generated from flavor_pipeline.unicode_classes, the one definition: every character except
-    printable ASCII and GUARD_ALLOWED_LATIN) or differs from its NFC form (a decomposed text, which SQL lexicon_norm
-    reads differently from Python). Each failing row names the dish, the field (the column name), the text, the first
+    printable ASCII and GUARD_ALLOWED_LATIN) or differs from its NFC form (a decomposed text; SQL lexicon_norm read
+    it differently from Python until AC-11-113, #424, gave lexicon_fold an NFC step; the check stays, stricter). Each failing row names the dish, the field (the column name), the text, the first
     refused character as `U+XXXX` and its 1-based position (both null only when the text's one fault is that it is not
     NFC). Error severity (the default), so `publish` refuses. Used on the published and draft ingredient texts and the
     hidden-risk text. regexp_instr needs Postgres 15 or newer. -#}

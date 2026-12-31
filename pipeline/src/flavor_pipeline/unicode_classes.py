@@ -112,10 +112,12 @@ def is_python_alnum(c: str) -> bool:
 
 
 def sql_norm_model(s: str) -> str:
-    """Python's model of SQL `lexicon_norm` (pipeline/dbt/macros/lexicon_norm.sql): the fold's replace pairs and
-    translate table, lower-case, `&` -> ` and `, apostrophes dropped, then every run of characters that are not
-    `is_python_alnum` -> one space (the database's `[:alnum:]`, see the module docstring), trimmed."""
+    """Python's model of SQL `lexicon_norm` (pipeline/dbt/macros/lexicon_norm.sql): NFC first (AC-11-113, #424),
+    the fold's replace pairs and translate table, lower-case, `&` -> ` and `, apostrophes dropped, then every run of
+    characters that are not `is_python_alnum` -> one space (the database's `[:alnum:]`, see the module docstring),
+    trimmed. The NFC step leaves every generated class file unchanged (the classes are decided per code point)."""
     m = _sql_fold_map()
+    s = unicodedata.normalize("NFC", s)
     folded = "".join(m.get(c, c) for c in s).lower().replace("&", " and ").replace("'", "")
     return " ".join("".join(c if is_python_alnum(c) else " " for c in folded).split())
 
