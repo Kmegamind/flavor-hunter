@@ -37,7 +37,8 @@ import random
 import re
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -64,9 +65,11 @@ REASON_MIN, REASON_MAX = 10, 240
 VERDICTS = ("ok", "wrong")
 SHOWN = ("compatible", "omit_on_request", "variant_only")  # statuses that show a dish to a user with that rule
 
+# the model's columns (AC-11-107 Inputs: the model carries no grammar and no hash) and the keys of inputs.json
 INPUT_COLUMNS = ("dish_id", "canonical_name", "variant_label", "version_note", "country_code", "region", "meal_role",
-                 "flavour_grammar", "hidden_ingredient_risks", "rules_to_label", "input_sha256")
-INPUT_FILE_KEYS = (*INPUT_COLUMNS[:-2], "removed_by_rule", *INPUT_COLUMNS[-2:])
+                 "hidden_ingredient_risks", "rules_to_label")
+INPUT_FILE_KEYS = (*INPUT_COLUMNS[:7], "flavour_grammar", "hidden_ingredient_risks", "removed_by_rule",
+                   "rules_to_label", "input_sha256")
 CSV_COLUMNS = ("dish_id", "rule", "status_a", "reason_a", "status_b", "reason_b", "input_sha256", "label_version")
 MANIFEST_KEYS = ("label_version", "labels_sha256", "row_count", "inputs_sha256", "pass_a", "pass_b")
 SHEET_COLUMNS = ("label_version", "rule", "dish_id", "canonical_name", "variant_label", "country_code", "region",
@@ -163,6 +166,71 @@ def label_sha256(r: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(arr, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+_JSON_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _pg_number(v: int | float | Decimal) -> str:
+    """A JSON number as Postgres prints a jsonb numeric: plain digits, no exponent, the scale kept as written."""
+    if isinstance(v, int):
+        return str(v)
+    d = v if isinstance(v, Decimal) else Decimal(repr(v))
+    if not d.is_finite():
+        raise ClaudeLabelError(f"the grammar holds a number JSON cannot carry: {v!r}")
+    if d.is_zero():
+        d = abs(d)
+    return f"{d:f}"
+
+
+def _pg_string(text: str) -> str:
+    out = []
+    for ch in text:
+        if ch in _JSON_ESCAPES:
+            out.append(_JSON_ESCAPES[ch])
+        elif ord(ch) < 0x20:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def pg_jsonb_text(value: Any) -> str:
+    """The text Postgres prints for `value` as jsonb (`::text`): object keys ordered by byte length, then bytes (a
+    later duplicate key wins), `", "` between members and elements, `": "` after a key, strings escaped as
+    escape_json does (only `"`, `\\` and control characters), numbers as numerics (see _pg_number)."""
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, (int, float, Decimal)):
+        return _pg_number(value)
+    if isinstance(value, str):
+        return _pg_string(value)
+    if isinstance(value, Mapping):
+        keys = sorted(value, key=lambda k: (len(str(k).encode("utf-8")), str(k).encode("utf-8")))
+        return "{" + ", ".join(f"{_pg_string(str(k))}: {pg_jsonb_text(value[k])}" for k in keys) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(pg_jsonb_text(x) for x in value) + "]"
+    raise ClaudeLabelError(f"the grammar holds a value JSON cannot carry: {type(value).__name__}")
+
+
+def load_grammar(text: str) -> Any:
+    """A jsonb text as Python, numbers kept exactly (Decimal), so pg_jsonb_text gives the database's text back."""
+    return json.loads(text, parse_float=Decimal)
+
+
+def input_sha256(grammar: Any, note: str | None) -> str:
+    """AC-11-107 Input hash, the one Python function: sha256 of the UTF-8 text of
+    `jsonb_build_object('flavour_grammar', <grammar>, 'hidden_ingredient_risks', coalesce(<note>, ''))::text`, from
+    exactly the grammar and note written to inputs.json (a note of None counts as ''). The build-time Application
+    step computes the same formula in SQL (macro claude_input_sha256). A grammar given as text is parsed first."""
+    if isinstance(grammar, str):
+        grammar = load_grammar(grammar)
+    text = pg_jsonb_text({"flavour_grammar": grammar, "hidden_ingredient_risks": note or ""})
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -210,12 +278,32 @@ def _switched_removed(conn, dish_ids: Sequence[str]) -> dict[str, str]:
     return out
 
 
+def current_grammars(conn, switched: Sequence[str], pending: Sequence[str]) -> dict[str, Any]:
+    """AC-11-107 Inputs: the grammar the dietary derivation reads, as written to inputs.json, numbers kept exactly:
+    marts.dim_dish.flavour_grammar for a switched dish, intermediate.int_composition_draft.flavour_grammar_draft for
+    a pending dish. Never the relabel grammar. A dish without one is missing from the result."""
+    out: dict[str, Any] = {}
+    if switched:
+        for dish_id, text in conn.execute(
+                "select dish_id, flavour_grammar::text from marts.dim_dish "
+                "where source = 'catalog' and dish_id = any(%s) and flavour_grammar is not null",
+                (list(switched),)):
+            out[dish_id] = load_grammar(text)
+    if pending:
+        for dish_id, text in conn.execute(
+                "select dish_id, flavour_grammar_draft::text from intermediate.int_composition_draft "
+                "where dish_id = any(%s) and flavour_grammar_draft is not null", (list(pending),)):
+            out[dish_id] = load_grammar(text)
+    return out
+
+
 def input_rows(conn) -> list[dict[str, Any]]:
-    """The objects of inputs.json: the rows of int_dietary_label_inputs (sorted by dish_id) with removed_by_rule
-    (AC-11-76; null when nothing was removed): for a pending dish the composition sheet's text (AC-11-56), for a
-    switched dish the same rules on its relabel grammar against its catalog grammar. The composition models must
-    exist: without them the removals are unknown, so nothing is written (fail closed, spec rule 4)."""
-    _require(conn, INPUTS_MODEL)
+    """The objects of inputs.json: the rows of int_dietary_label_inputs (sorted by dish_id), the grammar read here
+    (current_grammars), input_sha256 (input_sha256 on that grammar and the note) and removed_by_rule (AC-11-76; null
+    when nothing was removed): for a pending dish the composition sheet's text (AC-11-56), for a switched dish the
+    same rules on its catalog grammar. Fails closed (nothing written) when a composition model is missing or a dish
+    in scope has no grammar (spec rule 4)."""
+    _require(conn, INPUTS_MODEL, "marts.dim_dish")
     missing = [m for m in COMPOSITION_MODELS if not _has(conn, m)]
     if missing:
         raise ClaudeLabelError(f"{', '.join(missing)} not found, so removed_by_rule is unknown: run `dbt build` "
@@ -224,26 +312,44 @@ def input_rows(conn) -> list[dict[str, Any]]:
                        "from intermediate.int_dietary_label_inputs order by dish_id")
     cols = [c.name for c in cur.description]
     rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
+    switched = [r["dish_id"] for r in rows if r["is_switched"]]
+    grammars = current_grammars(conn, switched, [r["dish_id"] for r in rows if not r["is_switched"]])
+    no_grammar = [r["dish_id"] for r in rows if r["dish_id"] not in grammars]
+    if no_grammar:
+        raise ClaudeLabelError(f"no flavour_grammar for {len(no_grammar)} dish(es) in scope ({', '.join(no_grammar)}): "
+                               "run `dbt build` first; no inputs.json was written")
     state = cd.state_from_connection(conn)
     if state.removed_unknown:
         raise ClaudeLabelError("removed_by_rule of the pending dishes is unknown (the composition models are "
                                "incomplete): run `dbt build` first; no inputs.json was written")
-    removed = {**_switched_removed(conn, [r["dish_id"] for r in rows if r["is_switched"]]), **state.removed}
+    removed = {**_switched_removed(conn, switched), **state.removed}
     out = []
     for r in rows:
         r["rules_to_label"] = list(r["rules_to_label"])
+        r["flavour_grammar"] = grammars[r["dish_id"]]
+        r["input_sha256"] = input_sha256(r["flavour_grammar"], r["hidden_ingredient_risks"])
         r["removed_by_rule"] = removed.get(r["dish_id"]) or None
         out.append({k: r[k] for k in INPUT_FILE_KEYS})
     return out
 
 
+def inputs_text(rows: Sequence[dict[str, Any]]) -> str:
+    """inputs.json: a JSON array, one object per line; the grammar written as the database prints it (numbers kept
+    exactly, so input_sha256 recomputed from the file equals the database's)."""
+    def entry(r: dict[str, Any]) -> str:
+        return "{" + ", ".join(
+            f"{json.dumps(k)}: {pg_jsonb_text(v) if k == 'flavour_grammar' else json.dumps(v, ensure_ascii=False)}"
+            for k, v in r.items()) + "}"
+    return "[\n" + ",\n".join(entry(r) for r in rows) + "\n]\n"
+
+
 def write_inputs(url: str, label_dir: Path) -> tuple[Path, int, int]:
-    """Write inputs.json; returns (path, dishes, pairs)."""
+    """Write inputs.json; returns (path, dishes, pairs). Nothing is written when input_rows fails."""
     with _connect(url) as conn:
         rows = input_rows(conn)
     label_dir.mkdir(parents=True, exist_ok=True)
     path = label_dir / INPUTS_FILE
-    path.write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    path.write_text(inputs_text(rows), encoding="utf-8")
     return path, len(rows), sum(len(r["rules_to_label"]) for r in rows)
 
 
@@ -363,12 +469,26 @@ def load_claude_labels(url: str, labels: Path, manifest: Path, inputs: Path) -> 
     _, rows, _ = check_delivery(labels, manifest, inputs)
     with _connect(url) as conn:
         _require(conn, LABELS_TABLE, INPUTS_MODEL)
-        scope = {d: set(r) for d, r in conn.execute(
-            "select dish_id, rules_to_label from intermediate.int_dietary_label_inputs")}
+        model = {d: (set(r), sw, note) for d, r, sw, note in conn.execute(
+            "select dish_id, rules_to_label, is_switched, hidden_ingredient_risks "
+            "from intermediate.int_dietary_label_inputs")}
+        scope = {d: m[0] for d, m in model.items()}
         for r in rows:
             if r["dish_id"] not in scope:
                 raise ClaudeLabelError(f"dish {r['dish_id']!r} is not in scope in the database now (AC-11-107 Scope: "
                                        "a relabel-era dish with a pair still unknown); nothing was loaded")
+        # [safety] AC-11-107 Input hash: recompute input_sha256 with the one function from the grammar and note the
+        # derivation reads now; a row whose hash differs (the draft or note changed after inputs.json was written)
+        # is void, and the delivery is refused
+        dishes = sorted({r["dish_id"] for r in rows})
+        grammars = current_grammars(conn, [d for d in dishes if model[d][1]], [d for d in dishes if not model[d][1]])
+        current = {d: input_sha256(grammars[d], model[d][2]) for d in dishes if d in grammars}
+        void = sorted({r["dish_id"] for r in rows if current.get(r["dish_id"]) != r["input_sha256"]})
+        if void:
+            raise ClaudeLabelError(f"input_sha256 differs from the current grammar and note of {len(void)} dish(es) "
+                                   f"({', '.join(void)}): their labels are void (the draft or note changed after "
+                                   "inputs.json was written); write inputs.json again and deliver new labels under a "
+                                   "new label_version; nothing was loaded")
         # [safety] a batch approval covers the rows of its label_version as they were checked: a delivery under a
         # label_version that already has stored rows must repeat them byte for byte (no changed row, no new pair);
         # a fixed batch needs a new label_version and a new sheet (AC-11-108 Table, AC-11-110 Gate and Block)
@@ -409,14 +529,16 @@ def load_claude_labels(url: str, labels: Path, manifest: Path, inputs: Path) -> 
 # ---------------------------------------------------------------- candidates and the sheet (AC-11-110)
 CANDIDATES_SQL = """
 select c.label_version, c.rule, c.dish_id, c.label_sha256, c.reason_a, c.reason_b,
-       i.canonical_name, i.variant_label, i.country_code, i.region, i.flavour_grammar, i.hidden_ingredient_risks,
-       coalesce(d.pop_global, 0)::float8 as pop_global
+       i.canonical_name, i.variant_label, i.country_code, i.region,
+       case when i.is_switched then d.flavour_grammar else x.flavour_grammar_draft end as flavour_grammar,
+       i.hidden_ingredient_risks, coalesce(d.pop_global, 0)::float8 as pop_global
   from intermediate.int_dietary_claude_labels c
   join intermediate.int_dietary_label_inputs i on i.dish_id = c.dish_id
   left join marts.dim_dish d on d.dish_id = c.dish_id
+  left join intermediate.int_composition_draft x on x.dish_id = c.dish_id
  where c.combined_status = 'compatible'
    and c.rule = any(i.rules_to_label)
-   and c.input_sha256 = i.input_sha256
+   and c.is_input_current
    and not (c.rule = any(i.lexicon_hit_rules))
  order by c.label_version, c.rule, c.dish_id
 """
@@ -425,7 +547,7 @@ select c.label_version, c.rule, c.dish_id, c.label_sha256, c.reason_a, c.reason_
 def candidates(conn) -> list[dict[str, Any]]:
     """AC-11-110 Candidates: stored rows whose combined status is `compatible`, whose pair is in scope, whose
     input_sha256 is current and whose dish's grammar and note have no lexicon hit for the rule (last dbt build)."""
-    _require(conn, CLAUDE_MODEL, INPUTS_MODEL)
+    _require(conn, CLAUDE_MODEL, INPUTS_MODEL, "intermediate.int_composition_draft", "marts.dim_dish")
     cur = conn.execute(CANDIDATES_SQL)
     cols = [c.name for c in cur.description]
     return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]

@@ -6,13 +6,13 @@
 -- (AC-11-14) in this build: for a pending dish its row of int_dietary_derived_draft; for a switched dish its row of
 -- int_dietary_derived that is `unknown` or set by a Claude label (a Claude label only ever fills an `unknown`, so an
 -- applied label does not take its pair out of scope and a later delivery still covers it).
--- flavour_grammar is the grammar the dietary derivation reads: flavour_grammar_draft (int_composition_draft) for a
--- pending dish, the catalog grammar for a switched one. input_sha256: macro claude_input_sha256 on that grammar and
--- the dish's hidden-ingredient note. rules_to_label: the rule ids of the pairs in scope, sorted. Allowed null rate 0
--- for dish_id, canonical_name, region, meal_role, flavour_grammar, rules_to_label (non-empty) and input_sha256
--- (_int_dietary.yml); variant_label, version_note, country_code (null only for a `shared` dish) and
--- hidden_ingredient_risks may be null. removed_by_rule is added by `python -m flavor_pipeline.label claude-inputs`
--- (the composition sheet's text, AC-11-56), not here.
+-- The model carries no grammar and no input hash (AC-11-107 Inputs and Input hash, rewritten 2026-12-31, #431): the
+-- relabel-grammar guard of AC-11-55 keeps the draft grammar out of every dietary model. `claude-inputs` reads the
+-- grammar itself (int_composition_draft.flavour_grammar_draft for a pending dish, marts.dim_dish.flavour_grammar for
+-- a switched one) and computes input_sha256 with flavor_pipeline.label.claude.input_sha256. rules_to_label: the rule
+-- ids of the pairs in scope, sorted. Allowed null rate 0 for dish_id, canonical_name, region, meal_role and
+-- rules_to_label (non-empty) (_int_dietary.yml); variant_label, version_note, country_code (null only for a `shared`
+-- dish) and hidden_ingredient_risks may be null. removed_by_rule is added by `claude-inputs` (AC-11-56), not here.
 -- lexicon_hit_rules (not written to inputs.json): the rules with any lexicon hit in the grammar or the note (term,
 -- hidden form or may-contain, optional or not): a Claude `compatible` of such a rule never applies (AC-11-107 (d))
 -- and is never a sheet candidate (AC-11-110 Candidates).
@@ -26,10 +26,8 @@ with relabel_era as (
         d.region,
         d.meal_role,
         d.hidden_ingredient_risks,
-        coalesce(d.is_draft_approved, false) as is_switched,
-        case when d.is_draft_approved then d.flavour_grammar else x.flavour_grammar_draft end as flavour_grammar
+        coalesce(d.is_draft_approved, false) as is_switched
     from {{ ref('stg_catalog__dishes') }} as d
-    left join {{ ref('int_composition_draft') }} as x on x.dish_id = d.dish_id
     where d.source = 'flavor_hunter_relabel'
 ),
 
@@ -62,13 +60,10 @@ select
     r.country_code,
     r.region,
     r.meal_role,
-    r.flavour_grammar,
     r.hidden_ingredient_risks,
     p.rules_to_label,
-    {{ claude_input_sha256('r.flavour_grammar', 'r.hidden_ingredient_risks') }} as input_sha256,
     p.lexicon_hit_rules,
     r.is_switched
 from relabel_era as r
 join per_dish as p on p.dish_id = r.dish_id
-where r.flavour_grammar is not null
-  and cardinality(p.rules_to_label) > 0
+where cardinality(p.rules_to_label) > 0

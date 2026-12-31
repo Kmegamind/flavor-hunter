@@ -114,12 +114,8 @@ models:
         data_tests: [not_null]
       - name: meal_role
         data_tests: [not_null]
-      - name: flavour_grammar
-        data_tests: [not_null]
       - name: rules_to_label
         description: The rule ids of the dish's pairs in scope, sorted; never empty.
-        data_tests: [not_null]
-      - name: input_sha256
         data_tests: [not_null]
       - name: lexicon_hit_rules
         data_tests: [not_null]
