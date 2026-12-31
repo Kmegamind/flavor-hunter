@@ -1,0 +1,47 @@
+version: 2
+
+# #428 (AC-11-112) [safety]: the per-dish ingredient removals of relabel grammar items
+# (data/seed/dietary/relabel_ingredient_removals.csv), applied in stg_relabel__dishes. Every test here is error
+# severity (the project default): null rate 0, no blank value, (dish_id, tier, item) unique, closed tier and
+# decided_by. The row checks (1) to (4) are the singular test assert_ingredient_removal_valid (error; checks (1) to
+# (3) in macro ingredient_removal_problem); a row whose dish id the relabel does not have is listed by the singular
+# test assert_warn_ingredient_removal_skipped (warn).
+
+seeds:
+  - name: relabel_ingredient_removals
+    description: >
+      One row per removal of one ingredient phrase (`remove`) from one delivered relabel grammar item (`item`, exact
+      text, in `tier`) of one dish; `corrected_item` is the item's text after the removal. A row is added only for a
+      removal the owner or the coordinator decided (`decided_by`, `decided_on`, `issue`, `reason`); deleting it
+      restores the delivered text on the next `dbt build`. Raw is never changed.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [dish_id, tier, item]
+    columns:
+      - name: dish_id
+        data_tests: [not_null, not_empty_string]
+      - name: tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [base, body, accent]
+      - name: item
+        data_tests: [not_null, not_empty_string]
+      - name: remove
+        data_tests: [not_null, not_empty_string]
+      - name: corrected_item
+        data_tests: [not_null, not_empty_string]
+      - name: decided_by
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [owner, coordinator]
+      - name: decided_on
+        data_tests: [not_null]
+      - name: issue
+        data_tests: [not_null, not_empty_string]
+      - name: reason
+        data_tests: [not_null, not_empty_string]

@@ -27,8 +27,9 @@ models:
   - name: stg_relabel__dishes
     description: >
       raw.relabel_dishes, one row per dish id: the newest rubric version (v2.4 over v2.3, AC-11-50). Columns as
-      delivered, typed. flavour_grammar is reference and display only: no model derives composition or dietary
-      data from it (AC-11-43).
+      delivered, typed, after the name corrections of AC-11-60 and the ingredient removals of AC-11-112.
+      flavour_grammar is reference and display only: no catalog composition or dietary model derives from it
+      (AC-11-43); it is the input of the draft composition of relabel_pending dishes (AC-11-55).
     columns:
       - name: dish_id
         data_tests: [unique, not_null]
@@ -48,6 +49,14 @@ models:
           - not_empty_string:
               config:
                 severity: error
+      - name: flavour_grammar
+        description: >
+          #428 (AC-11-112): the delivered grammar after the ingredient removals of the seed
+          relabel_ingredient_removals (one phrase left out of one exact item; raw keeps the delivered text).
+      - name: delivered_flavour_grammar
+        description: >
+          #428 (AC-11-112): the delivered grammar before the ingredient removals; read only by the error test
+          assert_ingredient_removal_valid (check (4)). Null rate 0 (raw.relabel_dishes.flavour_grammar is not null).
 
   - name: stg_relabel__flavour_sources
     description: raw.relabel_flavour_sources, one row per dish id (the newest rubric version, AC-11-50).
