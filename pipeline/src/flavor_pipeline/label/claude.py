@@ -36,6 +36,7 @@ import math
 import random
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
@@ -695,14 +696,33 @@ UNRECORDABLE_REASONS = {
     "u5": "a second `wrong` for the same dish_id and rule under another label_version cannot be recorded (one row "
           "per dish_id and rule per file)",
     "u6": "the file is not valid UTF-8 text, so its `wrong` rows cannot be read: it counts as one unrecordable row",
+    "u7": "a cell reads `wrong` but the row is not recorded as a `wrong` (a stray cell, a shifted or repeated column, "
+          "or a file refused for its header)",
 }
 REVIEW_KEY_COLUMNS = ("label_version", "rule", "dish_id", "label_sha256", "verdict")
 
 
+def _trimmable(ch: str) -> bool:
+    return ch.isspace() or unicodedata.category(ch) in ("Zs", "Cf")
+
+
+def normalise_cell(value: str | None) -> str:
+    """AC-11-110 (round 2): a review cell trimmed of whitespace and of Zs / Cf characters (U+200B, U+FEFF, ...) at
+    both ends, then lowercased; used for the `verdict` read and the (u7) scan."""
+    s = value or ""
+    start, end = 0, len(s)
+    while start < end and _trimmable(s[start]):
+        start += 1
+    while end > start and _trimmable(s[end - 1]):
+        end -= 1
+    return s[start:end].lower()
+
+
 class ReviewFile:
-    """One review file. `rows`: its rows (empty for a refused file), verdict lowercased, every cell stripped, each
-    with `_line` (the row's line as an editor shows it: `#` lines and the header counted). `unrecordable`: the
-    `wrong` rows the gate cannot store (AC-11-110 Unrecordable `wrong`, (u1) to (u6)), as {file, line, case}."""
+    """One review file. `rows`: its rows (empty for a refused file), verdict normalised (normalise_cell), every
+    other cell stripped, each with `_line` (the row's first line as an editor shows it: `#` lines and the header
+    counted). `unrecordable`: the `wrong` rows the gate cannot store (AC-11-110 Unrecordable `wrong`, (u1) to (u7)),
+    as {file, line, case[, reason]}."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -722,34 +742,51 @@ class ReviewFile:
         i = 0
         while i < len(lines) and lines[i].startswith("#"):
             i += 1
-        reader = csv.DictReader(io.StringIO("".join(lines[i:])))
-        header = reader.fieldnames or []
-        rows = []
-        for raw in reader:
-            # the row's first line: the reader's line count after it, less the line breaks inside its cells
-            breaks = sum(v.count("\n") for v in raw.values() if isinstance(v, str))
-            r = {k: (v or "").strip() for k, v in raw.items() if isinstance(k, str)}
-            r["_line"] = i + reader.line_num - breaks
-            rows.append(r)
+        # every record with its first line as an editor shows it; csv.reader yields [] for a blank line, so a record
+        # starts on the line after the previous record ended
+        reader = csv.reader(io.StringIO("".join(lines[i:])))
+        records: list[tuple[int, list[str]]] = []
+        try:
+            end = 0
+            for cells in reader:
+                records.append((i + end + 1, cells))
+                end = reader.line_num
+        except csv.Error as e:  # [safety] a file the gate cannot parse may hide a `wrong`: one unrecordable row
+            self.refused = f"not readable as CSV ({e})"
+            self._unrecordable(None, "u6", f"the file cannot be parsed as CSV ({e}), so its `wrong` rows cannot be "
+                                           "read: it counts as one unrecordable row")
+            return
+        # the header is the first record after the `#` lines, as written (a blank line there is an empty header);
+        # header variants (`Verdict`, `, ` separators) are never accepted, so such a file never approves
+        header = records[0][1] if records else []
+        rows = []  # (row, its raw cells) as csv.DictReader reads them: blank records skipped, a repeated column
+        for line, cells in records[1:]:  # keeps its last cell, cells past the header width dropped from the row
+            if not cells:
+                continue
+            r = {k: v.strip() for k, v in zip(header, cells, strict=False)}
+            r.update({k: "" for k in header if k not in r})
+            r["_line"] = line
+            if "verdict" in r:
+                r["verdict"] = normalise_cell(r["verdict"])
+            rows.append((r, cells))
         missing = [c for c in REVIEW_KEY_COLUMNS if c not in header]
         if git:
             self.refused = "a path git would commit"
         elif missing:
             self.refused = f"missing columns {missing}"
         if self.refused:
-            if "verdict" in header:  # (u4) every `wrong` of a refused file
-                for r in rows:
-                    if r["verdict"].lower() == "wrong":
-                        self._unrecordable(r["_line"], "u4")
+            for r, cells in rows:
+                if r.get("verdict") == "wrong":  # (u4) every `wrong` of a refused file
+                    self._unrecordable(r["_line"], "u4")
+                else:
+                    self._scan_u7(r["_line"], cells)
             return
-        self.rows = rows
-        for r in self.rows:
-            r["verdict"] = r["verdict"].lower()
+        self.rows = [r for r, _ in rows]
         recorded: dict[tuple[str, str], str] = {}  # (dish_id, rule) -> label_version of the `wrong` marked() keeps
-        for r in self.rows:
+        for r, cells in rows:
             if r["verdict"] != "wrong":
-                continue
-            if not r["dish_id"]:
+                self._scan_u7(r["_line"], cells)
+            elif not r["dish_id"]:
                 self._unrecordable(r["_line"], "u1")
             elif not r["label_version"]:
                 self._unrecordable(r["_line"], "u2")
@@ -758,8 +795,15 @@ class ReviewFile:
             elif recorded.setdefault((r["dish_id"], r["rule"]), r["label_version"]) != r["label_version"]:
                 self._unrecordable(r["_line"], "u5")
 
-    def _unrecordable(self, line: int | None, case: str) -> None:
-        self.unrecordable.append({"file": self.path.name, "line": line, "case": case})
+    def _scan_u7(self, line: int, cells: Sequence[str]) -> None:
+        """(u7) a record not recorded as a `wrong` with any cell (any column, a cell past the header width, a
+        repeated column) that normalises to exactly `wrong`."""
+        if any(normalise_cell(c) == "wrong" for c in cells):
+            self._unrecordable(line, "u7")
+
+    def _unrecordable(self, line: int | None, case: str, reason: str | None = None) -> None:
+        self.unrecordable.append({"file": self.path.name, "line": line, "case": case,
+                                  **({"reason": reason} if reason else {})})
 
     @staticmethod
     def valid(r: dict[str, str]) -> bool:
@@ -888,7 +932,8 @@ def unrecordable_lines(notes: Mapping[str, Any]) -> list[str]:
     out = [f"unrecordable wrong rows: {len(rows)}"]
     for u in rows:
         where = u["file"] if u.get("line") is None else f"{u['file']} line {u['line']}"
-        out.append(f"{where} ({u['case']}): {UNRECORDABLE_REASONS.get(u['case'], 'cannot be recorded')}")
+        reason = u.get("reason") or UNRECORDABLE_REASONS.get(u["case"], "cannot be recorded")
+        out.append(f"{where} ({u['case']}): {reason}")
     if rows:
         out.append("no batch is approved while a `wrong` cannot be recorded: fix the cells or the file (AC-11-110) "
                    "and run again")
