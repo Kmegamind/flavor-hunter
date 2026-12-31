@@ -3211,3 +3211,41 @@ hashing and fail-closed loading, shipped to production with 0 unreviewed labels 
 `supabase/migrations/20261230100000_dietary_claude_labels.sql`, `data/seed/dietary/claude_label_evidence.csv`,
 `pipeline/tests/test_claude_labels_gate.py`, PR #432. Review results come from the handoff files; live numbers come
 from the PR's live comment and the CI run, not a file in this repo.
+
+## 91 · 2026-12-31 · The Claude label gate stops on a `wrong` it cannot record (#436, PR #438)
+Area: data engineering
+
+**Q: What was the situation?**
+The second safety review of #431 found two gaps in the label path. A spot-check row marked `wrong` could be lost if
+its dish id or label version was blank or its rule unknown, and a retired `label_version` with no stored labels left
+could be used again and bring its old approval back. Neither approved anything on a realistic path.
+
+**Q: What problems did it raise?** (from a data-engineering / data-science point of view)
+The `wrong` is the human signal that revokes a batch. A review file is edited by hand, so a parser that silently skips
+what it does not understand can lose that signal and leave wrong `compatible` labels approved.
+
+**Q: What options did we weigh, and what did we decide? Why?**
+Stricter only (coordinator default): a `wrong` the gate cannot store stops the run and approves no batch, and the
+loader refuses a retired version (AC-11-110, AC-11-108). The first version listed the known damage cases and required
+a column named exactly `verdict`. Safety review showed that a header `Verdict`, comma-space separators or a blank line
+before the header still hid a `wrong`; the next fix missed a deleted header, where the first `wrong` row became the
+header. The rule now scans every record, header included, for any cell that normalises to `wrong`. Accepting header
+variants as valid was rejected, because such a file could then approve a batch.
+
+**Q: What changed? (before → after, with numbers)**
+- An unrecordable `wrong`: run exit 0 → exit 1, 0 batches approved, `all` stops before migrate, with or without a
+  database; every gate run prints the count, including 0.
+- A retired `label_version` delivered again: accepted (39 rows written in the test before the fix) → refused.
+- New tests: 38 in the first round (36 failed before the fix), then 11, then 3. The two label test files: 132 passed
+  in 230 s locally.
+- Safety review: 2 blocking findings in two rounds, both fixed; PASS on the last delta. Correctness PASS.
+- CI pipeline shards took about 11 to 17 minutes.
+- No migration and no live step (`raw.dietary_claude_labels` is empty on live).
+
+**Q: How would I describe it in one line?**
+Made a human-review safety gate fail closed on damaged input, so a revocation typed into a broken spreadsheet stops
+the pipeline instead of disappearing.
+
+**Evidence:** `docs/features/11-data-model.md` (AC-11-108, AC-11-110), `pipeline/src/flavor_pipeline/label/claude.py`,
+`pipeline/tests/test_claude_labels_gate.py`, `pipeline/tests/test_claude_labels_load.py`, PR #438. Test and review
+results come from the handoff files; CI timings come from the CI run, not a file in this repo.
