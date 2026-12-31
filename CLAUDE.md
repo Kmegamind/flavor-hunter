@@ -149,6 +149,9 @@ docs/                  PRD.md, features/, DESIGN.md, decisions.md, build-log.md,
   clean and is the pushed head of an open PR with all required checks green. If the auto-mode check still blocks a
   matching call, tell the coordinator chat "Owner action: approve live step for #N", ask the owner in the terminal
   to reply yes, and retry the blocked call once. Never route the step through another session.
+  No scribe or docs push to `main` while a live-run PR is waiting (CI green or dry run started): `live_run.py` refuses
+  a head that lacks `origin/main`, and the merge forces a new CI run and dry run; if `main` moved anyway, merge it into
+  the PR before its final CI and dry run (rule 2026-12-29, made durable 2026-12-31 by the owner after #434).
 - **Dry run before a pipeline live run** (owner decision 2026-12-28): before every `live_run.py` step, build the PR
   on a local scratch copy of live's data (same Postgres major version and JIT setting as live) and check it, never
   publishing to live; steps in `docs/process/live-dry-run.md`. A mismatch stops the step like any other.
