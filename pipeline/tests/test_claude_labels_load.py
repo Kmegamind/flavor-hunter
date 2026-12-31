@@ -34,6 +34,8 @@ from conftest import STAGING_FIXTURES
 from flavor_pipeline import cli
 from flavor_pipeline.migrate import MIGRATIONS_DIR
 
+# one xdist worker per module (`--dist loadgroup`), so its module-scoped databases are built once
+pytestmark = pytest.mark.xdist_group("claude_labels_load")
 REPO = Path(__file__).resolve().parents[2]
 TABLE = "raw.dietary_claude_labels"
 CSV_COLUMNS = ["dish_id", "rule", "status_a", "reason_a", "status_b", "reason_b", "input_sha256", "label_version"]

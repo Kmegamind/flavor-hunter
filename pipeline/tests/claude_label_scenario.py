@@ -161,11 +161,27 @@ def switch(url: str, dish_ids, review_id: str = "a" * 64) -> None:
                       (d, lv, h, review_id, review_id))
 
 
-def build_base(admin: str, tmp: Path, suffix: str, *, switched=SWITCHED) -> tuple[str, str, dict]:
+def claude_inputs(url: str, ext: Path) -> list[dict] | None:
+    """`python -m flavor_pipeline.label claude-inputs` into `ext`; the parsed inputs.json, or None when the command
+    failed or wrote no file."""
+    import subprocess
+    import sys
+
+    r = subprocess.run([sys.executable, "-m", "flavor_pipeline.label", "claude-inputs", "--external-dir", str(ext),
+                        "--database-url", url], capture_output=True, text=True, check=False)
+    path = ext / "claude_dietary_labels" / "inputs.json"
+    if r.returncode != 0 or not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def build_base(admin: str, tmp: Path, suffix: str, *, switched=SWITCHED,
+               snapshot_inputs: bool = False) -> tuple[str, str, dict]:
     """Migrate, load the staging fixtures, build and publish; load the scenario relabel delivery, build and publish;
     switch `switched`, build and publish. Returns (name, url, info) where info holds the snapshot taken before the
-    switch: `pre_inputs` (dish_id -> input_sha256 of intermediate.int_dietary_label_inputs, or None when the model
-    did not exist then) and `pre_expected_sha` (dish_id -> the formula value of AC-11-107 Input hash)."""
+    switch: `pre_expected_sha` (dish_id -> the formula value of AC-11-107 Input hash) and, with `snapshot_inputs`,
+    `pre_inputs` (dish_id -> input_sha256 of the inputs.json that `claude-inputs` writes before the switch, or None
+    when the command failed then; AC-11-107 Input hash, rewritten 2026-12-31: the hash lives in inputs.json only)."""
     from test_relabel_catalog_safety import _relabel
 
     from flavor_pipeline.load import load
@@ -180,9 +196,10 @@ def build_base(admin: str, tmp: Path, suffix: str, *, switched=SWITCHED) -> tupl
         rl.load_relabel(url, *make_relabel_delivery(tmp, edit_dishes=edit_dishes, edit_sources=edit_sources))
         rebuild_and_publish(url)
         info = {"pre_inputs": None, "pre_expected_sha": expected_input_sha(url)}
-        if table_exists(url, "intermediate.int_dietary_label_inputs"):
-            info["pre_inputs"] = dict(rows(url, "select dish_id, input_sha256 "
-                                                "from intermediate.int_dietary_label_inputs"))
+        if snapshot_inputs:
+            doc = claude_inputs(url, tmp / "pre_switch_external")
+            if doc is not None:
+                info["pre_inputs"] = {r["dish_id"]: r["input_sha256"] for r in doc}
         if switched:
             switch(url, switched)
             rebuild_and_publish(url)

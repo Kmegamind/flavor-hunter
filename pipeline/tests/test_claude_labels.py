@@ -8,7 +8,9 @@ Contract these tests assume (named by the spec or proposed by the test writer, s
   `flavor_pipeline.label.dietary.RULE_DEFINITIONS` holds one definition per rule (13);
 - command `python -m flavor_pipeline.label claude-inputs --external-dir <dir> --database-url <url>` writes
   `<dir>/claude_dietary_labels/inputs.json`, a JSON array with one object per row of
-  `intermediate.int_dietary_label_inputs` plus `removed_by_rule`;
+  `intermediate.int_dietary_label_inputs` plus `flavour_grammar`, `removed_by_rule` and `input_sha256`, which
+  `claude-inputs` reads or computes itself (AC-11-107 Inputs and Input hash, rewritten 2026-12-31: the model carries
+  no grammar and no hash); the hash is `flavor_pipeline.label.claude.input_sha256(grammar, note)`;
 - dbt models `intermediate.int_dietary_label_inputs` and `intermediate.int_dietary_claude_labels`; the gated-label
   step of `int_dietary_derived` writes `source = claude_label`, `derived_from` = the `label_version`; publish copies
   them to `public.dish_dietary` (`status_source = claude_label`);
@@ -35,12 +37,16 @@ import pytest
 
 from flavor_pipeline.dbt import run_dbt
 
+# one xdist worker per module (`--dist loadgroup`), so its module-scoped databases are built once
+pytestmark = pytest.mark.xdist_group("claude_labels")
 REPO = Path(__file__).resolve().parents[2]
 LABEL_PKG = REPO / "pipeline" / "src" / "flavor_pipeline" / "label"
-INPUT_COLUMNS = ("dish_id", "canonical_name", "variant_label", "version_note", "country_code", "region", "meal_role",
-                 "flavour_grammar", "hidden_ingredient_risks", "rules_to_label", "input_sha256")
-NOT_NULL = ("dish_id", "canonical_name", "region", "meal_role", "flavour_grammar", "rules_to_label", "input_sha256")
-INPUT_FILE_KEYS = {*INPUT_COLUMNS, "removed_by_rule"}
+# AC-11-107 Inputs (rewritten 2026-12-31): the model's columns, and the fields claude-inputs adds to inputs.json
+MODEL_COLUMNS = ("dish_id", "canonical_name", "variant_label", "version_note", "country_code", "region", "meal_role",
+                 "hidden_ingredient_risks", "rules_to_label")
+MODEL_NOT_NULL = ("dish_id", "canonical_name", "region", "meal_role", "rules_to_label")
+NOT_IN_MODEL = ("flavour_grammar", "input_sha256")  # the grammar stays out of the model (AC-11-55 guard tests)
+INPUT_FILE_KEYS = {*MODEL_COLUMNS, "flavour_grammar", "removed_by_rule", "input_sha256"}
 DBT_TESTS = ("assert_claude_label_input_current", "assert_claude_label_batch_approved",
              "assert_claude_label_prerequisites")
 
@@ -184,7 +190,7 @@ def _label_rows(sha: dict[str, str]) -> list[dict]:
 @pytest.fixture(scope="module")
 def base(tmp_path_factory):
     admin = cs.admin_or_skip()
-    name, url, info = cs.build_base(admin, tmp_path_factory.mktemp("cl_base"), "clbase")
+    name, url, info = cs.build_base(admin, tmp_path_factory.mktemp("cl_base"), "clbase", snapshot_inputs=True)
     try:
         yield {"admin": admin, "name": name, "url": url, **info}
     finally:
@@ -363,16 +369,24 @@ def test_inputs_model_has_one_row_per_dish_in_scope(base):
 
 
 def test_inputs_model_columns_and_non_null(base):
-    """AC-11-107 Inputs (spec rule 4): the named columns; allowed null rate 0 for dish_id, canonical_name, region,
-    meal_role, flavour_grammar, rules_to_label (non-empty) and input_sha256."""
+    """AC-11-107 Inputs (rewritten 2026-12-31, spec rule 4): the model has the named columns and no grammar or hash
+    column; allowed null rate 0 for dish_id, canonical_name, region, meal_role and rules_to_label (non-empty)."""
     model = _inputs_model(base["url"])
-    some = next(iter(model.values()))
-    assert set(INPUT_COLUMNS) <= set(some), f"missing columns: {set(INPUT_COLUMNS) - set(some)}"
+    cols = set(next(iter(model.values())))
+    assert set(MODEL_COLUMNS) <= cols, f"missing columns: {set(MODEL_COLUMNS) - cols}"
+    assert not cols & set(NOT_IN_MODEL), f"the model carries {sorted(cols & set(NOT_IN_MODEL))}"
     for d, r in model.items():
-        for col in NOT_NULL:
+        for col in MODEL_NOT_NULL:
             assert r[col] is not None and r[col] != "", (d, col)
         assert len(r["rules_to_label"]) > 0, d
-        assert re.fullmatch(r"[0-9a-f]{64}", r["input_sha256"]), d
+
+
+def test_inputs_file_grammar_and_hash_are_never_null(inputs_file):
+    """AC-11-107 Inputs (rewritten 2026-12-31): allowed null rate 0 for flavour_grammar and input_sha256 in
+    inputs.json."""
+    for r in inputs_file:
+        assert isinstance(r["flavour_grammar"], dict) and r["flavour_grammar"], r["dish_id"]
+        assert isinstance(r["input_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", r["input_sha256"]), r["dish_id"]
 
 
 def test_inputs_rules_to_label_equal_the_unknown_rules(base):
@@ -384,48 +398,79 @@ def test_inputs_rules_to_label_equal_the_unknown_rules(base):
     assert "fish_free" not in model[cs.FISH_BALLS]["rules_to_label"]
 
 
-def test_inputs_grammar_is_the_one_the_derivation_reads(base):
-    """AC-11-107 Inputs: flavour_grammar_draft for a pending dish, dim_dish.flavour_grammar for a switched dish."""
-    model = _inputs_model(base["url"])
+def test_inputs_grammar_is_the_one_the_derivation_reads(base, inputs_file):
+    """AC-11-107 Inputs (rewritten 2026-12-31): inputs.json's flavour_grammar is int_composition_draft's
+    flavour_grammar_draft for a pending dish and dim_dish.flavour_grammar for a switched dish, never the delivered
+    relabel grammar (flavour_grammar_relabel) where the two differ."""
     drafts = dict(cs.rows(base["url"], "select dish_id, flavour_grammar_draft from intermediate.int_composition_draft"))
+    dims = {d: (src, g, rl) for d, src, g, rl in cs.rows(
+        base["url"], "select dish_id, source, flavour_grammar, flavour_grammar_relabel from public.dishes")}
     catalog = dict(cs.rows(base["url"], "select dish_id, flavour_grammar from marts.dim_dish"))
-    def as_obj(g):
-        return json.loads(g) if isinstance(g, str) else g
-    assert as_obj(model[PEND]["flavour_grammar"]) == drafts[PEND]
-    assert as_obj(model[A]["flavour_grammar"]) == catalog[A]
+    differs = 0
+    for r in inputs_file:
+        d = r["dish_id"]
+        src, _, relabel = dims[d]
+        expected = drafts[d] if src == "relabel_pending" else catalog[d]
+        assert r["flavour_grammar"] == expected, d
+        if relabel is not None and relabel != expected:
+            differs += 1
+            assert r["flavour_grammar"] != relabel, d
+    assert {r["dish_id"] for r in inputs_file} >= {PEND, A}
+    assert differs > 0, "the scenario needs a dish whose draft differs from its delivered relabel grammar"
 
 
-def test_input_sha256_follows_the_formula(base):
+def test_input_sha256_follows_the_formula(base, inputs_file):
     """AC-11-107 Input hash: sha256 of jsonb_build_object('flavour_grammar', grammar, 'hidden_ingredient_risks',
-    coalesce(note, ''))::text."""
-    model = _inputs_model(base["url"])
+    coalesce(note, ''))::text, on the grammar and note written to inputs.json."""
     expected = cs.expected_input_sha(base["url"])
-    assert {d: r["input_sha256"] for d, r in model.items()} == {d: expected[d] for d in model}
+    assert {r["dish_id"]: r["input_sha256"] for r in inputs_file} == {r["dish_id"]: expected[r["dish_id"]]
+                                                                      for r in inputs_file}
 
 
-def test_input_sha256_is_unchanged_by_the_switch(base):
-    """AC-11-107 Input hash: a dish switched with an unchanged draft and note keeps the same input_sha256."""
-    assert base["pre_inputs"] is not None, "int_dietary_label_inputs did not exist before the switch"
-    post = _inputs_model(base["url"])
+def test_python_input_sha256_agrees_with_the_sql_formula(base, inputs_file):
+    """AC-11-107 Input hash (rewritten 2026-12-31): one Python function, `claude.input_sha256(grammar, note)`, computed
+    from exactly the grammar and note written to inputs.json, equals the SQL formula on every in-scope dish."""
+    claude = _claude()
+    expected = cs.expected_input_sha(base["url"])
+    assert inputs_file
+    for r in inputs_file:
+        got = claude.input_sha256(r["flavour_grammar"], r["hidden_ingredient_risks"])
+        assert got == expected[r["dish_id"]] == r["input_sha256"], r["dish_id"]
+    assert claude.input_sha256({"base": []}, None) == claude.input_sha256({"base": []}, "")
+
+
+def test_input_sha256_is_unchanged_by_the_switch(base, inputs_file):
+    """AC-11-107 Input hash: a dish switched with an unchanged draft and note keeps the same input_sha256 (inputs.json
+    written before and after the switch)."""
+    assert base["pre_inputs"] is not None, "claude-inputs failed before the switch"
+    post = {r["dish_id"]: r["input_sha256"] for r in inputs_file}
     for d in cs.SWITCHED:
         if d in post and d in base["pre_inputs"]:
-            assert post[d]["input_sha256"] == base["pre_inputs"][d], d
+            assert post[d] == base["pre_inputs"][d], d
     assert A in base["pre_inputs"] and A in post
 
 
-def test_input_sha256_changes_when_the_grammar_changes(base):
+def _rebuild_drafts(url: str) -> None:
+    """A full build and publish: rebuilding stg_catalog__dishes drops its dependent views, which only a full build
+    restores for the marts downstream."""
+    cs.rebuild_and_publish(url)
+
+
+def _edit_relabel_grammar(url: str, dish_id: str) -> None:
+    g = cs.rows(url, "select flavour_grammar from raw.relabel_dishes where dish_id = %s", (dish_id,))[0][0]
+    g["accent"] = [*g.get("accent", []), {"ingredient": "pickled radish", "prominence": 0.2, "drives": ["sour"]}]
+    cs.execute(url, "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
+               (json.dumps(g), dish_id))
+
+
+def test_input_sha256_changes_when_the_grammar_changes(base, inputs_file, tmp_path):
     """AC-11-107 Input hash, (b): a changed draft grammar changes input_sha256 (pending dish, raw grammar edited)."""
-    before = _inputs_model(base["url"])[PEND]["input_sha256"]
+    before = {r["dish_id"]: r["input_sha256"] for r in inputs_file}[PEND]
     name, url = _clone(base, "clgram")
     try:
-        g = cs.rows(url, "select flavour_grammar from raw.relabel_dishes where dish_id = %s", (PEND,))[0][0]
-        g["accent"] = [*g.get("accent", []), {"ingredient": "pickled radish", "prominence": 0.2, "drives": ["sour"]}]
-        cs.execute(url, "update raw.relabel_dishes set flavour_grammar = %s::jsonb where dish_id = %s",
-                   (json.dumps(g), PEND))
-        # cautious: rebuilding stg_catalog__dishes drops its dependent views, whose tests eager selection would run
-        assert run_dbt(["build", "--select", "+int_dietary_label_inputs", "--indirect-selection", "cautious",
-                        "--exclude", *cs.RUN_ALONE], url) == 0
-        after = _inputs_model(url)[PEND]["input_sha256"]
+        _edit_relabel_grammar(url, PEND)
+        _rebuild_drafts(url)
+        after = {r["dish_id"]: r["input_sha256"] for r in _write_inputs(url, tmp_path / "external")}[PEND]
         assert after != before
         assert after == cs.expected_input_sha(url)[PEND]
     finally:
@@ -442,7 +487,8 @@ def test_inputs_file_holds_the_model_rows_and_dish_facts_only(base, inputs_file)
     for d, r in by_id.items():
         assert set(r) == INPUT_FILE_KEYS, f"{d}: keys {sorted(r)}"
         assert list(r["rules_to_label"]) == list(model[d]["rules_to_label"])
-        assert r["input_sha256"] == model[d]["input_sha256"]
+        for col in ("canonical_name", "region", "meal_role"):
+            assert r[col] == model[d][col], (d, col)
 
 
 def test_inputs_file_removed_by_rule(base, inputs_file):
@@ -492,14 +538,116 @@ def test_claude_inputs_fails_when_a_composition_model_is_missing(base, tmp_path,
         cs.drop_db(base["admin"], name)
 
 
-def test_inputs_are_unchanged_by_applied_labels(base, labelled):
+def test_inputs_are_unchanged_by_applied_labels(base, labelled, inputs_file, tmp_path):
     """AC-11-107 Scope: the pairs in scope are those `unknown` after the catalog label, ingredient evidence and
     definitions, so an applied label does not take its pair out of rules_to_label (a later re-delivery still
-    covers it)."""
+    covers it), and the input hashes stay the same."""
     pre = _inputs_model(base["url"])
     post = _inputs_model(labelled["url"])
-    assert {d: (list(r["rules_to_label"]), r["input_sha256"]) for d, r in post.items()} == \
-        {d: (list(r["rules_to_label"]), r["input_sha256"]) for d, r in pre.items()}
+    assert {d: list(r["rules_to_label"]) for d, r in post.items()} == \
+        {d: list(r["rules_to_label"]) for d, r in pre.items()}
+    again = _write_inputs(labelled["url"], tmp_path / "external")
+    assert {r["dish_id"]: (r["rules_to_label"], r["input_sha256"]) for r in again} == \
+        {r["dish_id"]: (r["rules_to_label"], r["input_sha256"]) for r in inputs_file}
+
+
+def _delivery(dest: Path, inputs_path: Path, dish_ids, version: str = cs.V1) -> tuple[Path, Path, Path]:
+    """A delivery for `dish_ids` only: their entries of the inputs.json at `inputs_path` written as the delivery's own
+    inputs.json, and labels.csv + manifest.json with every pair of their rules_to_label (both passes compatible,
+    reasons that pass the evidence check). Returns (labels, manifest, inputs)."""
+    import csv
+    import hashlib
+
+    doc = [r for r in json.loads(inputs_path.read_text(encoding="utf-8")) if r["dish_id"] in dish_ids]
+    assert {r["dish_id"] for r in doc} == set(dish_ids)
+    cols = ["dish_id", "rule", "status_a", "reason_a", "status_b", "reason_b", "input_sha256", "label_version"]
+    rows = []
+    for x in doc:
+        for rule in x["rules_to_label"]:
+            r = cs.label(x["dish_id"], rule, sha={x["dish_id"]: x["input_sha256"]}, version=version)
+            rows.append({c: r[c] for c in cols})
+    dest.mkdir(parents=True, exist_ok=True)
+    lab, man, inp = dest / "labels.csv", dest / "manifest.json", dest / "inputs.json"
+    inp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    with lab.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
+    man.write_text(json.dumps({"label_version": version, "labels_sha256": sha(lab), "row_count": len(rows),
+                               "inputs_sha256": sha(inp), "pass_a": "session-a", "pass_b": "session-b"}),
+                   encoding="utf-8")
+    return lab, man, inp
+
+
+def _load_cli(url: str, lab: Path, man: Path, inp: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", "flavor_pipeline.cli", "load-claude-labels", "--labels", str(lab),
+                           "--manifest", str(man), "--inputs", str(inp), "--database-url", url], cwd=REPO,
+                          capture_output=True, text=True, check=False)
+
+
+def test_a_grammar_changed_after_inputs_json_voids_the_label(base, tmp_path):
+    """AC-11-107 Input hash (rewritten 2026-12-31) [safety]: inputs.json is written, labels for switched dish A and a
+    second dish are loaded, A's batch approved and applied; then A's grammar changes in the database. Loading the
+    same delivery again refuses A's rows (the loader recomputes the hash with the current grammar), and the next
+    build applies no label for A, while the unchanged dish keeps its label."""
+    other = cs.CHINA[-1]
+    name, url = _clone(base, "clvoid")
+    try:
+        ext = tmp_path / "external"
+        _write_inputs(url, ext)
+        lab, man, inp = _delivery(tmp_path / "delivery", ext / "claude_dietary_labels" / "inputs.json", (A, other))
+        r = _load_cli(url, lab, man, inp)
+        assert r.returncode == 0, r.stderr[-1500:]
+        stored = [dict(zip(("dish_id", "rule", "status_a", "status_b", "label_version", "label_sha256"), x,
+                           strict=True)) for x in cs.rows(
+            url, "select dish_id, rule, status_a, status_b, label_version, label_sha256 "
+                 "from raw.dietary_claude_labels")]
+        cs.insert_approvals(url, cs.V1, ("tree_nut_free",), labels=stored)
+        cs.rebuild_and_publish(url)
+        assert cs.derived(url)[(A, "tree_nut_free")][:2] == (C, "claude_label"), "setup: A's label applies"
+        # A's draft changes after inputs.json was written
+        _edit_relabel_grammar(url, A)
+        _rebuild_drafts(url)
+        r = _load_cli(url, lab, man, inp)
+        if r.returncode == 0:  # the loader may drop the void rows and load the rest
+            assert re.search(r"void|input_sha256|changed", r.stdout + r.stderr, re.I), r.stdout[-1500:]
+        else:
+            assert re.search(rf"{re.escape(A)}|input_sha256", r.stderr, re.I), r.stderr[-1500:]
+        cs.rebuild_and_publish(url)
+        d = cs.derived(url)
+        assert not any(k[0] == A and v[1] == "claude_label" for k, v in d.items())
+        assert not any(k[0] == A and v[0] in cs.SHOWN for k, v in cs.published(url).items())
+        assert d[(other, "tree_nut_free")][:2] == (C, "claude_label")
+    finally:
+        cs.drop_db(base["admin"], name)
+
+
+@pytest.mark.parametrize("which", ["pending", "switched"])
+def test_claude_inputs_fails_when_a_dish_in_scope_has_no_grammar(base, tmp_path, which):
+    """AC-11-107 Inputs (rewritten 2026-12-31): flavour_grammar has an allowed null rate of 0: when a dish in scope
+    has no grammar (no draft row for a pending dish, a null catalog grammar for a switched dish), claude-inputs exits
+    non-zero, names the dish or flavour_grammar, and writes no inputs.json."""
+    claude = _claude()
+    name, url = _clone(base, "clnogram")
+    try:
+        if which == "pending":
+            dish = PEND
+            cs.execute(url, "delete from intermediate.int_composition_draft where dish_id = %s", (dish,))
+        else:
+            dish = A
+            for rel in ("marts.dim_dish", "public.dishes"):
+                cs.execute(url, f"alter table {rel} alter column flavour_grammar drop not null")
+                cs.execute(url, f"update {rel} set flavour_grammar = null where dish_id = %s", (dish,))
+        assert dish in _inputs_model(url), "the dish stays in scope"
+        ext = tmp_path / "external"
+        r = label_cli("claude-inputs", "--external-dir", str(ext), "--database-url", url)
+        assert r.returncode != 0, f"claude-inputs exited 0 with no grammar for {dish}"
+        assert re.search(rf"{re.escape(dish)}|flavour_grammar|grammar", r.stderr + r.stdout), r.stderr[-800:]
+        assert "Traceback" not in r.stderr, "a clear error, not a traceback"
+        assert not (ext / claude.LABEL_DIR / "inputs.json").exists()
+    finally:
+        cs.drop_db(base["admin"], name)
 
 
 # ------------------------------------------------------------------------------------------------ combined status

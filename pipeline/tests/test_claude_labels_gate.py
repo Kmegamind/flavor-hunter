@@ -32,6 +32,8 @@ import claude_label_scenario as cs
 import pytest
 from conftest import FIXTURES, STAGING_FIXTURES
 
+# one xdist worker per module (`--dist loadgroup`), so its module-scoped databases are built once
+pytestmark = pytest.mark.xdist_group("claude_labels_gate")
 REPO = Path(__file__).resolve().parents[2]
 SHEET = "spot_check_claude_labels.csv"
 REVIEWS_STAGING = "dietary_label_reviews.csv"
