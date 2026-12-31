@@ -334,12 +334,13 @@ models:
                 values: [not_compatible, variant_only, unknown, omit_on_request, compatible]
       - name: status_source
         description: >-
-          `label` (catalog value), `ingredients` (a required ingredient matches), `implied` (Q26) or `llm_draft`
-          (a gated LLM shellfish / egg / soy label, #96).
+          `label` (catalog value), `ingredients` (a required ingredient matches), `implied` (Q26), `llm_draft`
+          (a gated LLM shellfish / egg / soy label, #96) or `claude_label` (a gated Claude label of a relabel-era
+          dish, #431, AC-11-107; derived_from = its label_version).
         data_tests:
           - not_null
           - accepted_values:
-              arguments: {values: [label, ingredients, implied, llm_draft]}
+              arguments: {values: [label, ingredients, implied, llm_draft, claude_label]}
       - name: derived_from
         data_tests: [not_null]
       - name: labelled_status

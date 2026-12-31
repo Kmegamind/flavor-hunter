@@ -24,6 +24,35 @@ sources:
           Shellfish / egg / soy LLM labels that passed the gate: `not_compatible` always, a rule's `compatible`
           only after its spot check of 100 stratified mains found zero false `compatible`. Empty until the owner
           runs the one-time labelling.
+      - name: dietary_claude_labels
+        description: >
+          #431 (AC-11-108): Claude dietary labels (pass a and pass b) of the relabel-era dishes, one row per
+          (dish_id, rule); written only by `flavor-pipeline load-claude-labels`
+          (supabase/migrations/20261230100000_dietary_claude_labels.sql), never by `flavor-pipeline load`. Empty
+          until a delivery is loaded. The verdicts and batch approvals are in source `raw` (loaded by `load`).
+
+seeds:
+  - name: claude_label_evidence
+    description: >
+      #431 (AC-11-109): the evidence-check word lists of the Claude dietary labels (subject words per rule, absence,
+      source and doubt words), one word or phrase per row. Read by int_dietary_claude_labels and by
+      flavor_pipeline/label/claude.py.
+    columns:
+      - name: list
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [subject, absence, source, doubt]}
+      - name: rule
+        description: The rule of a `subject` word; blank for the other lists.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [vegetarian, vegan, halal, pork_free, dairy_free, egg_free, fish_free,
+                                   shellfish_free, tree_nut_free, peanut_free, gluten_free, soy_free, sesame_free]}
+      - name: word
+        data_tests: [not_null]
+      - name: note
+        data_tests: [not_null]
 
 models:
   - name: int_dietary_labels
@@ -53,6 +82,47 @@ models:
               arguments: {values: [llm_draft]}
       - name: label_version
         data_tests: [not_null]
+
+  - name: int_dietary_claude_labels
+    description: >
+      #431 (AC-11-109): one row per stored Claude label row with its combined status (`compatible` only when both
+      passes say so and both reasons pass the evidence check, `not_compatible` when both say so, else `unknown`) and
+      the gate columns int_dietary_derived reads (AC-11-107 (a), (b), AC-11-110 Gate and Block). A view on the raw
+      tables.
+    columns:
+      - name: combined_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [compatible, not_compatible, unknown]}
+      - name: combined_why
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [agreed, doubt, disagree, evidence_missing]}
+
+  - name: int_dietary_label_inputs
+    description: >
+      #431 (AC-11-107 Scope, Inputs): one row per relabel-era dish with a pair still `unknown` after the catalog
+      label, ingredient evidence and definitions; the data source of `python -m flavor_pipeline.label claude-inputs`.
+    columns:
+      - name: dish_id
+        data_tests: [not_null, unique]
+      - name: canonical_name
+        data_tests: [not_null]
+      - name: region
+        data_tests: [not_null]
+      - name: meal_role
+        data_tests: [not_null]
+      - name: rules_to_label
+        description: The rule ids of the dish's pairs in scope, sorted; never empty.
+        data_tests: [not_null]
+      - name: lexicon_hit_rules
+        data_tests: [not_null]
+      - name: is_switched
+        data_tests: [not_null]
+      - name: hidden_ingredient_risks
+        description: The dish's hidden-ingredient note; null when it has none.
 
   - name: int_dietary_ingredient_hits
     description: >
@@ -90,7 +160,8 @@ models:
       vegan compatible => dairy, egg, shellfish compatible; vegetarian compatible => shellfish compatible; legacy
       fish compatible, which meant no fish and no shellfish => shellfish compatible), `llm_draft` (a gated LLM
       shellfish/egg/soy label from int_dietary_labels, #96: only where the status is still `unknown` and no
-      definition applies; `compatible` only with no lexicon hit at all). The fish rule keeps the legacy fish
+      definition applies; `compatible` only with no lexicon hit at all), `claude_label` (a gated Claude label of a
+      relabel-era dish switched to `catalog`, any of the 13 rules, #431, AC-11-107). The fish rule keeps the legacy fish
       status (Q11) except where fish evidence turns a legacy `unknown` into `not_compatible` (AC-11-87).
     columns:
       - name: dish_id
@@ -102,11 +173,11 @@ models:
       - name: source
         data_tests:
           - accepted_values:
-              arguments: {values: [label, ingredients, implied, llm_draft]}
+              arguments: {values: [label, ingredients, implied, llm_draft, claude_label]}
       - name: derived_from
         description: >
           label: the catalog column; ingredients: the matching ingredients; implied: the rule(s) it follows from,
-          comma-separated (e.g. `fish_free, vegan`); llm_draft: the label version.
+          comma-separated (e.g. `fish_free, vegan`); llm_draft and claude_label: the label version.
         data_tests: [not_null]
       - name: labelled_status
         description: The catalog status before derivation.
@@ -231,6 +302,11 @@ unit_tests:
         format: sql
         rows: |
           select 'gluten'::text as key, 'exception'::text as kind, 'rice flour'::text as term
+      # #431: no Claude label row here (the Claude step has its own pytest fixtures, test_claude_labels.py)
+      - input: ref('int_dietary_claude_labels')
+        format: sql
+        rows: |
+          select 'X'::text as dish_id, 'egg_free'::text as rule, 'compatible'::public.dietary_status as combined_status, 'v'::text as label_version, true as is_switched, true as is_input_current, true as is_batch_approved, false as is_batch_blocked where false
       - input: ref('int_dietary_labels')
         format: sql
         rows: |
@@ -308,6 +384,11 @@ unit_tests:
         format: sql
         rows: |
           select 'gluten'::text as key, 'exception'::text as kind, 'rice flour'::text as term
+      # #431: no Claude label row here (the Claude step has its own pytest fixtures, test_claude_labels.py)
+      - input: ref('int_dietary_claude_labels')
+        format: sql
+        rows: |
+          select 'X'::text as dish_id, 'egg_free'::text as rule, 'compatible'::public.dietary_status as combined_status, 'v'::text as label_version, true as is_switched, true as is_input_current, true as is_batch_approved, false as is_batch_blocked where false
       - input: ref('int_dietary_labels')
         format: sql
         rows: |

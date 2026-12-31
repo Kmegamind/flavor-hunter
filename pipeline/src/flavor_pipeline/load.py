@@ -40,6 +40,7 @@ from flavor_pipeline import (
     search_names,
 )
 from flavor_pipeline import lexicon as lx
+from flavor_pipeline.label import claude as claude_labels
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS
 from flavor_pipeline.match import native as wd_native
@@ -104,6 +105,14 @@ TABLES: tuple[Table, ...] = (
           tuple(composition_draft.APPROVAL_COLUMNS), append_key=("dish_id", "review_id"),
           legacy_columns=tuple(composition_draft.APPROVAL_COLUMNS_V1),
           fill="approval_kind = coalesce(approval_kind, 'sheet'), review_id = coalesce(review_id, sheet_sha256)"),
+    # #431 (AC-11-110 Recording, Gate): the owner's verdicts on the Claude label sheet, append-only by (dish_id, rule,
+    # review_id) (the table's trigger refuses any change of a loaded row), then the approved batches, append-only by
+    # (label_version, rule, review_id). raw.dietary_claude_labels is not here: only `load-claude-labels` writes it,
+    # so `load` never truncates it.
+    Table("dietary_label_reviews", OUT["dietary_label_reviews"], tuple(claude_labels.REVIEW_COLUMNS),
+          append_key=("dish_id", "rule", "review_id")),
+    Table("dietary_label_batch_approvals", OUT["dietary_label_batch_approvals"],
+          tuple(claude_labels.APPROVAL_COLUMNS), append_key=("label_version", "rule", "review_id")),
 )
 EXPANSION_TABLE = "draft_expansion_rules"
 CORRECTIONS_TABLE = relabel_corrections.TABLE

@@ -22,6 +22,7 @@ from flavor_pipeline.fetch import wikidata as wd_fetch
 from flavor_pipeline.fetch import worldcuisines as wc_fetch
 from flavor_pipeline.fetch.http import Sleep, Transport, urllib_transport
 from flavor_pipeline.io import sha256_file, utc_now, write_csv
+from flavor_pipeline.label import claude as claude_labels
 from flavor_pipeline.label import dietary as llm_dietary
 from flavor_pipeline.match import CANDIDATE_COLUMNS, build_candidates
 from flavor_pipeline.match import native as wd_native
@@ -55,6 +56,9 @@ OUT = {
     "composition_owner_reviews": composition_draft.VERDICT_FILE,
     # #390 (AC-11-88): the `wrong` rows of scannable refused review files, loaded before the verdicts
     "composition_refused_wrongs": composition_draft.REFUSED_WRONGS_FILE,
+    # #431 (AC-11-110): the owner's verdicts on the Claude label sheet and the approved batches, loaded in this order
+    "dietary_label_reviews": claude_labels.REVIEWS_FILE,
+    "dietary_label_batch_approvals": claude_labels.APPROVALS_FILE,
 }
 COUNTRY_COLUMNS = ["iso2", "display_name", "n_catalog", "n_worldcuisines", "n_wikidata"]
 LABEL_COLUMNS = ["source", "raw_label", "kind", "iso2", "region_hints", "rows"]
@@ -208,6 +212,11 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
     dietary_label_rows, steps = llm_dietary.gate(cfg.external_dir / llm_dietary.LABEL_DIR)
     report.add(*steps)
 
+    # ---- Claude dietary labels (#431, AC-11-110): the owner's verdicts, and the approved batches (database only)
+    claude_review_rows, claude_approval_rows, step = claude_labels.gate(
+        cfg.external_dir / claude_labels.LABEL_DIR, database_url=database_url)
+    report.add(step)
+
     # ---- dish origins (#210): seed rows, plus LLM drafts only behind their spot-check gate
     origin_draft_rows, step = origin_draft.gate(cfg.external_dir / origin_draft.DRAFT_DIR)
     report.add(step)
@@ -255,6 +264,8 @@ def run(cfg: Config, *, refresh: bool = False, offline: bool = False, skip_fetch
         OUT["composition_draft_approvals"]: (approval_rows, composition_draft.APPROVAL_COLUMNS),
         OUT["composition_owner_reviews"]: (verdict_rows, composition_draft.VERDICT_COLUMNS),
         OUT["composition_refused_wrongs"]: (refused_wrong_rows, composition_draft.REFUSED_WRONGS_COLUMNS),
+        OUT["dietary_label_reviews"]: (claude_review_rows, claude_labels.REVIEW_COLUMNS),
+        OUT["dietary_label_batch_approvals"]: (claude_approval_rows, claude_labels.APPROVAL_COLUMNS),
     }
     for fname, (rows, cols) in outputs.items():
         report.outputs[fname] = write_csv(s / fname, rows, cols)

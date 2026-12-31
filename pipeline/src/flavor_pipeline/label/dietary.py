@@ -69,6 +69,12 @@ SHEET_COLUMNS = ["rule", "dish_id", "canonical_name", "place", "region", "ingred
                  "llm_status", "llm_reason", "verdict", "note"]
 VERDICTS = ("ok", "wrong")
 
+# One written definition per rule. The DeepSeek path above uses the three of RULES (written here); the Claude labels
+# of the relabel-era dishes (#431, AC-11-107 Who labels; flavor_pipeline/label/claude.py) use all 13: the other ten
+# live in the seed data/seed/dietary/claude_rule_definitions.json (data, so pipeline code names no evidence or
+# free-from phrase, AC-11-80, AC-11-91).
+RULE_DEFINITIONS_SEED = (Path(__file__).resolve().parents[4] / "data" / "seed" / "dietary"
+                         / "claude_rule_definitions.json")
 RULE_DEFINITIONS = {
     "shellfish_free": (
         "Shellfish-free: no crustaceans (shrimp, prawn, crab, lobster, crayfish, krill) and no molluscs (clam, "
@@ -80,6 +86,7 @@ RULE_DEFINITIONS = {
     "soy_free": (
         "Soy-free: no soybean in any form, including hidden forms such as soy sauce, tamari, tofu, tempeh, miso, "
         "doenjang, gochujang, natto, edamame, yuba, soy milk, hoisin and other soybean pastes, and soy lecithin."),
+    **json.loads(RULE_DEFINITIONS_SEED.read_text(encoding="utf-8"))["definitions"],
 }
 
 Messages = list[dict[str, str]]
@@ -140,7 +147,7 @@ SYSTEM = (
 
 
 def build_messages(rule: str, batch: Sequence[DishIn]) -> Messages:
-    if rule not in RULE_DEFINITIONS:
+    if rule not in RULES:
         raise ValueError(f"no LLM labelling for rule {rule!r}; expected one of {RULES}")
     lines = [{"id": i, "dish": d.canonical_name, "place": d.place, "ingredients": ingredients(d),
               "hidden_risks": d.hidden_ingredient_risks or None} for i, d in enumerate(batch, start=1)]

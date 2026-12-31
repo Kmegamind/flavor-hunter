@@ -10,6 +10,15 @@
 encode(sha256(convert_to(({{ expr }})::jsonb::text, 'UTF8')), 'hex')
 {%- endmacro %}
 
+{#- #431 (AC-11-107 Input hash [safety]): the input_sha256 of a relabel-era dish: sha256 (hex) of the UTF-8 text of
+    jsonb_build_object('flavour_grammar', <grammar>, 'hidden_ingredient_risks', coalesce(<note>, ''))::text, where the
+    grammar is the one the dietary derivation reads (the draft for a pending dish, the catalog grammar for a switched
+    one). A Claude label applies only while its row's input_sha256 equals this value (AC-11-107 (b)). -#}
+{% macro claude_input_sha256(grammar, note) -%}
+encode(sha256(convert_to(jsonb_build_object('flavour_grammar', {{ grammar }},
+                                            'hidden_ingredient_risks', coalesce({{ note }}, ''))::text, 'UTF8')), 'hex')
+{%- endmacro %}
+
 {#- #373 (AC-11-67 Later wrong [safety]): true when the approval of dish `dish_id` with time `approved_at` is voided:
     a `wrong` of that dish, at any hash, was recorded strictly later (a `wrong` verdict row of
     raw.composition_owner_reviews, or any row of raw.composition_refused_wrongs, released or not). Equal times (one
@@ -480,8 +489,10 @@ exists (
 {#- Final dietary status per dish and rule: the steps of int_dietary_derived (documented there). Reads `labels`
     (dish_id, rule, status, source_column), `dishes` (dish_id, flavour_grammar), `hits` (the rows of
     dietary_ingredient_hits) and `llm` (gated LLM labels: dish_id, rule, status, label_version), plus the dbt seed
-    `wheat_evidence` and the lexicon's `gluten` exceptions (gluten's evidence, AC-11-80). A complete query with its own `with`. -#}
-{% macro dietary_derived(labels, dishes, hits, llm) -%}
+    `wheat_evidence` and the lexicon's `gluten` exceptions (gluten's evidence, AC-11-80). A complete query with its own `with`.
+    `claude` (#431, AC-11-107): the relation int_dietary_claude_labels, for the catalog model only; the draft model
+    passes none, so a pending dish never gets a Claude label (AC-11-107 Pending dishes). -#}
+{% macro dietary_derived(labels, dishes, hits, llm, claude=none) -%}
 with labels as (
     select dish_id, rule, status, source_column, left(source_column, -7) as rule_key
     from {{ labels }}
@@ -685,8 +696,9 @@ decided as (
     left join implied as im on im.dish_id = l.dish_id and im.rule = l.rule
     left join llm as ll on ll.dish_id = l.dish_id and ll.rule = l.rule and l.status = 'unknown'
     left join defined as df on df.dish_id = l.dish_id and df.rule = l.rule
-)
+),
 
+pre as (
 select
     dish_id,
     rule,
@@ -713,4 +725,112 @@ select
     required_hits,
     any_hit as has_any_lexicon_hit
 from decided
+)
+{%- if claude is none %}
+
+select * from pre
+{%- else %},
+
+-- #431 (AC-11-107 Application [safety]): step 4 for the Claude labels of the relabel-era dishes, all 13 rules.
+-- A stored row (int_dietary_claude_labels, combined status of AC-11-109) is a gated row when (a) its dish is
+-- switched, (b) its input_sha256 is the dish's current one, and (d) its combined status is `not_compatible`, or
+-- `compatible` with its batch (label_version, rule) approved and no recorded `wrong` on it (AC-11-110 Block).
+-- `materialized`: computed once (a view with correlated checks), never re-run per derived row.
+claude_gated as materialized (
+    select c.dish_id, c.rule, c.combined_status as status, c.label_version
+    from {{ claude }} as c
+    where c.is_switched
+      and c.is_input_current
+      and (c.combined_status = 'not_compatible'
+           or (c.combined_status = 'compatible' and c.is_batch_approved and not c.is_batch_blocked))
+),
+
+-- (c) the status is still `unknown` after the catalog label, ingredient evidence and definitions (source `label`);
+-- (d) a `compatible` only with no lexicon hit at all (term, hidden form or may-contain, optional or not, risk note
+-- included), as step 4 does; (f) no rule whose definition covers this one is `omit_on_request` or `compatible`
+claude_ok as materialized (
+    select p.dish_id, p.rule, k.status, k.label_version
+    from pre as p
+    join claude_gated as k on k.dish_id = p.dish_id and k.rule = p.rule
+    left join defined as df on df.dish_id = p.dish_id and df.rule = p.rule
+    where p.status = 'unknown'
+      and p.source = 'label'
+      and df.dish_id is null
+      and (k.status = 'not_compatible' or not p.has_any_lexicon_hit)
+),
+
+-- (e) AC-11-09, 07 AC-07-09: a Claude `compatible` of these rules needs every prerequisite `compatible` in the final
+-- statuses, computed in dependency order: shellfish before fish (the legacy fish rule covers shellfish); fish, pork
+-- and shellfish before vegetarian; vegetarian, dairy, fish, pork, shellfish and egg before vegan; pork before halal
+claude_prerequisites (rule, prerequisites, level) as (
+    values ('fish_free', array['shellfish_free'], 1),
+           ('halal', array['pork_free'], 1),
+           ('vegetarian', array['fish_free', 'pork_free', 'shellfish_free'], 2),
+           ('vegan', array['vegetarian', 'dairy_free', 'fish_free', 'pork_free', 'shellfish_free', 'egg_free'], 3)
+),
+
+-- only the dishes with a Claude row past (a) to (d) and (f) go through the levels: with no stored or no gated
+-- rows this step costs almost nothing (the other dishes keep their `pre` rows unchanged)
+claude_dishes as materialized (
+    select distinct dish_id from claude_ok
+),
+
+-- level 0: every Claude `not_compatible`, and every Claude `compatible` of a rule without prerequisites
+claude_level0 as (
+    select
+        p.dish_id,
+        p.rule,
+        k.status as claude_status,
+        k.label_version as claude_version,
+        q.prerequisites,
+        q.level,
+        coalesce(k.status = 'not_compatible' or (k.status = 'compatible' and q.rule is null), false) as is_applied,
+        case when k.status = 'not_compatible' or (k.status = 'compatible' and q.rule is null) then k.status
+             else p.status end as final_status
+    from pre as p
+    join claude_dishes as d on d.dish_id = p.dish_id
+    left join claude_ok as k on k.dish_id = p.dish_id and k.rule = p.rule
+    left join claude_prerequisites as q on q.rule = p.rule
+),
+{%- for level in [1, 2, 3] %}
+
+claude_ok_rules{{ level - 1 }} as (
+    select dish_id, array_agg(rule) filter (where final_status = 'compatible') as ok_rules
+    from claude_level{{ level - 1 }}
+    group by dish_id
+),
+
+claude_level{{ level }} as (
+    select
+        c.dish_id,
+        c.rule,
+        c.claude_status,
+        c.claude_version,
+        c.prerequisites,
+        c.level,
+        c.is_applied or x.is_now as is_applied,
+        case when x.is_now then c.claude_status else c.final_status end as final_status
+    from claude_level{{ level - 1 }} as c
+    left join claude_ok_rules{{ level - 1 }} as o on o.dish_id = c.dish_id
+    cross join lateral (
+        select coalesce(c.level = {{ level }} and c.claude_status = 'compatible'
+                        and c.prerequisites <@ coalesce(o.ok_rules, '{}'::text[]), false) as is_now) as x
+){{ ',' if not loop.last }}
+{%- endfor %}
+
+select
+    p.dish_id,
+    p.rule,
+    case when c.is_applied then c.claude_status else p.status end as status,
+    case when c.is_applied then 'claude_label' else p.source end as source,
+    case when c.is_applied then c.claude_version else p.derived_from end as derived_from,
+    p.labelled_status,
+    p.implied_from,
+    p.is_implied_blocked,
+    p.is_structure_known,
+    p.required_hits,
+    p.has_any_lexicon_hit
+from pre as p
+left join claude_level3 as c on c.dish_id = p.dish_id and c.rule = p.rule
+{%- endif %}
 {%- endmacro %}
