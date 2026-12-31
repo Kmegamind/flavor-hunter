@@ -276,7 +276,7 @@ jobs:
         # worker its own dbt target folder. Serial, this step took ~20 min (PR #277). PIPELINE_SHARD picks the files.
         # --dist loadgroup keeps a module marked xdist_group on one worker, so its module-scoped databases are built
         # once, not once per worker (#431: the Claude label tests timed shard 1 out at 30 min).
-        run: uv run --project pipeline pytest pipeline/tests -n 4 --dist loadgroup
+        run: uv run --project pipeline pytest pipeline/tests --dist loadgroup -n 4
 
   pipeline-fixtures:
     name: pipeline fixtures (migrate, load + dbt build on fixtures)
