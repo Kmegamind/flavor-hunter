@@ -183,11 +183,14 @@ def _stage(ext: Path, url: str, staging: Path, mp: pytest.MonkeyPatch) -> tuple[
 
 
 def _load_gate_files(url: str, staging: Path, dest: Path) -> None:
-    """`flavor-pipeline load` of the committed staging fixtures plus the gate's two staged files."""
+    """`flavor-pipeline load` of the committed staging fixtures plus every staged file of the Claude label gate
+    (`dietary_label*.csv`: the reviews, the approvals and any other file the gate stages)."""
     from flavor_pipeline.load import load
 
     dest = Path(shutil.copytree(STAGING_FIXTURES, dest))
-    for name in (REVIEWS_STAGING, APPROVALS_STAGING):
+    names = {p.name for p in staging.glob("dietary_label*.csv")}
+    assert {REVIEWS_STAGING, APPROVALS_STAGING} <= names
+    for name in names:
         shutil.copy(staging / name, dest / name)
     load(url, dest)
 
@@ -443,6 +446,33 @@ def test_one_wrong_blocks_only_its_rule_also_after_the_file_is_deleted(sheet, cl
     assert "egg_free" in _approved(approvals2)
 
 
+@pytest.mark.parametrize("bad_hash", ["not-a-hash", "", "0" * 63])
+def test_a_wrong_with_a_malformed_label_hash_refuses_the_file_and_blocks_for_good(sheet, clone, tmp_path,
+                                                                                    monkeypatch, bad_hash):
+    """AC-11-110 Recording, Gate, Block [safety] (safety review round 1, finding 3). AC-11-110 does not say what a row
+    with a malformed label_sha256 cell does; the coordinator's default for a silent spec: the review file is refused
+    and approves nothing. Block says a recorded `wrong` blocks its batch (label_version, rule) for good, so the
+    `wrong` of that row must outlive the file (as composition keeps the `wrong` rows of refused files, AC-11-88):
+    after the file is deleted and a new all-ok file is reviewed, that rule's batch is still not approved, while
+    another rule's batch is."""
+    _, _, rows = split(sheet)
+    bad = next((x["dish_id"], x["rule"]) for x in rows if x["rule"] == "tree_nut_free")
+
+    def edit(rs):
+        r = next(x for x in rs if (x["dish_id"], x["rule"]) == bad)
+        r["label_sha256"] = bad_hash
+
+    ext = _gate_ext(tmp_path / "1", sheet, verdicts={bad: "wrong"}, edit=edit)
+    _, approvals = _stage(ext, clone, tmp_path / "staging1", monkeypatch)
+    assert approvals == [], "a review file with a malformed label_sha256 approves nothing"
+    _load_gate_files(clone, tmp_path / "staging1", tmp_path / "load1")
+    # the file is gone; a new review file marks every row ok
+    ext2 = _gate_ext(tmp_path / "2", sheet, name="spot_check_claude_labels_reviewed_again.csv")
+    _, approvals2 = _stage(ext2, clone, tmp_path / "staging2", monkeypatch)
+    assert "tree_nut_free" not in _approved(approvals2), "the malformed-hash `wrong` was forgotten with its file"
+    assert "egg_free" in _approved(approvals2)
+
+
 def test_recording_is_append_only_and_a_second_run_adds_no_row(sheet, clone, tmp_path, monkeypatch):
     """AC-11-110 Recording: the verdicts are appended once; the same file staged and loaded again adds no row."""
     ext = _gate_ext(tmp_path, sheet)
@@ -490,3 +520,37 @@ def test_status_after_the_gate_prints_bounds_agreement_and_counts(sheet, clone, 
         assert why in out
     assert re.search(r"identical", out, re.I) and re.search(r"visible", out, re.I)
     assert "@" not in out
+
+
+def test_status_reports_per_label_version_and_counts_an_approved_later_version(base, clone, tmp_path):
+    """AC-11-111 (correctness review round 1, finding 4): the report is per batch (label_version, rule). A `wrong` on
+    V1 of tree_nut_free blocks V1 only; V2 of the same rule, approved with its reviewed rows and applied, shows as
+    approved and counts in the pooled bound."""
+    claude = _claude()
+    v1_row = next(r for r in base["labels"] if r["rule"] == "tree_nut_free" and r["dish_id"] == cs.CHINA[0])
+    cs.insert_review(clone, v1_row, "wrong", review_id="c" * 64)
+    v2 = []
+    for r in base["labels"]:
+        if r["rule"] == "tree_nut_free":
+            n = {**r, "label_version": cs.V2}
+            n["label_sha256"] = cs.label_sha256(n)
+            v2.append(n)
+            cs.execute(clone, "update raw.dietary_claude_labels set label_version = %s, label_sha256 = %s "
+                              "where dish_id = %s and rule = 'tree_nut_free'", (cs.V2, n["label_sha256"], r["dish_id"]))
+    cs.insert_approvals(clone, cs.V2, ("tree_nut_free",), review_id="d" * 64, labels=v2)
+    n_v2 = sum(1 for r in v2 if r["status_a"] == r["status_b"] == "compatible")
+    cs.rebuild_and_publish(clone)
+    applied = cs.derived(clone)[(cs.CHINA[1], "tree_nut_free")]
+    assert applied == ("compatible", "claude_label", cs.V2), applied
+    r = label_cli("claude-status", "--external-dir", str(_ext(tmp_path)), "--database-url", clone)
+    assert r.returncode == 0, r.stderr[-2000:]
+    lines = r.stdout.splitlines()
+    v1 = [ln for ln in lines if "tree_nut_free" in ln and cs.V1 in ln]
+    v2_lines = [ln for ln in lines if "tree_nut_free" in ln and cs.V2 in ln]
+    assert v1 and all(re.search(r"blocked|wrong 1", ln) for ln in v1), v1
+    assert v2_lines, "no report line for (V2, tree_nut_free)"
+    assert any(re.search(r"approved:? (yes|true)", ln) and "blocked" not in ln for ln in v2_lines), \
+        v2_lines
+    assert any(claude.upper_bound_text(n_v2) in ln for ln in v2_lines), (n_v2, v2_lines)
+    assert re.search(rf"0 of {n_v2}: below", next(ln for ln in lines if re.search(r"one error rate", ln, re.I))), \
+        "the pooled bound counts the approved V2 batch (the only approved batch here)"

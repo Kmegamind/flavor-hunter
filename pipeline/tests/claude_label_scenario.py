@@ -7,6 +7,8 @@ adds two pending dishes:
   evidence (its tree_nut_free status stays `unknown` and the pair is in scope), but the grammar has a tree-nut
   lexicon hit, so a Claude `compatible` for tree_nut_free must never apply (AC-11-107 (d)) and is never a sheet
   candidate (AC-11-110 Candidates).
+- `T-CG2/ref` (China, switched): body item "kelp noodles", a removal dish like the next one; its
+  `removed_by_rule` is `wheat (exception "kelp noodle" of item rule "noodle")` after the switch too.
 - `T-CG1/ref` (China): body item "glass noodles". The `noodle` expansion rule adds wheat except for "glass noodle",
   so the dish is a removal dish: its `removed_by_rule` (AC-11-76) is
   `wheat (exception "glass noodle" of item rule "noodle")` (AC-11-107 Inputs).
@@ -40,6 +42,8 @@ RUN_ALONE = ("assert_composition_draft_complete", "assert_dietary_draft_never_pe
 WALNUT = "T-CW1/ref"
 GLASS = "T-CG1/ref"
 GLASS_REMOVED = 'wheat (exception "glass noodle" of item rule "noodle")'
+KELP = "T-CG2/ref"  # a removal dish that is switched to catalog
+KELP_REMOVED = 'wheat (exception "kelp noodle" of item rule "noodle")'
 FISH_BALLS = "T-2/alt"  # pending common with "fish balls": fish_free not_compatible from ingredient evidence
 
 
@@ -51,7 +55,7 @@ CHINA = [d for d in _bulk(1, 30) if d != sc.OYSTER_SAUCE]  # 29 plain China dish
 JAPAN = _bulk(61, 72)
 MALAY = _bulk(96, 100)
 US = _bulk(116, 120)
-SWITCHED = (*CHINA, *JAPAN, *MALAY, *US, WALNUT, FISH_BALLS)
+SWITCHED = (*CHINA, *JAPAN, *MALAY, *US, WALNUT, FISH_BALLS, KELP)
 PENDING_PLAIN = "T-P040/ref"  # a plain China dish that stays relabel_pending
 
 EXTRA_ROWS: dict[str, tuple[str, str, str]] = {
@@ -61,6 +65,8 @@ EXTRA_ROWS: dict[str, tuple[str, str, str]] = {
                          [sc._item("crushed walnuts", 0.2, optional=True)])),
     GLASS: ("China", "Invented fixture row: a glass noodle stir-fry.",
             sc._grammar([sc._item("garlic and ginger")], [sc._item("glass noodles", 0.8, ["richness"])])),
+    KELP: ("China", "Invented fixture row: a kelp noodle salad.",
+           sc._grammar([sc._item("garlic and ginger")], [sc._item("kelp noodles", 0.8, ["richness"])])),
 }
 
 
@@ -290,12 +296,26 @@ def insert_labels(url: str, labels: list[dict]) -> None:
                       "%(input_sha256)s, %(label_version)s, %(label_sha256)s, 'claude_label')", r)
 
 
-def insert_approvals(url: str, version: str, rules_, review_id: str = "b" * 64, n_checked: int = 10) -> None:
-    """One row per rule in raw.dietary_label_batch_approvals (AC-11-110 Gate), as the gate would write it."""
+def insert_approvals(url: str, version: str, rules_, review_id: str = "b" * 64, n_checked: int = 10,
+                     labels: list[dict] | None = None) -> None:
+    """One row per rule in raw.dietary_label_batch_approvals (AC-11-110 Gate), as the gate would write it. With
+    `labels`, the review behind it is recorded too, as the gate would record it: one `ok` row under `review_id` for
+    every stored row of that version and rule whose two passes say compatible (n_checked = their count). Without
+    `labels` the approval row has no review rows (an approval nothing was checked for)."""
     with psycopg.connect(url) as c:
         for rule in rules_:
+            n = n_checked
+            if labels is not None:
+                mine = [r for r in labels if r["label_version"] == version and r["rule"] == rule
+                        and r["status_a"] == r["status_b"] == "compatible"]
+                n = len(mine)
+                for r in mine:
+                    c.execute("insert into raw.dietary_label_reviews (dish_id, rule, label_version, label_sha256, "
+                              "verdict, review_id, review_file, recorded_at, source) values (%s, %s, %s, %s, 'ok', "
+                              "%s, 'spot_check_claude_labels_reviewed.csv', now(), 'claude_label')",
+                              (r["dish_id"], rule, version, r["label_sha256"], review_id))
             c.execute("insert into raw.dietary_label_batch_approvals (label_version, rule, review_id, n_checked, "
-                      "approved_at) values (%s, %s, %s, %s, now())", (version, rule, review_id, n_checked))
+                      "approved_at) values (%s, %s, %s, %s, now())", (version, rule, review_id, n))
 
 
 def insert_review(url: str, r: dict, verdict: str, review_id: str = "c" * 64,

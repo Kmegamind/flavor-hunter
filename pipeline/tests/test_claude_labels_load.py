@@ -405,6 +405,56 @@ def test_a_newer_delivery_replaces_only_its_pairs(db, base, tmp_path, capsys):
             assert r == first[key], key
 
 
+def _first(rows: list[dict], field: str, value: str) -> None:
+    rows[0][field] = value
+
+
+SAME_VERSION_CHANGES = {
+    # name -> edit of the second delivery's rows (same label_version as the stored rows)
+    "status_a": lambda rows: _first(rows, "status_a", "not_compatible"),
+    "status_b": lambda rows: _first(rows, "status_b", "compatible"),  # pass b's status
+    "reason_a": lambda rows: _first(rows, "reason_a", "ingredient list has no nut in the standard preparation"),
+    "reason_b": lambda rows: _first(rows, "reason_b", "the recipe has no nut, and no nut in the sauce either"),
+}
+
+
+@pytest.mark.parametrize("change", sorted(SAME_VERSION_CHANGES))
+def test_refuses_a_changed_row_under_a_stored_label_version(db, base, tmp_path, capsys, change):
+    """AC-11-108 Table, AC-11-110 Gate [safety] (safety review round 1, finding 1): a batch approval covers the rows
+    of its label_version as they were checked, so a delivery under a label_version that already has stored rows may
+    not change any of them (a fixed batch needs a new label_version and a new sheet, AC-11-110 Block). It is
+    refused (exit 1, the label_version named) and the table is unchanged."""
+    assert _run(db, *make_delivery(tmp_path / "d1", base), capsys)[0] == 0
+    before = _table(db)
+    code, out, err = _run(db, *make_delivery(tmp_path / "d2", base, edit_rows=SAME_VERSION_CHANGES[change]), capsys)
+    assert code == 1, f"accepted (exit {code}): {out[-500:]}"
+    assert re.search(r"label_version|already", err, re.I), err[-500:]
+    assert _table(db) == before
+
+
+def test_refuses_a_new_pair_under_a_stored_label_version(db, base, tmp_path, capsys):
+    """AC-11-108, AC-11-110 [safety] (safety review round 1, finding 1): a second delivery under the same
+    label_version that adds a pair (a dish relabelled after the first delivery) is refused, so an approval of that
+    version never covers a row that was not on its sheet; the table is unchanged."""
+    first = _inputs_rows(base, dishes=DISHES[:2])
+    assert _run(db, *make_delivery(tmp_path / "d1", base, inputs=first), capsys)[0] == 0
+    before = _table(db)
+    code, out, err = _run(db, *make_delivery(tmp_path / "d2", base), capsys)  # DISHES[:2] unchanged + DISHES[2]
+    assert code == 1, f"accepted (exit {code}): {out[-500:]}"
+    assert re.search(r"label_version|already", err, re.I), err[-500:]
+    assert _table(db) == before
+
+
+def test_reloading_identical_files_under_a_stored_label_version_still_succeeds(db, base, tmp_path, capsys):
+    """AC-11-108 Table: the refusal above does not touch a byte-identical reload: it succeeds and changes nothing."""
+    files = make_delivery(tmp_path / "d", base)
+    assert _run(db, *files, capsys)[0] == 0
+    before = _table(db)
+    code, _, err = _run(db, *files, capsys)
+    assert code == 0, err
+    assert _table(db) == before
+
+
 def test_a_pair_no_longer_unknown_is_loaded_and_counted(db, base, tmp_path, capsys):
     """AC-11-108 Loader: a pair whose status is no longer `unknown` in the database is loaded (the derivation ignores
     it, AC-11-107 (c)) and counted in the loader's output."""

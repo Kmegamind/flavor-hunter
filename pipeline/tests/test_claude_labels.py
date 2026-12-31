@@ -206,8 +206,9 @@ def labelled(base):
         sha = cs.expected_input_sha(url)
         labels = _label_rows(sha)
         cs.insert_labels(url, labels)
-        cs.insert_approvals(url, cs.V1, APPROVED_V1)
-        cs.insert_approvals(url, cs.V2, ("tree_nut_free",), review_id="d" * 64)
+        # each approval with the `ok` review rows behind it (an approval with no review rows approves nothing)
+        cs.insert_approvals(url, cs.V1, APPROVED_V1, labels=labels)
+        cs.insert_approvals(url, cs.V2, ("tree_nut_free",), review_id="d" * 64, labels=labels)
         egg_l = next(r for r in labels if (r["dish_id"], r["rule"]) == (L, "egg_free"))
         cs.insert_review(url, egg_l, "wrong")
         cs.rebuild_and_publish(url)
@@ -458,6 +459,39 @@ def test_inputs_file_removed_by_rule(base, inputs_file):
     assert by_id[cs.GLASS]["input_sha256"] == cs.expected_input_sha(base["url"])[cs.GLASS]
 
 
+def test_inputs_file_removed_by_rule_of_a_switched_dish(base, inputs_file):
+    """AC-11-107 Inputs (correctness review round 1, finding 5): removed_by_rule is the removal text for every dish in
+    scope, switched ones included, so the labeller never brings a removed item back as evidence: the switched
+    kelp-noodle dish carries `wheat (exception "kelp noodle" of item rule "noodle")`."""
+    by_id = {r["dish_id"]: r for r in inputs_file}
+    src = dict(cs.rows(base["url"], "select dish_id, source from public.dishes"))
+    assert src[cs.KELP] == "catalog"
+    assert cs.KELP in by_id
+    assert by_id[cs.KELP]["removed_by_rule"] == cs.KELP_REMOVED
+
+
+@pytest.mark.parametrize("relation", ["intermediate.int_composition_draft",
+                                      "intermediate.int_composition_draft_delivered"])
+def test_claude_inputs_fails_when_a_composition_model_is_missing(base, tmp_path, relation):
+    """AC-11-107 Inputs, spec rule 4 (correctness review round 1, finding 5): removed_by_rule comes from the
+    composition models; when one is missing, claude-inputs stops with a clear error (non-zero exit, the missing
+    relation or removed_by_rule named) and writes no inputs.json, instead of writing null removals."""
+    claude = _claude()
+    name, url = _clone(base, "clnocomp")
+    try:
+        kind = cs.rows(url, "select relkind from pg_class where oid = to_regclass(%s)", (relation,))[0][0]
+        cs.execute(url, f"drop {'view' if kind == 'v' else 'table'} {relation} cascade")
+        assert cs.table_exists(url, "intermediate.int_dietary_label_inputs"), "the inputs model itself must stay"
+        ext = tmp_path / "external"
+        r = label_cli("claude-inputs", "--external-dir", str(ext), "--database-url", url)
+        assert r.returncode != 0, f"claude-inputs exited 0 without {relation}"
+        assert re.search(rf"{re.escape(relation.split('.')[1])}|removed_by_rule", r.stderr + r.stdout), r.stderr[-800:]
+        assert "Traceback" not in r.stderr, "a clear error, not a traceback"
+        assert not (ext / claude.LABEL_DIR / "inputs.json").exists()
+    finally:
+        cs.drop_db(base["admin"], name)
+
+
 def test_inputs_are_unchanged_by_applied_labels(base, labelled):
     """AC-11-107 Scope: the pairs in scope are those `unknown` after the catalog label, ingredient evidence and
     definitions, so an applied label does not take its pair out of rules_to_label (a later re-delivery still
@@ -657,6 +691,25 @@ def test_deleting_one_label_version_returns_its_statuses(base, labelled):
                 if key in p:
                     assert p[key][1] != "claude_label", key
         assert d[(N, "tree_nut_free")] == (C, "claude_label", cs.V2)
+    finally:
+        cs.drop_db(base["admin"], name)
+
+
+def test_an_approval_row_without_review_rows_approves_nothing(base, labelled):
+    """AC-11-110 Gate [safety] (safety review round 1, finding 2): a batch is approved only by the owner's checked
+    rows of a review file; an approval row of raw.dietary_label_batch_approvals with no review row behind it (same
+    label_version, rule and review_id) approves nothing: is_batch_approved stays false and no compatible of that
+    batch applies."""
+    name, url = _clone({"admin": base["admin"], "name": labelled["name"]}, "clnorev")
+    try:
+        cs.insert_approvals(url, cs.V1, ("sesame_free",), review_id="9" * 64, n_checked=10)
+        assert not cs.rows(url, "select 1 from raw.dietary_label_reviews where review_id = %s", ("9" * 64,))
+        approved = cs.rows(url, "select is_batch_approved from intermediate.int_dietary_claude_labels "
+                                "where dish_id = %s and rule = 'sesame_free'", (A,))
+        assert approved == [(False,)], approved
+        cs.rebuild_and_publish(url)
+        assert cs.derived(url)[(A, "sesame_free")][:2] == (U, "label")
+        assert cs.published(url)[(A, "sesame_free")][0] not in cs.SHOWN
     finally:
         cs.drop_db(base["admin"], name)
 
