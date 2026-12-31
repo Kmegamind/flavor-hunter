@@ -83,6 +83,11 @@ APPROVALS_TABLE = "raw.dietary_label_batch_approvals"
 CLAUDE_MODEL = "intermediate.int_dietary_claude_labels"
 INPUTS_MODEL = "intermediate.int_dietary_label_inputs"
 HEX64 = re.compile(r"[0-9a-f]{64}")
+# [safety] the label_sha256 recorded for a `wrong` whose label_sha256 cell is malformed (not 64 lowercase hex, blank):
+# the file is refused (approves nothing) but the `wrong` is kept, so its batch stays blocked for good after the file
+# is deleted (AC-11-110 Recording and Block; as composition keeps the `wrong` rows of refused files, AC-11-88). A
+# block is per batch (label_version, rule) and never reads the hash, so this placeholder only fills the column.
+MALFORMED_HASH = "0" * 64
 
 # ---------------------------------------------------------------- the evidence-check word lists (AC-11-109)
 EVIDENCE_SEED = REPO_ROOT / "data" / "seed" / "dietary" / "claude_label_evidence.csv"
@@ -180,15 +185,50 @@ def _require(conn, *relations: str) -> None:
 
 
 # ---------------------------------------------------------------- inputs (AC-11-107 Inputs)
+COMPOSITION_MODELS = ("intermediate.int_composition_draft", "intermediate.int_composition_draft_delivered")
+
+
+def _switched_removed(conn, dish_ids: Sequence[str]) -> dict[str, str]:
+    """removed_by_rule (AC-11-76) of switched relabel-era dishes: the exception and `retired_adds` entries of the
+    loaded expansion rules on the relabel grammar and the description texts, against the dish's catalog grammar
+    (its approved draft). Only non-blank texts."""
+    if not dish_ids:
+        return {}
+    rules = cd._db_rules(conn)
+    file_rules = cd.load_expansion_rules()
+    out: dict[str, str] = {}
+    for dish_id, name, label, note, relabel, grammar in conn.execute(
+            """select dish_id, canonical_name, variant_label, version_note, flavour_grammar_relabel, flavour_grammar
+                 from staging.stg_catalog__dishes
+                where source = 'flavor_hunter_relabel' and is_draft_approved and dish_id = any(%s)""",
+            (list(dish_ids),)):
+        descriptions = (name, label, dish_id.split("/", 1)[1] if "/" in dish_id else "", note)
+        text = cd.removed_by_rule(cd._grammar_items(relabel), descriptions, cd._grammar_items(grammar), rules,
+                                  file_rules)
+        if text:
+            out[dish_id] = text
+    return out
+
+
 def input_rows(conn) -> list[dict[str, Any]]:
     """The objects of inputs.json: the rows of int_dietary_label_inputs (sorted by dish_id) with removed_by_rule
-    (the composition sheet's text for a pending dish, AC-11-56; null when nothing was removed)."""
+    (AC-11-76; null when nothing was removed): for a pending dish the composition sheet's text (AC-11-56), for a
+    switched dish the same rules on its relabel grammar against its catalog grammar. The composition models must
+    exist: without them the removals are unknown, so nothing is written (fail closed, spec rule 4)."""
     _require(conn, INPUTS_MODEL)
-    cur = conn.execute(f"select {', '.join(INPUT_COLUMNS)} "  # noqa: S608  fixed column list
+    missing = [m for m in COMPOSITION_MODELS if not _has(conn, m)]
+    if missing:
+        raise ClaudeLabelError(f"{', '.join(missing)} not found, so removed_by_rule is unknown: run `dbt build` "
+                               "first; no inputs.json was written")
+    cur = conn.execute(f"select {', '.join(INPUT_COLUMNS)}, is_switched "  # noqa: S608  fixed column list
                        "from intermediate.int_dietary_label_inputs order by dish_id")
     cols = [c.name for c in cur.description]
     rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
-    removed = cd.state_from_connection(conn).removed
+    state = cd.state_from_connection(conn)
+    if state.removed_unknown:
+        raise ClaudeLabelError("removed_by_rule of the pending dishes is unknown (the composition models are "
+                               "incomplete): run `dbt build` first; no inputs.json was written")
+    removed = {**_switched_removed(conn, [r["dish_id"] for r in rows if r["is_switched"]]), **state.removed}
     out = []
     for r in rows:
         r["rules_to_label"] = list(r["rules_to_label"])
@@ -329,6 +369,26 @@ def load_claude_labels(url: str, labels: Path, manifest: Path, inputs: Path) -> 
             if r["dish_id"] not in scope:
                 raise ClaudeLabelError(f"dish {r['dish_id']!r} is not in scope in the database now (AC-11-107 Scope: "
                                        "a relabel-era dish with a pair still unknown); nothing was loaded")
+        # [safety] a batch approval covers the rows of its label_version as they were checked: a delivery under a
+        # label_version that already has stored rows must repeat them byte for byte (no changed row, no new pair);
+        # a fixed batch needs a new label_version and a new sheet (AC-11-108 Table, AC-11-110 Gate and Block)
+        version = rows[0]["label_version"] if rows else None
+        same_version = {(d, r): h for d, r, h in conn.execute(
+            "select dish_id, rule, label_sha256 from raw.dietary_claude_labels where label_version = %s",
+            (version,))}
+        if same_version:
+            for r in rows:
+                key = (r["dish_id"], r["rule"])
+                if key not in same_version:
+                    raise ClaudeLabelError(
+                        f"label_version {version!r} already has stored rows and the pair {key} is not one of them: "
+                        "a new or changed delivery needs a new label_version (AC-11-108, AC-11-110); nothing was "
+                        "loaded")
+                if same_version[key] != r["label_sha256"]:
+                    raise ClaudeLabelError(
+                        f"label_version {version!r} already has stored rows and the row {key} differs from the "
+                        "stored one: a changed row needs a new label_version (AC-11-108, AC-11-110); nothing was "
+                        "loaded")
         no_longer = sum(1 for r in rows if r["rule"] not in scope[r["dish_id"]])
         cols = ", ".join((*CSV_COLUMNS, "label_sha256", "source"))
         updates = ", ".join(f"{c} = excluded.{c}" for c in (*CSV_COLUMNS[2:], "label_sha256", "source"))
@@ -533,9 +593,13 @@ class ReviewFile:
                 and all(r["verdict"] in VERDICTS and self.valid(r) for r in self.rows))
 
     def marked(self) -> list[dict[str, str]]:
-        """The well-formed marked rows, one per (dish_id, rule) (a `wrong` wins)."""
+        """The well-formed marked rows, one per (dish_id, rule) (a `wrong` wins), plus every `wrong` whose only flaw
+        is a malformed label_sha256 cell, recorded with MALFORMED_HASH so it keeps blocking its batch."""
         out: dict[tuple[str, str], dict[str, str]] = {}
         for r in self.rows:
+            if (r["verdict"] == "wrong" and r["dish_id"] and r["label_version"] and r["rule"] in RULES
+                    and not HEX64.fullmatch(r["label_sha256"])):
+                r = {**r, "label_sha256": MALFORMED_HASH}
             if r["verdict"] in VERDICTS and self.valid(r):
                 key = (r["dish_id"], r["rule"])
                 if key not in out or r["verdict"] == "wrong":
@@ -629,9 +693,10 @@ def gate(label_dir: Path, database_url: str | None = None) -> tuple[list[dict[st
 
 # ---------------------------------------------------------------- the report (AC-11-111)
 def status_lines(url: str) -> list[str]:
-    """Per rule: stored rows, candidates, rows checked n, `wrong` count, batch approved, the 0-of-n bound; the pooled
-    bound; the agreement of the two passes with its Wilson interval; combined_why counts; identical reasons;
-    switched dishes visible to a user with only that rule before and after the labels. Counts only."""
+    """Per batch (label_version, rule): stored rows, candidates, rows checked, n, `wrong` count, batch approved, the
+    0-of-n bound; the pooled bound; the agreement of the two passes with its Wilson interval; combined_why counts;
+    identical reasons; switched dishes visible to a user with only that rule before and after the labels.
+    Counts only."""
     with _connect(url) as conn:
         _require(conn, LABELS_TABLE, REVIEWS_TABLE, APPROVALS_TABLE, CLAUDE_MODEL)
         def counts(q: str) -> Counter:
@@ -642,17 +707,29 @@ def status_lines(url: str) -> list[str]:
         identical = conn.execute(
             "select count(*) from raw.dietary_claude_labels where reason_a = reason_b").fetchone()[0]
         whys = counts("select combined_why, count(*) from intermediate.int_dietary_claude_labels group by combined_why")
-        cand = Counter(c["rule"] for c in candidates(conn)) if _has(conn, INPUTS_MODEL) else Counter()
-        wrong = counts("select rule, count(*) from raw.dietary_label_reviews where verdict = 'wrong' group by rule")
-        checked = counts("select rule, count(distinct (dish_id, label_version)) from raw.dietary_label_reviews "
-                         "group by rule")
-        blocked = {(v, r) for v, r in conn.execute(
-            "select distinct label_version, rule from raw.dietary_label_reviews where verdict = 'wrong'")}
-        n_approved: Counter[str] = Counter()
+        def by_batch(q: str) -> Counter:
+            return Counter({(v, r): n for v, r, n in conn.execute(q).fetchall()})
+
+        cand = (Counter((c["label_version"], c["rule"]) for c in candidates(conn)) if _has(conn, INPUTS_MODEL)
+                else Counter())
+        stored_b = by_batch("select label_version, rule, count(*) from raw.dietary_claude_labels "
+                            "group by label_version, rule")
+        wrong = by_batch("select label_version, rule, count(*) from raw.dietary_label_reviews "
+                         "where verdict = 'wrong' group by label_version, rule")
+        checked = by_batch("select label_version, rule, count(distinct dish_id) from raw.dietary_label_reviews "
+                           "group by label_version, rule")
+        # approved as the derivation sees it: the gate view's is_batch_approved (an approval row with its recorded
+        # review behind it, hashes unchanged) and no recorded `wrong`
+        gate_ok = {(v, r) for v, r in conn.execute(
+            "select distinct label_version, rule from intermediate.int_dietary_claude_labels "
+            "where is_batch_approved and not is_batch_blocked")}
+        n_approved: Counter[tuple[str, str]] = Counter()
         for v, r, n in conn.execute("select label_version, rule, max(n_checked) from raw.dietary_label_batch_approvals "
                                     "group by label_version, rule"):
-            if (v, r) not in blocked:
-                n_approved[r] += n
+            if (v, r) in gate_ok and not wrong.get((v, r)):
+                n_approved[(v, r)] = n
+        batches = sorted(set(stored_b) | set(wrong) | set(checked) | set(n_approved),
+                         key=lambda b: (RULES.index(b[1]) if b[1] in RULES else len(RULES), b[0]))
         visible: dict[str, tuple[int, int]] = {}
         if _has(conn, "intermediate.int_dietary_derived"):
             for rule, before, after in conn.execute(
@@ -664,17 +741,20 @@ def status_lines(url: str) -> list[str]:
                         where d.source = 'flavor_hunter_relabel' and d.is_draft_approved
                         group by x.rule""", (list(SHOWN), list(SHOWN))):
                 visible[rule] = (before, after)
-    lines = ["Claude dietary labels (#431, AC-11-111): counts only"]
+    lines = ["Claude dietary labels (#431, AC-11-111): counts only, one line per batch (label_version, rule)"]
     for rule in RULES:
-        n = n_approved.get(rule, 0)
-        if wrong.get(rule):
-            bound = f"{wrong[rule]} wrong: batch blocked, no `compatible` label applied"
-        else:
-            bound = upper_bound_text(n)
-        lines.append(f"  {rule}: stored {stored.get(rule, 0)}, candidates {cand.get(rule, 0)}, rows checked "
-                     f"{checked.get(rule, 0)}, n {n}, wrong {wrong.get(rule, 0)}, batch approved "
-                     f"{'yes' if n and not wrong.get(rule) else 'no'}: {bound}")
-    lines.append("  " + pooled_bound_text(n_approved[r] for r in RULES if not wrong.get(r)))
+        mine = [b for b in batches if b[1] == rule] or [("(no label_version)", rule)]
+        for b in mine:
+            version = b[0]
+            n = n_approved.get(b, 0)
+            if wrong.get(b):
+                bound = f"{wrong[b]} wrong: batch blocked, no `compatible` label applied"
+            else:
+                bound = upper_bound_text(n)
+            lines.append(f"  {version} {rule}: stored {stored_b.get(b, 0)}, candidates {cand.get(b, 0)}, rows "
+                         f"checked {checked.get(b, 0)}, n {n}, wrong {wrong.get(b, 0)}, batch approved "
+                         f"{'yes' if n else 'no'}: {bound}")
+    lines.append("  " + pooled_bound_text(n_approved.values()))
     lines.append("Agreement of the two passes (share of rows with status_a = status_b, 95 % Wilson interval):")
     for rule in [*RULES, None]:
         k = sum(agree.values()) if rule is None else agree.get(rule, 0)

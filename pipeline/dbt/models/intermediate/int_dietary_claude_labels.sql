@@ -12,7 +12,8 @@
 -- flavor_pipeline/label/claude.py reads.
 -- The gate columns int_dietary_derived reads (AC-11-107 Application): is_switched (a), is_input_current (b; the
 -- current input_sha256 is macro claude_input_sha256 on the grammar the derivation reads), is_batch_approved (an
--- approval row of the batch whose reviewed rows all still carry the stored label hash, AC-11-110 Gate) and
+-- approval row of the batch with at least n_checked recorded `ok` rows of its review file, all still carrying the
+-- stored label hash, AC-11-110 Gate) and
 -- is_batch_blocked (a recorded `wrong` on the batch, AC-11-110 Block). A view: it always reads the raw tables as
 -- they are now (the dbt tests assert_claude_label_* read it too).
 with words as (
@@ -106,6 +107,14 @@ select
         from approvals as a
         where a.label_version = c.label_version
           and a.rule = c.rule
+          -- the review behind the approval is recorded: at least n_checked `ok` rows of that review file for the
+          -- batch; an approval row without them approves nothing (AC-11-110 Gate, #431 safety review round 1)
+          and (select count(*)
+               from reviews as o
+               where o.review_id = a.review_id
+                 and o.rule = a.rule
+                 and o.label_version = a.label_version
+                 and o.verdict = 'ok') >= greatest(a.n_checked, 1)
           -- an `ok` counts only while the label hash is unchanged (AC-11-110 Gate, AC-11-67)
           and not exists (
               select 1
