@@ -20,17 +20,19 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import math
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 from collections import Counter
 from pathlib import Path
 
 import claude_label_scenario as cs
 import pytest
-from conftest import FIXTURES, STAGING_FIXTURES
+from conftest import FIXTURES, STAGING_FIXTURES, block_database_url
 
 # one xdist worker per module (`--dist loadgroup`), so its module-scoped databases are built once
 pytestmark = pytest.mark.xdist_group("claude_labels_gate")
@@ -556,3 +558,346 @@ def test_status_reports_per_label_version_and_counts_an_approved_later_version(b
     assert any(claude.upper_bound_text(n_v2) in ln for ln in v2_lines), (n_v2, v2_lines)
     assert re.search(rf"0 of {n_v2}: below", next(ln for ln in lines if re.search(r"one error rate", ln, re.I))), \
         "the pooled bound counts the approved V2 batch (the only approved batch here)"
+
+
+# ------------------------------------------------------------------------------------------------ unrecordable wrong
+# #436, AC-11-110 Unrecordable `wrong` (coordinator default 2026-12-31: stricter only) [safety]. Contract these tests
+# assume (see .agent-handoff/436/tests.md): `claude.gate()` keeps its return shape (verdicts, approvals, step) and sets
+# step.notes["status"] = "unrecordable_wrongs"; `run` / `stage` print (stdout or stderr) "unrecordable wrong rows: N"
+# and one reason line per row holding the file name, the case tag "(u1)" .. "(u6)" and, for (u1) to (u5), the row's
+# line number in the file as an editor shows it (1-based, the `#` lines and the header counted); the same lines are
+# in the run report `run_report.md` of the staging folder; the gate step's status is in `dq_report.json`.
+
+UNRECORDABLE = "unrecordable_wrongs"
+DAMAGED = "spot_check_claude_labels_damaged.csv"
+SECOND = "spot_check_claude_labels_second.csv"
+APPROVABLE = "spot_check_claude_labels_egg.csv"
+PRIVATE_NAME = "Zq Private Fixture Name"  # synthetic canonical_name; never in a reason line (w12)
+OPENING = ["# mark each row ok or wrong (invented fixture)\n"]
+NOT_UTF8 = b"# review\nlabel_version,rule,dish_id,label_sha256,verdict\n\xff\xfe\x80,wrong,\xc3\x28,x,wrong\n"
+TYPO = "claude-2026-12-30.l"  # a mistyped, non-blank label_version (w15)
+# case id -> AC-11-110 (u1) .. (u6); "u1_Wrong" is (w10): a `Wrong ` cell (case and spaces) counts as `wrong`
+CASES = ("u1", "u1_Wrong", "u2", "u3", "u4_no_label_sha256", "u4_no_dish_id", "u4_no_rule", "u4_no_label_version",
+         "u4_git_path", "u5", "u6")
+
+
+def _damage(rows: list[dict], case: str) -> tuple[list[dict], str | None, int]:
+    """(rows, column to drop from the header, index of the unrecordable row) for one case. The target is rows[1],
+    marked `wrong`; every other row stays as given."""
+    rows = [dict(r) for r in rows]
+    t = rows[1]
+    t["verdict"] = "wrong"
+    if case == "u1":
+        t["dish_id"] = ""
+    elif case == "u1_Wrong":
+        t.update(dish_id="", verdict=" Wrong ")
+    elif case == "u2":
+        t["label_version"] = ""
+    elif case == "u3":
+        t["rule"] = "tree_nuts_free"
+    elif case == "u5":  # a second `wrong` for the same (dish_id, rule) under another label_version: that one counts
+        rows.append({**t, "label_version": cs.V2})
+        return rows, None, len(rows) - 1
+    elif case.startswith("u4_no_"):
+        return rows, case[len("u4_no_"):], 1
+    return rows, None, 1
+
+
+def _write_review(path: Path, pre: list[str], header: list[str], rows: list[dict], drop: str | None = None) -> Path:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=[c for c in header if c != drop], extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(pre) + buf.getvalue(), encoding="utf-8")
+    return path
+
+
+def _place_damaged(label_dir: Path, pre: list[str], header: list[str], rows: list[dict], case: str,
+                   name: str = DAMAGED) -> tuple[str, int | None]:
+    """Write the case's review file; returns (case tag, expected line number, None for (u6))."""
+    label_dir.mkdir(parents=True, exist_ok=True)
+    if case == "u6":
+        (label_dir / name).write_bytes(NOT_UTF8)
+        return "u6", None
+    rows, drop, i = _damage(rows, case)
+    _write_review(label_dir / name, pre, header, rows, drop)
+    return case[:2], len(pre) + 2 + i
+
+
+def _synthetic_rows() -> list[dict]:
+    """Three tree_nut_free rows marked ok (no database needed: the no-URL path)."""
+    return [{**{c: "" for c in SHEET_COLUMNS}, "label_version": cs.V1, "rule": "tree_nut_free", "dish_id": d,
+             "canonical_name": f"{PRIVATE_NAME} {d}", "region": "China", "label_sha256": "a" * 64, "verdict": "ok"}
+            for d in ("T-P001/ref", "T-P002/ref", "T-P003/ref")]
+
+
+def _sheet_parts(sheet: Path) -> tuple[list[str], list[str], list[dict], list[dict]]:
+    """(`#` lines, header, the sheet's tree_nut_free rows marked ok, its egg_free rows marked ok)."""
+    pre, header, rows = split(sheet)
+    return (pre, header, [{**r, "verdict": "ok"} for r in rows if r["rule"] == "tree_nut_free"],
+            [{**r, "verdict": "ok"} for r in rows if r["rule"] == "egg_free"])
+
+
+def _in_repo_root() -> Path:
+    """A folder inside the repo that git does not ignore (a review file there is one git would commit)."""
+    return REPO / "pipeline" / f"tmp_clg_{uuid.uuid4().hex[:8]}"
+
+
+def _cli(cmd: str, ext: Path, staging: Path, capsys, monkeypatch, tmp_path: Path,
+         url: str | None = None) -> tuple[int, str]:
+    """`flavor-pipeline run --offline` / `stage`; without `url` no database URL is configured at all."""
+    from flavor_pipeline import cli
+
+    if url is None:
+        block_database_url(monkeypatch, tmp_path)
+    else:
+        monkeypatch.setenv("DATABASE_URL", url)
+    capsys.readouterr()
+    argv = [cmd, "--external-dir", str(ext), "--staging-dir", str(staging)]
+    if cmd == "run":
+        argv.append("--offline")
+    code = cli.main(argv)
+    out = capsys.readouterr()
+    return code, out.out + "\n" + out.err
+
+
+def _staged(staging: Path, name: str) -> list[dict]:
+    p = staging / name
+    assert p.exists(), f"staging not written: no {name}"
+    with p.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def _gate_status(staging: Path) -> str | None:
+    d = json.loads((staging / "dq_report.json").read_text(encoding="utf-8"))
+    return next(s for s in d["steps"] if s["step"] == "claude_label_gate")["notes"].get("status")
+
+
+def _assert_count(text: str, n: int, where: str) -> None:
+    assert re.search(rf"unrecordable wrong rows: {n}(?!\d)", text), \
+        f"{where}: no line 'unrecordable wrong rows: {n}'\n{text[-3000:]}"
+
+
+def _assert_reasons(text: str, reasons, names, where: str) -> None:
+    """One reason line per (file, tag, line): the file name, the case tag and the line number; no dish name."""
+    lines = text.splitlines()
+    for fname, tag, line in reasons:
+        hits = [ln for ln in lines if fname in ln and f"({tag})" in ln]
+        assert hits, f"{where}: no reason line naming {fname} and ({tag})\n{text[-3000:]}"
+        if line is not None:
+            assert any(re.search(rf"(?<!\d){line}(?!\d)", ln.replace(fname, "").replace(f"({tag})", ""))
+                       for ln in hits), f"{where}: no reason line with line number {line}: {hits}"
+        for ln in hits:  # (w12) no canonical_name in a reason line
+            assert not [nm for nm in names if nm and nm in ln], f"{where}: a dish name in a reason line: {ln}"
+
+
+def _assert_stopped(code: int, text: str, staging: Path, n: int, reasons, names=(PRIVATE_NAME,)) -> None:
+    """AC-11-110 Unrecordable `wrong`: exit 1 with staging written, no approval staged, status unrecordable_wrongs,
+    the count line and the reason lines printed and in the run report."""
+    assert code == 1, f"exit {code}, expected 1\n{text[-3000:]}"
+    assert _staged(staging, APPROVALS_STAGING) == []
+    _staged(staging, REVIEWS_STAGING)
+    assert _gate_status(staging) == UNRECORDABLE
+    _assert_count(text, n, "output")
+    _assert_reasons(text, reasons, names, "output")
+    report = (staging / "run_report.md").read_text(encoding="utf-8")
+    _assert_count(report, n, "run_report.md")
+    _assert_reasons(report, reasons, names, "run_report.md")
+
+
+# ---- without a database URL (the count and the stop do not need one)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_w1_to_w5_w10_w13_an_unrecordable_wrong_stops_stage_without_a_database(case, tmp_path, monkeypatch, capsys):
+    """AC-11-110 Unrecordable `wrong` (u1)..(u6), tests (w1)..(w5), (w8), (w10), (w12), (w13): one unrecordable
+    `wrong` (or one not-UTF-8 file): `stage` without a database URL writes staging, exits 1, stages no approval,
+    reports status unrecordable_wrongs, "unrecordable wrong rows: 1" and one reason line (file, line, case; no dish
+    name), also in the run report."""
+    root = _in_repo_root() if case == "u4_git_path" else None
+    try:
+        ext = _ext(root or tmp_path)
+        tag, line = _place_damaged(ext / "claude_dietary_labels", OPENING, list(SHEET_COLUMNS), _synthetic_rows(),
+                                   case)
+        if root is not None:
+            assert _claude()._git_would_commit(ext / "claude_dietary_labels" / DAMAGED), "fixture: path not committable"
+        staging = tmp_path / "staging"
+        code, text = _cli("stage", ext, staging, capsys, monkeypatch, tmp_path)
+        _assert_stopped(code, text, staging, 1, [(DAMAGED, tag, line)])
+    finally:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def test_w8_run_without_a_database_url_exits_1(tmp_path, monkeypatch, capsys):
+    """AC-11-110 Unrecordable `wrong` (w8): `flavor-pipeline run` (offline) without a database URL also stops."""
+    ext = _ext(tmp_path)
+    tag, line = _place_damaged(ext / "claude_dietary_labels", OPENING, list(SHEET_COLUMNS), _synthetic_rows(), "u1")
+    staging = tmp_path / "staging"
+    code, text = _cli("run", ext, staging, capsys, monkeypatch, tmp_path)
+    _assert_stopped(code, text, staging, 1, [(DAMAGED, tag, line)])
+
+
+@pytest.mark.parametrize("pair", [("u1", "u3"), ("u6", "u1")], ids=["w6_u1_u3", "w14_not_utf8_u1"])
+def test_w6_w14_two_unrecordable_rows_in_two_files_count_2(pair, tmp_path, monkeypatch, capsys):
+    """AC-11-110 Unrecordable `wrong` (w6): two unrecordable rows in two files print "unrecordable wrong rows: 2";
+    (w14): a not-UTF-8 file next to a (u1) row in another file also gives N = 2."""
+    ext = _ext(tmp_path)
+    label_dir = ext / "claude_dietary_labels"
+    reasons = []
+    for case, name in zip(pair, (DAMAGED, SECOND), strict=True):
+        tag, line = _place_damaged(label_dir, OPENING, list(SHEET_COLUMNS), _synthetic_rows(), case, name=name)
+        reasons.append((name, tag, line))
+    staging = tmp_path / "staging"
+    code, text = _cli("stage", ext, staging, capsys, monkeypatch, tmp_path)
+    _assert_stopped(code, text, staging, 2, reasons)
+
+
+# ---- with the database: an approvable file of another rule approves nothing while N > 0
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_w1_to_w5_w13_an_unrecordable_wrong_blocks_the_approvable_file_of_another_rule(case, base, sheet, tmp_path):
+    """AC-11-110 Unrecordable `wrong` (w1)..(w5), (w13): next to a complete, all-`ok` review file of egg_free that
+    approves on its own (checked first), the gate with the database returns 0 approval rows for every batch and
+    status unrecordable_wrongs; the recordable verdict rows (the egg_free `ok` rows) are still returned."""
+    claude = _claude()
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    root = _in_repo_root() if case == "u4_git_path" else None
+    try:
+        label_dir = (root or tmp_path) / "external" / "claude_dietary_labels"
+        _write_review(label_dir / APPROVABLE, pre, header, egg)
+        if root is not None:  # only the damaged file is one git would commit
+            (label_dir / ".gitignore").write_text(f"{APPROVABLE}\n", encoding="utf-8")
+        _, control, _ = claude.gate(label_dir, database_url=base["url"])
+        assert {(a["label_version"], a["rule"]) for a in control} == {(cs.V1, "egg_free")}, \
+            "fixture: the egg_free file must approve on its own"
+        _place_damaged(label_dir, pre, header, tnf, case)
+        if root is not None:
+            assert claude._git_would_commit(label_dir / DAMAGED), "fixture: path not committable"
+        verdicts, approvals, step = claude.gate(label_dir, database_url=base["url"])
+        assert approvals == [], f"{case}: approved {[(a['label_version'], a['rule']) for a in approvals]}"
+        assert step.notes.get("status") == UNRECORDABLE, step.notes.get("status")
+        assert {(r["dish_id"], r["rule"]) for r in egg} <= {(v["dish_id"], v["rule"]) for v in verdicts}
+    finally:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def test_w1_w12_stage_with_the_database_stops_and_stages_no_approval(base, sheet, tmp_path, monkeypatch, capsys):
+    """AC-11-110 Unrecordable `wrong` (w1) end to end with a database URL, and (w12): `stage` exits 1 with staging
+    written, stages no approval (the egg_free file would approve), still stages the recordable verdict rows, and
+    no reason line holds a canonical_name of the sheet."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    ext = _ext(tmp_path)
+    label_dir = ext / "claude_dietary_labels"
+    _write_review(label_dir / APPROVABLE, pre, header, egg)
+    tag, line = _place_damaged(label_dir, pre, header, tnf, "u1")
+    staging = tmp_path / "staging"
+    code, text = _cli("stage", ext, staging, capsys, monkeypatch, tmp_path, url=base["url"])
+    names = {r["canonical_name"] for r in tnf + egg}
+    assert all(names), "fixture: the sheet rows carry a canonical_name"
+    _assert_stopped(code, text, staging, 1, [(DAMAGED, tag, line)], names=names)
+    staged = {(r["dish_id"], r["rule"], r["verdict"]) for r in _staged(staging, REVIEWS_STAGING)}
+    assert {(r["dish_id"], "egg_free", "ok") for r in egg} <= staged, "the recordable verdict rows are still staged"
+
+
+def test_w7_all_with_an_unrecordable_wrong_stops_before_migrate(base, tmp_path, monkeypatch, capsys):
+    """AC-11-110 Unrecordable `wrong` (w7): `flavor-pipeline all` exits non-zero and never calls migrate, load,
+    `dbt build` or publish (database steps replaced by recorders)."""
+    from flavor_pipeline import cli
+    from flavor_pipeline import dbt as dbt_mod
+    from flavor_pipeline import report as rpt
+
+    calls: list[str] = []
+
+    def _rec(name, ret=None):
+        def _f(*a, **k):
+            calls.append(name)
+            return ret
+        return _f
+
+    monkeypatch.setattr(cli, "_migrate", _rec("migrate"))
+    monkeypatch.setattr(cli, "_require_no_pending_migrations", _rec("pending_migrations_check"))
+    monkeypatch.setattr(cli, "_load", _rec("load"))
+    monkeypatch.setattr(dbt_mod, "run_dbt", _rec("dbt build", 0))
+    monkeypatch.setattr(cli, "_removed_dish_rows_block", _rec("publish pre-check", False))
+    monkeypatch.setattr(cli, "_publish", _rec("publish", {}))
+    monkeypatch.setattr(rpt, "write_dq_report", _rec("dq report", tmp_path / "dq.md"))
+    monkeypatch.setattr(rpt, "export_marts", _rec("export marts", {}))
+    ext = _ext(tmp_path)
+    _place_damaged(ext / "claude_dietary_labels", OPENING, list(SHEET_COLUMNS), _synthetic_rows(), "u1")
+    capsys.readouterr()
+    code = cli.main(["all", "--skip-fetch", "--offline", "--external-dir", str(ext), "--staging-dir",
+                     str(tmp_path / "staging"), "--database-url", base["url"]])
+    out = capsys.readouterr()
+    text = out.out + "\n" + out.err
+    assert code != 0, f"all must stop\n{text[-3000:]}"
+    assert not {"migrate", "load", "dbt build", "publish"} & set(calls), f"database steps ran: {calls}"
+    _assert_count(text, 1, "all output")
+
+
+def test_w9_a_malformed_hash_wrong_is_not_counted_and_blocks_after_deletion(sheet, clone, tmp_path, monkeypatch,
+                                                                            capsys):
+    """AC-11-110 Unrecordable `wrong` (w9): a `wrong` whose only flaw is a malformed label_sha256 cell is recordable:
+    N = 0 ("unrecordable wrong rows: 0"), exit 0, the other rule's file approves; after loading, the file deleted
+    and an all-ok sheet reviewed, its batch stays blocked."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    tnf[1].update(verdict="wrong", label_sha256="not-a-hash")
+    ext = _ext(tmp_path / "1")
+    _write_review(ext / "claude_dietary_labels" / DAMAGED, pre, header, tnf)
+    _write_review(ext / "claude_dietary_labels" / APPROVABLE, pre, header, egg)
+    code, text = _cli("stage", ext, tmp_path / "s1", capsys, monkeypatch, tmp_path, url=clone)
+    assert code == 0, text[-3000:]
+    _assert_count(text, 0, "output")
+    assert _approved(_staged(tmp_path / "s1", APPROVALS_STAGING)) == {"egg_free"}
+    _load_gate_files(clone, tmp_path / "s1", tmp_path / "l1")
+    ext2 = _gate_ext(tmp_path / "2", sheet, name="spot_check_claude_labels_reviewed_again.csv")
+    code2, text2 = _cli("stage", ext2, tmp_path / "s2", capsys, monkeypatch, tmp_path, url=clone)
+    assert code2 == 0, text2[-3000:]
+    approved2 = _approved(_staged(tmp_path / "s2", APPROVALS_STAGING))
+    assert "tree_nut_free" not in approved2 and "egg_free" in approved2
+
+
+def test_w11_after_the_cell_is_fixed_the_next_run_records_blocks_and_approves(base, sheet, tmp_path, monkeypatch,
+                                                                              capsys):
+    """AC-11-110 Unrecordable `wrong` (w11): run 1 with a blank dish_id on a `wrong` stops; the reviewer fixes the
+    cell; run 2 records the `wrong`, blocks its batch, approves the other rule's batch and prints
+    "unrecordable wrong rows: 0"."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    ext = _ext(tmp_path)
+    label_dir = ext / "claude_dietary_labels"
+    _write_review(label_dir / APPROVABLE, pre, header, egg)
+    _place_damaged(label_dir, pre, header, tnf, "u1")
+    code1, text1 = _cli("stage", ext, tmp_path / "s1", capsys, monkeypatch, tmp_path, url=base["url"])
+    assert code1 == 1, text1[-3000:]
+    fixed = [dict(r) for r in tnf]
+    fixed[1]["verdict"] = "wrong"  # the dish_id cell restored
+    _write_review(label_dir / DAMAGED, pre, header, fixed)
+    code2, text2 = _cli("stage", ext, tmp_path / "s2", capsys, monkeypatch, tmp_path, url=base["url"])
+    assert code2 == 0, text2[-3000:]
+    _assert_count(text2, 0, "output")
+    reviews = _staged(tmp_path / "s2", REVIEWS_STAGING)
+    assert (fixed[1]["dish_id"], "tree_nut_free", cs.V1, "wrong") in {
+        (r["dish_id"], r["rule"], r["label_version"], r["verdict"]) for r in reviews}
+    assert _approved(_staged(tmp_path / "s2", APPROVALS_STAGING)) == {"egg_free"}
+
+
+def test_w15_a_wrong_with_a_mistyped_label_version_is_recorded_and_not_counted(sheet, clone, tmp_path, monkeypatch,
+                                                                               capsys):
+    """AC-11-110 Unrecordable `wrong` (w15): a `wrong` with a non-blank but mistyped label_version is recordable:
+    N = 0, exit 0, the other rule's file approves, and the `wrong` is stored under that version name (so it blocks
+    it, and AC-11-108 refuses a delivery under it)."""
+    pre, header, tnf, egg = _sheet_parts(sheet)
+    tnf[1].update(verdict="wrong", label_version=TYPO)
+    ext = _ext(tmp_path)
+    _write_review(ext / "claude_dietary_labels" / DAMAGED, pre, header, tnf)
+    _write_review(ext / "claude_dietary_labels" / APPROVABLE, pre, header, egg)
+    code, text = _cli("stage", ext, tmp_path / "s", capsys, monkeypatch, tmp_path, url=clone)
+    assert code == 0, text[-3000:]
+    _assert_count(text, 0, "output")
+    assert _approved(_staged(tmp_path / "s", APPROVALS_STAGING)) == {"egg_free"}
+    _load_gate_files(clone, tmp_path / "s", tmp_path / "l")
+    assert cs.rows(clone, "select dish_id, rule from raw.dietary_label_reviews where label_version = %s and "
+                          "verdict = 'wrong'", (TYPO,)) == [(tnf[1]["dish_id"], "tree_nut_free")]
