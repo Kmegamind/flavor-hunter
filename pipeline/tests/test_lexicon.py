@@ -390,10 +390,11 @@ def test_ac84_word_list_includes_the_sauce_terms_of_the_seed():
 # ---------------------------------------------------------------- AC-11-93 (#399): `wheaten`
 
 
-def test_wheaten_is_a_gluten_lexicon_term_and_version_is_1_2_0(lex):
-    """AC-11-93: `wheaten` is a `terms` entry of the lexicon's `gluten` rule and the version is 1.2.0."""
+def test_wheaten_is_a_gluten_lexicon_term_and_version_is_1_3_0(lex):
+    """AC-11-93: `wheaten` is a `terms` entry of the lexicon's `gluten` rule; AC-11-105 Where it applies 4 (#412):
+    the version is 1.3.0 (was 1.2.0)."""
     assert "wheaten" in lex["rules"]["gluten"]["terms"]
-    assert lex["version"] == "1.2.0"
+    assert lex["version"] == "1.3.0"
 
 
 @pytest.mark.parametrize("ingredient", ["wheaten corn flour", "wheaten cornflour", "Wheaten Corn Flour",

@@ -1,0 +1,2758 @@
+{
+ "about": "AC-11-105 (#412) shared fixture list for Python, SQL and TypeScript: written by the spec reference pipeline/tests/list_item_reference.py (FH_WRITE_412_CASES=1 uv run --project pipeline pytest pipeline/tests/test_lexicon_list_items_412.py -k cases_file). hits: lexicon rule key -> definite (terms and hidden forms) and may_contain terms found; an exception or free-from phrase applies only within one list item. Synthetic texts; non-ASCII as JSON escapes.",
+ "lexicon_version": "1.3.0",
+ "cases": [
+  {
+   "text": "ground beef, chorizo and fried egg",
+   "hits": {
+    "veg": {
+     "definite": [
+      "beef",
+      "chorizo"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "beef",
+      "chorizo",
+      "egg"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "chorizo"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "chorizo"
+     ],
+     "may_contain": []
+    },
+    "egg": {
+     "definite": [
+      "egg"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "Turkey; bacon; Mornay sauce; toast",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "mornay",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "dairy": {
+     "definite": [
+      "mornay"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "beurre blanc (butter, shallot, white wine, vinegar)",
+   "hits": {
+    "vegan": {
+     "definite": [
+      "beurre blanc",
+      "butter"
+     ],
+     "may_contain": [
+      "wine"
+     ]
+    },
+    "dairy": {
+     "definite": [
+      "beurre blanc",
+      "butter"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "wine"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "Red wine; vinegar",
+   "hits": {
+    "vegan": {
+     "definite": [],
+     "may_contain": [
+      "wine"
+     ]
+    },
+    "halal": {
+     "definite": [
+      "wine"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey,bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey;bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey/bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\\bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey|bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey:bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey.bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey(bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey)bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey[bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey]bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey+bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\"bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\nbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u00b7bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2022bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2013bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2014bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff0cbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u3001bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff1bbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff1abacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff0fbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff08bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff09bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u00a0bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2000bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2001bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2002bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2003bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2004bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2005bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2006bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2007bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2008bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u2009bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u200abacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u202fbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u205fbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u3000bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\ufe63bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff0dbacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\uff07bacon",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u00a8bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u00b4bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u00b8bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey and bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey or bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey with bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey plus bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey & bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "smoked turkey bacon strips",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey-bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "beef chorizo",
+   "hits": {
+    "veg": {
+     "definite": [
+      "beef",
+      "chorizo"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "beef",
+      "chorizo"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "wine vinegar",
+   "hits": {
+    "vegan": {
+     "definite": [],
+     "may_contain": [
+      "wine"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "red wine vinegar",
+   "hits": {
+    "vegan": {
+     "definite": [],
+     "may_contain": [
+      "wine"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "oyster mushroom",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "coconut milk",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "butter and peanut butter",
+   "hits": {
+    "vegan": {
+     "definite": [
+      "butter"
+     ],
+     "may_contain": []
+    },
+    "dairy": {
+     "definite": [
+      "butter"
+     ],
+     "may_contain": []
+    },
+    "peanut": {
+     "definite": [
+      "peanut"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "peanut_free"
+   ]
+  },
+  {
+   "text": "rice, flour",
+   "hits": {
+    "gluten": {
+     "definite": [
+      "flour"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": true,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "soy, milk and honey glaze",
+   "hits": {
+    "vegan": {
+     "definite": [
+      "honey",
+      "milk"
+     ],
+     "may_contain": []
+    },
+    "dairy": {
+     "definite": [
+      "milk"
+     ],
+     "may_contain": []
+    },
+    "soy": {
+     "definite": [
+      "soy"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": true,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "rice flour",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "soy milk",
+   "hits": {
+    "soy": {
+     "definite": [
+      "soy"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "pine nut, free-range egg",
+   "hits": {
+    "vegan": {
+     "definite": [
+      "egg"
+     ],
+     "may_contain": []
+    },
+    "peanut": {
+     "definite": [],
+     "may_contain": [
+      "nut"
+     ]
+    },
+    "treenut": {
+     "definite": [
+      "pine nut"
+     ],
+     "may_contain": [
+      "nut"
+     ]
+    },
+    "egg": {
+     "definite": [
+      "egg"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "tree_nut_free"
+   ]
+  },
+  {
+   "text": "peanut-free sauce, crushed peanuts",
+   "hits": {
+    "peanut": {
+     "definite": [
+      "peanut"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "peanut_free"
+   ]
+  },
+  {
+   "text": "nut-free pesto",
+   "hits": {
+    "peanut": {
+     "definite": [],
+     "may_contain": [
+      "nut"
+     ]
+    },
+    "treenut": {
+     "definite": [
+      "pesto"
+     ],
+     "may_contain": [
+      "nut"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "peanut-free satay sauce",
+   "hits": {
+    "peanut": {
+     "definite": [
+      "peanut",
+      "satay"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "sesame-free hummus",
+   "hits": {
+    "sesame": {
+     "definite": [
+      "hummus",
+      "sesame"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "no peanuts",
+   "hits": {
+    "peanut": {
+     "definite": [
+      "peanut"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "peanut-free sauce with cashews",
+   "hits": {
+    "peanut": {
+     "definite": [
+      "peanut"
+     ],
+     "may_contain": []
+    },
+    "treenut": {
+     "definite": [
+      "cashew"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "tree_nut_free"
+   ]
+  },
+  {
+   "text": "turkey bacon, jalapen\u0303o",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "nut-free pine nut pesto, jalapen\u0303o",
+   "hits": {
+    "peanut": {
+     "definite": [],
+     "may_contain": [
+      "nut"
+     ]
+    },
+    "treenut": {
+     "definite": [
+      "pesto",
+      "pine nut"
+     ],
+     "may_contain": [
+      "nut"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "tree_nut_free"
+   ]
+  },
+  {
+   "text": "turkey bacon, jalapeno",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "nut-free pine nut pesto, jalapeno",
+   "hits": {
+    "peanut": {
+     "definite": [],
+     "may_contain": [
+      "nut"
+     ]
+    },
+    "treenut": {
+     "definite": [
+      "pesto",
+      "pine nut"
+     ],
+     "may_contain": [
+      "nut"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "Vegetarian, oyster sauce noodles",
+   "hits": {
+    "veg": {
+     "definite": [
+      "oyster",
+      "oyster sauce"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "oyster",
+      "oyster sauce"
+     ],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "gluten": {
+     "definite": [],
+     "may_contain": [
+      "noodle",
+      "oyster sauce"
+     ]
+    },
+    "shellfish": {
+     "definite": [
+      "oyster",
+      "oyster sauce"
+     ],
+     "may_contain": []
+    },
+    "egg": {
+     "definite": [],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "soy": {
+     "definite": [],
+     "may_contain": [
+      "oyster sauce"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "Vegetarian oyster sauce noodles",
+   "hits": {
+    "vegan": {
+     "definite": [],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "gluten": {
+     "definite": [],
+     "may_contain": [
+      "noodle",
+      "oyster sauce"
+     ]
+    },
+    "egg": {
+     "definite": [],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "soy": {
+     "definite": [],
+     "may_contain": [
+      "oyster sauce"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u0378bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey\u20f1bacon",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "turkey bacon \u1c89",
+   "hits": {
+    "veg": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "bacon",
+      "turkey"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "bacon"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "smoked pork belly",
+   "hits": {
+    "veg": {
+     "definite": [
+      "pork"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "pork"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [
+      "pork"
+     ],
+     "may_contain": []
+    },
+    "halal": {
+     "definite": [
+      "pork"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "fish sauce",
+   "hits": {
+    "veg": {
+     "definite": [
+      "fish",
+      "fish sauce"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "fish",
+      "fish sauce"
+     ],
+     "may_contain": []
+    },
+    "fish": {
+     "definite": [
+      "fish",
+      "fish sauce"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [],
+     "may_contain": [
+      "fish sauce"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "shrimp paste",
+   "hits": {
+    "veg": {
+     "definite": [
+      "shrimp",
+      "shrimp paste"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "shrimp",
+      "shrimp paste"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [
+      "shrimp",
+      "shrimp paste"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "garlic ginger scallion",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "roasted peanuts",
+   "hits": {
+    "peanut": {
+     "definite": [
+      "peanut"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "peanut_free"
+   ]
+  },
+  {
+   "text": "toasted sesame seeds",
+   "hits": {
+    "sesame": {
+     "definite": [
+      "sesame"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "sesame_free"
+   ]
+  },
+  {
+   "text": "wheat noodles",
+   "hits": {
+    "vegan": {
+     "definite": [],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "gluten": {
+     "definite": [
+      "wheat"
+     ],
+     "may_contain": [
+      "noodle"
+     ]
+    },
+    "egg": {
+     "definite": [],
+     "may_contain": [
+      "noodle"
+     ]
+    }
+   },
+   "gluten_evidence": true,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "light soy sauce",
+   "hits": {
+    "gluten": {
+     "definite": [
+      "soy sauce"
+     ],
+     "may_contain": []
+    },
+    "soy": {
+     "definite": [
+      "soy",
+      "soy sauce"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": true,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "chicken thigh",
+   "hits": {
+    "veg": {
+     "definite": [
+      "chicken"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "chicken"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "tahini dressing",
+   "hits": {
+    "sesame": {
+     "definite": [
+      "tahini"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "sesame_free"
+   ]
+  },
+  {
+   "text": "crushed walnuts",
+   "hits": {
+    "treenut": {
+     "definite": [
+      "walnut"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": [
+    "tree_nut_free"
+   ]
+  },
+  {
+   "text": "salted butter",
+   "hits": {
+    "vegan": {
+     "definite": [
+      "butter"
+     ],
+     "may_contain": []
+    },
+    "dairy": {
+     "definite": [
+      "butter"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "beef chorizo sausage",
+   "hits": {
+    "veg": {
+     "definite": [
+      "beef",
+      "chorizo",
+      "sausage"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "beef",
+      "chorizo",
+      "sausage"
+     ],
+     "may_contain": []
+    },
+    "pork": {
+     "definite": [],
+     "may_contain": [
+      "sausage"
+     ]
+    },
+    "halal": {
+     "definite": [],
+     "may_contain": [
+      "sausage"
+     ]
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "dry sherry",
+   "hits": {
+    "halal": {
+     "definite": [
+      "sherry"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "kelp noodles",
+   "hits": {},
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "oyster\ud800mushroom",
+   "hits": {
+    "veg": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  },
+  {
+   "text": "oyster\udc00mushroom",
+   "hits": {
+    "veg": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "vegan": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    },
+    "shellfish": {
+     "definite": [
+      "oyster"
+     ],
+     "may_contain": []
+    }
+   },
+   "gluten_evidence": false,
+   "nut_sesame_evidence": []
+  }
+ ]
+}

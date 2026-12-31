@@ -7,11 +7,12 @@ The data lives in `data/seed/ingredient_lexicon.json` (schema next to it). The s
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
+from flavor_pipeline import unicode_classes as uc
 from flavor_pipeline.database import REPO_ROOT
 from flavor_pipeline.normalize import norm
 
@@ -129,6 +130,75 @@ def rows(lex: dict) -> list[Row]:
     return out
 
 
+# ---------------------------------------------------------------- list items (AC-11-103, AC-11-105)
+
+# AC-11-103 (#410, #418) [safety]: list items. A text splits into list items at every separator character of the
+# ORIGINAL text (unicode_classes.is_separator: not a letter, number or mark, except space, tab, hyphens, apostrophes
+# and `&`) and at the whole separator words below. An exception of a draft expansion rule (AC-11-103), and a lexicon
+# exception, evidence exception or free-from phrase (AC-11-105, #412), applies only where its occurrence lies within
+# one list item. The SQL twin is the macro list_item_ids (pipeline/dbt/macros/composition.sql), the TypeScript twin
+# listItems (apps/web/src/engine/lexicon/lexicon.ts); both read character classes generated from unicode_classes.
+SEPARATOR_WORDS = frozenset({"and", "or", "with", "plus"})
+
+
+@lru_cache(maxsize=65536)
+def _is_separator(c: str) -> bool:
+    return uc.is_separator(c)
+
+
+@lru_cache(maxsize=65536)
+def _norm_gap(c: str) -> bool:
+    return uc.norm_gap(c)
+
+
+@lru_cache(maxsize=65536)
+def list_items(text: str | None) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """AC-11-103: `norm(text)` and the character ranges [start, end) of its list items in it. The split reads the
+    original text's characters; a separator word is an item of its own. Fail closed, every word its own item (an
+    exception of several words then never applies), when the text holds a character SQL `lexicon_norm` and `norm`
+    may normalise differently (SQL = Python (c)) or when the words of the pieces are not `norm(text)`."""
+    n = norm(text)
+    src = text or ""
+    ws: list[str] = []
+    ids: list[int] = []
+    if any(_norm_gap(c) for c in src):
+        ws = n.split()
+        ids = list(range(len(ws)))
+    else:
+        pieces, cur = [], []
+        for c in src:
+            if _is_separator(c):
+                pieces.append("".join(cur))
+                cur = []
+            else:
+                cur.append(c)
+        pieces.append("".join(cur))
+        item = 0
+        for piece in pieces:
+            item += 1
+            for w in norm(piece).split():
+                if w in SEPARATOR_WORDS:
+                    ws.append(w)
+                    ids.append(item + 1)
+                    item += 2
+                else:
+                    ws.append(w)
+                    ids.append(item)
+        if " ".join(ws) != n:
+            ws, ids = n.split(), list(range(len(n.split())))
+    ranges: dict[int, tuple[int, int]] = {}
+    pos = 0
+    for w, i in zip(ws, ids, strict=True):
+        ranges[i] = (ranges.get(i, (pos, pos))[0], pos + len(w))
+        pos += len(w) + 1
+    return n, tuple(ranges.values())
+
+
+def within_item(span: tuple[int, int], items: Sequence[tuple[int, int]]) -> bool:
+    """The span [start, end) lies wholly in one list item."""
+    return any(a <= span[0] and span[1] <= b for a, b in items)
+
+
 # ---------------------------------------------------------------- matching (rules: the file's `matching` field)
 
 @cache
@@ -143,10 +213,17 @@ def _spans(text: str, terms: Iterable[str]) -> list[tuple[str, int, int]]:
     return [(t, m.start(), m.end()) for t in terms for m in _pattern(t).finditer(text)]
 
 
-def _found(text: str, terms: Iterable[str], exceptions: Iterable[str]) -> list[str]:
-    """Terms occurring in normalised `text` outside every exception occurrence."""
-    shields = [(s, e) for _, s, e in _spans(text, exceptions)]
-    return sorted({t for t, s, e in _spans(text, terms)
+def _found(text: str | None, terms: Iterable[str], exceptions: Iterable[str]) -> list[str]:
+    """Terms occurring in `text` (the ORIGINAL text; matched on `norm(text)`) outside every exception occurrence
+    that lies within one list item (matching rule 3 with AC-11-105 [safety]: an exception occurrence that spans a
+    list separator shields nothing). The term occurrence itself is matched as before (it may span a separator)."""
+    exceptions = list(exceptions)
+    if exceptions:
+        t, items = list_items(text)
+        shields = [(s, e) for _, s, e in _spans(t, exceptions) if within_item((s, e), items)]
+    else:
+        t, shields = norm(text), []
+    return sorted({term for term, s, e in _spans(t, terms)
                    if not any(a <= s and e <= b for a, b in shields)})
 
 
@@ -161,9 +238,8 @@ def term_hits(text: str, terms: Iterable[str]) -> list[str]:
 
 
 def _rules_hit(ingredient: str, lex: dict, keys: tuple[str, ...]) -> set[str]:
-    text = norm(ingredient)
     return {rule for rule, entry in lex["rules"].items()
-            if _found(text, (t for k in keys for t in entry[k]), entry["exceptions"])}
+            if _found(ingredient, (t for k in keys for t in entry[k]), entry["exceptions"])}
 
 
 def match_rules(ingredient: str, lex: dict) -> set[str]:
@@ -186,8 +262,8 @@ def skip_group(skip_term: str, lex: dict) -> list[str]:
 
 
 def matches_skip(ingredient: str, skip_term: str, lex: dict) -> bool:
-    return bool(_found(norm(ingredient), skip_group(skip_term, lex), ()))
+    return bool(_found(ingredient, skip_group(skip_term, lex), ()))
 
 
 def is_numbing(ingredient: str, lex: dict) -> bool:
-    return bool(_found(norm(ingredient), lex["numbing_terms"], ()))
+    return bool(_found(ingredient, lex["numbing_terms"], ()))
