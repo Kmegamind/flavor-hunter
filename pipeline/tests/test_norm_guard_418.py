@@ -29,7 +29,8 @@ SQL = Python (c) and its Guard sentence).
   `norm_guard_free` fails on such a text in each guarded column; an assigned letter or a space there passes.
 - Review round 2, R2-1 (#418) [safety]: the guard is two-way. A code point is guarded when "egg" or "noodle" is a word
   on exactly one side (Python `norm` or SQL) for "egg" + c + "noodle", plus every Cn code point: 1,929 more assigned
-  code points than round 1 (e.g. U+00BD, U+338F, where Python glues; U+0140, U+037A, U+FE70, where SQL joins). Five
+  code points than round 1 (e.g. U+00BD, U+338F, where Python glues; U+0140, U+037A, U+FE70, where SQL joins); 1,976
+  since the NFC step of SQL `lexicon_fold` (AC-11-113, #424), all of them guarded and `norm_gap`. Five
   example texts fail `norm_guard_free` in each guarded column; the same words with a plain space pass.
 - Safety re-check round 2b, R2b-1 and R2b-2 (coordinator default 2026-12-30, #418) [safety]: the guard becomes an allow
   set. A guarded text passes only when it is NFC and every character is printable ASCII (U+0020-U+007E; tab and
@@ -711,8 +712,11 @@ def _one_way_model() -> set[int]:
 
 def test_418_r2_1_premise_the_example_texts_differ_between_python_and_sql():
     """Review round 2, R2-1 (#418): each example text gives a different word list in Python `norm` and the SQL model,
-    and its plain-space control gives the same; the two-way definition adds 1,929 assigned code points to round 1's
-    one-way set (computed here, independent of the implementation of the guard)."""
+    and its plain-space control gives the same; the two-way definition adds 1,976 assigned code points to round 1's
+    one-way set (computed here, independent of the implementation of the guard). It was 1,929 before the NFC step of
+    `sql_norm_model` (AC-11-113, #424): +53 code points whose NFC differs from themselves because Unicode never
+    composes them (composition exclusions: Devanagari U+0958-U+095F, Bengali, Gurmukhi, Oriya, Hebrew U+FB1D-U+FB4E)
+    and -6 Tibetan; every one of the 1,976 is in `NORM_GUARD` and is a `norm_gap` character (fail closed)."""
     for cp, bad, ok in R2_1_CASES.values():
         assert chr(cp) in bad
         assert norm(bad).split() != uc.sql_norm_model(bad).split(), bad
@@ -720,7 +724,10 @@ def test_418_r2_1_premise_the_example_texts_differ_between_python_and_sql():
     cn = _cn_code_points()
     new = _two_way_model() - cn - _one_way_model()
     assert {cp for cp, _, _ in R2_1_CASES.values()} <= new
-    assert len(new) == 1929
+    assert len(new) == 1976
+    guard = {ord(c) for c in uc.NORM_GUARD}
+    assert not sorted(new - guard), "not guarded " + _fmt(sorted(new - guard))
+    assert not [g for g in new if not uc.norm_gap(chr(g))], "not norm_gap"
 
 
 @pytest.mark.parametrize("case", list(R2_1_CASES))
@@ -735,7 +742,8 @@ def test_418_norm_guard_holds_the_r2_1_examples(case):
 def test_418_norm_guard_holds_the_two_way_definition_and_cn():
     """Review round 2, R2-1 (#418) [safety]: `NORM_GUARD` holds the two-way definition (a probe word "egg" or
     "noodle" is a word on exactly one side of Python `norm` and `sql_norm_model` for "egg" + c + "noodle") and every
-    unassigned (Cn) code point (decision (b)), the 1,929 assigned code points round 1 left out among them. Since round
+    unassigned (Cn) code point (decision (b)), the 1,976 assigned code points round 1 left out among them (1,929
+    before the NFC step of AC-11-113, #424). Since round
     2b (allow set) it holds more: the exact set is pinned by
     test_418_r2b_norm_guard_is_everything_outside_printable_ascii_and_the_allow_set."""
     want = _two_way_model() | _cn_code_points()

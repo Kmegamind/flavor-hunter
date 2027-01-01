@@ -47,13 +47,16 @@ const SPECIAL: Readonly<Record<string, string>> = {
 };
 const SPECIAL_RE = new RegExp(`[${Object.keys(SPECIAL).join("")}]`, "g");
 
-/** Same as `flavor_pipeline.normalize.norm`: special letters, NFKD, no accents, lower case, words split by one space. */
+/**
+ * Same as `flavor_pipeline.normalize.norm`: NFKD, no accents, special letters, lower case, words split by one space.
+ * The special letters come after NFKD (AC-11-113, issue 424), so a composed letter reads like its decomposed spelling.
+ */
 export function norm(s: string | null | undefined): string {
   if (!s) return "";
   return s
-    .replace(SPECIAL_RE, (c) => SPECIAL[c])
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
+    .replace(SPECIAL_RE, (c) => SPECIAL[c])
     .toLowerCase()
     .replaceAll("&", " and ")
     .replaceAll("'", "")

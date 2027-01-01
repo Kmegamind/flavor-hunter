@@ -14,12 +14,13 @@ _SPECIAL = str.maketrans({"ß": "ss", "đ": "d", "Đ": "d", "ı": "i", "ø": "o"
 
 def fold(s: str | None) -> str:
     """The character steps of `norm` (special letters, diacritics, lower-case, '&' -> ' and ', apostrophes
-    dropped), before punctuation becomes spaces: norm(s) == words(fold(s))."""
+    dropped), before punctuation becomes spaces: norm(s) == words(fold(s)).
+    Step order (AC-11-113, #424): NFKD, marks dropped, special letters, lower-case, so a composed letter such as
+    U+01FD reads like its decomposed spelling."""
     if not s:
         return ""
-    s = s.translate(_SPECIAL)
     s = unicodedata.normalize("NFKD", s)
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = "".join(c for c in s if not unicodedata.combining(c)).translate(_SPECIAL).lower()
     return s.replace("&", " and ").replace("'", "")
 
 
